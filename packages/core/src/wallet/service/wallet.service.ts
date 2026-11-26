@@ -1365,10 +1365,32 @@ export class WalletService {
       : Promise.resolve();
   }
 
-  private async assertKycForWithdrawal(userId: User['id'], amount: string, currency: string) {
-    if (await this.kycBlocksWithdrawal(userId, amount, currency)) {
-      throw new KycRequiredError();
+  private async assertKycForWithdrawal(
+    userId: User['id'],
+    { amount, currency }: Pick<WalletTransaction, 'amount' | 'currency'>,
+    meta: ClientMeta,
+  ) {
+    if (!(await this.kycBlocksWithdrawal(userId, amount, currency))) {
+      return;
     }
+
+    const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
+    const resourceId = playerId ?? userId;
+    try {
+      await this.audit.record({
+        actorType: 'player',
+        actorId: resourceId,
+        action: 'wallet.withdrawal.kyc_required',
+        resourceType: playerId ? 'player' : 'user',
+        resourceId,
+        result: 'failure',
+        after: { amount, currency },
+        ...meta,
+      });
+    } catch (err) {
+      logger.error({ err, userId }, 'KYC withdrawal refusal audit write failed');
+    }
+    throw new KycRequiredError();
   }
 
   private async kycBlocksWithdrawal(
@@ -2117,7 +2139,7 @@ export class WalletService {
     }
     await this.assertWithdrawalPin(userId, withdrawalPin, { ip, userAgent });
     await this.assertWithdrawalsNotLocked(userId);
-    await this.assertKycForWithdrawal(userId, amount, currency);
+    await this.assertKycForWithdrawal(userId, { amount, currency }, { ip, userAgent });
     if (this.resolveRail(currency) === 'crypto' && !destinationAddress) {
       throw new DestinationAddressRequiredError();
     }
