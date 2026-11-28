@@ -1,0 +1,143 @@
+import { randomUUID } from 'node:crypto';
+import type { WagerTrackingArgs } from '@openora/core/contracts';
+import { auditOutbox, createLogger, findOneOrThrow, moneyEquals } from '@openora/core/server';
+import { and, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { seedCasinoRound } from '../../../testing/casino-ledger-harness.js';
+import { competitionDependencies } from '../../../testing/competition-harness.js';
+import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
+import { seedPlayerWithUser } from '../../../testing/seed-player.js';
+import {
+  promoRace,
+  promoRacePayout,
+  promoRaceWager,
+  promoRankChallengeClaim,
+  promoRankChallengeTier,
+  promoRankChallengeWager,
+} from '../schema/index.js';
+import { RacePayoutService } from '../service/race-payout.service.js';
+import { RaceService } from '../service/race.service.js';
+import { RankChallengeService } from '../service/rank-challenge.service.js';
+
+let db: TestDb;
+let dependencies: ReturnType<typeof competitionDependencies>;
+const logger = createLogger('competition-test');
+
+beforeAll(async () => {
+  db = await createTestDb();
+  dependencies = competitionDependencies(db);
+});
+
+afterAll(async () => db?.drop());
+
+const wager = (userId: string, realAmount: string): WagerTrackingArgs => ({
+  userId,
+  currency: 'USD',
+  amount: realAmount,
+  weightedAmount: realAmount,
+  realAmount,
+  context: { product: 'casino', gameId: randomUUID(), provider: 'test' },
+});
+
+describe('competition payout', () => {
+  it('settles a due race exactly once and freezes its standings', async () => {
+    const { base, balance } = await seedCasinoRound(db, '50');
+    const { drizzle } = db;
+    const now = Date.now();
+    const endAt = new Date(now + 3_600_000);
+    const race = findOneOrThrow(
+      await drizzle.db
+        .insert(promoRace)
+        .values({
+          name: randomUUID(),
+          currency: 'USD',
+          startAt: new Date(now - 3_600_000),
+          endAt,
+          prizePool: '10',
+          positions: [{ position: 1, prize: '10' }],
+          eligibleProducts: ['casino'],
+        })
+        .returning(),
+      new Error('Missing race'),
+    );
+    const { rates, identity } = dependencies;
+    const standings = new RaceService(drizzle, rates, logger, identity);
+    const payouts = new RacePayoutService({
+      ...dependencies,
+      drizzle,
+      payoutCurrency: 'USD',
+      logger,
+    });
+    await drizzle.db.transaction((tx) => standings.recordWager(tx, wager(base.userId, '20')));
+
+    const result = await Promise.all([payouts.closeDue(endAt), payouts.closeDue(endAt)]);
+    expect(result.flat()).toHaveLength(1);
+    expect(await payouts.closeDue(endAt)).toEqual([]);
+    expect(
+      await drizzle.db.select().from(promoRacePayout).where(eq(promoRacePayout.raceId, race.id)),
+    ).toMatchObject([{ userId: base.userId, position: 1, outcome: 'granted' }]);
+    expect(
+      await drizzle.db
+        .select()
+        .from(auditOutbox)
+        .where(
+          and(
+            sql`${auditOutbox.entry}->>'action' = ${'promo.race.payout.settled'}`,
+            sql`${auditOutbox.entry}->>'resourceId' = ${race.id}`,
+          ),
+        ),
+    ).toHaveLength(1);
+    expect(moneyEquals((await balance()) ?? '0', '60')).toBe(true);
+    await drizzle.db.transaction((tx) => standings.recordWager(tx, wager(base.userId, '15')));
+    const [standing] = await drizzle.db
+      .select()
+      .from(promoRaceWager)
+      .where(eq(promoRaceWager.raceId, race.id));
+    expect(moneyEquals(standing?.wagered ?? '0', '20')).toBe(true);
+  });
+
+  it('awards a first-to-reach tier to one of two players who cross it in parallel', async () => {
+    const { drizzle } = db;
+    const tier = findOneOrThrow(
+      await drizzle.db
+        .insert(promoRankChallengeTier)
+        .values({
+          key: randomUUID(),
+          name: 'Concurrent tier',
+          position: 1,
+          currency: 'USD',
+          wagerThreshold: '10',
+          cashAmount: '5',
+        })
+        .returning(),
+      new Error('Missing rank challenge tier'),
+    );
+    const accounts = await Promise.all([seedPlayerWithUser(db), seedPlayerWithUser(db)]);
+    const challenge = new RankChallengeService(
+      drizzle,
+      dependencies.rates,
+      logger,
+      dependencies.identity,
+    );
+    await Promise.all(
+      accounts.map(({ account }) =>
+        drizzle.db.transaction((tx) => challenge.recordWager(tx, wager(account.id, '10'))),
+      ),
+    );
+    const claims = await drizzle.db
+      .select()
+      .from(promoRankChallengeClaim)
+      .where(eq(promoRankChallengeClaim.tierId, tier.id));
+    expect(claims).toHaveLength(1);
+    expect(accounts.map(({ account }) => account.id)).toContain(claims[0]?.userId);
+    const totals = await Promise.all(
+      accounts.map(({ account }) =>
+        drizzle.db
+          .select()
+          .from(promoRankChallengeWager)
+          .where(eq(promoRankChallengeWager.userId, account.id)),
+      ),
+    );
+    expect(totals.every(([total]) => moneyEquals(total?.lifetimeWagered ?? '0', '10'))).toBe(true);
+  });
+});

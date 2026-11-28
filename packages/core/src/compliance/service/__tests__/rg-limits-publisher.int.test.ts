@@ -1,0 +1,151 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  PLAY_ELIGIBILITY_PROJECTION,
+  RG_LIMIT_LEDGER,
+  WALLET_COMMANDS,
+  type Uuid,
+} from '@openora/core/contracts';
+import auditPlugin from '@openora/core/audit/plugin';
+import identityPlugin from '@openora/core/pam/plugins/identity';
+import walletPlugin from '@openora/core/wallet/plugin';
+import {
+  createTestDb,
+  createTestRedis,
+  type TestDb,
+  type TestRedis,
+} from '../../../testing/real-infra.js';
+import { seedWalletWithBalance } from '../../../testing/seed-wallet.js';
+import { ledgerUserLimit, walletBalance, walletTransaction } from '@openora/core/wallet/schema';
+import { rgLimitVersion, userLimit } from '../../schema/index.js';
+import { RgLimitsPublisher } from '../rg-limits-publisher.service.js';
+import { complianceServices, userEvents } from './compliance-fixture.js';
+
+let testDb: TestDb;
+let redis: TestRedis;
+
+beforeAll(async () => {
+  testDb = await createTestDb();
+  redis = await createTestRedis();
+});
+
+afterAll(async () => {
+  await Promise.all([testDb?.drop(), redis?.quit()]);
+});
+
+function setup() {
+  const { drizzle } = testDb;
+  const { db } = drizzle;
+  const { events, container } = complianceServices(testDb, redis, [
+    identityPlugin,
+    auditPlugin,
+    walletPlugin,
+  ]);
+  return {
+    db,
+    container,
+    publisher: new RgLimitsPublisher(container.get(RG_LIMIT_LEDGER), events),
+  };
+}
+
+function seedWagerLimit(db: Pick<TestDb['drizzle']['db'], 'insert'>, userId: Uuid, amount: string) {
+  return db
+    .insert(userLimit)
+    .values({ userId, type: 'wager', period: 'daily', currency: 'USD', amount });
+}
+
+describe('wager-limit projection', () => {
+  it('rolls back the source limit, projection, version and outbox together', async () => {
+    const { db, publisher } = setup();
+    const userId = randomUUID();
+
+    await expect(
+      db.transaction(async (tx) => {
+        await seedWagerLimit(tx, userId, '8');
+        await publisher.publish(tx, userId);
+        throw new Error('caller rolled back');
+      }),
+    ).rejects.toThrow('caller rolled back');
+
+    expect(await db.select().from(userLimit).where(eq(userLimit.userId, userId))).toEqual([]);
+    expect(
+      await db.select().from(ledgerUserLimit).where(eq(ledgerUserLimit.userId, userId)),
+    ).toEqual([]);
+    expect(await db.select().from(rgLimitVersion).where(eq(rgLimitVersion.userId, userId))).toEqual(
+      [],
+    );
+    expect(await userEvents(db, userId, 'compliance.rg_limits.changed')).toEqual([]);
+  });
+
+  it('allows only one of two bets racing for the remaining wager limit', async () => {
+    const { db, container, publisher } = setup();
+    const userId = randomUUID();
+    const { id: walletId } = await seedWalletWithBalance(testDb, userId, '20');
+    const eligibility = container.get(PLAY_ELIGIBILITY_PROJECTION);
+    await db.transaction(async (tx) => {
+      await eligibility.write(
+        {
+          userId,
+          version: 1,
+          rgBlocked: false,
+          rgBlockedUntil: null,
+          isActive: true,
+          banned: false,
+          banExpires: null,
+          status: 'active',
+        },
+        tx,
+      );
+      await seedWagerLimit(tx, userId, '8');
+      await publisher.publish(tx, userId);
+    });
+    const commands = container.get(WALLET_COMMANDS);
+    const placeBet = () =>
+      db.transaction((tx) =>
+        commands.debit(tx, {
+          userId,
+          amount: '8',
+          currency: 'USD',
+          type: 'bet',
+        }),
+      );
+
+    const results = await Promise.allSettled([placeBet(), placeBet()]);
+
+    expect(results.filter(({ status }) => status === 'fulfilled')).toEqual([
+      expect.objectContaining({ value: expect.objectContaining({ ok: true, moved: true }) }),
+    ]);
+    expect(results.filter(({ status }) => status === 'rejected')).toEqual([
+      expect.objectContaining({
+        reason: expect.objectContaining({
+          data: expect.objectContaining({
+            reason: 'wager_limit_exceeded',
+            used: '8.000000000000000000',
+          }),
+        }),
+      }),
+    ]);
+    const bets = await db
+      .select()
+      .from(walletTransaction)
+      .where(and(eq(walletTransaction.walletId, walletId), eq(walletTransaction.type, 'bet')));
+    expect(bets).toEqual([
+      expect.objectContaining({ status: 'completed', amount: '8.000000000000000000' }),
+    ]);
+    expect(
+      await db
+        .select({ amount: walletBalance.amount })
+        .from(walletBalance)
+        .where(eq(walletBalance.walletId, walletId)),
+    ).toEqual([{ amount: '12.000000000000000000' }]);
+    expect(await userEvents(db, userId, 'compliance.rg_limits.changed')).toEqual([
+      {
+        payload: expect.objectContaining({
+          version: 1,
+          limits: [expect.objectContaining({ type: 'wager', amount: '8.000000000000000000' })],
+        }),
+      },
+    ]);
+  });
+});
