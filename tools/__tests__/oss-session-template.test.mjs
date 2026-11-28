@@ -125,7 +125,8 @@ test('headless creates the worktree through oss:worktree, runs claude in it and 
   assert.match(prompt, /paired OSS change/);
   assert.match(prompt, /no ticket id in any file/);
   assert.match(prompt, /ship skill/);
-  assert.match(prompt, /draft PR/);
+  assert.match(prompt, /never add another worktree or branch/);
+  assert.match(prompt, /open its PR, as a draft first/);
   assert.ok(prompt.endsWith('add a currency filter'));
   assert.equal(run.stdout, `opened a draft PR\nsession: ${ID1}\n`);
   assert.equal(JSON.parse(readFileSync(stateFile(), 'utf8')).sessionId, ID1);
@@ -185,6 +186,7 @@ test('bad arguments stop before oss:worktree or claude runs', () => {
     ['.', 'x'],
     ['-x', 'x'],
     ['feat+x', 'x'],
+    [branch, '--frsh'],
   ]) {
     assert.equal(session(args).status, 1, args.join(' '));
   }

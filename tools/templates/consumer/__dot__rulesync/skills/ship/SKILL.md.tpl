@@ -85,7 +85,7 @@ Start `planner` with the ticket key. It returns `Asked:` with questions, or the 
 
 - `Asked:` -> post the questions as one comment on the ticket, report them, stop.
 - A plan -> post it, without its Core-only section, as one comment titled "Plan" (test cases where the repo's `test-plan` skill keeps them, if it has one), move the ticket to In Progress. `--ask`: show it and stop for approval.
-- A Core-only section -> deliver that part per `handoff.md`: wait for the OSS draft PR, then build the dependent slices on the linked worktree and link the OSS PR in the MR. Ship the independent slices meanwhile.
+- A Core-only section -> deliver that part per `handoff.md`: wait for the OSS PR, then build the dependent slices on the linked worktree and link the OSS PR in the MR. Ship the independent slices meanwhile.
 
 ### 2. Build
 

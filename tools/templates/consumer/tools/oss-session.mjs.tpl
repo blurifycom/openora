@@ -35,6 +35,9 @@ if (positional.length > 2) {
 if (!branch || !brief?.trim()) {
   die(USAGE);
 }
+if (/^--[a-z0-9-]+$/i.test(brief)) {
+  die(`${brief} is not a flag of oss:session and too short for a brief - ${USAGE}`);
+}
 const validBranch =
   !branch.includes('+') &&
   spawnSync('git', ['check-ref-format', '--branch', branch], { stdio: 'ignore' }).status === 0;
@@ -95,10 +98,10 @@ const storedId = fresh ? undefined : readStoredId();
 const sessionId = storedId ?? randomUUID();
 
 const PREAMBLE = [
-  `This is a paired OSS change requested by a session in a consumer repo. This worktree is on branch ${branch}: the same branch name in both repos pairs the two requests, so keep it.`,
+  `This is a paired OSS change requested by a session in a consumer repo. This worktree is on branch ${branch}: the same branch name in both repos pairs the two requests, so keep it. This worktree is the ship worktree: build, test and commit in it, never add another worktree or branch.`,
   "Follow this repo's rules: AGENTS.md, .rulesync/rules/ and docs/standards/.",
   'This repo is public: no consumer, operator or client name and no ticket id in any file. A ticket id goes only in the commit message and the PR description.',
-  `Deliver it with this repo's ship skill on the brief below, nobody in the loop; this request is the confirmation to push ${branch} and open its draft PR per this repo's delivery standard.`,
+  `Deliver it with this repo's ship skill on the brief below, nobody in the loop; this request is the confirmation to push ${branch} and open its PR, as a draft first, per this repo's delivery standard.`,
   'End your reply with the PR url, the branch, and a short summary of what changed and what the consumer must do.',
 ].join(' ');
 const prompt = `${PREAMBLE}\n\nBrief:\n${brief}`;
@@ -173,7 +176,7 @@ const run = spawnSync('claude', claudeArgs, {
 });
 const retry = storedId
   ? `rerun to resume session ${storedId}, or add --fresh if claude no longer finds it`
-  : `rerun to resume session ${sessionId}`;
+  : `rerun to resume session ${sessionId}, or add --fresh if claude never started it`;
 if (run.error) {
   die(`claude did not finish (${run.error.message}) - ${retry}.`);
 }
