@@ -12,6 +12,7 @@
     "verify": "sh -c 'turbo run check:types check:lint test:unit \"$@\" && { [ $# -gt 0 ] || node .rulesync/hooks/guard-mr.mjs --stamp; }' verify",
     "gen:agents": "rulesync generate",
     "sync:agents": "node tools/sync-agents.mjs",
+    "oss:session": "node tools/oss-session.mjs",
     "oss:worktree": "node tools/oss-worktree.mjs",
     "review:precheck": "node tools/review-precheck.mjs",
     "prepare": "node tools/sync-agents.mjs && rulesync generate",

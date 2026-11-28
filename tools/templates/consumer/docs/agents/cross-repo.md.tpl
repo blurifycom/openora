@@ -6,21 +6,21 @@ Some changes need both repos: an OSS core change plus this repo's adaptation to 
 
 - **OSS code is changed only in a worktree**: `pnpm oss:worktree <branch>` creates or reuses `{{ossDir}}/.worktrees/<branch, / as +>` and installs its dependencies. The `guard-core` hook denies writes anywhere else in `{{ossDir}}` and in `node_modules`, in every tool rulesync renders hooks for. The main `{{ossDir}}` checkout stays on its branch: other sessions build against it.
 - **Core gets generic changes only**: before touching core, state why it cannot live here and why another operator would want it. Operator-specific behavior stays here; core gets only the seam.
-- **Any core change can be made here**, new features included, in the worktree. The `handoff` skill is for work that should run in a separate session rooted in the OSS repo.
-- **Review before push**: `pnpm -C <worktree> verify`, then the OSS repo's own review workflow and its contract checklist on the worktree diff.
+- **Small fix in place, real work through `oss:session`**: the OSS repo's hooks, `oss-dev` MCP server and agents load only in a session whose working directory is an OSS checkout, never from here. An export, a field or a few lines: edit the worktree from this session, then `pnpm -C <worktree> verify` and the OSS repo's own review workflow and its contract checklist on the worktree diff. A new module or feature, a contract or schema change, or anything that needs the OSS reviewers: `pnpm oss:session <branch> "<brief>"` runs a full OSS session in the worktree and ends on a draft OSS PR. Rerun it to resume that session with a follow-up brief, `--fresh` to start a new one, `--iterm2` to open it in a new iTerm2 pane when the user is at the machine and asks to watch.
 - **Same branch name in both repos** pairs the two requests. Skills find the OSS half from this repo's branch.
-- **No links between the requests**: the shared branch name is the pairing. The OSS repo is public, so its PR never names the operator; this repo's request may be read by people outside the team, so it never names or links the OSS repo.
+- **One link, one way**: the shared branch name is the pairing. The OSS repo is public, so its PR never names or links the operator; this repo's request links the OSS PR in its description and says nothing else about it.
 - **Run against the change**: `pnpm oss:worktree <branch> --link` builds the worktree and points `pnpm link:oss` at it; `pnpm link:oss` alone restores the main checkout. This repo runs core's built `dist/`, not its source, so after every core edit run `pnpm -C <worktree> build` before this repo or its e2e sees the change.
 - **Review covers both halves**: the `review` skill finds the pair, reviews the OSS diff by the OSS repo's own rules, and cross-checks the contract between them.
-- **Clean up** after both requests merge: `pnpm oss:worktree <branch> --remove`.
+- **Clean up** after both requests merge: `pnpm oss:worktree <branch> --remove`, which also drops the stored session id.
 
 The full procedure lives in "Changing OSS core" in the `oss-boundaries` rule.
 
 ## Example asks
 
-One session covers both halves; start it here with `{{ossDir}}` added (see below).
+Start here with `{{ossDir}}` added (see below); real core work runs in its own `oss:session`.
 
-- "{{trackerKey}}-123: the withdrawal list needs a `currency` filter. Add it to the OSS contract in a worktree, then use it here."
+- "{{trackerKey}}-123: the withdrawal list needs a `currency` filter. Add it to the OSS contract through `oss:session`, then use it here."
+- "Core is missing an export for the bonus schema: add it in the worktree and verify it."
 - "The OSS bug behind {{trackerKey}}-456: fix it in a worktree, link it, and rerun this repo's e2e against it."
 - "Review this branch and its OSS pair."
 - "Both requests merged: bump `@openora/*` and remove the worktree."

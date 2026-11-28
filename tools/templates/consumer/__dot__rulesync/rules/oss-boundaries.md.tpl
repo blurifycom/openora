@@ -23,7 +23,12 @@ description: OSS core is read-only except in an OSS worktree (paired changes); e
 
 When a fix can only live in core, change it in core - in a git worktree of `{{ossDir}}`, the one OSS path the hook lets you write. Works the same from any agent tool; `docs/agents/cross-repo.md` lists how each tool is granted access to `{{ossDir}}`.
 
-**Scope.** Any core change can be made here, in the worktree: a bug, a missing export or field, a contract alignment, or a new feature or module. Use the `handoff` skill only when the work should run in a separate session rooted in the OSS repo.
+**Two paths, by size.** This repo's hooks run only in this repo's sessions: from here, the OSS repo's own hooks, `oss-dev` MCP server, reviewer agents and skills never load, whatever directories the session is granted. So pick the path by what the change needs:
+
+- **Small fix in place**: an export, a field, a few lines that need none of the OSS repo's reviewers. Make it in the worktree yourself, steps 1-6 below, with the manual `pnpm -C <worktree> verify`.
+- **Real core work through `pnpm oss:session <branch> "<brief>"`**: a new module or feature, a contract or schema change, anything that needs the OSS repo's reviewers. It runs `pnpm oss:worktree <branch>`, then a full session rooted in the worktree (its hooks, `oss-dev`, its agents) with a fixed preamble: a paired change, follow the OSS rules, no operator name or ticket id in any file, end on a draft PR. Headless by default: it prints the session's final reply (PR url, branch, what changed, what this repo must do) and `session: <id>`, and exits non-zero on a failed run. Rerun it with a follow-up brief to resume the same session, `--fresh` to start over. `--iterm2` opens the session in a new iTerm2 pane instead, only when the user is at the machine and asks to watch it. The brief carries the genericity answer below and the generic behavior wanted, never this operator's name or ticket text.
+
+The `handoff` skill stays for work a person picks up in their own session in the OSS repo.
 
 **Genericity test - before the first edit.** Core serves every operator, and this session carries this operator's requirements. Write down, for the OSS PR's Why section: why it cannot be an overlay, adapter, or config here, and why another operator would want the same change. If only this operator needs it, core gets only the seam (an adapter token, an event, a config field, a hook) and the behavior stays in this repo. Jurisdiction rules, vendor specifics, and limits or flows only this operator uses never go into core.
 
@@ -31,8 +36,8 @@ When a fix can only live in core, change it in core - in a git worktree of `{{os
 2. Before the first edit there, read `<worktree>/AGENTS.md`, every `<worktree>/.rulesync/rules/*.md`, and the `<worktree>/docs/standards/` file for the kind of change. Files in the worktree follow the OSS rules; files in this repo follow this repo's rules. On conflict, the file's location decides.
 3. Review before any push. The OSS repo's own edit hooks (format, lint, typecheck) and its reviewer agents do not run from this session, so do their work yourself: run `pnpm -C <worktree> verify`, then review the worktree diff by `<worktree>/docs/standards/skills/review.md`, applying the checklists in `<worktree>/.rulesync/subagents/contract-reviewer.md` and, for money, auth, KYC, or RG paths, `security-reviewer.md`. Fix every BLOCK, and re-check the genericity test against the final diff.
 4. Commit and open the OSS pull request from the worktree, per `<worktree>/docs/standards/skills/delivery.md`, with its own explicit push confirmation. The OSS repo is public: its commits and PR carry the bare ticket key at most - no operator name, no internal URL, no link to this repo's request, and no ticket text or operator-specific domain detail. Describe the change in generic terms.
-5. Do not link the two requests - the shared branch name pairs them. This repo's request may be read by people outside the team, so it never names or links the OSS repo.
-6. Never `git checkout` a branch in the main `{{ossDir}}` checkout. Remove the worktree with `pnpm oss:worktree <branch> --remove` once both requests have merged.
+5. The shared branch name pairs the two requests. The OSS PR never links back to this repo or names the operator. This repo's request carries the OSS PR url in its description (the `ship` skill adds it) and nothing else about the OSS repo.
+6. Never `git checkout` a branch in the main `{{ossDir}}` checkout. Remove the worktree with `pnpm oss:worktree <branch> --remove` once both requests have merged; that also drops the stored `oss:session` id, which lives in the worktree's git dir.
 
 
 ## Import boundaries (enforced)
