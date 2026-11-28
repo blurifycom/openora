@@ -10,13 +10,13 @@ const INFRA_HINT = 'real-infra tests need postgres+redis - run `docker compose u
 
 const REDIS_URL = process.env['TEST_REDIS_URL'] ?? 'redis://localhost:6380';
 
-const REDIS_LOGICAL_DATABASE_COUNT = 8;
+const REDIS_LOGICAL_DATABASE_COUNT = 7;
 
 function redisDatabaseForWorker(): number {
   const poolSize = Number(process.env['OPENORA_TEST_POOL_SIZE'] ?? REDIS_LOGICAL_DATABASE_COUNT);
   const mutationWorker = Number(process.env['STRYKER_MUTATOR_WORKER'] ?? 0);
   const poolId = Number(process.env['VITEST_POOL_ID'] ?? 1);
-  const database = mutationWorker * poolSize + poolId - 1;
+  const database = mutationWorker * poolSize + poolId;
   if (
     ![poolSize, mutationWorker, poolId].every(Number.isSafeInteger) ||
     poolSize < 1 ||
@@ -25,7 +25,7 @@ function redisDatabaseForWorker(): number {
     poolId < 1 ||
     poolId > poolSize
   ) {
-    throw new Error('Integration workers exceed the eight Redis databases reserved for core tests');
+    throw new Error('Integration workers exceed the seven Redis databases reserved for core tests');
   }
   return database;
 }

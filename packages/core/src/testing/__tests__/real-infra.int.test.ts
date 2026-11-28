@@ -34,6 +34,8 @@ it('selects the same Redis database for both the worker URL and the test client'
     const key = randomUUID();
     await redis.client.set(key, 'fixture');
     const info = await redis.client.clientInfo();
+    expect(info.db).toBeGreaterThanOrEqual(1);
+    expect(info.db).toBeLessThanOrEqual(7);
     expect(new URL(redisUrlForWorker()).pathname).toBe('/' + info.db);
     expect(await redis.client.getDel(key)).toBe('fixture');
   } finally {
