@@ -197,7 +197,6 @@ function gitlab() {
 
 // The lock names the Claude session this runs under, not this process: the watcher exits on every
 // line of work, and the session still owns the MR while it fixes it. The session ending frees it.
-// Without a `claude` ancestor (another agent) the lock lives only as long as this process.
 const sessionPid = (() => {
   try {
     let pid = process.ppid;

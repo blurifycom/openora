@@ -3,7 +3,6 @@ import { createLogger } from './logger.js';
 
 const logger = createLogger('cache');
 
-/** `keep` false returns a loaded value without storing it, so the next call loads it again. */
 export async function cached<T>(
   cache: CacheAdapter | undefined,
   key: string,
