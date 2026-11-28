@@ -9,7 +9,6 @@
 // so does a PR/MR opened from a shared branch (a promotion, which no branch review covers). A
 // push to a shared branch and a hand merge (`gh pr|stack merge`, `glab mr merge`) are denied
 // outright: the merge bot merges. Git errors fail open, like every other guard.
-//
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

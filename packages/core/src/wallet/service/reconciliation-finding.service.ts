@@ -39,6 +39,9 @@ export async function recordReconciliationFinding(
   input: ReconciliationFindingInput,
   audit?: AuditWritePort,
 ): Promise<boolean> {
+  if (REFILED_WHEN_STUCK_AGAIN.has(input.kind)) {
+    return fileOrReopenFinding(db, input, audit);
+  }
   const row = await insertFinding(db, input);
   if (row && audit) {
     await audit.record(findingRecordedAudit(row.id, input));
@@ -147,6 +150,77 @@ async function fillUnreadableFinding(
       before,
       after: { ...reported, detail: null, addressChanged: address !== filled.address },
     });
+  });
+}
+
+const REFILED_WHEN_STUCK_AGAIN: ReadonlySet<WalletReconciliationFindingKind> = new Set([
+  'stuck_withdrawal_requested',
+  'stuck_withdrawal_approved',
+  'stuck_withdrawal_processing',
+]);
+
+async function fileOrReopenFinding(
+  db: DrizzleDb | DrizzleTx,
+  input: ReconciliationFindingInput,
+  audit?: AuditWritePort,
+): Promise<boolean> {
+  return db.transaction(async (txn) => {
+    const [closedByCycle] = input.externalId
+      ? await txn
+          .select({
+            id: walletReconciliationFinding.id,
+            status: walletReconciliationFinding.status,
+            resolvedAt: walletReconciliationFinding.resolvedAt,
+            resolutionNote: walletReconciliationFinding.resolutionNote,
+            runId: walletReconciliationFinding.runId,
+            detail: walletReconciliationFinding.detail,
+            amount: walletReconciliationFinding.amount,
+          })
+          .from(walletReconciliationFinding)
+          .where(
+            and(
+              eq(walletReconciliationFinding.kind, input.kind),
+              eq(walletReconciliationFinding.providerName, input.providerName),
+              eq(walletReconciliationFinding.externalId, input.externalId),
+              eq(walletReconciliationFinding.status, 'resolved'),
+              isNull(walletReconciliationFinding.resolvedBy),
+            ),
+          )
+          .for('update')
+      : [];
+    if (!closedByCycle) {
+      const [filed] = await txn
+        .insert(walletReconciliationFinding)
+        .values(findingValues(input))
+        .onConflictDoNothing()
+        .returning({ id: walletReconciliationFinding.id });
+      if (filed && audit) {
+        await audit.recordInTransaction(txn, findingRecordedAudit(filed.id, input));
+      }
+      return filed !== undefined;
+    }
+    await txn
+      .update(walletReconciliationFinding)
+      .set({
+        status: 'open',
+        resolvedAt: null,
+        resolutionNote: null,
+        runId: input.runId,
+        amount: input.amount ?? null,
+        detail: input.detail ?? null,
+      })
+      .where(eq(walletReconciliationFinding.id, closedByCycle.id));
+    if (audit) {
+      const { id, resolvedAt, ...closed } = closedByCycle;
+      const recorded = findingRecordedAudit(id, input);
+      await audit.recordInTransaction(txn, {
+        ...recorded,
+        action: 'wallet.reconciliation_finding.reopened',
+        before: { ...closed, resolvedAt: resolvedAt?.toISOString() ?? null },
+        after: { ...recorded.after, status: 'open' },
+      });
+    }
+    return true;
   });
 }
 
