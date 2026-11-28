@@ -15,12 +15,12 @@ When part of a `ship` ticket can only live in `@openora/*` core, ship delivers i
 
 ## Wait for the OSS PR
 
-- The headless run ends on the session's final reply: the OSS PR url, the branch, what changed and what this repo must do. A non-zero exit, or a reply without a PR url, is a blocker: report it with the printed `session: <id>` and stop that slice.
+- The headless run ends on the session's final reply: the OSS PR url, the branch, what changed and what this repo must do. A non-zero exit, or a reply without a PR url, is a blocker: report it with the printed `session: <id>` and stop that slice. A killed run resumes on the next `oss:session` call with the same branch; a stored session claude no longer finds needs `--fresh`.
 - A question in the reply goes to `expert`; its answer goes back through `pnpm oss:session <branch> "<answer>"`, which resumes the same session.
 - Keep delivering the slices that do not depend on core meanwhile.
 
 ## Build on it
 
 - `pnpm oss:worktree <branch> --link` builds the worktree and points `pnpm link:oss` at it, before `builder` starts the slices that depend on core. After any further core edit, `pnpm -C <worktree> build` again.
-- The OSS PR url goes into the MR description under the dependency, through `create-pr`, and in the ticket's MR link comment. The OSS PR never links back.
+- The OSS PR url goes into the MR description as its dependency, through `create-pr`, never into the ticket: the ticket is read by people outside the team. The OSS PR never links back.
 - The MR stays a draft until the OSS PR merges and this repo bumps the consumed `@openora/*` version; then `pnpm link:oss` restores the main checkout link and `pnpm oss:worktree <branch> --remove` cleans up.
