@@ -42,6 +42,7 @@ import {
   railFor as sharedRailFor,
   resolveExchangeRatePivot,
   resolveWalletReferenceCurrency,
+  resolveWithdrawalAddressWaitMs,
   resolveDisplayCurrencies,
   type Player,
   type PlayerTags,
@@ -242,7 +243,7 @@ export class DestinationAddressCoolingDownError extends Error {
     super(
       usableFrom
         ? `This address can be used for withdrawals from ${usableFrom.toISOString()}`
-        : 'Save this address first. A new address can be used for withdrawals after 24 hours',
+        : 'Save this address first',
     );
     this.name = 'DestinationAddressCoolingDownError';
     this.data = usableFrom
@@ -401,9 +402,10 @@ const AmbiguousDepositAddressError = createDomainError(
 
 const WITHDRAWAL_ADDRESS_LIMIT = 50;
 
-const WITHDRAWAL_ADDRESS_COOLDOWN_MS = 24 * 60 * 60 * 1000;
-
-function toWithdrawalAddressDto(row: WalletWithdrawalAddressRow): WithdrawalAddress {
+function toWithdrawalAddressDto(
+  row: WalletWithdrawalAddressRow,
+  waitMs: number,
+): WithdrawalAddress {
   return {
     id: row.id,
     label: row.label,
@@ -412,7 +414,7 @@ function toWithdrawalAddressDto(row: WalletWithdrawalAddressRow): WithdrawalAddr
     address: row.address,
     destinationTag: row.destinationTag,
     createdAt: row.createdAt.toISOString(),
-    usableFrom: new Date(row.createdAt.getTime() + WITHDRAWAL_ADDRESS_COOLDOWN_MS).toISOString(),
+    usableFrom: new Date(row.createdAt.getTime() + waitMs).toISOString(),
   };
 }
 
@@ -1532,10 +1534,14 @@ export class WalletService {
     if (!saved) {
       throw new DestinationAddressCoolingDownError(null);
     }
-    const usableFrom = new Date(saved.createdAt.getTime() + WITHDRAWAL_ADDRESS_COOLDOWN_MS);
+    const usableFrom = new Date(saved.createdAt.getTime() + this.withdrawalAddressWaitMs());
     if (usableFrom.getTime() > Date.now()) {
       throw new DestinationAddressCoolingDownError(usableFrom);
     }
+  }
+
+  private withdrawalAddressWaitMs(): number {
+    return resolveWithdrawalAddressWaitMs(this.platformConfig?.wallet);
   }
 
   private async isWithdrawalLocked(userId: User['id']): Promise<boolean> {
@@ -3494,7 +3500,7 @@ export class WalletService {
       tx.address,
       tx.tag,
     );
-    return !saved || saved.createdAt.getTime() + WITHDRAWAL_ADDRESS_COOLDOWN_MS > Date.now();
+    return !saved || saved.createdAt.getTime() + this.withdrawalAddressWaitMs() > Date.now();
   }
 
   private async autoApprovalKycStatus(userId: User['id']): Promise<KycStatus | null> {
@@ -4641,7 +4647,8 @@ export class WalletService {
         ),
       )
       .orderBy(desc(walletWithdrawalAddress.createdAt));
-    return rows.map(toWithdrawalAddressDto);
+    const waitMs = this.withdrawalAddressWaitMs();
+    return rows.map((row) => toWithdrawalAddressDto(row, waitMs));
   }
 
   async createWithdrawalAddress(
@@ -4715,7 +4722,7 @@ export class WalletService {
     } catch (err) {
       logger.error({ err, withdrawalAddressId: row.id }, 'new withdrawal address notice failed');
     }
-    return toWithdrawalAddressDto(row);
+    return toWithdrawalAddressDto(row, this.withdrawalAddressWaitMs());
   }
 
   private async requireWhitelistedWalletId(
