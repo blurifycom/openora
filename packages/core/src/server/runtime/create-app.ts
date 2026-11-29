@@ -537,7 +537,10 @@ async function bootApp(
   container.register(
     AUTH_SESSION,
     (c) =>
-      new SessionResolver(c.get(DRIZZLE), config.authSchema, { readOnly: identityIsRouteless }),
+      new SessionResolver(c.get(DRIZZLE), {
+        ...(config.authSchema ? { schema: config.authSchema } : {}),
+        readOnly: identityIsRouteless,
+      }),
   );
   container.register(
     LOCAL_SESSION_RESOLVER,

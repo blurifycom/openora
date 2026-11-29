@@ -426,6 +426,11 @@ export const domainEventSchemas = {
   'compliance.rg_limits.repair_requested': ProjectionRepairRequestSchema,
   'identity.user.deactivated': authContextBase.extend({ userId: UuidSchema, actorId: UuidSchema }),
   'identity.user.reactivated': authContextBase.extend({ userId: UuidSchema, actorId: UuidSchema }),
+  'identity.session.seen': z.object({
+    userId: UuidSchema,
+    sessionId: UuidSchema,
+    seenAt: TimestampSchema,
+  }),
   'identity.session.revoked': authContextBase.extend({
     userId: UuidSchema,
     playerId: UuidSchema.nullable(),

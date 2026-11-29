@@ -30,7 +30,7 @@ const MONEY_MANIFEST = [
 ].join(',');
 
 const RECONCILIATION_QUEUE = queue('wallet-reconciliation');
-const SETTLE_MS = 2_500;
+const LEDGER_INVARIANT_QUEUE = queue('wallet-ledger-invariant');
 const POLL_MS = 100;
 const POLL_TIMEOUT_MS = 30_000;
 
@@ -103,7 +103,7 @@ describe('a money process that loads the platform modules without their routes',
   let configPath: string;
   let money: TestApp | undefined;
   let platform: TestApp | undefined;
-  const players = {} as Record<PlayerName, string>;
+  let players: Record<PlayerName, string>;
 
   const moneyProcess = (): TestApp => {
     if (!money) {
@@ -120,9 +120,9 @@ describe('a money process that loads the platform modules without their routes',
       )
     ).rows.map((row) => row.tbl);
 
-  async function reconcile(): Promise<void> {
+  async function runWalletJob(jobQueue: typeof RECONCILIATION_QUEUE): Promise<void> {
     const runId = randomUUID();
-    await moneyProcess().container.get(JOB_QUEUE).enqueue(RECONCILIATION_QUEUE, { runId });
+    await moneyProcess().container.get(JOB_QUEUE).enqueue(jobQueue, { runId });
     await eventually(async () => {
       const finished = await admin.query(
         "select 1 from wallet_job_run where run_id = $1 and status <> 'running'",
@@ -131,6 +131,8 @@ describe('a money process that loads the platform modules without their routes',
       return finished.rowCount === 1;
     });
   }
+
+  const reconcile = () => runWalletJob(RECONCILIATION_QUEUE);
 
   const repairRequests = async (topic: string, userId: string) =>
     (
@@ -218,12 +220,17 @@ describe('a money process that loads the platform modules without their routes',
     configPath = writePlatformConfig();
     e2e = await withEnv({ PLATFORM_CONFIG_PATH: configPath }, () => bootE2e());
     admin = new Pool({ connectionString: e2e.db.url });
-    for (const name of ['untouched', 'first', 'second'] as const) {
-      const registered = await registerAndMaterializePlayer(e2e.app, {
-        email: `${uniqueUsername(name)}@example.test`,
-      });
-      players[name] = registered.userId;
-    }
+    const register = async (name: PlayerName): Promise<string> =>
+      (
+        await registerAndMaterializePlayer(e2e.app, {
+          email: `${uniqueUsername(name)}@example.test`,
+        })
+      ).userId;
+    players = {
+      untouched: await register('untouched'),
+      first: await register('first'),
+      second: await register('second'),
+    };
     await e2e.app.close();
     await installWriteProbe();
     await admin.query('delete from ledger_play_eligibility where user_id = $1', [
@@ -254,7 +261,7 @@ describe('a money process that loads the platform modules without their routes',
           databaseUrl: urlAs(e2e.db.url, 'money'),
         }),
     );
-    await delay(SETTLE_MS);
+    await runWalletJob(LEDGER_INVARIANT_QUEUE);
 
     expect(await writesBy('money')).toEqual([]);
     expect(await projectedBan(players.untouched)).toBeUndefined();

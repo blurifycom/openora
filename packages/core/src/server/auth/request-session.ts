@@ -36,14 +36,14 @@ export type SessionChainPorts = {
   idlePolicy: SessionIdlePolicy | undefined;
   twoFactorPolicy: TwoFactorSetupPolicy | undefined;
   activity: PlayerActivityTracker | undefined;
-  recordsActivity: boolean;
+  recordsActivity?: boolean;
 };
 
 export async function resolveSessionChain(
   ports: () => SessionChainPorts,
   headers: Headers,
 ): Promise<SessionOutcome> {
-  const { sessions, idlePolicy, twoFactorPolicy, activity, recordsActivity } = ports();
+  const { sessions, idlePolicy, twoFactorPolicy, activity, recordsActivity = true } = ports();
   const resolved = await sessions.resolveSession(headers);
   if (!resolved) {
     return {};

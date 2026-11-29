@@ -24,6 +24,9 @@ const MONEY_PROCESS_ENV = {
 } as const;
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
+const SEEN_TOPIC = 'identity.session.seen';
+const POLL_MS = 100;
+const POLL_TIMEOUT_MS = 30_000;
 
 type SessionRow = typeof session.$inferSelect;
 
@@ -31,6 +34,7 @@ let platform: E2e;
 let money: TestApp;
 let moneyRole: string;
 let owner: Pool;
+let moneyLogin: Pool;
 
 async function withEnv<T>(vars: Record<string, string>, run: () => Promise<T>): Promise<T> {
   const previous = Object.fromEntries(Object.keys(vars).map((key) => [key, process.env[key]]));
@@ -72,6 +76,7 @@ beforeAll(async () => {
   platform = await bootE2e();
   owner = new Pool({ connectionString: platform.db.url });
   const moneyUrl = await createMoneyLogin();
+  moneyLogin = new Pool({ connectionString: moneyUrl });
   money = await withEnv(MONEY_PROCESS_ENV, async () =>
     bootTestApp({
       plugins: await loadExtensions(),
@@ -83,6 +88,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await money?.close();
+  await moneyLogin?.end();
   if (owner && moneyRole) {
     await owner.query(`DROP OWNED BY "${moneyRole}"`);
     await owner.query(`DROP ROLE "${moneyRole}"`);
@@ -90,6 +96,18 @@ afterAll(async () => {
   await owner?.end();
   await closeE2e(platform);
 });
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function eventually(reached: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (!(await reached())) {
+    if (Date.now() >= deadline) {
+      throw new Error(`condition not met within ${POLL_TIMEOUT_MS}ms`);
+    }
+    await delay(POLL_MS);
+  }
+}
 
 const platformDb = () => platform.app.container.get(DRIZZLE).db;
 
@@ -137,6 +155,17 @@ function fromPlatform(cookie: string, path = '/wallet/balances') {
   return platform.app.app.request(path, { headers: { cookie } });
 }
 
+const withoutPresence = (row: SessionRow | undefined) =>
+  row ? { ...row, lastSeenAt: null } : undefined;
+
+const seenEvents = async (sessionId: string): Promise<number> =>
+  (
+    await owner.query<{ total: number }>(
+      "select count(*)::int as total from event_outbox where topic = $1 and payload->>'sessionId' = $2",
+      [SEEN_TOPIC, sessionId],
+    )
+  ).rows[0]?.total ?? 0;
+
 const playerSeenAt = async (userId: string): Promise<Date | null | undefined> =>
   (
     await platformDb()
@@ -147,7 +176,7 @@ const playerSeenAt = async (userId: string): Promise<Date | null | undefined> =>
   )[0]?.lastSeenAt;
 
 describe('a process whose identity module serves no routes never writes the session table', () => {
-  it('serves a live session without refreshing or touching it, leaving presence to the platform', async () => {
+  it('serves a live session without refreshing it, and the owner stamps the presence it forwards', async () => {
     const { userId, cookie } = await newSignedInPlayer();
     const { id } = await latestSession(userId);
     const fiveMinutesAgo = new Date(Date.now() - 5 * MINUTE_MS);
@@ -162,12 +191,42 @@ describe('a process whose identity module serves no routes never writes the sess
     const before = await sessionRow(id);
 
     expect((await fromMoney(cookie)).status).toBe(200);
-    expect(await sessionRow(id)).toEqual(before);
-    expect(await playerSeenAt(userId)).toEqual(fiveMinutesAgo);
+    expect(await seenEvents(id)).toBe(1);
 
-    expect((await fromPlatform(cookie)).status).toBe(200);
-    expect((await sessionRow(id))?.lastSeenAt?.getTime()).toBeGreaterThan(fiveMinutesAgo.getTime());
-    expect((await playerSeenAt(userId))?.getTime()).toBeGreaterThan(fiveMinutesAgo.getTime());
+    await eventually(
+      async () =>
+        ((await sessionRow(id))?.lastSeenAt?.getTime() ?? 0) > fiveMinutesAgo.getTime() &&
+        ((await playerSeenAt(userId))?.getTime() ?? 0) > fiveMinutesAgo.getTime(),
+    );
+    expect(withoutPresence(await sessionRow(id))).toEqual(withoutPresence(before));
+  });
+
+  it('forwards no further presence while the stamp is fresh', async () => {
+    const { userId, cookie } = await newSignedInPlayer();
+    const { id } = await latestSession(userId);
+    const fiveMinutesAgo = new Date(Date.now() - 5 * MINUTE_MS);
+    await platformDb()
+      .update(session)
+      .set({ lastSeenAt: fiveMinutesAgo })
+      .where(eq(session.id, id));
+
+    expect((await fromMoney(cookie)).status).toBe(200);
+    await eventually(
+      async () => ((await sessionRow(id))?.lastSeenAt?.getTime() ?? 0) > fiveMinutesAgo.getTime(),
+    );
+    const stamped = await sessionRow(id);
+
+    expect((await fromMoney(cookie)).status).toBe(200);
+    expect((await fromMoney(cookie)).status).toBe(200);
+
+    expect(await seenEvents(id)).toBe(1);
+    expect(await sessionRow(id)).toEqual(stamped);
+  });
+
+  it('leaves the money login without a write privilege on the session table', async () => {
+    await expect(moneyLogin.query('update session set last_seen_at = now()')).rejects.toThrow(
+      /permission denied/,
+    );
   });
 
   it('refuses an expired session and leaves its row for the platform to clean up', async () => {

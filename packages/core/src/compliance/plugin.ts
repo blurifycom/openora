@@ -327,7 +327,10 @@ export default {
       }
       const failed = await rgLimitsOwner(parsed.data.userIds);
       if (failed.length > 0) {
-        throw new Error(`compliance: re-publishing limits failed for ${failed.length} players`);
+        logger.error(
+          { failed: failed.length, requested: parsed.data.userIds.length },
+          'compliance: limits repair left players unpublished until reconciliation requests it again',
+        );
       }
     });
 

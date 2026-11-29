@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
-import { DRIZZLE } from '@openora/core/server';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { DRIZZLE, eventOutbox } from '@openora/core/server';
+import { user } from '@openora/core/pam/schema/identity';
 import { promoStreakMilestoneGrant } from '@openora/core/promo/schema/gamification';
 import { ledgerPlayEligibility, ledgerProjectionHeartbeat } from '@openora/core/wallet/schema';
 import {
@@ -15,6 +16,21 @@ import {
 type Player = Awaited<ReturnType<typeof registerAndMaterializePlayer>>;
 
 const LOCK_WAIT_MS = 6_000;
+const POLL_MS = 100;
+const POLL_TIMEOUT_MS = 30_000;
+const PLAY_ELIGIBILITY_TOPIC = 'identity.play_eligibility.changed';
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function eventually(reached: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (!(await reached())) {
+    if (Date.now() >= deadline) {
+      throw new Error(`condition not met within ${POLL_TIMEOUT_MS}ms`);
+    }
+    await delay(POLL_MS);
+  }
+}
 
 async function bootWith(env: Record<string, string>): Promise<E2e> {
   const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
@@ -36,6 +52,31 @@ const dbOf = (e2e: E2e) => e2e.app.container.get(DRIZZLE).db;
 
 const newPlayer = (e2e: E2e) =>
   registerAndMaterializePlayer(e2e.app, { email: `${uniqueUsername('dep')}@example.test` });
+
+async function projectionCaughtUp(e2e: E2e, userId: string): Promise<boolean> {
+  const [account] = await dbOf(e2e)
+    .select({ version: user.playEligibilityVersion })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const [projected] = await dbOf(e2e)
+    .select({ version: ledgerPlayEligibility.version })
+    .from(ledgerPlayEligibility)
+    .where(eq(ledgerPlayEligibility.userId, userId))
+    .limit(1);
+  const unrelayed = await dbOf(e2e)
+    .select({ eventId: eventOutbox.eventId })
+    .from(eventOutbox)
+    .where(
+      and(
+        eq(eventOutbox.topic, PLAY_ELIGIBILITY_TOPIC),
+        sql`${eventOutbox.payload}->>'userId' = ${userId}`,
+        isNull(eventOutbox.publishedAt),
+      ),
+    )
+    .limit(1);
+  return account !== undefined && projected?.version === account.version && unrelayed.length === 0;
+}
 
 const deposit = ({ client }: Player) =>
   client.post('/wallet/deposit', {
@@ -107,6 +148,7 @@ describe('a deposit reads the ledger play eligibility projection', () => {
 
   it('refuses a deposit when the player has no projection row', async () => {
     const player = await newPlayer(e2e);
+    await eventually(() => projectionCaughtUp(e2e, player.userId));
     await dbOf(e2e)
       .delete(ledgerPlayEligibility)
       .where(eq(ledgerPlayEligibility.userId, player.userId));

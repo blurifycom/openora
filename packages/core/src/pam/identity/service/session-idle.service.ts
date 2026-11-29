@@ -1,4 +1,4 @@
-import { type EventBus, DrizzleService, createLogger } from '@openora/core/server';
+import { type DrizzleDb, type EventBus, DrizzleService, createLogger } from '@openora/core/server';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import {
   ADMIN_IDLE_MINUTES,
@@ -73,13 +73,31 @@ export class SessionIdleService implements SessionIdlePolicy {
       return 'idle';
     }
 
-    if (persist && (idleForMs === null || idleForMs >= LAST_SEEN_THROTTLE_MS)) {
-      await this.drizzle.db
-        .update(session)
-        .set({ lastSeenAt: sql`now()` })
-        .where(eq(session.id, sessionId));
+    if (idleForMs === null || idleForMs >= LAST_SEEN_THROTTLE_MS) {
+      if (persist) {
+        await this.drizzle.db
+          .update(session)
+          .set({ lastSeenAt: sql`now()` })
+          .where(eq(session.id, sessionId));
+      } else {
+        await this.forwardPresence(userId, sessionId);
+      }
     }
     return 'active';
+  }
+
+  private async forwardPresence(userId: User['id'], sessionId: Session['id']): Promise<void> {
+    try {
+      await this.drizzle.db.transaction((tx) =>
+        this.events.emitInTransaction(tx, 'identity.session.seen', {
+          userId,
+          sessionId,
+          seenAt: new Date().toISOString(),
+        }),
+      );
+    } catch (err) {
+      logger.error({ err, userId, sessionId }, 'forwarding session presence failed');
+    }
   }
 
   private async expire(userId: User['id'], sessionId: Session['id']): Promise<void> {
@@ -100,4 +118,17 @@ export class SessionIdleService implements SessionIdlePolicy {
       userAgent: null,
     });
   }
+}
+
+export async function stampSessionSeen(
+  db: Pick<DrizzleDb, 'update'>,
+  { userId, sessionId, seenAt }: { userId: User['id']; sessionId: Session['id']; seenAt: string },
+): Promise<void> {
+  await db
+    .update(session)
+    .set({
+      updatedAt: session.updatedAt,
+      lastSeenAt: sql`greatest(coalesce(${session.lastSeenAt}, ${seenAt}::timestamptz), ${seenAt}::timestamptz)`,
+    })
+    .where(and(eq(session.id, sessionId), eq(session.userId, userId)));
 }

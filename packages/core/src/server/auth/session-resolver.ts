@@ -9,13 +9,12 @@ export class SessionResolver {
 
   constructor(
     drizzle: DrizzleService,
-    schema?: Record<string, unknown>,
-    options: { readOnly: boolean } = { readOnly: false },
+    { schema, readOnly = false }: { schema?: Record<string, unknown>; readOnly?: boolean } = {},
   ) {
     this.auth = createAuth({
       db: drizzle.db,
       ...(schema ? { schema } : {}),
-      readOnlySessions: options.readOnly,
+      readOnlySessions: readOnly,
     });
   }
 

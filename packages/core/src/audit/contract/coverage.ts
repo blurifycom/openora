@@ -34,6 +34,11 @@ export const AUDIT_COVERAGE_GAPS = {
     reason:
       'a projection feed for the ledger; the change behind it is audited as the RG exclusion, the player status change or the account (de)activation that wrote it',
   },
+  'identity.session.seen': {
+    kind: 'exempt',
+    reason:
+      'presence forwarded by a process that may not write the session table; it records that a live session was used, not a change to it',
+  },
   'identity.play_eligibility.repair_requested': {
     kind: 'exempt',
     reason:

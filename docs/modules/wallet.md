@@ -145,8 +145,11 @@ is `SPORTSBOOK_LEDGER` unchanged.
   status columns directly must run `backfillPlayEligibility` (`@openora/core/pam/identity/seed`)
   after it; identity also runs it at every boot, where it serves routes. A deposit reads the same
   projection and the same freshness check as a stake, so it never row-locks the player; a stale
-  projection refuses it with a 503. Payouts and other non-stake paths still read
-  `PLAY_ELIGIBILITY`. See ADR-0056.
+  projection refuses it with a 503. The on-ramp, bonus offers and grants, the gamification streak,
+  race and rank-challenge payouts, tag and notifications read the projection too, and only fall
+  back to `PLAY_ELIGIBILITY` where the wallet module is not loaded. A script that writes the
+  eligibility columns directly must still run the backfill, or these paths keep reading the old
+  row. See ADR-0056.
 - **Deposit and wager limits are read from `ledger_user_limit`, never `user_limit`.** Compliance
   writes them through `RG_LIMIT_LEDGER` in the transaction that changes a limit. The event replay
   writes only a strictly newer version; the backfill repairs drift by re-publishing under a new
