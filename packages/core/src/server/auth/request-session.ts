@@ -36,13 +36,14 @@ export type SessionChainPorts = {
   idlePolicy: SessionIdlePolicy | undefined;
   twoFactorPolicy: TwoFactorSetupPolicy | undefined;
   activity: PlayerActivityTracker | undefined;
+  recordsActivity: boolean;
 };
 
 export async function resolveSessionChain(
   ports: () => SessionChainPorts,
   headers: Headers,
 ): Promise<SessionOutcome> {
-  const { sessions, idlePolicy, twoFactorPolicy, activity } = ports();
+  const { sessions, idlePolicy, twoFactorPolicy, activity, recordsActivity } = ports();
   const resolved = await sessions.resolveSession(headers);
   if (!resolved) {
     return {};
@@ -52,7 +53,7 @@ export async function resolveSessionChain(
   if (sessionId && idlePolicy) {
     let state: 'active' | 'expired' | 'idle';
     try {
-      state = await idlePolicy.touch(userId, sessionId);
+      state = await idlePolicy.touch(userId, sessionId, { persist: recordsActivity });
     } catch (err) {
       createLogger('session-idle').error({ err }, 'touch failed');
       state = 'expired';
@@ -72,7 +73,7 @@ export async function resolveSessionChain(
     }
   }
 
-  if (activity) {
+  if (activity && recordsActivity) {
     await activity
       .touchLastSeen(userId)
       .catch((err: unknown) =>

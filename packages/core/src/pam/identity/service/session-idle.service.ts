@@ -33,6 +33,7 @@ export class SessionIdleService implements SessionIdlePolicy {
   async touch(
     userId: User['id'],
     sessionId: Session['id'],
+    { persist }: { persist: boolean } = { persist: true },
   ): Promise<'active' | 'expired' | 'idle'> {
     const [row] = await this.drizzle.db
       .select({
@@ -57,18 +58,22 @@ export class SessionIdleService implements SessionIdlePolicy {
         { userId, sessionId, duration: row.autoLogoutDuration },
         'unknown auto-logout duration',
       );
-      await this.expire(userId, sessionId);
+      if (persist) {
+        await this.expire(userId, sessionId);
+      }
       return 'expired';
     }
     const windowMs = windowMinutes * 60_000;
     const idleForMs = row.lastSeenAt ? Date.now() - row.lastSeenAt.getTime() : null;
 
     if (idleForMs !== null && idleForMs > windowMs) {
-      await this.expire(userId, sessionId);
+      if (persist) {
+        await this.expire(userId, sessionId);
+      }
       return 'idle';
     }
 
-    if (idleForMs === null || idleForMs >= LAST_SEEN_THROTTLE_MS) {
+    if (persist && (idleForMs === null || idleForMs >= LAST_SEEN_THROTTLE_MS)) {
       await this.drizzle.db
         .update(session)
         .set({ lastSeenAt: sql`now()` })

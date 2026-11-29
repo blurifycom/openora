@@ -41,12 +41,12 @@ export type BootTestAppConfig = Pick<CreateAppConfig, 'plugins' | 'igaming'> & {
   sharedRedisUrl?: string;
 };
 
-const sharedRedis = (url: string) => ({ url, release: async () => undefined });
-
 export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
-  const redisDatabase = config.sharedRedisUrl
-    ? sharedRedis(config.sharedRedisUrl)
-    : await acquireTestRedisDatabase();
+  const ownedRedis = config.sharedRedisUrl ? undefined : await acquireTestRedisDatabase();
+  const redisUrl = config.sharedRedisUrl ?? ownedRedis?.url;
+  if (!redisUrl) {
+    throw new Error('no redis database for the test app');
+  }
   const serviceName = `test-${randomUUID()}`;
   let client: ReturnType<typeof createRedisClient> | undefined;
 
@@ -71,7 +71,7 @@ export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
         authSchema: { user, session, account, verification, twoFactor },
       },
       (container: Container<CoreTokenCatalog>) => {
-        const redis = createRedisClient(redisDatabase.url);
+        const redis = createRedisClient(redisUrl);
         client = redis;
         container.onDispose(() => redis.close());
 
@@ -81,7 +81,7 @@ export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
           return broker;
         });
         container.register(JOB_QUEUE, () => {
-          const queue = new BullMqJobQueue(redisDatabase.url);
+          const queue = new BullMqJobQueue(redisUrl);
           container.onDispose(() => queue.close());
           return queue;
         });
@@ -105,7 +105,7 @@ export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
       await once(client, 'ready', { signal: AbortSignal.timeout(REDIS_READY_TIMEOUT_MS) });
     }
   } catch (err) {
-    await Promise.allSettled([created?.close(), redisDatabase.release()]);
+    await Promise.allSettled([created?.close(), ownedRedis?.release()]);
     throw err;
   }
 
@@ -113,10 +113,10 @@ export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
   return {
     app: created.app,
     container: created.container,
-    redisUrl: redisDatabase.url,
+    redisUrl,
     async close(): Promise<void> {
       await created.close();
-      await redisDatabase.release();
+      await ownedRedis?.release();
     },
   };
 }
