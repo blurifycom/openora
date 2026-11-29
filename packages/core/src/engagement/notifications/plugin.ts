@@ -7,6 +7,7 @@ import {
   MAIL_DISPATCH,
   MailTemplateSchema,
   PLATFORM_CONFIG,
+  LEDGER_PLAY_ELIGIBILITY,
   PLAY_ELIGIBILITY,
   REALTIME_TRANSPORT,
   TimestampSchema,
@@ -953,7 +954,13 @@ export default {
       identityReaderRef = c.get(IDENTITY_READER);
       jobQueueRef = c.get(JOB_QUEUE);
       realtimeRef = c.get(REALTIME_TRANSPORT);
-      playEligibilityRef = c.has(PLAY_ELIGIBILITY) ? c.get(PLAY_ELIGIBILITY) : null;
+      if (c.has(LEDGER_PLAY_ELIGIBILITY)) {
+        playEligibilityRef = c.get(LEDGER_PLAY_ELIGIBILITY);
+      } else if (c.has(PLAY_ELIGIBILITY)) {
+        playEligibilityRef = c.get(PLAY_ELIGIBILITY);
+      } else {
+        playEligibilityRef = null;
+      }
       geoCheckRef = c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : null;
       auditRef = c.has(AUDIT_WRITER) ? c.get(AUDIT_WRITER) : null;
       const platformConfig = c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined;

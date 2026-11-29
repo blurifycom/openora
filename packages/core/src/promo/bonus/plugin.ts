@@ -15,6 +15,7 @@ import {
   JOB_QUEUE,
   PLATFORM_CONFIG,
   IDENTITY_READER,
+  LEDGER_PLAY_ELIGIBILITY,
   PLAY_ELIGIBILITY,
   resolvePromoConfig,
   RATE_LIMITER,
@@ -77,6 +78,9 @@ function initiatedByOf(data: unknown): 'player' | 'admin' | 'system' | undefined
 
 const EmptyJobPayloadSchema = z.object({});
 
+const playEligibilityOf = (c: TypedContainer<CoreTokenCatalog>) =>
+  c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : c.get(PLAY_ELIGIBILITY);
+
 const grantConcurrency = (c: TypedContainer<CoreTokenCatalog>) =>
   resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined).bonus
     .grantConcurrency;
@@ -138,7 +142,7 @@ export default {
         c.get(AUDIT_WRITER),
         c.get(BONUS_GRANTS),
         c.get(WALLET_READER),
-        c.get(PLAY_ELIGIBILITY),
+        playEligibilityOf(c),
         logger,
       );
       const bus = c.get(EVENT_BUS);
@@ -156,7 +160,7 @@ export default {
         c.get(DRIZZLE),
         c.get(AUDIT_WRITER),
         c.get(EVENT_BUS),
-        c.get(PLAY_ELIGIBILITY),
+        playEligibilityOf(c),
         grantConcurrency(c),
       ));
     ctx.provide(
@@ -291,7 +295,7 @@ export default {
         c.get(AUDIT_WRITER),
         c.get(BONUS_GRANTS),
         c.get(WALLET_READER),
-        c.get(PLAY_ELIGIBILITY),
+        playEligibilityOf(c),
         logger,
         grantConcurrency(c),
       );

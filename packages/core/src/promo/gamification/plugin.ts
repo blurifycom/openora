@@ -146,6 +146,9 @@ class CompositeWagerTracking implements WagerTrackingCommands {
   }
 }
 
+const playEligibilityOf = (c: TypedContainer<CoreTokenCatalog>) =>
+  c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : c.get(PLAY_ELIGIBILITY);
+
 const rankService = (c: TypedContainer<CoreTokenCatalog>) =>
   new RankService(
     c.get(DRIZZLE),
@@ -513,7 +516,7 @@ export default {
       streakPayouts = new StreakPayoutService({
         drizzle: c.get(DRIZZLE),
         grants: c.has(BONUS_GRANTS) ? c.get(BONUS_GRANTS) : undefined,
-        eligibility: c.has(PLAY_ELIGIBILITY) ? c.get(PLAY_ELIGIBILITY) : undefined,
+        eligibility: c.has(PLAY_ELIGIBILITY) ? playEligibilityOf(c) : undefined,
         rates: c.get(EXCHANGE_RATE_READER),
         walletReader: c.get(WALLET_READER),
         audit: c.get(AUDIT_WRITER),
@@ -522,7 +525,7 @@ export default {
       });
       racePayouts = new RacePayoutService({
         drizzle: c.get(DRIZZLE),
-        eligibility: c.has(PLAY_ELIGIBILITY) ? c.get(PLAY_ELIGIBILITY) : undefined,
+        eligibility: c.has(PLAY_ELIGIBILITY) ? playEligibilityOf(c) : undefined,
         wallet: c.has(WALLET_COMMANDS) ? c.get(WALLET_COMMANDS) : undefined,
         rates: c.get(EXCHANGE_RATE_READER),
         payoutCurrency,
@@ -533,7 +536,7 @@ export default {
       });
       rankChallengePayouts = new RankChallengePayoutService(
         c.get(DRIZZLE),
-        c.has(PLAY_ELIGIBILITY) ? c.get(PLAY_ELIGIBILITY) : undefined,
+        c.has(PLAY_ELIGIBILITY) ? playEligibilityOf(c) : undefined,
         c.has(WALLET_COMMANDS) ? c.get(WALLET_COMMANDS) : undefined,
         c.get(EXCHANGE_RATE_READER),
         payoutCurrency,
