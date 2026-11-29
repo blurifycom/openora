@@ -38,10 +38,15 @@ export type TestApp = {
 
 export type BootTestAppConfig = Pick<CreateAppConfig, 'plugins' | 'igaming'> & {
   databaseUrl: string;
+  sharedRedisUrl?: string;
 };
 
+const sharedRedis = (url: string) => ({ url, release: async () => undefined });
+
 export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
-  const redisDatabase = await acquireTestRedisDatabase();
+  const redisDatabase = config.sharedRedisUrl
+    ? sharedRedis(config.sharedRedisUrl)
+    : await acquireTestRedisDatabase();
   const serviceName = `test-${randomUUID()}`;
   let client: ReturnType<typeof createRedisClient> | undefined;
 

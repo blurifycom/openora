@@ -34,6 +34,16 @@ export const AUDIT_COVERAGE_GAPS = {
     reason:
       'a projection feed for the ledger; the change behind it is audited as the RG exclusion, the player status change or the account (de)activation that wrote it',
   },
+  'identity.play_eligibility.repair_requested': {
+    kind: 'exempt',
+    reason:
+      'a request from the ledger that identity re-publish its play eligibility; the re-publish it causes is the projection feed, and the change behind that is audited where it was made',
+  },
+  'compliance.rg_limits.repair_requested': {
+    kind: 'exempt',
+    reason:
+      'a request from the ledger that compliance re-publish its limits; the re-publish it causes is the projection feed, and the change behind that is audited as the rg.limit.* event that wrote it',
+  },
   'compliance.rg_limits.changed': {
     kind: 'exempt',
     reason:

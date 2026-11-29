@@ -78,6 +78,12 @@ import { SystemEventMetadataSchema } from './chat-command-metadata.js';
 import { ChatContextRefSchema, EnsureChatContextRoomInputSchema } from './chat-context-room.js';
 
 const authContextBase = ClientMetaSchema.partial();
+
+export const PROJECTION_REPAIR_REQUEST_MAX_USERS = 500;
+
+const ProjectionRepairRequestSchema = z.object({
+  userIds: z.array(UuidSchema).min(1).max(PROJECTION_REPAIR_REQUEST_MAX_USERS),
+});
 const lobbyLayoutAuditSnapshotSchema = LobbyLayoutSnapshotSchema;
 
 const iamRoleEventBase = z
@@ -415,7 +421,9 @@ export const domainEventSchemas = {
     playerId: UuidSchema.nullable(),
   }),
   'identity.play_eligibility.changed': PlayEligibilitySnapshotSchema,
+  'identity.play_eligibility.repair_requested': ProjectionRepairRequestSchema,
   'compliance.rg_limits.changed': RgLimitsSnapshotSchema,
+  'compliance.rg_limits.repair_requested': ProjectionRepairRequestSchema,
   'identity.user.deactivated': authContextBase.extend({ userId: UuidSchema, actorId: UuidSchema }),
   'identity.user.reactivated': authContextBase.extend({ userId: UuidSchema, actorId: UuidSchema }),
   'identity.session.revoked': authContextBase.extend({

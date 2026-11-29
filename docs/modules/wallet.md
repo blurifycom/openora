@@ -143,8 +143,10 @@ is `SPORTSBOOK_LEDGER` unchanged.
   missing, older, or same-version-but-different row. A user without a row is refused, and a time
   bounded block is judged at read time. A script that writes the RG, `isActive`, ban or player
   status columns directly must run `backfillPlayEligibility` (`@openora/core/pam/identity/seed`)
-  after it; identity also runs it at every boot. Deposits, payouts and other non-stake paths
-  still read `PLAY_ELIGIBILITY`. See ADR-0056.
+  after it; identity also runs it at every boot, where it serves routes. A deposit reads the same
+  projection and the same freshness check as a stake, so it never row-locks the player; a stale
+  projection refuses it with a 503. Payouts and other non-stake paths still read
+  `PLAY_ELIGIBILITY`. See ADR-0056.
 - **Deposit and wager limits are read from `ledger_user_limit`, never `user_limit`.** Compliance
   writes them through `RG_LIMIT_LEDGER` in the transaction that changes a limit. The event replay
   writes only a strictly newer version; the backfill repairs drift by re-publishing under a new
@@ -267,8 +269,13 @@ is `SPORTSBOOK_LEDGER` unchanged.
   optional). A player behind is caught up from the owner's snapshot, as the owner's event would
   have; one off the owner at its own version, or still ahead, is re-published through the owner's
   own writer, at most `batchSize` successes in at most twice that many attempts a cycle
-  (`projectionRepairsDeferred` counts the rest, and the run alerts when it is above 0). The
-  finding closes the next cycle that finds the player in step; a drift that comes back after one
+  (`projectionRepairsDeferred` counts the rest, and the run alerts when it is above 0). When the
+  owner runs without its routes in the same process, which is how a money process loads it, the
+  repair writes no platform table: it emits `identity.play_eligibility.repair_requested` or
+  `compliance.rg_limits.repair_requested` in a transaction of its own and returns no failure, and
+  the owner in a process that serves routes re-publishes each player on delivery, so a request made
+  twice is harmless. Nothing is counted as repaired until a later cycle finds the player in step.
+  The finding closes the next cycle that finds the player in step; a drift that comes back after one
   was dismissed or closed is filed again. `outbox_relay_lag` is the oldest unrelayed event older
   than `reconciliation.outboxLagAlertMinutes` (default 5), and `event_dead_letters` the broker's
   dead-letter streams holding more than `reconciliation.deadLetterAlertThreshold` entries

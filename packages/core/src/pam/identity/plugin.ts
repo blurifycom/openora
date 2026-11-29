@@ -82,6 +82,8 @@ import {
   playEligibilityPage,
   PlayEligibilityPublisher,
   PlayEligibilityService,
+  republishPlayEligibility,
+  requestPlayEligibilityRepair,
 } from './service/play-eligibility.service.js';
 import { TwoFactorSetupPolicyService } from './service/two-factor-setup-policy.service.js';
 
@@ -224,6 +226,7 @@ export default {
 
     let realtimeTransport: RealtimeTransport | null = null;
     let playEligibilityHeartbeatRef: (() => Promise<void>) | null = null;
+    let playEligibilityOwner: ((userIds: readonly string[]) => Promise<string[]>) | null = null;
     ctx.jobs.worker({
       queue: PLAY_ELIGIBILITY_HEARTBEAT_QUEUE,
       schema: z.object({}),
@@ -233,6 +236,23 @@ export default {
         }
         await playEligibilityHeartbeatRef();
       },
+    });
+
+    ctx.events.on('identity.play_eligibility.repair_requested', async (raw) => {
+      const parsed =
+        domainEventSchemas['identity.play_eligibility.repair_requested'].safeParse(raw);
+      if (!parsed.success) {
+        return;
+      }
+      if (!playEligibilityOwner) {
+        throw new Error('identity: a play eligibility repair arrived before its router was built');
+      }
+      const failed = await playEligibilityOwner(parsed.data.userIds);
+      if (failed.length > 0) {
+        throw new Error(
+          `identity: re-publishing play eligibility failed for ${failed.length} players`,
+        );
+      }
     });
 
     ctx.events.on('identity.sessions.revoked_all', (raw) => {
@@ -331,19 +351,10 @@ export default {
     ctx.provideSealed(PLAY_ELIGIBILITY_SOURCE, (c) => ({
       page: (after, limit) => playEligibilityPage(c.get(DRIZZLE).db, after, limit),
       snapshots: (userIds) => playEligibilityOf(c.get(DRIZZLE).db, userIds),
-      repair: async (userIds) => {
-        const publisher = makePlayEligibilityPublisher(c);
-        const failed: string[] = [];
-        for (const userId of userIds) {
-          try {
-            await publisher.sync(userId);
-          } catch (err) {
-            logger.error({ err, userId }, 'identity: re-publishing play eligibility failed');
-            failed.push(userId);
-          }
-        }
-        return failed;
-      },
+      repair: (userIds) =>
+        playEligibilityOwner
+          ? republishPlayEligibility(makePlayEligibilityPublisher(c), userIds)
+          : requestPlayEligibilityRepair(c.get(DRIZZLE).db, c.get(EVENT_BUS), userIds),
     }));
     ctx.provide(
       FRESH_REAUTHENTICATION,
@@ -370,6 +381,9 @@ export default {
     ctx.routers.add('identity', (c, options) => {
       if (options?.mounted !== false) {
         assertAuthSurfaceGuards(c);
+        playEligibilityOwner = (userIds) =>
+          republishPlayEligibility(makePlayEligibilityPublisher(c), userIds);
+        backfillPlayEligibilityAtBoot(c);
         const projection = c.has(PLAY_ELIGIBILITY_PROJECTION)
           ? c.get(PLAY_ELIGIBILITY_PROJECTION)
           : null;
@@ -394,7 +408,6 @@ export default {
         }
       }
       realtimeTransport = c.get(REALTIME_TRANSPORT);
-      backfillPlayEligibilityAtBoot(c);
       const sessions = makeSessionService(c);
       return createIdentityRouter(
         new IdentityService({
