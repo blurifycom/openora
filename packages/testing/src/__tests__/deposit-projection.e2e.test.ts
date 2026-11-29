@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { DRIZZLE } from '@openora/core/server';
+import { promoStreakMilestoneGrant } from '@openora/core/promo/schema/gamification';
 import { ledgerPlayEligibility, ledgerProjectionHeartbeat } from '@openora/core/wallet/schema';
 import {
   bootE2e,
@@ -115,13 +116,53 @@ describe('a deposit reads the ledger play eligibility projection', () => {
     expect(res.status).toBe(403);
   });
 
-  it('never waits on the player row', async () => {
+  it('never waits on the user or player row', async () => {
     const player = await newPlayer(e2e);
 
     const outcome = await whileLocked(
       e2e,
-      (tx) => tx.execute(sql`select 1 from player where user_id = ${player.userId} for update`),
+      async (tx) => {
+        await tx.execute(sql`select 1 from "user" where id = ${player.userId} for update`);
+        await tx.execute(sql`select 1 from player where user_id = ${player.userId} for update`);
+      },
       () => deposit(player),
+    );
+
+    expect(outcome).not.toBe('blocked');
+    expect(outcome === 'blocked' ? 0 : outcome.status).toBe(200);
+  });
+});
+
+describe('a streak claim reads the ledger play eligibility projection', () => {
+  let e2e: E2e;
+
+  beforeAll(async () => {
+    e2e = await bootE2e();
+  }, 120_000);
+
+  afterAll(() => closeE2e(e2e));
+
+  it('never waits on the user or player row', async () => {
+    const player = await newPlayer(e2e);
+    const [milestone] = await dbOf(e2e)
+      .insert(promoStreakMilestoneGrant)
+      .values({
+        userId: player.userId,
+        day: 3,
+        amount: '5',
+        rolloverMultiplier: '1',
+        claimExpiryDays: 7,
+        expiresAt: sql`now() + interval '1 day'`,
+      })
+      .returning({ id: promoStreakMilestoneGrant.id });
+
+    const outcome = await whileLocked(
+      e2e,
+      async (tx) => {
+        await tx.execute(sql`select 1 from "user" where id = ${player.userId} for update`);
+        await tx.execute(sql`select 1 from player where user_id = ${player.userId} for update`);
+      },
+      () => player.client.post('/promo/streaks/claim', { milestoneGrantId: milestone?.id }),
     );
 
     expect(outcome).not.toBe('blocked');
