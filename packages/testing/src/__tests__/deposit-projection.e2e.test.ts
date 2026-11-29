@@ -62,7 +62,8 @@ async function streamConsumed(e2e: E2e): Promise<boolean> {
       groups.length > 0 &&
       groups.every(
         (group) =>
-          group.pending === 0 && group['last-delivered-id'] === stream['last-generated-id'],
+          group.pending === 0 &&
+          String(group['last-delivered-id']) === String(stream['last-generated-id']),
       )
     );
   } finally {
