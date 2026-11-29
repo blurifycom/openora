@@ -45,6 +45,7 @@ export type AuthOptions = {
   isAdminPasswordReset?: (email: string) => boolean | Promise<boolean>;
   cookieDomain?: string;
   twoFactor?: TwoFactorOptions;
+  readOnlySessions?: boolean;
 };
 
 export function createAuth(options: AuthOptions): BetterAuthType {
@@ -66,6 +67,7 @@ export function createAuth(options: AuthOptions): BetterAuthType {
     session: {
       expiresIn: 30 * 24 * 60 * 60,
       updateAge: 24 * 60 * 60,
+      ...(options.readOnlySessions ? { deferSessionRefresh: true } : {}),
     },
     user: {
       additionalFields: {

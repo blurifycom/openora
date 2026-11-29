@@ -533,7 +533,15 @@ async function bootApp(
     });
     container.register(REALTIME_CLIENT_AUTHORIZER, () => new SseClientAuthorizer());
   }
-  container.register(AUTH_SESSION, (c) => new SessionResolver(c.get(DRIZZLE), config.authSchema));
+  const identityIsRouteless = manifest?.some((m) => m.id === 'identity' && m.noRoutes) ?? false;
+  container.register(
+    AUTH_SESSION,
+    (c) =>
+      new SessionResolver(c.get(DRIZZLE), {
+        ...(config.authSchema ? { schema: config.authSchema } : {}),
+        readOnly: identityIsRouteless,
+      }),
+  );
   container.register(
     LOCAL_SESSION_RESOLVER,
     (c): RequestSessionResolver => ({
@@ -546,6 +554,7 @@ async function bootApp(
               ? c.get(TWO_FACTOR_SETUP_POLICY)
               : undefined,
             activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
+            recordsActivity: !identityIsRouteless,
           }),
           headers,
         ),
