@@ -187,7 +187,43 @@ describe('a money process that loads the platform modules without their routes',
     );
   }
 
+  const eligibilityInsertsBy = async (application: string) =>
+    (
+      await admin.query<{ user_id: string }>(
+        'select user_id from eligibility_insert_probe where application = $1 order by id',
+        [application],
+      )
+    ).rows.map((row) => row.user_id);
+
+  const bootPlatform = () =>
+    withEnv({ PLATFORM_CONFIG_PATH: configPath, JOB_WORKERS: 'none' }, async () =>
+      bootTestApp({
+        plugins: await loadExtensions(),
+        databaseUrl: urlAs(e2e.db.url, 'platform'),
+        sharedRedisUrl: moneyProcess().redisUrl,
+      }),
+    );
+
   async function installWriteProbe(): Promise<void> {
+    await admin.query(
+      `create table eligibility_insert_probe (
+         id bigserial primary key,
+         application text not null,
+         user_id text not null
+       )`,
+    );
+    await admin.query(
+      `create function eligibility_insert_record() returns trigger language plpgsql as $$
+       begin
+         insert into eligibility_insert_probe (application, user_id)
+         values (current_setting('application_name'), new.user_id);
+         return null;
+       end $$`,
+    );
+    await admin.query(
+      `create trigger probe_eligibility_insert after insert on ledger_play_eligibility
+       for each row execute function eligibility_insert_record()`,
+    );
     await admin.query(
       `create table write_probe (
          id bigserial primary key,
@@ -236,8 +272,6 @@ describe('a money process that loads the platform modules without their routes',
     await admin.query('delete from ledger_play_eligibility where user_id = $1', [
       players.untouched,
     ]);
-    await driftPlayEligibility(players.first);
-    await driftLimits(players.first);
   }, 180_000);
 
   afterAll(async () => {
@@ -262,9 +296,21 @@ describe('a money process that loads the platform modules without their routes',
         }),
     );
     await runWalletJob(LEDGER_INVARIANT_QUEUE);
+    platform = await bootPlatform();
+    await eventually(async () => (await projectedBan(players.untouched)) !== undefined);
 
+    expect(await eligibilityInsertsBy('platform')).toEqual([players.untouched]);
+    expect(await eligibilityInsertsBy('money')).toEqual([]);
     expect(await writesBy('money')).toEqual([]);
-    expect(await projectedBan(players.untouched)).toBeUndefined();
+
+    await platform.close();
+    platform = undefined;
+    await admin.query("delete from write_probe where application = 'platform'");
+    await admin.query('delete from ledger_play_eligibility where user_id = $1', [
+      players.untouched,
+    ]);
+    await driftPlayEligibility(players.first);
+    await driftLimits(players.first);
   });
 
   it('requests a repair from the owner instead of writing the owner tables', async () => {
@@ -296,13 +342,7 @@ describe('a money process that loads the platform modules without their routes',
     await admin.query('delete from ledger_play_eligibility where user_id = $1', [
       players.untouched,
     ]);
-    platform = await withEnv({ PLATFORM_CONFIG_PATH: configPath, JOB_WORKERS: 'none' }, async () =>
-      bootTestApp({
-        plugins: await loadExtensions(),
-        databaseUrl: urlAs(e2e.db.url, 'platform'),
-        sharedRedisUrl: moneyProcess().redisUrl,
-      }),
-    );
+    platform = await bootPlatform();
 
     await eventually(async () => (await projectedBan(players.untouched)) !== undefined);
     await eventually(async () => (await projectedBan(players.first)) === false);

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createClient } from 'redis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { DRIZZLE, eventOutbox } from '@openora/core/server';
@@ -19,6 +20,7 @@ const LOCK_WAIT_MS = 6_000;
 const POLL_MS = 100;
 const POLL_TIMEOUT_MS = 30_000;
 const PLAY_ELIGIBILITY_TOPIC = 'identity.play_eligibility.changed';
+const PLAY_ELIGIBILITY_STREAM = `oss:evt:${PLAY_ELIGIBILITY_TOPIC}`;
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -50,8 +52,23 @@ async function bootWith(env: Record<string, string>): Promise<E2e> {
 
 const dbOf = (e2e: E2e) => e2e.app.container.get(DRIZZLE).db;
 
-const newPlayer = (e2e: E2e) =>
-  registerAndMaterializePlayer(e2e.app, { email: `${uniqueUsername('dep')}@example.test` });
+async function streamConsumed(e2e: E2e): Promise<boolean> {
+  const redis = createClient({ url: e2e.app.redisUrl });
+  await redis.connect();
+  try {
+    const stream = await redis.xInfoStream(PLAY_ELIGIBILITY_STREAM);
+    const groups = await redis.xInfoGroups(PLAY_ELIGIBILITY_STREAM);
+    return (
+      groups.length > 0 &&
+      groups.every(
+        (group) =>
+          group.pending === 0 && group['last-delivered-id'] === stream['last-generated-id'],
+      )
+    );
+  } finally {
+    redis.destroy();
+  }
+}
 
 async function projectionCaughtUp(e2e: E2e, userId: string): Promise<boolean> {
   const [account] = await dbOf(e2e)
@@ -75,7 +92,20 @@ async function projectionCaughtUp(e2e: E2e, userId: string): Promise<boolean> {
       ),
     )
     .limit(1);
-  return account !== undefined && projected?.version === account.version && unrelayed.length === 0;
+  return (
+    account !== undefined &&
+    projected?.version === account.version &&
+    unrelayed.length === 0 &&
+    (await streamConsumed(e2e))
+  );
+}
+
+async function newPlayer(e2e: E2e): Promise<Player> {
+  const player = await registerAndMaterializePlayer(e2e.app, {
+    email: `${uniqueUsername('dep')}@example.test`,
+  });
+  await eventually(() => projectionCaughtUp(e2e, player.userId));
+  return player;
 }
 
 const deposit = ({ client }: Player) =>
@@ -148,7 +178,6 @@ describe('a deposit reads the ledger play eligibility projection', () => {
 
   it('refuses a deposit when the player has no projection row', async () => {
     const player = await newPlayer(e2e);
-    await eventually(() => projectionCaughtUp(e2e, player.userId));
     await dbOf(e2e)
       .delete(ledgerPlayEligibility)
       .where(eq(ledgerPlayEligibility.userId, player.userId));
