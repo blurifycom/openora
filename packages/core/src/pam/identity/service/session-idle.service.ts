@@ -88,7 +88,7 @@ export class SessionIdleService implements SessionIdlePolicy {
       if (persist) {
         await this.drizzle.db
           .update(session)
-          .set({ lastSeenAt: sql`now()`, updatedAt: session.updatedAt })
+          .set({ lastSeenAt: sql`now()` })
           .where(eq(session.id, sessionId));
       } else {
         await this.forwardPresence(userId, sessionId);
@@ -152,7 +152,6 @@ export async function stampSessionSeen(
   await db
     .update(session)
     .set({
-      updatedAt: session.updatedAt,
       lastSeenAt: sql`least(greatest(coalesce(${session.lastSeenAt}, ${seenAt}::timestamptz), ${seenAt}::timestamptz), now())`,
     })
     .where(and(eq(session.id, sessionId), eq(session.userId, userId)));

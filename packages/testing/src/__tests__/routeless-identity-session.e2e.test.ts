@@ -168,7 +168,7 @@ function fromPlatform(cookie: string, path = '/wallet/balances') {
 }
 
 const withoutPresence = (row: SessionRow | undefined) =>
-  row ? { ...row, lastSeenAt: null } : undefined;
+  row ? { ...row, lastSeenAt: null, updatedAt: null } : undefined;
 
 const seenEvents = async (sessionId: string): Promise<number> =>
   (
@@ -210,7 +210,9 @@ describe('a process whose identity module serves no routes never writes the sess
         ((await sessionRow(id))?.lastSeenAt?.getTime() ?? 0) > fiveMinutesAgo.getTime() &&
         ((await playerSeenAt(userId))?.getTime() ?? 0) > fiveMinutesAgo.getTime(),
     );
-    expect(withoutPresence(await sessionRow(id))).toEqual(withoutPresence(before));
+    const after = await sessionRow(id);
+    expect(withoutPresence(after)).toEqual(withoutPresence(before));
+    expect(after?.updatedAt.getTime()).toBeGreaterThan(before?.updatedAt.getTime() ?? 0);
   });
 
   it('forwards no further presence while the stamp is fresh', async () => {
