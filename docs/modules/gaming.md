@@ -155,13 +155,7 @@ Three services split the work, mirroring how sorts are laid out: `GameCategoryRu
 
 `membershipRule` (`GameCategoryRuleSchema` in `@openora/core/contracts`) is a list of 1-10 clauses, `{ key, params }`. Each `key` names a **rule definition** in `GAME_CATEGORY_RULE_CATALOG`; `params` is that definition's own shape. The clauses run in order as a pipeline: the first matches over the whole catalogue, and every later clause only narrows what the one before it left. So clauses AND together, a ranking clause belongs last, and the same key may appear twice (two `tags` clauses require a tag from each).
 
-```json
-[
-  { "key": "providers", "params": { "providerIds": ["..."] } },
-  { "key": "tags", "params": { "tagIds": ["..."] } },
-  { "key": "most_played", "params": { "periodDays": 7, "limit": 20 } }
-]
-```
+For example, a rule that keeps games of chosen providers, then requires a chosen tag, then keeps the most played of what is left is three clauses in that order: `providers`, `tags`, `most_played`.
 
 Built-in definitions (`createDefaultGameCategoryRules()`):
 
@@ -304,6 +298,8 @@ An importer that writes `game` rows must call `notifyGamesCreated` or `notifyGam
 ## Audited events
 
 Every admin change to sort config, order, or pins emits an event carrying the actor's id, the before/after state, and optional request-origin metadata.
+
+Every event below, and the other admin catalogue writes (`gaming.tag.*`, `gaming.provider.*`, `gaming.game.updated`, `gaming.games.bulk_updated`, `gaming.games.reviewed`, `gaming.category.created`) and the membership evaluation events, is written to the outbox in the transaction that made the change, so the audit record commits with it and is never lost to a crash after commit. A rolled-back change leaves no event, and the audit record is keyed by the event id, so a redelivery writes it once. Three paths are not atomic with their change: `setGameAvailabilityInTransaction` never emits, so its caller writes `gaming.game.availability_changed` on its own transaction with `emitInTransaction`; `notifyGamesCreated` and `notifyGamesChanged` run after the importer has committed, so they make `gaming.games.created`, `gaming.games.changed` and the ledger projection durable from that point, not atomic with the import.
 
 - **`gaming.category.updated`** - `sortKey`, `sortDirection`, `sortParams`, etc. changed. Carries before/after snapshots of the full category config.
 - **`gaming.category.games_reordered`** - Manual reorder via the PUT route. Carries `before`/`after` as the full ordered game-id lists (every member, not only previously-positioned ones), `sortKeyBefore`/`sortKeyAfter` to show the mode switch, and `sortDirectionBefore`/`sortDirectionAfter` plus `sortParamsBefore`/`sortParamsAfter` to show the direction/params reset a reorder always performs.

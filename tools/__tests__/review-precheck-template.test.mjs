@@ -1,6 +1,3 @@
-// The consumer review precheck hands reviewer agents facts instead of files. Build a throwaway
-// consumer repo with a base branch and a feature branch, run the template script against it,
-// and assert on the lines the review skill parses.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -297,8 +294,8 @@ test('ROSTER spawns only the lenses the diff needs', () => {
     [
       'ui',
       { 'apps/web/src/shell/components/card.tsx': 'export const Card = () => null;\n' },
-      ['ROSTER: quality - 1 runtime files'],
-      ['ROSTER: risk', 'ROSTER-ASK', 'ROSTER: none'],
+      ['ROSTER-ASK: quality - RISK low, 1 runtime files'],
+      ['ROSTER: quality', 'ROSTER: risk', 'ROSTER-ASK: risk', 'ROSTER: none'],
     ],
     [
       'srv',
