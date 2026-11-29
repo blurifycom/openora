@@ -1,4 +1,10 @@
-import { type DrizzleDb, type EventBus, DrizzleService, createLogger } from '@openora/core/server';
+import {
+  type DrizzleDb,
+  type EventBus,
+  DrizzleService,
+  TtlCache,
+  createLogger,
+} from '@openora/core/server';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import {
   ADMIN_IDLE_MINUTES,
@@ -12,6 +18,7 @@ import { session, user, type Session } from '../schema/index.js';
 const logger = createLogger('session-idle');
 
 const LAST_SEEN_THROTTLE_MS = 60 * 1000;
+const FORWARDED_PRESENCE_MAX_ENTRIES = 10_000;
 
 export type SessionIdleServiceDeps = {
   drizzle: DrizzleService;
@@ -23,6 +30,10 @@ export class SessionIdleService implements SessionIdlePolicy {
   private readonly drizzle: DrizzleService;
   private readonly events: EventBus;
   private readonly identityReader: IdentityReader;
+  private readonly forwarded = new TtlCache<true, void>({
+    ttlMs: LAST_SEEN_THROTTLE_MS,
+    maxEntries: FORWARDED_PRESENCE_MAX_ENTRIES,
+  });
 
   constructor({ drizzle, events, identityReader }: SessionIdleServiceDeps) {
     this.drizzle = drizzle;
@@ -77,7 +88,7 @@ export class SessionIdleService implements SessionIdlePolicy {
       if (persist) {
         await this.drizzle.db
           .update(session)
-          .set({ lastSeenAt: sql`now()` })
+          .set({ lastSeenAt: sql`now()`, updatedAt: session.updatedAt })
           .where(eq(session.id, sessionId));
       } else {
         await this.forwardPresence(userId, sessionId);
@@ -87,6 +98,19 @@ export class SessionIdleService implements SessionIdlePolicy {
   }
 
   private async forwardPresence(userId: User['id'], sessionId: Session['id']): Promise<void> {
+    const inFlight = this.forwarded.pending(sessionId);
+    if (inFlight) {
+      return inFlight;
+    }
+    if (this.forwarded.get(sessionId)) {
+      return;
+    }
+    const emit = this.emitPresence(userId, sessionId);
+    this.forwarded.track([sessionId], emit);
+    return emit;
+  }
+
+  private async emitPresence(userId: User['id'], sessionId: Session['id']): Promise<void> {
     try {
       await this.drizzle.db.transaction((tx) =>
         this.events.emitInTransaction(tx, 'identity.session.seen', {
@@ -95,6 +119,7 @@ export class SessionIdleService implements SessionIdlePolicy {
           seenAt: new Date().toISOString(),
         }),
       );
+      this.forwarded.set(sessionId, true);
     } catch (err) {
       logger.error({ err, userId, sessionId }, 'forwarding session presence failed');
     }
@@ -128,7 +153,7 @@ export async function stampSessionSeen(
     .update(session)
     .set({
       updatedAt: session.updatedAt,
-      lastSeenAt: sql`greatest(coalesce(${session.lastSeenAt}, ${seenAt}::timestamptz), ${seenAt}::timestamptz)`,
+      lastSeenAt: sql`least(greatest(coalesce(${session.lastSeenAt}, ${seenAt}::timestamptz), ${seenAt}::timestamptz), now())`,
     })
     .where(and(eq(session.id, sessionId), eq(session.userId, userId)));
 }

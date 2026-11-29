@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DRIZZLE, loadExtensions } from '@openora/core/server';
+import { DRIZZLE, EVENT_BUS, loadExtensions } from '@openora/core/server';
 import { session } from '@openora/core/pam/schema/identity';
 import { player } from '@openora/core/pam/schema/profile';
 import {
@@ -65,7 +65,19 @@ async function createMoneyLogin(): Promise<string> {
   );
   await owner.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "${role}"`);
   await owner.query(`REVOKE INSERT, UPDATE, DELETE ON "session" FROM "${role}"`);
+  const probe = new Pool({ connectionString: loginUrl(role, password) });
+  try {
+    await expect(probe.query('update session set last_seen_at = now()')).rejects.toThrow(
+      /permission denied/,
+    );
+  } finally {
+    await probe.end();
+  }
   moneyRole = role;
+  return loginUrl(role, password);
+}
+
+function loginUrl(role: string, password: string): string {
   const url = new URL(platform.db.url);
   url.username = role;
   url.password = password;
@@ -223,10 +235,65 @@ describe('a process whose identity module serves no routes never writes the sess
     expect(await sessionRow(id)).toEqual(stamped);
   });
 
-  it('leaves the money login without a write privilege on the session table', async () => {
-    await expect(moneyLogin.query('update session set last_seen_at = now()')).rejects.toThrow(
-      /permission denied/,
+  it('forwards presence once per window while the owner stamps nothing', async () => {
+    const { userId, cookie } = await newSignedInPlayer();
+    const { id } = await latestSession(userId);
+    const fiveMinutesAgo = new Date(Date.now() - 5 * MINUTE_MS);
+    await platformDb()
+      .update(session)
+      .set({ lastSeenAt: fiveMinutesAgo })
+      .where(eq(session.id, id));
+
+    expect((await fromMoney(cookie)).status).toBe(200);
+    await eventually(
+      async () => ((await sessionRow(id))?.lastSeenAt?.getTime() ?? 0) > fiveMinutesAgo.getTime(),
     );
+    await platformDb()
+      .update(session)
+      .set({ lastSeenAt: fiveMinutesAgo })
+      .where(eq(session.id, id));
+
+    for (let request = 0; request < 3; request += 1) {
+      expect((await fromMoney(cookie)).status).toBe(200);
+    }
+    expect((await sessionRow(id))?.lastSeenAt?.getTime()).toBe(fiveMinutesAgo.getTime());
+    expect(await seenEvents(id)).toBe(1);
+  });
+
+  it('forwards presence once for requests that arrive together', async () => {
+    const { userId, cookie } = await newSignedInPlayer();
+    const { id } = await latestSession(userId);
+    await platformDb()
+      .update(session)
+      .set({ lastSeenAt: new Date(Date.now() - 5 * MINUTE_MS) })
+      .where(eq(session.id, id));
+
+    const responses = await Promise.all([fromMoney(cookie), fromMoney(cookie), fromMoney(cookie)]);
+
+    expect(responses.map((res) => res.status)).toEqual([200, 200, 200]);
+    expect(await seenEvents(id)).toBe(1);
+  });
+
+  it('never lets a forwarded stamp put the session ahead of the owner clock', async () => {
+    const { userId } = await newSignedInPlayer();
+    const { id } = await latestSession(userId);
+    const hourAgo = new Date(Date.now() - 60 * MINUTE_MS);
+    await platformDb().update(session).set({ lastSeenAt: hourAgo }).where(eq(session.id, id));
+
+    await platformDb().transaction((tx) =>
+      platform.app.container.get(EVENT_BUS).emitInTransaction(tx, SEEN_TOPIC, {
+        userId,
+        sessionId: id,
+        seenAt: new Date(Date.now() + DAY_MS).toISOString(),
+      }),
+    );
+    await eventually(
+      async () => ((await sessionRow(id))?.lastSeenAt?.getTime() ?? 0) > hourAgo.getTime(),
+    );
+
+    const stamped = (await sessionRow(id))?.lastSeenAt?.getTime() ?? 0;
+    expect(stamped).toBeGreaterThan(hourAgo.getTime());
+    expect(stamped).toBeLessThanOrEqual(Date.now());
   });
 
   it('refuses an expired session and leaves its row for the platform to clean up', async () => {
