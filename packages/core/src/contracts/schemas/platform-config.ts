@@ -99,6 +99,7 @@ export const WalletConfigSchema = z
       )
       .optional(),
     treasuryRefs: z.record(z.string().min(1), z.string().min(1)).optional(),
+    withdrawalAddressWaitHours: z.number().int().nonnegative().optional(),
     sweep: z
       .object({
         cron: z.string().default('*/15 * * * *'),
@@ -141,6 +142,14 @@ const DEFAULT_REFERENCE_CURRENCY = 'USD';
 
 export function resolveWalletReferenceCurrency(config: WalletConfig | undefined): string {
   return (config?.defaultReferenceCurrency ?? DEFAULT_REFERENCE_CURRENCY).toUpperCase();
+}
+
+const DEFAULT_WITHDRAWAL_ADDRESS_WAIT_HOURS = 24;
+
+export function resolveWithdrawalAddressWaitMs(config: WalletConfig | undefined): number {
+  return (
+    (config?.withdrawalAddressWaitHours ?? DEFAULT_WITHDRAWAL_ADDRESS_WAIT_HOURS) * 60 * 60 * 1000
+  );
 }
 
 export function resolveWalletTurnoverConfig(
