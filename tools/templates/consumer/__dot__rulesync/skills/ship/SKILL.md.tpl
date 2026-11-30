@@ -112,18 +112,18 @@ Start `tester` in the worktree with the plan's test cases, for its verify pass: 
 
 A re-test is a fresh `tester`, never the previous one continued with `SendMessage`: a resumed tester carries every earlier round in its context. Its brief is short: the failing or touched rows only, the worktree path and its slot facts (ports, database, Redis db), and the hard rules (both lists above, never push).
 
-Rounds of 3 and 4 share one budget: three. After the third with anything still failing, post a blocker comment naming what is left, report it, stop.
+Steps 3, 4 and 4b share one budget of three rounds. A round is one trip back to `builder`; a pass that sends nothing back is not a round, and the review after 4 always runs. After the third round with anything still failing, post a blocker comment naming what is left, report it, stop.
 
 ### 4b. Record evidence
 
 The code is final now, so the videos are recorded once, here, never in an earlier round. Start a fresh `tester` for its evidence pass on HEAD: every browser spec that drives an AC, new or existing, runs once with video on, `playwright-cli` only for an AC no spec drives. It returns one clip path per AC, and one per Before cell on a fix.
 
-- A spec that fails here -> back to `builder` with it, then 3 on the new commits, 4 for the cases it touches, 4b again. That round counts against the same budget of three.
+- A spec that fails here -> back to `builder` with it (a round), then 3 on the new commits, 4 for the cases it touches, 4b again.
 - Every AC that needs a clip has its row in the Evidence table, or a look-only change has its before and after screenshots -> 5.
 
 ### 5. Open the MR
 
-The pushed HEAD is the commit step 3 approved: anything committed after it, 4b specs included, goes back to 3 first (`guard-review` blocks the push otherwise). That round counts against the budget of three, and 4b is not repeated unless app code changed. `--ask`: report the SHA and stop for "yes push". Then run **create-pr** (it opens the MR as a draft) with the tester's AC table and the 4b clip paths. Comment the MR link on the ticket and move it to Code Review in the same turn. Then 7.
+The pushed HEAD is the commit step 3 approved: anything committed after it, 4b specs included, goes back to 3 first (`guard-review` blocks the push otherwise). 4b is not repeated unless app code changed. `--ask`: report the SHA and stop for "yes push". Then run **create-pr** (it opens the MR as a draft) with the tester's AC table and the 4b clip paths. Comment the MR link on the ticket and move it to Code Review in the same turn. Then 7.
 
 ### 6. Red CI and review comments
 

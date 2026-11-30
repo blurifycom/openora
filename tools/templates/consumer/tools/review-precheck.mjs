@@ -9,9 +9,9 @@
 // the output. It informs and never fails - the review verdict is the gate. Per-repo settings
 // live under `reviewPrecheck` in .rulesync/sync.json.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 // oxlint-disable no-console
 
 const MAX_LINES_PER_CHECK = 25;
@@ -59,7 +59,7 @@ const worktreeCommit = () => {
   const run = (...gitArgs) =>
     execFileSync('git', gitArgs, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   try {
-    run('read-tree', 'HEAD');
+    copyFileSync(resolve(git('rev-parse', '--git-path', 'index').trim()), env.GIT_INDEX_FILE);
     run('add', '-A');
     return run('commit-tree', run('write-tree').trim(), '-p', 'HEAD', '-m', 'worktree').trim();
   } finally {
@@ -69,6 +69,9 @@ const worktreeCommit = () => {
 if (args.worktree) {
   args.head = worktreeCommit();
 }
+const notes = args.worktree
+  ? [`NOTE: --worktree reviews snapshot ${args.head}, not HEAD - diff and save against it`]
+  : [];
 
 // Read from the trusted base revision, never the head branch: a PR that widened its own
 // extraSkipGlobs to skip review of its own changes must not be able to trust itself.
@@ -170,7 +173,6 @@ const sinceLastReview = (changeDiff) => {
   };
 };
 
-const notes = [];
 let mode = 'full';
 let scoped = [...numstat.keys()];
 let diff = parseDiff(range);
