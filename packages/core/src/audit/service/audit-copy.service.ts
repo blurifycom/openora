@@ -2,10 +2,20 @@ import { parseArgs } from 'node:util';
 import { Client, Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { DrizzleDb } from '@openora/core/server';
-import { CHAIN_MOVED_TRIGGER, CHAIN_SPLIT_SQL } from '../schema/index.js';
-import { databaseOf, withDatabase } from '../migrate.js';
+import {
+  CHAIN_MOVED_TRIGGER,
+  CHAIN_SPLIT_SQL,
+  HASH_EPOCH_PRESENT_SQL,
+  HASH_VERSION,
+} from '../schema/index.js';
+import { AUDIT_MIGRATIONS_TABLE, databaseOf, withDatabase } from '../migrate.js';
 import { AUDIT_MIGRATION_LOCK, INSTANCE_SQL, UNMARK_SPLIT_SQL } from './audit-split.service.js';
-import { verifyAuditChain, type AuditChainAnchor, type LegacyDateRule } from './audit.service.js';
+import {
+  verifyAuditChain,
+  type AuditChainAnchor,
+  type AuditChainVerdict,
+  type LegacyDateRule,
+} from './audit.service.js';
 import { drainAuditOutbox } from './audit-shipper.service.js';
 
 const BATCH_SIZE = 1000;
@@ -13,7 +23,7 @@ const LOCK_TIMEOUT = '5s';
 const CLOSED_TRIGGER = 'audit_log_closed';
 const DRAIN_SESSION_OPTIONS = '-c lock_timeout=5s -c statement_timeout=60s';
 const USAGE =
-  'usage: openora-audit-copy [--apply] [--fence | --drain-outbox] [--legacy-dates-before-seq <seq>]';
+  'usage: openora-audit-copy [--apply] [--fence | --drain-outbox | --retire | --seal-hash-epochs] [--legacy-dates-before-seq <seq>]';
 
 const CHAIN_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('audit_log'))`;
 
@@ -36,12 +46,39 @@ const denyInsertSql = (trigger: string, message: string) => [
 ];
 
 const DENY_MOVED_SQL = denyInsertSql(CHAIN_MOVED_TRIGGER, 'audit_log moved to its own database');
+
+const LEGACY_STATE_SQL = `SELECT to_regclass('public.audit_log') IS NOT NULL AS present,
+       EXISTS (SELECT 1 FROM pg_trigger
+                WHERE tgrelid = to_regclass('public.audit_log')
+                  AND tgname = '${CHAIN_MOVED_TRIGGER}' AND tgenabled = 'A') AS fenced`;
+
+const digestSql = (rows: string) =>
+  `SELECT max(seq)::text AS last, count(*)::text AS count,
+          md5(coalesce(string_agg(t::text, E'\\n' ORDER BY t.seq), '')) AS digest
+     FROM (${rows}) t`;
+
+const EPOCHS_SQL = `SELECT version, from_seq::text AS "fromSeq" FROM audit_hash_epoch ORDER BY from_seq`;
+const INSERT_EPOCH_SQL = 'INSERT INTO audit_hash_epoch (version, from_seq) VALUES ($1, $2)';
+
+const RETIRE_SQL = [
+  'DROP TABLE audit_log',
+  'DROP TABLE IF EXISTS audit_hash_epoch',
+  'DROP FUNCTION IF EXISTS audit_hash_epoch_in_order()',
+  'DROP FUNCTION IF EXISTS audit_outbox_entry_chained(uuid, jsonb)',
+  `DROP FUNCTION IF EXISTS ${CHAIN_MOVED_TRIGGER}_deny()`,
+  'DROP TYPE IF EXISTS audit_actor_type',
+  `DROP TABLE IF EXISTS ${AUDIT_MIGRATIONS_TABLE}`,
+];
+
+const RETIRED =
+  'the main audit_log was retired: the audit database holds the only copy of the chain';
 const DENY_CLOSED_SQL = denyInsertSql(
   CLOSED_TRIGGER,
   'audit_log was drained back into the main database',
 );
 
 type Head = { seq: string; hash: string };
+type Epoch = { version: number; fromSeq: string };
 
 type CopyOptions = {
   adminUrl: string;
@@ -56,11 +93,16 @@ type DrainOptions = {
   legacyDates: LegacyDateRule;
 };
 type CopyReport = { copied: number; applied: boolean };
+type LegacyState = { present: boolean; fenced: boolean };
+type Digest = { last: string | null; count: string; digest: string };
 export type CopyHooks = {
   afterCopy?: () => Promise<void>;
   duringDrain?: () => Promise<void>;
   afterFenceLift?: () => Promise<void>;
   afterDrain?: () => Promise<void>;
+  beforeRetireLock?: () => Promise<void>;
+  beforeRetire?: () => Promise<void>;
+  beforeSeal?: () => Promise<void>;
 };
 
 class CopyError extends Error {}
@@ -89,6 +131,16 @@ async function withClients<T>(
   } finally {
     await first.end().catch(() => undefined);
     await second.end().catch(() => undefined);
+  }
+}
+
+async function withClient<T>(url: string, fn: (client: Client) => Promise<T>): Promise<T> {
+  const client = newClient(url);
+  try {
+    await client.connect();
+    return await fn(client);
+  } finally {
+    await client.end().catch(() => undefined);
   }
 }
 
@@ -129,9 +181,56 @@ async function snapshot(label: string, db: Client): Promise<void> {
   say(`${label}: rows=${rows[0]?.count} head=${head ? `${head.seq}:${head.hash}` : 'none'}`);
 }
 
+async function epochsOf(db: Client): Promise<Epoch[]> {
+  const { rows } = await db.query<{ present: boolean }>(HASH_EPOCH_PRESENT_SQL);
+  if (!rows[0]?.present) {
+    return [];
+  }
+  return (await db.query<Epoch>(EPOCHS_SQL)).rows;
+}
+
+const epochText = (epochs: readonly { version: number; fromSeq: number | string }[]) =>
+  epochs.map(({ version, fromSeq }) => `v${version} from seq ${fromSeq}`).join(', ');
+
+async function epochGap(
+  source: Client,
+  target: Client,
+): Promise<{ missing: Epoch[]; extra: Epoch[] }> {
+  const [from, to] = [await epochsOf(source), await epochsOf(target)];
+  const diverged = from.some((epoch, index) => {
+    const copy = to[index];
+    return copy !== undefined && (copy.version !== epoch.version || copy.fromSeq !== epoch.fromSeq);
+  });
+  if (diverged) {
+    throw new CopyError(
+      `audit_hash_epoch differs in the source (${epochText(from)}) and the target (${epochText(to)})`,
+    );
+  }
+  return { missing: from.slice(to.length), extra: to.slice(from.length) };
+}
+
 async function isSplit(main: Client): Promise<boolean> {
   const { rows } = await main.query<{ split: boolean }>(CHAIN_SPLIT_SQL);
   return rows[0]?.split ?? false;
+}
+
+async function assertSplit(main: Client): Promise<void> {
+  if (!(await isSplit(main))) {
+    throw new CopyError(
+      'the main database is not split: run migrate with AUDIT_DATABASE_URL and AUDIT_SHIPPER_DATABASE_URL first',
+    );
+  }
+}
+
+async function legacyState(main: Client): Promise<LegacyState> {
+  const { rows } = await main.query<LegacyState>(LEGACY_STATE_SQL);
+  return rows[0] ?? { present: false, fenced: false };
+}
+
+async function refuseRetired(main: Client): Promise<void> {
+  if (!(await legacyState(main)).present) {
+    throw new CopyError(`${RETIRED}: nothing to copy, fence or drain`);
+  }
 }
 
 async function columnsOf(db: Client, side: string): Promise<string[]> {
@@ -168,6 +267,10 @@ async function assertInSource(source: Client, head: Head): Promise<void> {
 
 async function copyStep(source: Client, target: Client): Promise<number> {
   await target.query(CHAIN_LOCK_SQL);
+  const { missing, extra } = await epochGap(source, target);
+  for (const epoch of missing) {
+    await target.query(INSERT_EPOCH_SQL, [epoch.version, epoch.fromSeq]);
+  }
   const head = await headOf(target);
   if (head) {
     await assertInSource(source, head);
@@ -177,6 +280,11 @@ async function copyStep(source: Client, target: Client): Promise<number> {
        FROM (SELECT * FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${BATCH_SIZE}) t`,
     [head?.seq ?? '0'],
   );
+  if (extra.length > 0 && rows[0]?.batch !== '[]') {
+    throw new CopyError(
+      `the audit database records hash epochs the main audit_log lacks (${epochText(extra)}): copy nothing into a sealed chain; seal the main database with --seal-hash-epochs before splitting it again`,
+    );
+  }
   const { rowCount } = await target.query(
     'INSERT INTO audit_log SELECT * FROM json_populate_recordset(null::audit_log, $1::json)',
     [rows[0]?.batch ?? '[]'],
@@ -262,15 +370,21 @@ async function verifyChainAt(
 ): Promise<void> {
   const verdict = await withDb(url, (db) => verifyAuditChain(db, anchor, legacyDates));
   const from = anchor ? `from seq ${anchor.fromSeq}` : 'full chain';
-  const legacy =
-    legacyDates.beforeSeq === undefined
-      ? 'legacy date rule off'
-      : `${verdict.legacyDateRows} rows before seq ${legacyDates.beforeSeq} by the legacy date rule`;
+  const legacy = legacyRuleText(verdict, legacyDates);
   if (!verdict.valid) {
     say(`verify ${label}: broken at seq ${verdict.firstBrokenSeq} (${from}, ${legacy})`);
     throw new CopyError(`the chain is broken at seq ${verdict.firstBrokenSeq}`);
   }
   say(`verify ${label}: valid (${from}, ${legacy})`);
+}
+
+function legacyRuleText(verdict: AuditChainVerdict, legacyDates: LegacyDateRule): string {
+  if (verdict.hashEpochs.length > 0) {
+    return `hash epochs ${epochText(verdict.hashEpochs)}, ${verdict.legacyDateRows} rows by the legacy date rule`;
+  }
+  return legacyDates.beforeSeq === undefined
+    ? 'legacy date rule off'
+    : `${verdict.legacyDateRows} rows before seq ${legacyDates.beforeSeq} by the legacy date rule`;
 }
 
 async function copyChain({
@@ -281,6 +395,7 @@ async function copyChain({
 }: CopyOptions): Promise<CopyReport> {
   const targetUrl = targetUrlOf(adminUrl, auditUrl);
   return withClients(adminUrl, targetUrl, async (source, target) => {
+    await refuseRetired(source);
     const { copied, anchor } = await transfer(source, target, { apply, complete: false });
     if (apply) {
       await snapshot('source', source);
@@ -297,11 +412,8 @@ async function fenceChain(
 ): Promise<CopyReport> {
   const targetUrl = targetUrlOf(adminUrl, auditUrl);
   return withClients(adminUrl, targetUrl, async (main, target) => {
-    if (!(await isSplit(main))) {
-      throw new CopyError(
-        'the main database is not split: run migrate with AUDIT_DATABASE_URL and AUDIT_SHIPPER_DATABASE_URL first',
-      );
-    }
+    await assertSplit(main);
+    await refuseRetired(main);
     if (!apply) {
       const { copied } = await transfer(main, target, { apply: false, complete: true });
       return { copied, applied: false };
@@ -326,6 +438,192 @@ async function fenceChain(
       return { copied, applied: true };
     } catch (err) {
       await main.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    }
+  });
+}
+
+async function assertLegacyCopied(main: Client, target: Client): Promise<number> {
+  await assertSameShape(main, target);
+  if ((await epochGap(main, target)).missing.length > 0) {
+    throw new CopyError(
+      'the audit database lacks hash epochs of the main audit_log: run openora-audit-copy --apply first',
+    );
+  }
+  let cursor = '0';
+  let rows = 0;
+  for (;;) {
+    const { rows: source } = await main.query<Digest>(
+      digestSql(`SELECT * FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${BATCH_SIZE}`),
+      [cursor],
+    );
+    const last = source[0]?.last;
+    if (!last) {
+      return rows;
+    }
+    const { rows: copy } = await target.query<Digest>(
+      digestSql('SELECT * FROM audit_log WHERE seq > $1 AND seq <= $2'),
+      [cursor, last],
+    );
+    if (copy[0]?.digest !== source[0]?.digest) {
+      throw new CopyError(
+        `the audit database does not hold the main audit_log rows after seq ${cursor} up to ${last} as they are: retire nothing, compare both chains`,
+      );
+    }
+    rows += Number(source[0]?.count);
+    cursor = last;
+  }
+}
+
+async function retireLegacy(
+  { adminUrl, auditUrl, apply, legacyDates }: CopyOptions,
+  hooks: CopyHooks = {},
+): Promise<number> {
+  const targetUrl = targetUrlOf(adminUrl, auditUrl);
+  return withClients(adminUrl, targetUrl, async (main, target) => {
+    await assertSplit(main);
+    const state = await legacyState(main);
+    if (!state.present) {
+      say('main audit_log: already retired');
+      return 0;
+    }
+    if (!state.fenced) {
+      throw new CopyError(
+        'the main audit_log is not fenced: run openora-audit-copy --fence --apply first',
+      );
+    }
+    if (!apply) {
+      return assertLegacyCopied(main, target);
+    }
+    await verifyChainAt(targetUrl, undefined, 'audit', legacyDates);
+    await main.query('BEGIN');
+    try {
+      await hooks.beforeRetireLock?.();
+      await main.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+      await main.query('SELECT pg_advisory_xact_lock(hashtext($1))', [AUDIT_MIGRATION_LOCK]);
+      await main.query(CHAIN_LOCK_SQL);
+      await main.query('LOCK TABLE audit_log IN EXCLUSIVE MODE');
+      await assertSplit(main);
+      if (!(await legacyState(main)).fenced) {
+        throw new CopyError('the main audit_log lost its fence: fence it again before retiring');
+      }
+      await hooks.beforeRetire?.();
+      const retired = await assertLegacyCopied(main, target);
+      await snapshot('main', main);
+      await snapshot('audit', target);
+      for (const statement of RETIRE_SQL) {
+        await main.query(statement);
+      }
+      await main.query('COMMIT');
+      return retired;
+    } catch (err) {
+      await main.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    }
+  });
+}
+
+type SealOptions = {
+  adminUrl: string;
+  auditUrl: string | undefined;
+  apply: boolean;
+  legacyDates: LegacyDateRule;
+};
+type Seal = { fromSeq: number; applied: boolean; legacy: string };
+
+async function legacyScan(
+  url: string,
+  anchor: AuditChainAnchor | undefined,
+  legacyDates: LegacyDateRule,
+): Promise<AuditChainVerdict> {
+  const verdict = await withDb(url, (db) => verifyAuditChain(db, anchor, legacyDates));
+  if (!verdict.valid) {
+    throw new CopyError(
+      `the chain is broken at seq ${verdict.firstBrokenSeq}: seal nothing, ${
+        legacyDates.beforeSeq === undefined
+          ? 'pass --legacy-dates-before-seq if rows before the date fix remain, else repair the chain first'
+          : 'repair the chain first'
+      }`,
+    );
+  }
+  return verdict;
+}
+
+async function chainUrlOf(adminUrl: string, auditUrl: string | undefined): Promise<string> {
+  return withClient(adminUrl, async (main) => {
+    if (!(await isSplit(main))) {
+      return adminUrl;
+    }
+    if (!auditUrl) {
+      throw new CopyError(
+        'AUDIT_DATABASE_URL is required: the chain lives in a database of its own',
+      );
+    }
+    const targetUrl = targetUrlOf(adminUrl, auditUrl);
+    const state = await legacyState(main);
+    if (!state.present) {
+      return targetUrl;
+    }
+    if (!state.fenced) {
+      throw new CopyError(
+        'the main audit_log is not fenced: run openora-audit-copy --apply --fence before sealing',
+      );
+    }
+    const head = await headOf(main);
+    if (head && !(await withClient(targetUrl, (audit) => holdsHead(audit, head)))) {
+      throw new CopyError(
+        `the audit database lacks seq ${head.seq} of the fenced main audit_log: run openora-audit-copy --apply --fence before sealing`,
+      );
+    }
+    return targetUrl;
+  });
+}
+
+async function holdsHead(db: Client, head: Head): Promise<boolean> {
+  const { rows } = await db.query<{ hash: string }>('SELECT hash FROM audit_log WHERE seq = $1', [
+    head.seq,
+  ]);
+  return rows[0]?.hash === head.hash;
+}
+
+async function sealHashEpochs(
+  { adminUrl, auditUrl, apply, legacyDates }: SealOptions,
+  hooks: CopyHooks = {},
+): Promise<Seal | undefined> {
+  const chainUrl = await chainUrlOf(adminUrl, auditUrl);
+  return withClient(chainUrl, async (chain) => {
+    const sealed = await epochsOf(chain);
+    if (sealed.length > 0) {
+      say(`hash epochs: sealed already (${epochText(sealed)})`);
+      return undefined;
+    }
+    const head = await headOf(chain);
+    const scan = await legacyScan(chainUrl, undefined, legacyDates);
+    const legacy = legacyRuleText(scan, legacyDates);
+    if (!apply) {
+      return { fromSeq: (scan.lastLegacyDateSeq ?? 0) + 1, applied: false, legacy };
+    }
+    await chain.query('BEGIN');
+    try {
+      await chain.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+      await chain.query(CHAIN_LOCK_SQL);
+      await hooks.beforeSeal?.();
+      if ((await epochsOf(chain)).length > 0) {
+        throw new CopyError(
+          'audit_hash_epoch was written while sealing: run --seal-hash-epochs again',
+        );
+      }
+      const since = await legacyScan(
+        chainUrl,
+        head && { fromSeq: Number(head.seq), fromHash: head.hash },
+        legacyDates,
+      );
+      const fromSeq = (since.lastLegacyDateSeq ?? scan.lastLegacyDateSeq ?? 0) + 1;
+      await chain.query(INSERT_EPOCH_SQL, [HASH_VERSION, fromSeq]);
+      await chain.query('COMMIT');
+      return { fromSeq, applied: true, legacy };
+    } catch (err) {
+      await chain.query('ROLLBACK').catch(() => undefined);
       throw err;
     }
   });
@@ -459,6 +757,7 @@ async function drainOutboxToLegacy(
 ): Promise<{ queued: number; applied: boolean }> {
   const targetUrl = targetUrlOf(adminUrl, auditUrl);
   return withClients(adminUrl, targetUrl, async (legacy, target) => {
+    await refuseRetired(legacy);
     const outboxUrl = (await isSplit(legacy)) ? shipperUrl : adminUrl;
     if (!outboxUrl) {
       throw new CopyError('the main database is split: set AUDIT_SHIPPER_DATABASE_URL');
@@ -510,7 +809,14 @@ export function required(env: Record<string, string | undefined>, key: string): 
   return value;
 }
 
-type Flags = { apply: boolean; fence: boolean; drain: boolean; legacyDates: LegacyDateRule };
+type Flags = {
+  apply: boolean;
+  fence: boolean;
+  drain: boolean;
+  retire: boolean;
+  seal: boolean;
+  legacyDates: LegacyDateRule;
+};
 
 function legacyDatesOf(value: string | undefined): LegacyDateRule {
   if (value === undefined) {
@@ -531,6 +837,8 @@ function parsedArgs(argv: readonly string[]) {
         apply: { type: 'boolean' },
         fence: { type: 'boolean' },
         'drain-outbox': { type: 'boolean' },
+        retire: { type: 'boolean' },
+        'seal-hash-epochs': { type: 'boolean' },
         'legacy-dates-before-seq': { type: 'string' },
       },
       strict: true,
@@ -546,6 +854,8 @@ export function parseFlags(argv: readonly string[]): Flags {
     apply: values.apply === true,
     fence: values.fence === true,
     drain: values['drain-outbox'] === true,
+    retire: values.retire === true,
+    seal: values['seal-hash-epochs'] === true,
     legacyDates: legacyDatesOf(values['legacy-dates-before-seq']),
   };
 }
@@ -556,13 +866,29 @@ export async function main(
   hooks: CopyHooks = {},
 ): Promise<number> {
   try {
-    const { apply, fence, drain, legacyDates } = parseFlags(argv);
-    if (fence && drain) {
-      throw new CopyError(`--fence and --drain-outbox are mutually exclusive\n${USAGE}`);
+    const { apply, fence, drain, retire, seal, legacyDates } = parseFlags(argv);
+    if ([fence, drain, retire, seal].filter(Boolean).length > 1) {
+      throw new CopyError(
+        `--fence, --drain-outbox, --retire and --seal-hash-epochs are mutually exclusive\n${USAGE}`,
+      );
     }
     const adminUrl = required(env, 'DATABASE_ADMIN_URL');
-    const auditUrl = required(env, 'AUDIT_DATABASE_URL');
     const mode = apply ? 'applied' : 'dry run, nothing written';
+    if (seal) {
+      const report = await sealHashEpochs(
+        { adminUrl, auditUrl: env['AUDIT_DATABASE_URL'], apply, legacyDates },
+        hooks,
+      );
+      if (report) {
+        say(
+          report.applied
+            ? `seal: hash version ${HASH_VERSION} from seq ${report.fromSeq} (${mode})`
+            : `seal: hash version ${HASH_VERSION} would start at seq ${report.fromSeq}, ${report.legacy} (${mode})`,
+        );
+      }
+      return 0;
+    }
+    const auditUrl = required(env, 'AUDIT_DATABASE_URL');
     if (drain) {
       const report = await drainOutboxToLegacy(
         { adminUrl, auditUrl, shipperUrl: env['AUDIT_SHIPPER_DATABASE_URL'], legacyDates },
@@ -573,6 +899,11 @@ export async function main(
       return 0;
     }
     const options = { adminUrl, auditUrl, apply, legacyDates };
+    if (retire) {
+      const retired = await retireLegacy(options, hooks);
+      say(`retire: main audit_log rows ${apply ? 'retired' : 'to retire'}: ${retired} (${mode})`);
+      return 0;
+    }
     const report = fence ? await fenceChain(options, hooks) : await copyChain(options);
     say(
       `${fence ? 'fence: ' : ''}rows ${apply ? 'copied' : 'to copy'}: ${report.copied} (${mode})`,
