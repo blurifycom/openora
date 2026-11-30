@@ -396,6 +396,14 @@ class HashVersionError extends Error {
   }
 }
 
+class HashVersionPendingError extends Error {
+  constructor(version: number) {
+    super(
+      `audit_hash_epoch ends at hash version ${version}, this build hashes with version ${HASH_VERSION}: run the audit migrate before this build appends`,
+    );
+  }
+}
+
 function latestChainHash(txn: DrizzleTx) {
   return txn
     .select({ hash: auditLog.hash })
@@ -461,7 +469,10 @@ export async function appendAuditEntries(
     if (fresh.length === 0) {
       return [];
     }
-    await hashEpochsOf(txn);
+    const latestEpoch = (await hashEpochsOf(txn)).at(-1);
+    if (latestEpoch && latestEpoch.version < HASH_VERSION) {
+      throw new HashVersionPendingError(latestEpoch.version);
+    }
     const headHash = await latestChainHash(txn);
     const { rows: reserved } = await txn.execute<{ seq: string | number }>(
       sql`SELECT nextval(pg_get_serial_sequence('audit_log', 'seq')) AS seq

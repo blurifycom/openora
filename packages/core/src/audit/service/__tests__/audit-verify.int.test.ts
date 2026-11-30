@@ -5,6 +5,7 @@ import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import { migrate as migrateAudit } from '../../migrate.js';
 import { auditHashEpoch, auditLog, HASH_VERSION } from '../../schema/index.js';
+import { UNSEAL_HASH_EPOCHS_SQL } from './hash-epochs.fixture.js';
 import {
   appendAuditEntries,
   computeHash,
@@ -14,17 +15,11 @@ import {
 
 const STORED_AT = '2026-03-01T10:20:30.000Z';
 
-const UNSEAL_SQL = `ALTER TABLE audit_hash_epoch DISABLE TRIGGER USER;
-  DELETE FROM audit_hash_epoch;
-  ALTER TABLE audit_hash_epoch ENABLE ALWAYS TRIGGER audit_hash_epoch_in_order,
-    ENABLE ALWAYS TRIGGER audit_hash_epoch_append_only,
-    ENABLE ALWAYS TRIGGER audit_hash_epoch_no_truncate`;
-
 let db: TestDb;
 
 beforeEach(async () => {
   db = await createTestDb([migrateServer, migrateAudit]);
-  await db.drizzle.db.execute(sql.raw(UNSEAL_SQL));
+  await db.drizzle.db.execute(sql.raw(UNSEAL_HASH_EPOCHS_SQL));
 });
 
 afterEach(async () => {
@@ -164,6 +159,22 @@ describe('audit hash epochs', () => {
       { version: HASH_VERSION, fromSeq: 3 },
     ]);
     expect(appended?.seq).toBe(3);
+    expect(await verifyAuditChain(db.drizzle.db)).toMatchObject({ valid: true, legacyDateRows: 1 });
+  });
+
+  it('refuses to append under an older epoch until migrate records the current hash version', async () => {
+    await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
+    await addEpoch(1, 1);
+
+    await expect(appendWithDate()).rejects.toThrow(
+      `audit_hash_epoch ends at hash version 1, this build hashes with version ${HASH_VERSION}: run the audit migrate before this build appends`,
+    );
+    expect(await db.drizzle.db.$count(auditLog)).toBe(1);
+
+    await migrateAudit(db.url);
+    const [appended] = await appendWithDate();
+
+    expect(appended?.seq).toBe(2);
     expect(await verifyAuditChain(db.drizzle.db)).toMatchObject({ valid: true, legacyDateRows: 1 });
   });
 

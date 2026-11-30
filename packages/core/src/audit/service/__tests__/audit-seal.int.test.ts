@@ -5,6 +5,7 @@ import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import { migrate as migrateAudit } from '../../migrate.js';
 import { auditHashEpoch, auditLog } from '../../schema/index.js';
+import { UNSEAL_HASH_EPOCHS_SQL } from './hash-epochs.fixture.js';
 import {
   appendAuditEntries,
   computeHash,
@@ -14,12 +15,6 @@ import {
 import { main as auditCopy, type CopyHooks } from '../audit-copy.service.js';
 
 const STORED_AT = '2026-03-01T10:20:30.000Z';
-
-const UNSEAL_SQL = `ALTER TABLE audit_hash_epoch DISABLE TRIGGER USER;
-  DELETE FROM audit_hash_epoch;
-  ALTER TABLE audit_hash_epoch ENABLE ALWAYS TRIGGER audit_hash_epoch_in_order,
-    ENABLE ALWAYS TRIGGER audit_hash_epoch_append_only,
-    ENABLE ALWAYS TRIGGER audit_hash_epoch_no_truncate`;
 
 let db: TestDb;
 let stdout: string[];
@@ -31,7 +26,7 @@ beforeEach(async () => {
     return true;
   });
   db = await createTestDb([migrateServer, migrateAudit]);
-  await db.drizzle.db.execute(sql.raw(UNSEAL_SQL));
+  await db.drizzle.db.execute(sql.raw(UNSEAL_HASH_EPOCHS_SQL));
 });
 
 afterEach(async () => {
@@ -142,9 +137,12 @@ describe('openora-audit-copy --seal-hash-epochs', () => {
     await legacyRow();
     const uncovered = await legacyRow();
 
-    for (const argv of [[], ['--legacy-dates-before-seq', String(uncovered)]]) {
-      expect(await refusal(['--apply', ...argv])).toContain('the chain is broken at seq');
-    }
+    expect(await refusal(['--apply'])).toContain(
+      'the chain is broken at seq 1: seal nothing, pass --legacy-dates-before-seq if rows before the date fix remain, else repair the chain first',
+    );
+    expect(await refusal(['--apply', '--legacy-dates-before-seq', String(uncovered)])).toContain(
+      `the chain is broken at seq ${uncovered}: seal nothing, repair the chain first`,
+    );
     expect(await refusal(['--legacy-dates-before-seq', String(uncovered)])).toContain(
       `the chain is broken at seq ${uncovered}: seal nothing, repair the chain first`,
     );

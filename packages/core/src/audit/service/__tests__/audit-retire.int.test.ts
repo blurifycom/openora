@@ -10,7 +10,8 @@ import {
   enqueueAuditInTransaction,
   type RecordInput,
 } from '../audit.service.js';
-import { CHAIN_MOVED_TRIGGER } from '../../schema/index.js';
+import { CHAIN_MOVED_TRIGGER, HASH_VERSION } from '../../schema/index.js';
+import { UNSEAL_HASH_EPOCHS_SQL } from './hash-epochs.fixture.js';
 import { drainAuditOutbox } from '../audit-shipper.service.js';
 import { main as auditCopy, type CopyHooks } from '../audit-copy.service.js';
 
@@ -78,13 +79,7 @@ const printed = () => stdout.join('');
 const UNMARK_SPLIT = 'COMMENT ON FUNCTION audit_outbox_deny_unshipped_delete() IS NULL';
 const UNFENCE = 'ALTER TABLE audit_log DISABLE TRIGGER audit_log_moved';
 
-const UNSEAL_SQL = `ALTER TABLE audit_hash_epoch DISABLE TRIGGER USER;
-  DELETE FROM audit_hash_epoch;
-  ALTER TABLE audit_hash_epoch ENABLE ALWAYS TRIGGER audit_hash_epoch_in_order,
-    ENABLE ALWAYS TRIGGER audit_hash_epoch_append_only,
-    ENABLE ALWAYS TRIGGER audit_hash_epoch_no_truncate`;
-
-const unsealMain = () => pool(db.url).query(UNSEAL_SQL);
+const unsealMain = () => pool(db.url).query(UNSEAL_HASH_EPOCHS_SQL);
 
 const ship = () =>
   drainAuditOutbox(
@@ -158,6 +153,53 @@ const fenced = async () => {
   expect(await run('--apply')).toBe(0);
   expect(await run('--fence', '--apply')).toBe(0);
 };
+
+describe('audit migrate on a split chain', () => {
+  it('records the current hash version from seq 1 when the main audit_log is empty', async () => {
+    const fresh = await createTestDb([migrateServer]);
+    const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
+    const freshRoles = [`audit_w_${suffix}`, `audit_s_${suffix}`];
+    const freshAudit = `${databaseName(fresh.url)}_a`;
+    const login = (role: string, database: string) => {
+      const url = new URL(withDatabase(fresh.url, database));
+      url.username = role;
+      url.password = randomBytes(12).toString('hex');
+      return url.toString();
+    };
+    try {
+      await migrateAudit({
+        adminUrl: fresh.url,
+        auditUrl: login(freshRoles[0] ?? '', freshAudit),
+        shipperUrl: login(freshRoles[1] ?? '', databaseName(fresh.url)),
+      });
+
+      const { rows } = await pool(withDatabase(fresh.url, freshAudit)).query<{
+        version: number;
+        from_seq: string;
+      }>('SELECT version, from_seq FROM audit_hash_epoch ORDER BY version');
+      expect(rows.map((row) => [row.version, Number(row.from_seq)])).toEqual([[HASH_VERSION, 1]]);
+      expect(
+        (await pool(withDatabase(db.url, auditDatabase)).query('SELECT 1 FROM audit_hash_epoch'))
+          .rowCount,
+      ).toBe(0);
+    } finally {
+      for (const created of pools.splice(0)) {
+        await created.end().catch(() => undefined);
+      }
+      await fresh.drop();
+      const admin = new Pool({ connectionString: adminOf(fresh.url) });
+      try {
+        await admin.query(`DROP DATABASE IF EXISTS "${freshAudit}" WITH (FORCE)`);
+        await admin.query(`DROP DATABASE IF EXISTS "${databaseName(fresh.url)}" WITH (FORCE)`);
+        for (const role of freshRoles) {
+          await admin.query(`DROP ROLE IF EXISTS "${role}"`);
+        }
+      } finally {
+        await admin.end();
+      }
+    }
+  });
+});
 
 describe('openora-audit-copy --retire', () => {
   it('drops the fenced main audit_log once the audit database holds it, and shipping goes on', async () => {
