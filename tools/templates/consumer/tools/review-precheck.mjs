@@ -3,13 +3,15 @@
 // which changed files are worth an agent's attention, mechanical convention hits on the lines
 // this change added, and whether security- or compliance-sensitive code is touched at all.
 //
-//   pnpm review:precheck --base origin/dev [--head <ref>] [--since <sha>]
+//   pnpm review:precheck --base origin/dev [--head <ref> | --worktree] [--since <sha>]
 //
 // Diff-scoped on purpose: it reads only lines the change added, so existing code never floods
 // the output. It informs and never fails - the review verdict is the gate. Per-repo settings
 // live under `reviewPrecheck` in .rulesync/sync.json.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { posix } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, posix } from 'node:path';
 // oxlint-disable no-console
 
 const MAX_LINES_PER_CHECK = 25;
@@ -29,10 +31,11 @@ const args = (() => {
     return index === -1 ? undefined : argv[index + 1];
   };
   const base = read('--base');
-  if (!base) {
-    die('usage: review:precheck --base <ref> [--head <ref>] [--since <sha>]');
+  const worktree = argv.includes('--worktree');
+  if (!base || (worktree && read('--head'))) {
+    die('usage: review:precheck --base <ref> [--head <ref> | --worktree] [--since <sha>]');
   }
-  return { base, head: read('--head') ?? 'HEAD', since: read('--since') };
+  return { base, head: read('--head') ?? 'HEAD', since: read('--since'), worktree };
 })();
 
 const git = (...gitArgs) =>
@@ -42,6 +45,30 @@ const git = (...gitArgs) =>
     stdio: ['ignore', 'pipe', 'ignore'],
   });
 const gitOk = (...gitArgs) => spawnSync('git', gitArgs, { stdio: 'ignore' }).status === 0;
+
+const worktreeCommit = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-precheck-'));
+  const env = {
+    ...process.env,
+    GIT_INDEX_FILE: join(dir, 'index'),
+    GIT_AUTHOR_NAME: 'review-precheck',
+    GIT_AUTHOR_EMAIL: 'review-precheck@localhost',
+    GIT_COMMITTER_NAME: 'review-precheck',
+    GIT_COMMITTER_EMAIL: 'review-precheck@localhost',
+  };
+  const run = (...gitArgs) =>
+    execFileSync('git', gitArgs, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  try {
+    run('read-tree', 'HEAD');
+    run('add', '-A');
+    return run('commit-tree', run('write-tree').trim(), '-p', 'HEAD', '-m', 'worktree').trim();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+if (args.worktree) {
+  args.head = worktreeCommit();
+}
 
 // Read from the trusted base revision, never the head branch: a PR that widened its own
 // extraSkipGlobs to skip review of its own changes must not be able to trust itself.
