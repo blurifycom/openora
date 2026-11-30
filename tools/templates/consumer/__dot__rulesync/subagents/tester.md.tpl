@@ -8,7 +8,7 @@ description: >-
   criterion, attacks it like a player, a tester and a fraudster would, and
   returns a per-case verdict table. Adds the tests its pass exercised;
   never fixes app code. Records the evidence (one clip per AC) only when asked, once,
-  on the final commit. Use as step 3 (verify) and step 4b (evidence) of
+  on the final commit. Use as step 4 (verify) and step 4b (evidence) of
   ship, or to verify a branch by hand.
 claudecode:
   disallowedTools: [Artifact, Workflow, ScheduleWakeup, ReportFindings]
