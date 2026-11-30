@@ -104,21 +104,87 @@ type CanonicalHashInput = Pick<
   | 'prevHash'
 > & { createdAt: string };
 
-export function sortKeysDeep(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortKeysDeep);
-  }
-  if (value === null || typeof value !== 'object') {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map((key) => [key, sortKeysDeep((value as Record<string, unknown>)[key])]),
+function hasToJson(value: unknown): value is { toJSON: () => unknown } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'toJSON' in value &&
+    typeof value.toJSON === 'function'
   );
 }
 
-function canonicalHashInput(fields: CanonicalHashInput): string {
+export function sortKeysDeep(value: unknown): unknown {
+  const json = hasToJson(value) ? value.toJSON() : value;
+  if (Array.isArray(json)) {
+    return json.map(sortKeysDeep);
+  }
+  if (!isRecord(json)) {
+    return json;
+  }
+  return Object.fromEntries(
+    Object.keys(json)
+      .sort()
+      .map((key) => [key, sortKeysDeep(json[key])]),
+  );
+}
+
+function isIsoTimestamp(value: string): boolean {
+  const time = Date.parse(value);
+  return !Number.isNaN(time) && new Date(time).toISOString() === value;
+}
+
+const LEGACY_DATE_POSITIONS_MAX = 12;
+
+type TimestampCursor = { index: number };
+
+function withTimestampsReplaced(
+  value: unknown,
+  replace: (index: number) => boolean,
+  cursor: TimestampCursor,
+): unknown {
+  if (typeof value === 'string') {
+    if (!isIsoTimestamp(value)) {
+      return value;
+    }
+    const index = cursor.index;
+    cursor.index += 1;
+    return replace(index) ? {} : value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => withTimestampsReplaced(item, replace, cursor));
+  }
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        withTimestampsReplaced(item, replace, cursor),
+      ]),
+    );
+  }
+  return value;
+}
+
+function isoTimestampCount(fields: CanonicalHashInput): number {
+  const cursor = { index: 0 };
+  withTimestampsReplaced(fields.before ?? null, () => false, cursor);
+  withTimestampsReplaced(fields.after ?? null, () => false, cursor);
+  return cursor.index;
+}
+
+function* legacyDateSelections(positions: number): Generator<(index: number) => boolean> {
+  yield () => true;
+  if (positions > LEGACY_DATE_POSITIONS_MAX) {
+    return;
+  }
+  for (let mask = 2 ** positions - 2; mask > 0; mask -= 1) {
+    yield (index) => (mask & (1 << index)) !== 0;
+  }
+}
+
+function canonicalHashInput(
+  fields: CanonicalHashInput,
+  snapshotForm: (value: unknown) => unknown,
+): string {
   return JSON.stringify({
     id: fields.id,
     actorId: fields.actorId,
@@ -126,8 +192,8 @@ function canonicalHashInput(fields: CanonicalHashInput): string {
     action: fields.action,
     resourceType: fields.resourceType,
     resourceId: fields.resourceId,
-    before: sortKeysDeep(fields.before ?? null),
-    after: sortKeysDeep(fields.after ?? null),
+    before: snapshotForm(fields.before ?? null),
+    after: snapshotForm(fields.after ?? null),
     result: fields.result ?? null,
     seq: fields.seq,
     createdAt: fields.createdAt,
@@ -135,8 +201,20 @@ function canonicalHashInput(fields: CanonicalHashInput): string {
   });
 }
 
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
 export function computeHash(fields: CanonicalHashInput): string {
-  return createHash('sha256').update(canonicalHashInput(fields)).digest('hex');
+  return sha256(canonicalHashInput(fields, sortKeysDeep));
+}
+
+function computeLegacyDateHash(
+  fields: CanonicalHashInput,
+  replace: (index: number) => boolean,
+): string {
+  const cursor = { index: 0 };
+  const snapshotForm = (value: unknown) =>
+    sortKeysDeep(withTimestampsReplaced(value, replace, cursor));
+  return sha256(canonicalHashInput(fields, snapshotForm));
 }
 
 function startOfDayUtc(dateStr: string): Date {
@@ -414,40 +492,82 @@ export async function recordAuditInTransaction(
   return row;
 }
 
-const hashOf = (row: AuditLog) =>
-  computeHash({
-    id: row.id,
-    actorId: row.actorId ?? null,
-    actorType: row.actorType,
-    action: row.action,
-    resourceType: row.resourceType,
-    resourceId: row.resourceId ?? null,
-    before: row.before ?? null,
-    after: row.after ?? null,
-    result: row.result ?? null,
-    seq: row.seq,
-    createdAt: row.createdAt.toISOString(),
-    prevHash: row.prevHash ?? null,
-  });
+const hashFieldsOf = (row: AuditLog): CanonicalHashInput => ({
+  id: row.id,
+  actorId: row.actorId ?? null,
+  actorType: row.actorType,
+  action: row.action,
+  resourceType: row.resourceType,
+  resourceId: row.resourceId ?? null,
+  before: row.before ?? null,
+  after: row.after ?? null,
+  result: row.result ?? null,
+  seq: row.seq,
+  createdAt: row.createdAt.toISOString(),
+  prevHash: row.prevHash ?? null,
+});
+
+export type RowHashMatch = 'current' | 'legacyDate' | 'mismatch';
+
+export type LegacyDateRule = { beforeSeq?: number };
+
+export function rowHashMatch(row: AuditLog, legacyDates: LegacyDateRule = {}): RowHashMatch {
+  const fields = hashFieldsOf(row);
+  if (row.hash === computeHash(fields)) {
+    return 'current';
+  }
+  if (legacyDates.beforeSeq === undefined || row.seq >= legacyDates.beforeSeq) {
+    return 'mismatch';
+  }
+  const positions = isoTimestampCount(fields);
+  if (positions === 0) {
+    return 'mismatch';
+  }
+  for (const replace of legacyDateSelections(positions)) {
+    if (row.hash === computeLegacyDateHash(fields, replace)) {
+      return 'legacyDate';
+    }
+  }
+  return 'mismatch';
+}
 
 const VERIFY_CHUNK_SIZE = 1_000;
 
 export type AuditChainAnchor = { fromSeq: AuditLog['seq']; fromHash: AuditLog['hash'] };
 
 export type AuditChainVerdict =
-  | { valid: true }
-  | { valid: false; firstBrokenSeq: AuditLog['seq']; rowId: AuditLog['id'] | null };
+  | { valid: true; legacyDateRows: number }
+  | {
+      valid: false;
+      firstBrokenSeq: AuditLog['seq'];
+      rowId: AuditLog['id'] | null;
+      legacyDateRows: number;
+    };
 
 export async function verifyAuditChain(
   db: DrizzleDb,
   anchor?: AuditChainAnchor,
+  legacyDates: LegacyDateRule = {},
 ): Promise<AuditChainVerdict> {
   let expectedPrevHash: string | null = null;
   let cursor: number | null = null;
+  let legacyDateRows = 0;
+  const intact = (row: AuditLog) => {
+    const match = rowHashMatch(row, legacyDates);
+    if (match === 'legacyDate') {
+      legacyDateRows += 1;
+    }
+    return match !== 'mismatch';
+  };
   if (anchor) {
     const [row] = await db.select().from(auditLog).where(eq(auditLog.seq, anchor.fromSeq)).limit(1);
-    if (!row || row.hash !== anchor.fromHash || row.hash !== hashOf(row)) {
-      return { valid: false, firstBrokenSeq: anchor.fromSeq, rowId: row?.id ?? null };
+    if (!row || row.hash !== anchor.fromHash || !intact(row)) {
+      return {
+        valid: false,
+        firstBrokenSeq: anchor.fromSeq,
+        rowId: row?.id ?? null,
+        legacyDateRows,
+      };
     }
     expectedPrevHash = row.hash;
     cursor = row.seq;
@@ -460,14 +580,14 @@ export async function verifyAuditChain(
       .orderBy(auditLog.seq)
       .limit(VERIFY_CHUNK_SIZE);
     for (const row of rows) {
-      if (row.prevHash !== expectedPrevHash || row.hash !== hashOf(row)) {
-        return { valid: false, firstBrokenSeq: row.seq, rowId: row.id };
+      if (row.prevHash !== expectedPrevHash || !intact(row)) {
+        return { valid: false, firstBrokenSeq: row.seq, rowId: row.id, legacyDateRows };
       }
       expectedPrevHash = row.hash;
       cursor = row.seq;
     }
     if (rows.length < VERIFY_CHUNK_SIZE) {
-      return { valid: true };
+      return { valid: true, legacyDateRows };
     }
   }
 }
@@ -621,7 +741,7 @@ export class AuditService {
     return [header, ...lines].join('\n');
   }
 
-  verifyChain(anchor?: AuditChainAnchor): Promise<AuditChainVerdict> {
-    return verifyAuditChain(this.auditDrizzle.db, anchor);
+  verifyChain(anchor?: AuditChainAnchor, legacyDates?: LegacyDateRule): Promise<AuditChainVerdict> {
+    return verifyAuditChain(this.auditDrizzle.db, anchor, legacyDates);
   }
 }

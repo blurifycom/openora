@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { computeHash, sortKeysDeep } from '../audit.service.js';
+import type { AuditLog } from '../../schema/index.js';
+import { computeHash, rowHashMatch, sortKeysDeep } from '../audit.service.js';
 
 type Input = Parameters<typeof computeHash>[0];
 
@@ -70,6 +71,12 @@ describe('sortKeysDeep', () => {
         ]),
       ),
     ).toBe('[{"a":2,"b":1},{"c":2,"d":1}]');
+  });
+
+  it('turns a date into the string jsonb stores for it', () => {
+    expect(sortKeysDeep({ at: new Date('2026-03-01T10:20:30.000Z') })).toEqual({
+      at: '2026-03-01T10:20:30.000Z',
+    });
   });
 
   it.each([null, 1, 'x', true, undefined])('returns the primitive %s unchanged', (value) => {
@@ -184,6 +191,147 @@ describe('computeHash', () => {
   it('does not let a value move between neighbouring fields', () => {
     expect(computeHash(input({ action: 'a', resourceType: 'bc' }))).not.toBe(
       computeHash(input({ action: 'ab', resourceType: 'c' })),
+    );
+  });
+});
+
+const STORED_AT = '2026-03-01T10:20:30.000Z';
+const CUTOFF = { beforeSeq: 8 };
+
+const storedRow = (
+  fields: Input,
+  { hash, before, after }: { hash: string; before: AuditLog['before']; after: AuditLog['after'] },
+): AuditLog => ({
+  id: fields.id,
+  actorId: fields.actorId,
+  actorType: fields.actorType,
+  action: fields.action,
+  resourceType: fields.resourceType,
+  resourceId: fields.resourceId,
+  before,
+  after,
+  ip: null,
+  userAgent: null,
+  correlationId: null,
+  result: fields.result,
+  seq: fields.seq,
+  prevHash: fields.prevHash,
+  hash,
+  createdAt: new Date(fields.createdAt),
+  eventId: null,
+});
+
+const storedAfter = { status: 'banned', rates: [{ asOf: STORED_AT }], createdAt: STORED_AT };
+
+const newRow = () => {
+  const fields = input({ after: storedAfter });
+  return storedRow(fields, {
+    hash: computeHash(fields),
+    before: fields.before,
+    after: storedAfter,
+  });
+};
+
+const legacyRow = () => {
+  const fields = input({ after: { status: 'banned', rates: [{ asOf: {} }], createdAt: {} } });
+  return storedRow(fields, {
+    hash: computeHash(fields),
+    before: fields.before,
+    after: storedAfter,
+  });
+};
+
+describe('computeHash of a date', () => {
+  it('hashes a date in after the same as its stored ISO string', () => {
+    const at = new Date(STORED_AT);
+    expect(computeHash(input({ after: { createdAt: at, rates: [{ asOf: at }] } }))).toBe(
+      computeHash(input({ after: { createdAt: STORED_AT, rates: [{ asOf: STORED_AT }] } })),
+    );
+  });
+});
+
+describe('rowHashMatch', () => {
+  it('matches a row written after the fix on its stored content', () => {
+    expect(rowHashMatch(newRow(), CUTOFF)).toBe('current');
+  });
+
+  it('accepts a row hashed with its dates as empty objects by the legacy date rule', () => {
+    expect(rowHashMatch(legacyRow(), CUTOFF)).toBe('legacyDate');
+  });
+
+  it('accepts a legacy row that held a date beside a real ISO string', () => {
+    const fields = input({
+      after: { status: 'banned', rates: [{ asOf: STORED_AT }], createdAt: {} },
+    });
+    const row = storedRow(fields, {
+      hash: computeHash(fields),
+      before: fields.before,
+      after: storedAfter,
+    });
+    expect(rowHashMatch(row, CUTOFF)).toBe('legacyDate');
+  });
+
+  it('refuses a mixed legacy row whose real ISO string was changed', () => {
+    const fields = input({
+      after: { status: 'banned', rates: [{ asOf: STORED_AT }], createdAt: {} },
+    });
+    const row = storedRow(fields, {
+      hash: computeHash(fields),
+      before: fields.before,
+      after: { ...storedAfter, rates: [{ asOf: '2026-03-02T10:20:30.000Z' }] },
+    });
+    expect(rowHashMatch(row, CUTOFF)).toBe('mismatch');
+  });
+
+  it('refuses a new row whose stored ISO date was changed', () => {
+    const row = newRow();
+    expect(
+      rowHashMatch(
+        { ...row, after: { ...storedAfter, createdAt: '2026-03-02T10:20:30.000Z' } },
+        CUTOFF,
+      ),
+    ).toBe('mismatch');
+  });
+
+  it('refuses a legacy row whose non-date field was changed', () => {
+    const row = legacyRow();
+    expect(rowHashMatch({ ...row, after: { ...storedAfter, status: 'active' } }, CUTOFF)).toBe(
+      'mismatch',
+    );
+  });
+
+  it('leaves a string that is not an exact toISOString output as it is', () => {
+    const fields = input({ after: { createdAt: {} } });
+    const row = storedRow(fields, {
+      hash: computeHash(fields),
+      before: fields.before,
+      after: { createdAt: '2026-03-01T10:20:30Z' },
+    });
+    expect(rowHashMatch(row, CUTOFF)).toBe('mismatch');
+  });
+
+  it('refuses a legacy row when no cutoff is given', () => {
+    expect(rowHashMatch(legacyRow())).toBe('mismatch');
+  });
+
+  it('refuses a legacy row appended at the cutoff seq', () => {
+    expect(rowHashMatch(legacyRow(), { beforeSeq: 7 })).toBe('mismatch');
+  });
+
+  it('refuses a current row at the cutoff whose empty object was swapped for a date', () => {
+    const fields = input({ after: { status: 'banned', meta: {} } });
+    const row = storedRow(fields, {
+      hash: computeHash(fields),
+      before: fields.before,
+      after: { status: 'banned', meta: STORED_AT },
+    });
+    expect(rowHashMatch(row, { beforeSeq: 7 })).toBe('mismatch');
+  });
+
+  it('refuses a current row whose ISO string was swapped for an empty object', () => {
+    const row = newRow();
+    expect(rowHashMatch({ ...row, after: { ...storedAfter, createdAt: {} } }, CUTOFF)).toBe(
+      'mismatch',
     );
   });
 });

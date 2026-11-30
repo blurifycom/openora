@@ -5,14 +5,15 @@ import type { DrizzleDb } from '@openora/core/server';
 import { CHAIN_MOVED_TRIGGER, CHAIN_SPLIT_SQL } from '../schema/index.js';
 import { databaseOf, withDatabase } from '../migrate.js';
 import { AUDIT_MIGRATION_LOCK, INSTANCE_SQL, UNMARK_SPLIT_SQL } from './audit-split.service.js';
-import { verifyAuditChain, type AuditChainAnchor } from './audit.service.js';
+import { verifyAuditChain, type AuditChainAnchor, type LegacyDateRule } from './audit.service.js';
 import { drainAuditOutbox } from './audit-shipper.service.js';
 
 const BATCH_SIZE = 1000;
 const LOCK_TIMEOUT = '5s';
 const CLOSED_TRIGGER = 'audit_log_closed';
 const DRAIN_SESSION_OPTIONS = '-c lock_timeout=5s -c statement_timeout=60s';
-const USAGE = 'usage: openora-audit-copy [--apply] [--fence | --drain-outbox]';
+const USAGE =
+  'usage: openora-audit-copy [--apply] [--fence | --drain-outbox] [--legacy-dates-before-seq <seq>]';
 
 const CHAIN_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('audit_log'))`;
 
@@ -42,8 +43,18 @@ const DENY_CLOSED_SQL = denyInsertSql(
 
 type Head = { seq: string; hash: string };
 
-type CopyOptions = { adminUrl: string; auditUrl: string; apply: boolean };
-type DrainOptions = { adminUrl: string; auditUrl: string; shipperUrl?: string };
+type CopyOptions = {
+  adminUrl: string;
+  auditUrl: string;
+  apply: boolean;
+  legacyDates: LegacyDateRule;
+};
+type DrainOptions = {
+  adminUrl: string;
+  auditUrl: string;
+  shipperUrl?: string;
+  legacyDates: LegacyDateRule;
+};
 type CopyReport = { copied: number; applied: boolean };
 export type CopyHooks = {
   afterCopy?: () => Promise<void>;
@@ -247,31 +258,41 @@ async function verifyChainAt(
   url: string,
   anchor: AuditChainAnchor | undefined,
   label: string,
+  legacyDates: LegacyDateRule,
 ): Promise<void> {
-  const verdict = await withDb(url, (db) => verifyAuditChain(db, anchor));
+  const verdict = await withDb(url, (db) => verifyAuditChain(db, anchor, legacyDates));
   const from = anchor ? `from seq ${anchor.fromSeq}` : 'full chain';
+  const legacy =
+    legacyDates.beforeSeq === undefined
+      ? 'legacy date rule off'
+      : `${verdict.legacyDateRows} rows before seq ${legacyDates.beforeSeq} by the legacy date rule`;
   if (!verdict.valid) {
-    say(`verify ${label}: broken at seq ${verdict.firstBrokenSeq} (${from})`);
+    say(`verify ${label}: broken at seq ${verdict.firstBrokenSeq} (${from}, ${legacy})`);
     throw new CopyError(`the chain is broken at seq ${verdict.firstBrokenSeq}`);
   }
-  say(`verify ${label}: valid (${from})`);
+  say(`verify ${label}: valid (${from}, ${legacy})`);
 }
 
-async function copyChain({ adminUrl, auditUrl, apply }: CopyOptions): Promise<CopyReport> {
+async function copyChain({
+  adminUrl,
+  auditUrl,
+  apply,
+  legacyDates,
+}: CopyOptions): Promise<CopyReport> {
   const targetUrl = targetUrlOf(adminUrl, auditUrl);
   return withClients(adminUrl, targetUrl, async (source, target) => {
     const { copied, anchor } = await transfer(source, target, { apply, complete: false });
     if (apply) {
       await snapshot('source', source);
       await snapshot('target', target);
-      await verifyChainAt(targetUrl, anchor, 'target');
+      await verifyChainAt(targetUrl, anchor, 'target', legacyDates);
     }
     return { copied, applied: apply };
   });
 }
 
 async function fenceChain(
-  { adminUrl, auditUrl, apply }: CopyOptions,
+  { adminUrl, auditUrl, apply, legacyDates }: CopyOptions,
   hooks: CopyHooks = {},
 ): Promise<CopyReport> {
   const targetUrl = targetUrlOf(adminUrl, auditUrl);
@@ -287,7 +308,7 @@ async function fenceChain(
     }
     const before = await headOf(target);
     const anchor = before && { fromSeq: Number(before.seq), fromHash: before.hash };
-    await verifyChainAt(targetUrl, undefined, 'target before lock');
+    await verifyChainAt(targetUrl, undefined, 'target before lock', legacyDates);
     await main.query('BEGIN');
     try {
       await main.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
@@ -297,7 +318,7 @@ async function fenceChain(
       await hooks.afterCopy?.();
       await snapshot('source', main);
       await snapshot('target', target);
-      await verifyChainAt(targetUrl, anchor, 'target');
+      await verifyChainAt(targetUrl, anchor, 'target', legacyDates);
       for (const statement of DENY_MOVED_SQL) {
         await main.query(statement);
       }
@@ -432,7 +453,7 @@ async function assertSameInstance(admin: Client, outboxUrl: string): Promise<voi
 }
 
 async function drainOutboxToLegacy(
-  { adminUrl, auditUrl, shipperUrl }: DrainOptions,
+  { adminUrl, auditUrl, shipperUrl, legacyDates }: DrainOptions,
   { apply }: { apply: boolean },
   hooks: CopyHooks = {},
 ): Promise<{ queued: number; applied: boolean }> {
@@ -475,7 +496,7 @@ async function drainOutboxToLegacy(
     await assertTargetInLegacy(legacy, target);
     await snapshot('main', legacy);
     await snapshot('audit', target);
-    await verifyChainAt(adminUrl, anchor, 'main');
+    await verifyChainAt(adminUrl, anchor, 'main', legacyDates);
     await unmarkSplit(legacy);
     return { queued, applied: true };
   });
@@ -489,27 +510,44 @@ export function required(env: Record<string, string | undefined>, key: string): 
   return value;
 }
 
-type Flags = { apply: boolean; fence: boolean; drain: boolean };
+type Flags = { apply: boolean; fence: boolean; drain: boolean; legacyDates: LegacyDateRule };
 
-export function parseFlags(argv: readonly string[]): Flags {
+function legacyDatesOf(value: string | undefined): LegacyDateRule {
+  if (value === undefined) {
+    return {};
+  }
+  const beforeSeq = /^[1-9][0-9]*$/.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(beforeSeq)) {
+    throw new CopyError(`--legacy-dates-before-seq is not a positive whole number\n${USAGE}`);
+  }
+  return { beforeSeq };
+}
+
+function parsedArgs(argv: readonly string[]) {
   try {
-    const { values } = parseArgs({
+    return parseArgs({
       args: [...argv],
       options: {
         apply: { type: 'boolean' },
         fence: { type: 'boolean' },
         'drain-outbox': { type: 'boolean' },
+        'legacy-dates-before-seq': { type: 'string' },
       },
       strict: true,
-    });
-    return {
-      apply: values.apply === true,
-      fence: values.fence === true,
-      drain: values['drain-outbox'] === true,
-    };
+    }).values;
   } catch {
     throw new CopyError(USAGE);
   }
+}
+
+export function parseFlags(argv: readonly string[]): Flags {
+  const values = parsedArgs(argv);
+  return {
+    apply: values.apply === true,
+    fence: values.fence === true,
+    drain: values['drain-outbox'] === true,
+    legacyDates: legacyDatesOf(values['legacy-dates-before-seq']),
+  };
 }
 
 export async function main(
@@ -518,7 +556,7 @@ export async function main(
   hooks: CopyHooks = {},
 ): Promise<number> {
   try {
-    const { apply, fence, drain } = parseFlags(argv);
+    const { apply, fence, drain, legacyDates } = parseFlags(argv);
     if (fence && drain) {
       throw new CopyError(`--fence and --drain-outbox are mutually exclusive\n${USAGE}`);
     }
@@ -527,14 +565,14 @@ export async function main(
     const mode = apply ? 'applied' : 'dry run, nothing written';
     if (drain) {
       const report = await drainOutboxToLegacy(
-        { adminUrl, auditUrl, shipperUrl: env['AUDIT_SHIPPER_DATABASE_URL'] },
+        { adminUrl, auditUrl, shipperUrl: env['AUDIT_SHIPPER_DATABASE_URL'], legacyDates },
         { apply },
         hooks,
       );
       say(`outbox rows queued: ${report.queued} (${mode})`);
       return 0;
     }
-    const options = { adminUrl, auditUrl, apply };
+    const options = { adminUrl, auditUrl, apply, legacyDates };
     const report = fence ? await fenceChain(options, hooks) : await copyChain(options);
     say(
       `${fence ? 'fence: ' : ''}rows ${apply ? 'copied' : 'to copy'}: ${report.copied} (${mode})`,
