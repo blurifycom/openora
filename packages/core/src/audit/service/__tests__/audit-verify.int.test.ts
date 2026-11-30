@@ -127,11 +127,12 @@ const addEpoch = (version: number, fromSeq: number) =>
 const epochs = () => hashEpochsOf(db.drizzle.db);
 
 describe('audit hash epochs', () => {
-  it('records the current hash version from the first seq of a fresh chain', async () => {
+  it('appends a fresh chain under the current hash version without recording an epoch', async () => {
     await appendWithDate();
     await appendWithDate();
 
-    expect(await epochs()).toEqual([{ version: HASH_VERSION, fromSeq: 1 }]);
+    expect(await epochs()).toEqual([]);
+    expect(await verifyAuditChain(db.drizzle.db)).toMatchObject({ valid: true, legacyDateRows: 0 });
   });
 
   it('records no epoch while an unsealed chain still carries rows before it', async () => {
@@ -139,17 +140,6 @@ describe('audit hash epochs', () => {
     await appendWithDate();
 
     expect(await epochs()).toEqual([]);
-  });
-
-  it('records the current version after an older sealed epoch', async () => {
-    await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
-    await addEpoch(1, 1);
-    await appendWithDate();
-
-    expect(await epochs()).toEqual([
-      { version: 1, fromSeq: 1 },
-      { version: HASH_VERSION, fromSeq: 2 },
-    ]);
   });
 
   it('verifies legacy rows before a sealed epoch with no cutoff given', async () => {
@@ -167,6 +157,7 @@ describe('audit hash epochs', () => {
 
   it('refuses a legacy date row after the epoch even when the cutoff covers it', async () => {
     await appendWithDate();
+    await addEpoch(HASH_VERSION, 1);
     const legacy = await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
 
     expect(
@@ -194,6 +185,24 @@ describe('audit hash epochs', () => {
 
     await expect(addEpoch(version, fromSeq)).rejects.toThrow();
     expect(await epochs()).toEqual([{ version: HASH_VERSION, fromSeq: 2 }]);
+  });
+
+  it('refuses an epoch from a role that does not own the audit tables', async () => {
+    const role = `audit_epoch_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+
+    await expect(
+      db.drizzle.db.transaction(async (tx) => {
+        await tx.execute(sql.raw(`CREATE ROLE ${role} NOLOGIN`));
+        await tx.execute(sql.raw(`GRANT SELECT, INSERT ON audit_hash_epoch TO ${role}`));
+        await tx.execute(sql.raw(`SET LOCAL ROLE ${role}`));
+        await tx.insert(auditHashEpoch).values({ version: HASH_VERSION, fromSeq: 1 });
+      }),
+    ).rejects.toMatchObject({
+      cause: {
+        message: 'audit_hash_epoch: only the owner of the audit tables records a hash epoch',
+      },
+    });
+    expect(await epochs()).toEqual([]);
   });
 
   it.each([

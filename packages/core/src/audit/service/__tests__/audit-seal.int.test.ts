@@ -104,13 +104,13 @@ describe('openora-audit-copy --seal-hash-epochs', () => {
     await legacyRow();
     await append();
 
-    expect(await seal()).toBe(0);
+    expect(await seal(['--legacy-dates-before-seq', '4'])).toBe(0);
     expect(printed()).toContain(
-      'seal: hash version 2 would start at seq 4, 2 rows before it by the legacy date rule (dry run, nothing written)',
+      'seal: hash version 2 would start at seq 4, 2 rows before seq 4 by the legacy date rule (dry run, nothing written)',
     );
     expect(await epochs()).toEqual([]);
 
-    expect(await seal(['--apply'])).toBe(0);
+    expect(await seal(['--apply', '--legacy-dates-before-seq', '4'])).toBe(0);
     expect(printed()).toContain('seal: hash version 2 from seq 4 (applied)');
     expect(await epochs()).toEqual([{ version: 2, fromSeq: 4 }]);
     expect(await verifyAuditChain(db.drizzle.db)).toMatchObject({
@@ -131,12 +131,25 @@ describe('openora-audit-copy --seal-hash-epochs', () => {
     expect(await epochs()).toEqual([{ version: 2, fromSeq: 1 }]);
   });
 
+  it('refuses a legacy date row the cutoff does not cover and seals nothing', async () => {
+    await legacyRow();
+    const uncovered = await legacyRow();
+
+    for (const argv of [[], ['--legacy-dates-before-seq', String(uncovered)]]) {
+      expect(await refusal(['--apply', ...argv])).toContain('the chain is broken at seq');
+    }
+    expect(await refusal(['--legacy-dates-before-seq', String(uncovered)])).toContain(
+      `the chain is broken at seq ${uncovered}: seal nothing, repair the chain first`,
+    );
+    expect(await epochs()).toEqual([]);
+  });
+
   it('is idempotent once sealed', async () => {
     await legacyRow();
-    expect(await seal(['--apply'])).toBe(0);
+    expect(await seal(['--apply', '--legacy-dates-before-seq', '2'])).toBe(0);
     stdout.length = 0;
 
-    expect(await seal(['--apply'])).toBe(0);
+    expect(await seal(['--apply', '--legacy-dates-before-seq', '2'])).toBe(0);
 
     expect(printed()).toBe('hash epochs: sealed already (v2 from seq 2)\n');
     expect(await epochs()).toEqual([{ version: 2, fromSeq: 2 }]);
@@ -145,7 +158,11 @@ describe('openora-audit-copy --seal-hash-epochs', () => {
   it('seals after a legacy date row written after the scan', async () => {
     await legacyRow();
 
-    expect(await seal(['--apply'], { beforeSeal: async () => void (await legacyRow()) })).toBe(0);
+    expect(
+      await seal(['--apply', '--legacy-dates-before-seq', '3'], {
+        beforeSeal: async () => void (await legacyRow()),
+      }),
+    ).toBe(0);
 
     expect(await epochs()).toEqual([{ version: 2, fromSeq: 3 }]);
     expect(await verifyAuditChain(db.drizzle.db)).toMatchObject({
@@ -158,7 +175,7 @@ describe('openora-audit-copy --seal-hash-epochs', () => {
     await legacyRow();
 
     expect(
-      await refusal(['--apply'], {
+      await refusal(['--apply', '--legacy-dates-before-seq', '2'], {
         beforeSeal: async () =>
           void (await db.drizzle.db.insert(auditHashEpoch).values({ version: 1, fromSeq: 1 })),
       }),
@@ -175,7 +192,7 @@ describe('openora-audit-copy --seal-hash-epochs', () => {
     );
 
     for (const argv of [[], ['--apply']]) {
-      expect(await refusal(argv)).toContain(
+      expect(await refusal([...argv, '--legacy-dates-before-seq', '2'])).toContain(
         `the chain is broken at seq ${forged}: seal nothing, repair the chain first`,
       );
     }
@@ -187,7 +204,7 @@ describe('openora-audit-copy --seal-hash-epochs', () => {
     const forged = await currentRow();
 
     expect(
-      await refusal(['--apply'], {
+      await refusal(['--apply', '--legacy-dates-before-seq', '2'], {
         beforeSeal: async () => {
           await db.drizzle.db.execute(sql`ALTER TABLE audit_log DISABLE TRIGGER USER`);
           await db.drizzle.db.execute(
@@ -204,11 +221,12 @@ describe('openora-audit-copy --seal-hash-epochs', () => {
     const held: string[] = [];
 
     expect(
-      await seal(['--apply'], {
+      await seal(['--apply', '--legacy-dates-before-seq', '2'], {
         beforeSeal: async () => {
           const { rows } = await db.drizzle.db.execute<{ objid: string }>(
             sql`SELECT objid::text AS objid FROM pg_locks
                  WHERE locktype = 'advisory' AND granted AND pid <> pg_backend_pid()
+                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
                    AND objid = hashtext('audit_log')::oid`,
           );
           held.push(...rows.map(({ objid }) => objid));

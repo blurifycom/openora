@@ -30,6 +30,7 @@ import {
   auditHashEpoch,
   auditLog,
   CHAIN_SPLIT_SQL,
+  HASH_EPOCH_PRESENT_SQL,
   type AuditHashEpoch,
   type AuditLog,
 } from '../schema/index.js';
@@ -396,24 +397,6 @@ class HashVersionError extends Error {
   }
 }
 
-async function recordHashEpoch(
-  txn: DrizzleTx,
-  fromSeq: AuditLog['seq'],
-  freshChain: boolean,
-): Promise<void> {
-  const [latest] = await txn
-    .select({ version: auditHashEpoch.version })
-    .from(auditHashEpoch)
-    .orderBy(desc(auditHashEpoch.fromSeq))
-    .limit(1);
-  if (latest && latest.version > HASH_VERSION) {
-    throw new HashVersionError(latest.version);
-  }
-  if (latest ? latest.version < HASH_VERSION : freshChain) {
-    await txn.insert(auditHashEpoch).values({ version: HASH_VERSION, fromSeq });
-  }
-}
-
 function latestChainHash(txn: DrizzleTx) {
   return txn
     .select({ hash: auditLog.hash })
@@ -479,12 +462,12 @@ export async function appendAuditEntries(
     if (fresh.length === 0) {
       return [];
     }
+    await hashEpochsOf(txn);
     const headHash = await latestChainHash(txn);
     const { rows: reserved } = await txn.execute<{ seq: string | number }>(
       sql`SELECT nextval(pg_get_serial_sequence('audit_log', 'seq')) AS seq
           FROM generate_series(1, ${fresh.length}) ORDER BY seq`,
     );
-    await recordHashEpoch(txn, Number(reserved[0]?.seq), headHash === null);
     const rows: ReturnType<typeof chainedRow>[] = [];
     for (const [index, item] of fresh.entries()) {
       const seq = reserved[index]?.seq;
@@ -608,9 +591,7 @@ export type AuditChainVerdict =
     } & LegacyDateCount);
 
 export async function hashEpochsOf(db: DrizzleDb | DrizzleTx): Promise<HashEpoch[]> {
-  const { rows } = await db.execute<{ present: boolean }>(
-    sql`SELECT to_regclass('public.audit_hash_epoch') IS NOT NULL AS present`,
-  );
+  const { rows } = await db.execute<{ present: boolean }>(sql.raw(HASH_EPOCH_PRESENT_SQL));
   if (!rows[0]?.present) {
     return [];
   }

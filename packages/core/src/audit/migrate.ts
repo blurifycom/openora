@@ -28,6 +28,9 @@ const HASH_EPOCH_SQL = [
   `CREATE OR REPLACE FUNCTION audit_hash_epoch_in_order() RETURNS trigger
    LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
    BEGIN
+     IF NOT pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
+       RAISE EXCEPTION 'audit_hash_epoch: only the owner of the audit tables records a hash epoch';
+     END IF;
      PERFORM pg_advisory_xact_lock(hashtext('audit_hash_epoch'));
      IF EXISTS (SELECT 1 FROM audit_hash_epoch WHERE version >= NEW.version OR from_seq >= NEW.from_seq) THEN
        RAISE EXCEPTION 'audit_hash_epoch: version % from seq % does not follow the last epoch: epochs only move forward',
@@ -178,7 +181,7 @@ const writerGrantsSql = (role: LoginRole) => {
     `GRANT USAGE ON SCHEMA public TO ${role.quoted}`,
     `GRANT SELECT, INSERT ON audit_log TO ${role.quoted}`,
     `GRANT USAGE ON SEQUENCE audit_log_seq_seq TO ${role.quoted}`,
-    `GRANT SELECT, INSERT ON audit_hash_epoch TO ${role.quoted}`,
+    `GRANT SELECT ON audit_hash_epoch TO ${role.quoted}`,
   ];
 };
 
