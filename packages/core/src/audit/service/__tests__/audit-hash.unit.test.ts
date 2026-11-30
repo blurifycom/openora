@@ -196,7 +196,7 @@ describe('computeHash', () => {
 });
 
 const STORED_AT = '2026-03-01T10:20:30.000Z';
-const CUTOFF = { before: new Date('2026-03-02T00:00:00.000Z') };
+const CUTOFF = { beforeSeq: 8 };
 
 const storedRow = (
   fields: Input,
@@ -314,8 +314,18 @@ describe('rowHashMatch', () => {
     expect(rowHashMatch(legacyRow())).toBe('mismatch');
   });
 
-  it('refuses a legacy row created at the cutoff', () => {
-    expect(rowHashMatch(legacyRow(), { before: new Date(STORED_AT) })).toBe('mismatch');
+  it('refuses a legacy row appended at the cutoff seq', () => {
+    expect(rowHashMatch(legacyRow(), { beforeSeq: 7 })).toBe('mismatch');
+  });
+
+  it('refuses a current row at the cutoff whose empty object was swapped for a date', () => {
+    const fields = input({ after: { status: 'banned', meta: {} } });
+    const row = storedRow(fields, {
+      hash: computeHash(fields),
+      before: fields.before,
+      after: { status: 'banned', meta: STORED_AT },
+    });
+    expect(rowHashMatch(row, { beforeSeq: 7 })).toBe('mismatch');
   });
 
   it('refuses a current row whose ISO string was swapped for an empty object', () => {

@@ -509,14 +509,14 @@ const hashFieldsOf = (row: AuditLog): CanonicalHashInput => ({
 
 export type RowHashMatch = 'current' | 'legacyDate' | 'mismatch';
 
-export type LegacyDateRule = { before?: Date };
+export type LegacyDateRule = { beforeSeq?: number };
 
 export function rowHashMatch(row: AuditLog, legacyDates: LegacyDateRule = {}): RowHashMatch {
   const fields = hashFieldsOf(row);
   if (row.hash === computeHash(fields)) {
     return 'current';
   }
-  if (!legacyDates.before || row.createdAt >= legacyDates.before) {
+  if (legacyDates.beforeSeq === undefined || row.seq >= legacyDates.beforeSeq) {
     return 'mismatch';
   }
   const positions = isoTimestampCount(fields);

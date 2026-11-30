@@ -75,13 +75,8 @@ describe('parseFlags', () => {
     [['--drain-outbox'], { apply: false, fence: false, drain: true, legacyDates: {} }],
     [['--apply', '--fence'], { apply: true, fence: true, drain: false, legacyDates: {} }],
     [
-      ['--legacy-dates-before', '2026-11-30T03:00:00.000Z'],
-      {
-        apply: false,
-        fence: false,
-        drain: false,
-        legacyDates: { before: new Date('2026-11-30T03:00:00.000Z') },
-      },
+      ['--legacy-dates-before-seq', '4021'],
+      { apply: false, fence: false, drain: false, legacyDates: { beforeSeq: 4021 } },
     ],
   ])('reads %j', (argv, expected) => {
     expect(parseFlags(argv)).toEqual(expected);
@@ -93,7 +88,9 @@ describe('parseFlags', () => {
     ['postgres://owner:s3cret@h.example.test/appdb'],
     ['--database', 'postgres://owner:s3cret@h.example.test/appdb'],
     ['-a'],
-    ['--legacy-dates-before'],
+    ['--legacy-dates-before-seq'],
+    ['--legacy-dates-before-seq', '-1'],
+    ['--legacy-dates-before', '2026-11-30T03:00:00.000Z'],
   ])('rejects %j with the usage line only', (...argv) => {
     let message = '';
     try {
@@ -102,13 +99,25 @@ describe('parseFlags', () => {
       message = error instanceof Error ? error.message : '';
     }
     expect(message).toBe(
-      'usage: openora-audit-copy [--apply] [--fence | --drain-outbox] [--legacy-dates-before <ISO time>]',
+      'usage: openora-audit-copy [--apply] [--fence | --drain-outbox] [--legacy-dates-before-seq <seq>]',
     );
   });
 
-  it('rejects a legacy date cutoff that is not a time', () => {
-    expect(() => parseFlags(['--legacy-dates-before', 'yesterday'])).toThrow(
-      '--legacy-dates-before is not a time: yesterday',
+  it.each([
+    ['0'],
+    ['1.5'],
+    ['1e3'],
+    ['9007199254740993'],
+    ['postgres://owner:[redacted]@h.example.test/appdb'],
+  ])('rejects the legacy date cutoff %s without echoing it', (value) => {
+    let message = '';
+    try {
+      parseFlags(['--legacy-dates-before-seq', value]);
+    } catch (error) {
+      message = error instanceof Error ? error.message : '';
+    }
+    expect(message).toBe(
+      '--legacy-dates-before-seq is not a positive whole number\nusage: openora-audit-copy [--apply] [--fence | --drain-outbox] [--legacy-dates-before-seq <seq>]',
     );
   });
 });

@@ -13,7 +13,7 @@ const LOCK_TIMEOUT = '5s';
 const CLOSED_TRIGGER = 'audit_log_closed';
 const DRAIN_SESSION_OPTIONS = '-c lock_timeout=5s -c statement_timeout=60s';
 const USAGE =
-  'usage: openora-audit-copy [--apply] [--fence | --drain-outbox] [--legacy-dates-before <ISO time>]';
+  'usage: openora-audit-copy [--apply] [--fence | --drain-outbox] [--legacy-dates-before-seq <seq>]';
 
 const CHAIN_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('audit_log'))`;
 
@@ -262,9 +262,10 @@ async function verifyChainAt(
 ): Promise<void> {
   const verdict = await withDb(url, (db) => verifyAuditChain(db, anchor, legacyDates));
   const from = anchor ? `from seq ${anchor.fromSeq}` : 'full chain';
-  const legacy = legacyDates.before
-    ? `${verdict.legacyDateRows} rows before ${legacyDates.before.toISOString()} by the legacy date rule`
-    : 'legacy date rule off';
+  const legacy =
+    legacyDates.beforeSeq === undefined
+      ? 'legacy date rule off'
+      : `${verdict.legacyDateRows} rows before seq ${legacyDates.beforeSeq} by the legacy date rule`;
   if (!verdict.valid) {
     say(`verify ${label}: broken at seq ${verdict.firstBrokenSeq} (${from}, ${legacy})`);
     throw new CopyError(`the chain is broken at seq ${verdict.firstBrokenSeq}`);
@@ -515,11 +516,11 @@ function legacyDatesOf(value: string | undefined): LegacyDateRule {
   if (value === undefined) {
     return {};
   }
-  const before = new Date(value);
-  if (Number.isNaN(before.getTime())) {
-    throw new CopyError(`--legacy-dates-before is not a time: ${value}\n${USAGE}`);
+  const beforeSeq = /^[1-9][0-9]*$/.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(beforeSeq)) {
+    throw new CopyError(`--legacy-dates-before-seq is not a positive whole number\n${USAGE}`);
   }
-  return { before };
+  return { beforeSeq };
 }
 
 function parsedArgs(argv: readonly string[]) {
@@ -530,7 +531,7 @@ function parsedArgs(argv: readonly string[]) {
         apply: { type: 'boolean' },
         fence: { type: 'boolean' },
         'drain-outbox': { type: 'boolean' },
-        'legacy-dates-before': { type: 'string' },
+        'legacy-dates-before-seq': { type: 'string' },
       },
       strict: true,
     }).values;
@@ -545,7 +546,7 @@ export function parseFlags(argv: readonly string[]): Flags {
     apply: values.apply === true,
     fence: values.fence === true,
     drain: values['drain-outbox'] === true,
-    legacyDates: legacyDatesOf(values['legacy-dates-before']),
+    legacyDates: legacyDatesOf(values['legacy-dates-before-seq']),
   };
 }
 
