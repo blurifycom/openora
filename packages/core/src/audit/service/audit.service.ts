@@ -133,22 +133,53 @@ function isIsoTimestamp(value: string): boolean {
   return !Number.isNaN(time) && new Date(time).toISOString() === value;
 }
 
-function withTimestampsAsEmptyObjects(value: unknown): unknown {
+const LEGACY_DATE_POSITIONS_MAX = 12;
+
+type TimestampCursor = { index: number };
+
+function withTimestampsReplaced(
+  value: unknown,
+  replace: (index: number) => boolean,
+  cursor: TimestampCursor,
+): unknown {
   if (typeof value === 'string') {
-    return isIsoTimestamp(value) ? {} : value;
+    if (!isIsoTimestamp(value)) {
+      return value;
+    }
+    const index = cursor.index;
+    cursor.index += 1;
+    return replace(index) ? {} : value;
   }
   if (Array.isArray(value)) {
-    return value.map(withTimestampsAsEmptyObjects);
+    return value.map((item) => withTimestampsReplaced(item, replace, cursor));
   }
   if (isRecord(value)) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, withTimestampsAsEmptyObjects(item)]),
+      Object.entries(value).map(([key, item]) => [
+        key,
+        withTimestampsReplaced(item, replace, cursor),
+      ]),
     );
   }
   return value;
 }
 
-const legacyDateSnapshot = (value: unknown) => sortKeysDeep(withTimestampsAsEmptyObjects(value));
+function isoTimestampCount(fields: CanonicalHashInput): number {
+  const cursor = { index: 0 };
+  withTimestampsReplaced(fields.before ?? null, () => false, cursor);
+  withTimestampsReplaced(fields.after ?? null, () => false, cursor);
+  return cursor.index;
+}
+
+function* legacyDateSelections(positions: number): Generator<(index: number) => boolean> {
+  yield () => true;
+  if (positions > LEGACY_DATE_POSITIONS_MAX) {
+    return;
+  }
+  for (let mask = 2 ** positions - 2; mask > 0; mask -= 1) {
+    yield (index) => (mask & (1 << index)) !== 0;
+  }
+}
 
 function canonicalHashInput(
   fields: CanonicalHashInput,
@@ -176,8 +207,14 @@ export function computeHash(fields: CanonicalHashInput): string {
   return sha256(canonicalHashInput(fields, sortKeysDeep));
 }
 
-function computeLegacyDateHash(fields: CanonicalHashInput): string {
-  return sha256(canonicalHashInput(fields, legacyDateSnapshot));
+function computeLegacyDateHash(
+  fields: CanonicalHashInput,
+  replace: (index: number) => boolean,
+): string {
+  const cursor = { index: 0 };
+  const snapshotForm = (value: unknown) =>
+    sortKeysDeep(withTimestampsReplaced(value, replace, cursor));
+  return sha256(canonicalHashInput(fields, snapshotForm));
 }
 
 function startOfDayUtc(dateStr: string): Date {
@@ -472,12 +509,26 @@ const hashFieldsOf = (row: AuditLog): CanonicalHashInput => ({
 
 export type RowHashMatch = 'current' | 'legacyDate' | 'mismatch';
 
-export function rowHashMatch(row: AuditLog): RowHashMatch {
+export type LegacyDateRule = { before?: Date };
+
+export function rowHashMatch(row: AuditLog, legacyDates: LegacyDateRule = {}): RowHashMatch {
   const fields = hashFieldsOf(row);
   if (row.hash === computeHash(fields)) {
     return 'current';
   }
-  return row.hash === computeLegacyDateHash(fields) ? 'legacyDate' : 'mismatch';
+  if (!legacyDates.before || row.createdAt >= legacyDates.before) {
+    return 'mismatch';
+  }
+  const positions = isoTimestampCount(fields);
+  if (positions === 0) {
+    return 'mismatch';
+  }
+  for (const replace of legacyDateSelections(positions)) {
+    if (row.hash === computeLegacyDateHash(fields, replace)) {
+      return 'legacyDate';
+    }
+  }
+  return 'mismatch';
 }
 
 const VERIFY_CHUNK_SIZE = 1_000;
@@ -496,12 +547,13 @@ export type AuditChainVerdict =
 export async function verifyAuditChain(
   db: DrizzleDb,
   anchor?: AuditChainAnchor,
+  legacyDates: LegacyDateRule = {},
 ): Promise<AuditChainVerdict> {
   let expectedPrevHash: string | null = null;
   let cursor: number | null = null;
   let legacyDateRows = 0;
   const intact = (row: AuditLog) => {
-    const match = rowHashMatch(row);
+    const match = rowHashMatch(row, legacyDates);
     if (match === 'legacyDate') {
       legacyDateRows += 1;
     }
@@ -689,7 +741,7 @@ export class AuditService {
     return [header, ...lines].join('\n');
   }
 
-  verifyChain(anchor?: AuditChainAnchor): Promise<AuditChainVerdict> {
-    return verifyAuditChain(this.auditDrizzle.db, anchor);
+  verifyChain(anchor?: AuditChainAnchor, legacyDates?: LegacyDateRule): Promise<AuditChainVerdict> {
+    return verifyAuditChain(this.auditDrizzle.db, anchor, legacyDates);
   }
 }

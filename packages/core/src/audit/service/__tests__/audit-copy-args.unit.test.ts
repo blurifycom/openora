@@ -69,11 +69,20 @@ describe('required', () => {
 
 describe('parseFlags', () => {
   it.each([
-    [[], { apply: false, fence: false, drain: false }],
-    [['--apply'], { apply: true, fence: false, drain: false }],
-    [['--fence'], { apply: false, fence: true, drain: false }],
-    [['--drain-outbox'], { apply: false, fence: false, drain: true }],
-    [['--apply', '--fence'], { apply: true, fence: true, drain: false }],
+    [[], { apply: false, fence: false, drain: false, legacyDates: {} }],
+    [['--apply'], { apply: true, fence: false, drain: false, legacyDates: {} }],
+    [['--fence'], { apply: false, fence: true, drain: false, legacyDates: {} }],
+    [['--drain-outbox'], { apply: false, fence: false, drain: true, legacyDates: {} }],
+    [['--apply', '--fence'], { apply: true, fence: true, drain: false, legacyDates: {} }],
+    [
+      ['--legacy-dates-before', '2026-11-30T03:00:00.000Z'],
+      {
+        apply: false,
+        fence: false,
+        drain: false,
+        legacyDates: { before: new Date('2026-11-30T03:00:00.000Z') },
+      },
+    ],
   ])('reads %j', (argv, expected) => {
     expect(parseFlags(argv)).toEqual(expected);
   });
@@ -84,6 +93,7 @@ describe('parseFlags', () => {
     ['postgres://owner:s3cret@h.example.test/appdb'],
     ['--database', 'postgres://owner:s3cret@h.example.test/appdb'],
     ['-a'],
+    ['--legacy-dates-before'],
   ])('rejects %j with the usage line only', (...argv) => {
     let message = '';
     try {
@@ -91,6 +101,14 @@ describe('parseFlags', () => {
     } catch (error) {
       message = error instanceof Error ? error.message : '';
     }
-    expect(message).toBe('usage: openora-audit-copy [--apply] [--fence | --drain-outbox]');
+    expect(message).toBe(
+      'usage: openora-audit-copy [--apply] [--fence | --drain-outbox] [--legacy-dates-before <ISO time>]',
+    );
+  });
+
+  it('rejects a legacy date cutoff that is not a time', () => {
+    expect(() => parseFlags(['--legacy-dates-before', 'yesterday'])).toThrow(
+      '--legacy-dates-before is not a time: yesterday',
+    );
   });
 });
