@@ -155,50 +155,56 @@ const fenced = async () => {
 };
 
 describe('audit migrate on a split chain', () => {
-  it('records the current hash version from seq 1 when the main audit_log is empty', async () => {
-    const fresh = await createTestDb([migrateServer]);
-    const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-    const freshRoles = [`audit_w_${suffix}`, `audit_s_${suffix}`];
-    const freshAudit = `${databaseName(fresh.url)}_a`;
-    const login = (role: string, database: string) => {
-      const url = new URL(withDatabase(fresh.url, database));
-      url.username = role;
-      url.password = randomBytes(12).toString('hex');
-      return url.toString();
-    };
-    try {
-      await migrateAudit({
-        adminUrl: fresh.url,
-        auditUrl: login(freshRoles[0] ?? '', freshAudit),
-        shipperUrl: login(freshRoles[1] ?? '', databaseName(fresh.url)),
-      });
-
-      const { rows } = await pool(withDatabase(fresh.url, freshAudit)).query<{
-        version: number;
-        from_seq: string;
-      }>('SELECT version, from_seq FROM audit_hash_epoch ORDER BY version');
-      expect(rows.map((row) => [row.version, Number(row.from_seq)])).toEqual([[HASH_VERSION, 1]]);
-      expect(
-        (await pool(withDatabase(db.url, auditDatabase)).query('SELECT 1 FROM audit_hash_epoch'))
-          .rowCount,
-      ).toBe(0);
-    } finally {
-      for (const created of pools.splice(0)) {
-        await created.end().catch(() => undefined);
-      }
-      await fresh.drop();
-      const admin = new Pool({ connectionString: adminOf(fresh.url) });
+  it.each([
+    ['absent', [migrateServer]],
+    ['empty', [migrateServer, migrateAudit]],
+  ])(
+    'records the current hash version from seq 1 when the main audit_log is %s',
+    async (_, migrators) => {
+      const fresh = await createTestDb(migrators);
+      const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
+      const freshRoles = [`audit_w_${suffix}`, `audit_s_${suffix}`];
+      const freshAudit = `${databaseName(fresh.url)}_a`;
+      const login = (role: string, database: string) => {
+        const url = new URL(withDatabase(fresh.url, database));
+        url.username = role;
+        url.password = randomBytes(12).toString('hex');
+        return url.toString();
+      };
       try {
-        await admin.query(`DROP DATABASE IF EXISTS "${freshAudit}" WITH (FORCE)`);
-        await admin.query(`DROP DATABASE IF EXISTS "${databaseName(fresh.url)}" WITH (FORCE)`);
-        for (const role of freshRoles) {
-          await admin.query(`DROP ROLE IF EXISTS "${role}"`);
-        }
+        await migrateAudit({
+          adminUrl: fresh.url,
+          auditUrl: login(freshRoles[0] ?? '', freshAudit),
+          shipperUrl: login(freshRoles[1] ?? '', databaseName(fresh.url)),
+        });
+
+        const { rows } = await pool(withDatabase(fresh.url, freshAudit)).query<{
+          version: number;
+          from_seq: string;
+        }>('SELECT version, from_seq FROM audit_hash_epoch ORDER BY version');
+        expect(rows.map((row) => [row.version, Number(row.from_seq)])).toEqual([[HASH_VERSION, 1]]);
+        expect(
+          (await pool(withDatabase(db.url, auditDatabase)).query('SELECT 1 FROM audit_hash_epoch'))
+            .rowCount,
+        ).toBe(0);
       } finally {
-        await admin.end();
+        for (const created of pools.splice(0)) {
+          await created.end().catch(() => undefined);
+        }
+        await fresh.drop();
+        const admin = new Pool({ connectionString: adminOf(fresh.url) });
+        try {
+          await admin.query(`DROP DATABASE IF EXISTS "${freshAudit}" WITH (FORCE)`);
+          await admin.query(`DROP DATABASE IF EXISTS "${databaseName(fresh.url)}" WITH (FORCE)`);
+          for (const role of freshRoles) {
+            await admin.query(`DROP ROLE IF EXISTS "${role}"`);
+          }
+        } finally {
+          await admin.end();
+        }
       }
-    }
-  });
+    },
+  );
 });
 
 describe('openora-audit-copy --retire', () => {
@@ -485,6 +491,7 @@ describe('openora-audit-copy --seal-hash-epochs on a split main', () => {
     await unsealMain();
     expect(await run('--apply')).toBe(0);
     await auditAdmin().query('INSERT INTO audit_hash_epoch (version, from_seq) VALUES (2, 1)');
+    expect(await run('--apply')).toBe(0);
     await db.drizzle.db.transaction((tx) =>
       appendAuditEntries(tx, [
         {
