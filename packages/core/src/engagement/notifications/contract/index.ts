@@ -7,6 +7,7 @@ export const NOTIFICATION_TYPES = [
   'withdrawal.approved',
   'withdrawal.rejected',
   'kyc.resubmission_requested',
+  'kyc.verification_needed',
   'social.friend_request.received',
   'social.friend_request.accepted',
   'promo.bonus.granted',
@@ -92,6 +93,7 @@ export const NOTIFICATION_PARAM_KEYS = {
   'chat.room.ownership_transferred': { required: ['roomName'], optional: [] },
   'chat.room.scheduled_for_deletion': { required: ['roomName'], optional: [] },
   'kyc.resubmission_requested': { required: [], optional: ['reason', 'tier'] },
+  'kyc.verification_needed': { required: [], optional: [] },
   'rg.limit.admin_updated': {
     required: ['period', 'limitType'],
     optional: [
