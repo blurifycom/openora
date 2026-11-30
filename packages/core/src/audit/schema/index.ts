@@ -7,6 +7,9 @@ import {
   jsonb,
   index,
   bigserial,
+  bigint,
+  integer,
+  check,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { ACTOR_TYPES } from '../contract/index.js';
@@ -44,6 +47,21 @@ export const auditLog = pgTable(
     index('audit_log_seq_idx').on(t.seq),
   ],
 );
+
+export const auditHashEpoch = pgTable(
+  'audit_hash_epoch',
+  {
+    version: integer().primaryKey(),
+    fromSeq: bigint({ mode: 'number' }).notNull().unique('audit_hash_epoch_from_seq_key'),
+    recordedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('audit_hash_epoch_version_positive', sql`${t.version} > 0`),
+    check('audit_hash_epoch_from_seq_positive', sql`${t.fromSeq} > 0`),
+  ],
+);
+
+export type AuditHashEpoch = typeof auditHashEpoch.$inferSelect;
 
 export type AuditLog = typeof auditLog.$inferSelect;
 export type AuditLogInsert = typeof auditLog.$inferInsert;

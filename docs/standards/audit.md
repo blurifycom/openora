@@ -15,7 +15,7 @@ Read this before adding a state-changing action or changing audit storage, event
 - `seq` is the authoritative order of the trail, assigned when the shipper appends. `created_at` is the time the record was queued in the business transaction, the business time of the change rather than its commit time (an event's `occurredAt` for a record mapped from one), so it can run out of `seq` order. Order by `seq`, never by `created_at`.
 - The chain's unique indexes use `NULLS NOT DISTINCT`, so the minimum Postgres version is 15.
 - Bets and wins are not copied into the audit log: `wallet_transaction` and `game_round` are the game-play and financial records, and database triggers keep them append-only (no delete; only status and settlement columns change, and a row in a final status stays final, a round's totals never shrink; a reversed stake leaves `bet_amount` only by landing in `reversed_amount`). Voids and large single bets or wins above the configured threshold are the significant events that are audited.
-- Preserve the hash-chain protocol: serialize concurrent appends (the shipper's chain lock, backed by unique `seq`, `event_id` and `prev_hash`), include the full persisted record in the hash, and use a stable deep key order for JSON values. Hash a before/after value in the form jsonb stores: one with a `toJSON` method, a `Date` above all, is hashed as its `toJSON()` result, so a `Date` counts as its ISO string. Insert the final hash with the row, never as a later update. Rows appended before that rule hashed a `Date` as an empty object. `verifyAuditChain` in `packages/core/src/audit/service/audit.service.ts` takes an optional legacy date cutoff, a `seq`: only a row whose `seq` is below it, and whose hash does not match, is retried with the exact `Date.prototype.toISOString()` strings in before and after read as empty objects (every subset of them, up to 12 such strings), accepted when one matches and counted in the verdict's `legacyDateRows`. The cutoff is a `seq`, not a time, because `seq` is assigned when the shipper appends and hashes the row while `created_at` is the enqueue or event time, so a row queued before the fix and appended after it would fall inside a time window. `seq` is covered by the hash. Without a cutoff, or at or after it, a mismatch is a break. Set the cutoff to the first `seq` appended by a process running the fixed rule in the env: record the chain's head `seq` just before the first such process starts there (audit-copy prints it as `seq:hash`) and use it plus one. The head of a chain moved by audit-copy is that value only when no process running the fixed rule appended to it before or during the move. A date in a row accepted this way is covered by no hash: the chain proves the rest of the row, not that value.
+- Preserve the hash-chain protocol: serialize concurrent appends (the shipper's chain lock, backed by unique `seq`, `event_id` and `prev_hash`), include the full persisted record in the hash, and use a stable deep key order for JSON values. Hash a before/after value in the form jsonb stores: one with a `toJSON` method, a `Date` above all, is hashed as its `toJSON()` result, so a `Date` counts as its ISO string. Insert the final hash with the row, never as a later update. Rows appended before that rule hashed a `Date` as an empty object. Each hash rule is a version (1 hashed a `Date` as an empty object, 2 hashes it as its ISO string), and `audit_hash_epoch` in the chain's database records the `seq` each version applies from. It is append-only, and an insert must raise both the version and the `seq`. A row is checked under the version of the last epoch at or below its `seq`, version 1 before the first one. A build refuses to append to or verify a chain that names a version it does not know. The writer records its own version, from the first `seq` it appends, on a fresh chain and on a chain whose latest epoch is older, so the next change to the hash rule adds a version and needs no cutoff set by hand. A chain with rows from before the table has no epoch until it is sealed with `--seal-hash-epochs` (see below); until then `verifyAuditChain` in `packages/core/src/audit/service/audit.service.ts` takes an optional legacy date cutoff, a `seq`, in its place. A version 1 row, by an epoch or below the cutoff, whose hash does not match is retried with the exact `Date.prototype.toISOString()` strings in before and after read as empty objects (every subset of them, up to 12 such strings), accepted when one matches and counted in the verdict's `legacyDateRows`. The cutoff is a `seq`, not a time, because `seq` is assigned when the shipper appends and hashes the row while `created_at` is the enqueue or event time, so a row queued before the fix and appended after it would fall inside a time window. `seq` is covered by the hash. Without an epoch or a cutoff that puts a row under version 1, a mismatch is a break. Set the cutoff to the first `seq` appended by a process running the fixed rule in the env: record the chain's head `seq` just before the first such process starts there (audit-copy prints it as `seq:hash`) and use it plus one. The head of a chain moved by audit-copy is that value only when no process running the fixed rule appended to it before or during the move. A date in a row accepted this way is covered by no hash: the chain proves the rest of the row, not that value.
 - A denial audit signal must come from a real backend request; a client-side route guard's redirect never reaches the server, so it is never a substitute. Every authorization denial emits the same event regardless of where it is thrown - a service-level check that denies before ever reaching a shared guard (e.g. `AdminGuard.assert()`) still needs its own explicit emit, not just the guard's.
 
 ## Runbook
@@ -112,8 +112,36 @@ a row the failed run set aside never fails it. The drain also refuses, before it
 `AUDIT_SHIPPER_DATABASE_URL` that reaches another database than `DATABASE_ADMIN_URL`. The audit database stays closed
 until its owner runs `DROP TRIGGER audit_log_closed ON audit_log` under a change ticket, which is the
 step before any new copy into it. After the switch (rows exist only in the
-audit database) there is no way back: roll forward only. Nothing is ever dropped; the old rows stay in
-the main database until you remove them under a change ticket.
+audit database) there is no way back: roll forward only. The old rows stay in the main database until
+the retire step below removes them.
+
+**Retiring the main chain (`--retire`).** Once the switch has run in an env and the audit database is
+the only chain anything appends to, `openora-audit-copy --retire` (dry run) then `--retire --apply`
+removes the legacy chain from the main database. Take a snapshot of the main database first and keep
+it for the rollback window. It refuses a main database that is not split or whose `audit_log` is not
+fenced. The dry run compares, batch by batch, every main row with the audit database row of the same
+`seq`, column for column, and prints the count. `--apply` first verifies the whole audit chain (pass
+`--legacy-dates-before-seq` as for the copy), then, in one transaction on the main database under the
+audit migration lock and the chain lock, with the main `audit_log` locked against writers, checks the
+split mark and the fence again, compares every row again, prints both heads and drops the main
+`audit_log` with its sequence, indexes and triggers, the `audit_outbox_entry_chained` and fence
+functions, the `audit_actor_type` enum and the main database's audit migration table. Any difference
+rolls it back and drops nothing. The outbox tables and their guards stay. A rerun finds nothing to
+retire and exits 0. From then on the copy, fence and drain modes refuse, so the chain can no longer
+move back into the main database; migrate keeps refusing the single-database mode on it. The copy
+carries the hash epochs with the rows; retire refuses while the audit database lacks one the main
+database holds, or holds a different one, and drops the main `audit_hash_epoch` with the chain.
+
+**Sealing the hash version (`--seal-hash-epochs`).** A chain that held rows before `audit_hash_epoch`
+existed gets its first epoch from this step, run once per env on the database that holds the chain
+(the audit database once split, which needs `AUDIT_DATABASE_URL`). The dry run verifies the whole
+chain with every row allowed under version 1 and prints the `seq` the current version would start
+at, one after the last row only the legacy date rule accepts (1 with none), and how many rows that
+rule accepted. A broken chain refuses. `--apply` runs the same check, then, in one transaction under
+the chain lock, refuses if an epoch appeared meanwhile, checks the rows appended since the first
+check and records the epoch from after the last legacy row of both. A chain with an epoch already
+prints it and exits 0. Once sealed in an env, the legacy date cutoff is no longer read there and can
+be removed from its configuration.
 
 **Known gap.** The app role can still divert a pending entry by copying it into
 `audit_outbox_rejected` under its own outbox id and deleting it: the content is kept but never

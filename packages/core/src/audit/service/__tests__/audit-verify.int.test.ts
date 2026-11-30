@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { desc } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import { migrate as migrateAudit } from '../../migrate.js';
-import { auditLog } from '../../schema/index.js';
-import { appendAuditEntries, computeHash, verifyAuditChain } from '../audit.service.js';
+import { auditHashEpoch, auditLog } from '../../schema/index.js';
+import {
+  appendAuditEntries,
+  computeHash,
+  HASH_VERSION,
+  hashEpochsOf,
+  verifyAuditChain,
+} from '../audit.service.js';
 
 const STORED_AT = '2026-03-01T10:20:30.000Z';
 
@@ -61,17 +67,22 @@ async function insertRow(
     createdAt: new Date(STORED_AT),
     hash: computeHash(fields),
   });
+  await db.drizzle.db.execute(
+    sql`SELECT setval(pg_get_serial_sequence('audit_log', 'seq'), ${fields.seq})`,
+  );
   return fields.seq;
 }
 
 describe('verifyAuditChain', () => {
-  it('verifies a row appended with dates and counts a row hashed by the legacy date rule', async () => {
-    await appendWithDate();
+  it('verifies a row appended with dates after a row hashed by the legacy date rule', async () => {
     await insertRow({ rateAsOf: {}, note: 'x' }, { rateAsOf: STORED_AT, note: 'x' });
+    await appendWithDate();
 
-    expect(await verifyAuditChain(db.drizzle.db, undefined, { beforeSeq: 3 })).toEqual({
+    expect(await verifyAuditChain(db.drizzle.db, undefined, { beforeSeq: 2 })).toEqual({
       valid: true,
       legacyDateRows: 1,
+      lastLegacyDateSeq: 1,
+      hashEpochs: [],
     });
   });
 
@@ -107,5 +118,92 @@ describe('verifyAuditChain', () => {
       firstBrokenSeq: tampered,
       legacyDateRows: 1,
     });
+  });
+});
+
+const addEpoch = (version: number, fromSeq: number) =>
+  db.drizzle.db.insert(auditHashEpoch).values({ version, fromSeq });
+
+const epochs = () => hashEpochsOf(db.drizzle.db);
+
+describe('audit hash epochs', () => {
+  it('records the current hash version from the first seq of a fresh chain', async () => {
+    await appendWithDate();
+    await appendWithDate();
+
+    expect(await epochs()).toEqual([{ version: HASH_VERSION, fromSeq: 1 }]);
+  });
+
+  it('records no epoch while an unsealed chain still carries rows before it', async () => {
+    await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
+    await appendWithDate();
+
+    expect(await epochs()).toEqual([]);
+  });
+
+  it('records the current version after an older sealed epoch', async () => {
+    await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
+    await addEpoch(1, 1);
+    await appendWithDate();
+
+    expect(await epochs()).toEqual([
+      { version: 1, fromSeq: 1 },
+      { version: HASH_VERSION, fromSeq: 2 },
+    ]);
+  });
+
+  it('verifies legacy rows before a sealed epoch with no cutoff given', async () => {
+    await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
+    await addEpoch(HASH_VERSION, 2);
+    await appendWithDate();
+
+    expect(await verifyAuditChain(db.drizzle.db)).toEqual({
+      valid: true,
+      legacyDateRows: 1,
+      lastLegacyDateSeq: 1,
+      hashEpochs: [{ version: HASH_VERSION, fromSeq: 2 }],
+    });
+  });
+
+  it('refuses a legacy date row after the epoch even when the cutoff covers it', async () => {
+    await appendWithDate();
+    const legacy = await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
+
+    expect(
+      await verifyAuditChain(db.drizzle.db, undefined, { beforeSeq: legacy + 1 }),
+    ).toMatchObject({ valid: false, firstBrokenSeq: legacy, legacyDateRows: 0 });
+  });
+
+  it('refuses to verify or append under a hash version this build does not know', async () => {
+    await appendWithDate();
+    await addEpoch(HASH_VERSION + 1, 2);
+    const unknown = `audit_hash_epoch names hash version ${HASH_VERSION + 1}, this build hashes with version ${HASH_VERSION}: deploy the build that knows it`;
+
+    await expect(verifyAuditChain(db.drizzle.db)).rejects.toThrow(unknown);
+    await expect(appendWithDate()).rejects.toThrow(unknown);
+    expect(await db.drizzle.db.$count(auditLog)).toBe(1);
+  });
+
+  it.each([
+    ['an older version', 1, 5],
+    ['the same version', HASH_VERSION, 5],
+    ['an earlier seq', HASH_VERSION + 1, 1],
+    ['the same seq', HASH_VERSION + 1, 2],
+  ])('refuses an epoch with %s', async (_, version, fromSeq) => {
+    await addEpoch(HASH_VERSION, 2);
+
+    await expect(addEpoch(version, fromSeq)).rejects.toThrow();
+    expect(await epochs()).toEqual([{ version: HASH_VERSION, fromSeq: 2 }]);
+  });
+
+  it.each([
+    ['update', sql`UPDATE audit_hash_epoch SET from_seq = 1`],
+    ['delete', sql`DELETE FROM audit_hash_epoch`],
+    ['truncate', sql`TRUNCATE audit_hash_epoch`],
+  ])('refuses to %s an epoch', async (_, statement) => {
+    await addEpoch(HASH_VERSION, 2);
+
+    await expect(db.drizzle.db.execute(statement)).rejects.toThrow();
+    expect(await epochs()).toEqual([{ version: HASH_VERSION, fromSeq: 2 }]);
   });
 });

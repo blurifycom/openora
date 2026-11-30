@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { AuditLog } from '../../schema/index.js';
-import { computeHash, rowHashMatch, sortKeysDeep } from '../audit.service.js';
+import {
+  computeHash,
+  HASH_VERSION,
+  hashVersionAt,
+  rowHashMatch,
+  sortKeysDeep,
+} from '../audit.service.js';
 
 type Input = Parameters<typeof computeHash>[0];
 
@@ -196,7 +202,7 @@ describe('computeHash', () => {
 });
 
 const STORED_AT = '2026-03-01T10:20:30.000Z';
-const CUTOFF = { beforeSeq: 8 };
+const LEGACY_DATES = 1;
 
 const storedRow = (
   fields: Input,
@@ -252,11 +258,11 @@ describe('computeHash of a date', () => {
 
 describe('rowHashMatch', () => {
   it('matches a row written after the fix on its stored content', () => {
-    expect(rowHashMatch(newRow(), CUTOFF)).toBe('current');
+    expect(rowHashMatch(newRow(), LEGACY_DATES)).toBe('current');
   });
 
   it('accepts a row hashed with its dates as empty objects by the legacy date rule', () => {
-    expect(rowHashMatch(legacyRow(), CUTOFF)).toBe('legacyDate');
+    expect(rowHashMatch(legacyRow(), LEGACY_DATES)).toBe('legacyDate');
   });
 
   it('accepts a legacy row that held a date beside a real ISO string', () => {
@@ -268,7 +274,7 @@ describe('rowHashMatch', () => {
       before: fields.before,
       after: storedAfter,
     });
-    expect(rowHashMatch(row, CUTOFF)).toBe('legacyDate');
+    expect(rowHashMatch(row, LEGACY_DATES)).toBe('legacyDate');
   });
 
   it('refuses a mixed legacy row whose real ISO string was changed', () => {
@@ -280,7 +286,7 @@ describe('rowHashMatch', () => {
       before: fields.before,
       after: { ...storedAfter, rates: [{ asOf: '2026-03-02T10:20:30.000Z' }] },
     });
-    expect(rowHashMatch(row, CUTOFF)).toBe('mismatch');
+    expect(rowHashMatch(row, LEGACY_DATES)).toBe('mismatch');
   });
 
   it('refuses a new row whose stored ISO date was changed', () => {
@@ -288,16 +294,16 @@ describe('rowHashMatch', () => {
     expect(
       rowHashMatch(
         { ...row, after: { ...storedAfter, createdAt: '2026-03-02T10:20:30.000Z' } },
-        CUTOFF,
+        LEGACY_DATES,
       ),
     ).toBe('mismatch');
   });
 
   it('refuses a legacy row whose non-date field was changed', () => {
     const row = legacyRow();
-    expect(rowHashMatch({ ...row, after: { ...storedAfter, status: 'active' } }, CUTOFF)).toBe(
-      'mismatch',
-    );
+    expect(
+      rowHashMatch({ ...row, after: { ...storedAfter, status: 'active' } }, LEGACY_DATES),
+    ).toBe('mismatch');
   });
 
   it('leaves a string that is not an exact toISOString output as it is', () => {
@@ -307,15 +313,11 @@ describe('rowHashMatch', () => {
       before: fields.before,
       after: { createdAt: '2026-03-01T10:20:30Z' },
     });
-    expect(rowHashMatch(row, CUTOFF)).toBe('mismatch');
+    expect(rowHashMatch(row, LEGACY_DATES)).toBe('mismatch');
   });
 
-  it('refuses a legacy row when no cutoff is given', () => {
-    expect(rowHashMatch(legacyRow())).toBe('mismatch');
-  });
-
-  it('refuses a legacy row appended at the cutoff seq', () => {
-    expect(rowHashMatch(legacyRow(), { beforeSeq: 7 })).toBe('mismatch');
+  it('refuses a legacy row under the current hash version', () => {
+    expect(rowHashMatch(legacyRow(), HASH_VERSION)).toBe('mismatch');
   });
 
   it('refuses a current row at the cutoff whose empty object was swapped for a date', () => {
@@ -325,13 +327,42 @@ describe('rowHashMatch', () => {
       before: fields.before,
       after: { status: 'banned', meta: STORED_AT },
     });
-    expect(rowHashMatch(row, { beforeSeq: 7 })).toBe('mismatch');
+    expect(rowHashMatch(row, HASH_VERSION)).toBe('mismatch');
   });
 
   it('refuses a current row whose ISO string was swapped for an empty object', () => {
     const row = newRow();
-    expect(rowHashMatch({ ...row, after: { ...storedAfter, createdAt: {} } }, CUTOFF)).toBe(
+    expect(rowHashMatch({ ...row, after: { ...storedAfter, createdAt: {} } }, LEGACY_DATES)).toBe(
       'mismatch',
     );
   });
+});
+
+describe('hashVersionAt', () => {
+  const epochs = [
+    { version: 2, fromSeq: 10 },
+    { version: 3, fromSeq: 20 },
+  ];
+
+  it.each([
+    [1, 1],
+    [9, 1],
+    [10, 2],
+    [19, 2],
+    [20, 3],
+    [99, 3],
+  ])('reads seq %i under hash version %i from the epochs', (seq, version) => {
+    expect(hashVersionAt(seq, epochs, { beforeSeq: 50 })).toBe(version);
+  });
+
+  it.each([
+    [1, {}, HASH_VERSION],
+    [7, { beforeSeq: 8 }, 1],
+    [8, { beforeSeq: 8 }, HASH_VERSION],
+  ])(
+    'falls back to the cutoff before any epoch is sealed: seq %i, rule %j',
+    (seq, rule, version) => {
+      expect(hashVersionAt(seq, [], rule)).toBe(version);
+    },
+  );
 });

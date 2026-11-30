@@ -26,7 +26,13 @@ import {
   type User,
   type Uuid,
 } from '@openora/core/contracts';
-import { auditLog, CHAIN_SPLIT_SQL, type AuditLog } from '../schema/index.js';
+import {
+  auditHashEpoch,
+  auditLog,
+  CHAIN_SPLIT_SQL,
+  type AuditHashEpoch,
+  type AuditLog,
+} from '../schema/index.js';
 import {
   AuditActorTypeSchema,
   AuditSnapshotSchema,
@@ -376,6 +382,38 @@ async function enqueueManyAuditInTransaction(
   }
 }
 
+export const HASH_VERSION = 2;
+
+const LEGACY_DATE_VERSION = 1;
+
+export type HashEpoch = Pick<AuditHashEpoch, 'version' | 'fromSeq'>;
+
+class HashVersionError extends Error {
+  constructor(version: number) {
+    super(
+      `audit_hash_epoch names hash version ${version}, this build hashes with version ${HASH_VERSION}: deploy the build that knows it`,
+    );
+  }
+}
+
+async function recordHashEpoch(
+  txn: DrizzleTx,
+  fromSeq: AuditLog['seq'],
+  freshChain: boolean,
+): Promise<void> {
+  const [latest] = await txn
+    .select({ version: auditHashEpoch.version })
+    .from(auditHashEpoch)
+    .orderBy(desc(auditHashEpoch.fromSeq))
+    .limit(1);
+  if (latest && latest.version > HASH_VERSION) {
+    throw new HashVersionError(latest.version);
+  }
+  if (latest ? latest.version < HASH_VERSION : freshChain) {
+    await txn.insert(auditHashEpoch).values({ version: HASH_VERSION, fromSeq });
+  }
+}
+
 function latestChainHash(txn: DrizzleTx) {
   return txn
     .select({ hash: auditLog.hash })
@@ -446,6 +484,7 @@ export async function appendAuditEntries(
       sql`SELECT nextval(pg_get_serial_sequence('audit_log', 'seq')) AS seq
           FROM generate_series(1, ${fresh.length}) ORDER BY seq`,
     );
+    await recordHashEpoch(txn, Number(reserved[0]?.seq), headHash === null);
     const rows: ReturnType<typeof chainedRow>[] = [];
     for (const [index, item] of fresh.entries()) {
       const seq = reserved[index]?.seq;
@@ -511,12 +550,31 @@ export type RowHashMatch = 'current' | 'legacyDate' | 'mismatch';
 
 export type LegacyDateRule = { beforeSeq?: number };
 
-export function rowHashMatch(row: AuditLog, legacyDates: LegacyDateRule = {}): RowHashMatch {
+export function hashVersionAt(
+  seq: AuditLog['seq'],
+  epochs: readonly HashEpoch[],
+  legacyDates: LegacyDateRule = {},
+): number {
+  if (epochs.length === 0) {
+    return legacyDates.beforeSeq !== undefined && seq < legacyDates.beforeSeq
+      ? LEGACY_DATE_VERSION
+      : HASH_VERSION;
+  }
+  let version = LEGACY_DATE_VERSION;
+  for (const epoch of epochs) {
+    if (epoch.fromSeq <= seq) {
+      version = epoch.version;
+    }
+  }
+  return version;
+}
+
+export function rowHashMatch(row: AuditLog, version: number): RowHashMatch {
   const fields = hashFieldsOf(row);
   if (row.hash === computeHash(fields)) {
     return 'current';
   }
-  if (legacyDates.beforeSeq === undefined || row.seq >= legacyDates.beforeSeq) {
+  if (version !== LEGACY_DATE_VERSION) {
     return 'mismatch';
   }
   const positions = isoTimestampCount(fields);
@@ -535,14 +593,37 @@ const VERIFY_CHUNK_SIZE = 1_000;
 
 export type AuditChainAnchor = { fromSeq: AuditLog['seq']; fromHash: AuditLog['hash'] };
 
+type LegacyDateCount = {
+  legacyDateRows: number;
+  lastLegacyDateSeq: AuditLog['seq'] | null;
+  hashEpochs: HashEpoch[];
+};
+
 export type AuditChainVerdict =
-  | { valid: true; legacyDateRows: number }
-  | {
+  | ({ valid: true } & LegacyDateCount)
+  | ({
       valid: false;
       firstBrokenSeq: AuditLog['seq'];
       rowId: AuditLog['id'] | null;
-      legacyDateRows: number;
-    };
+    } & LegacyDateCount);
+
+export async function hashEpochsOf(db: DrizzleDb | DrizzleTx): Promise<HashEpoch[]> {
+  const { rows } = await db.execute<{ present: boolean }>(
+    sql`SELECT to_regclass('public.audit_hash_epoch') IS NOT NULL AS present`,
+  );
+  if (!rows[0]?.present) {
+    return [];
+  }
+  const epochs = await db
+    .select({ version: auditHashEpoch.version, fromSeq: auditHashEpoch.fromSeq })
+    .from(auditHashEpoch)
+    .orderBy(asc(auditHashEpoch.fromSeq));
+  const unknown = epochs.find(({ version }) => version > HASH_VERSION);
+  if (unknown) {
+    throw new HashVersionError(unknown.version);
+  }
+  return epochs;
+}
 
 export async function verifyAuditChain(
   db: DrizzleDb,
@@ -551,11 +632,16 @@ export async function verifyAuditChain(
 ): Promise<AuditChainVerdict> {
   let expectedPrevHash: string | null = null;
   let cursor: number | null = null;
-  let legacyDateRows = 0;
+  const count: LegacyDateCount = {
+    legacyDateRows: 0,
+    lastLegacyDateSeq: null,
+    hashEpochs: await hashEpochsOf(db),
+  };
   const intact = (row: AuditLog) => {
-    const match = rowHashMatch(row, legacyDates);
+    const match = rowHashMatch(row, hashVersionAt(row.seq, count.hashEpochs, legacyDates));
     if (match === 'legacyDate') {
-      legacyDateRows += 1;
+      count.legacyDateRows += 1;
+      count.lastLegacyDateSeq = row.seq;
     }
     return match !== 'mismatch';
   };
@@ -566,7 +652,7 @@ export async function verifyAuditChain(
         valid: false,
         firstBrokenSeq: anchor.fromSeq,
         rowId: row?.id ?? null,
-        legacyDateRows,
+        ...count,
       };
     }
     expectedPrevHash = row.hash;
@@ -581,13 +667,13 @@ export async function verifyAuditChain(
       .limit(VERIFY_CHUNK_SIZE);
     for (const row of rows) {
       if (row.prevHash !== expectedPrevHash || !intact(row)) {
-        return { valid: false, firstBrokenSeq: row.seq, rowId: row.id, legacyDateRows };
+        return { valid: false, firstBrokenSeq: row.seq, rowId: row.id, ...count };
       }
       expectedPrevHash = row.hash;
       cursor = row.seq;
     }
     if (rows.length < VERIFY_CHUNK_SIZE) {
-      return { valid: true, legacyDateRows };
+      return { valid: true, ...count };
     }
   }
 }

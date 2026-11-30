@@ -24,6 +24,32 @@ const APPEND_ONLY_SQL = [
   `ALTER TABLE audit_log ENABLE ALWAYS TRIGGER audit_log_no_truncate`,
 ];
 
+const HASH_EPOCH_SQL = [
+  `CREATE OR REPLACE FUNCTION audit_hash_epoch_in_order() RETURNS trigger
+   LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+   BEGIN
+     PERFORM pg_advisory_xact_lock(hashtext('audit_hash_epoch'));
+     IF EXISTS (SELECT 1 FROM audit_hash_epoch WHERE version >= NEW.version OR from_seq >= NEW.from_seq) THEN
+       RAISE EXCEPTION 'audit_hash_epoch: version % from seq % does not follow the last epoch: epochs only move forward',
+         NEW.version, NEW.from_seq;
+     END IF;
+     RETURN NEW;
+   END;
+   $$`,
+  `CREATE OR REPLACE TRIGGER audit_hash_epoch_in_order
+     BEFORE INSERT ON audit_hash_epoch
+     FOR EACH ROW EXECUTE FUNCTION audit_hash_epoch_in_order()`,
+  `CREATE OR REPLACE TRIGGER audit_hash_epoch_append_only
+     BEFORE UPDATE OR DELETE ON audit_hash_epoch
+     FOR EACH STATEMENT EXECUTE FUNCTION audit_log_deny_mutation()`,
+  `CREATE OR REPLACE TRIGGER audit_hash_epoch_no_truncate
+     BEFORE TRUNCATE ON audit_hash_epoch
+     FOR EACH STATEMENT EXECUTE FUNCTION audit_log_deny_mutation()`,
+  `ALTER TABLE audit_hash_epoch ENABLE ALWAYS TRIGGER audit_hash_epoch_in_order,
+     ENABLE ALWAYS TRIGGER audit_hash_epoch_append_only,
+     ENABLE ALWAYS TRIGGER audit_hash_epoch_no_truncate`,
+];
+
 const CHAIN_MATCH_SQL = `CREATE OR REPLACE FUNCTION audit_outbox_entry_chained(chained_event_id uuid, entry jsonb)
    RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
      SELECT EXISTS (
@@ -141,6 +167,8 @@ const MIGRATIONS = {
   migrationsSchema: 'drizzle',
 };
 
+export const AUDIT_MIGRATIONS_TABLE = `${MIGRATIONS.migrationsSchema}.${MIGRATIONS.migrationsTable}`;
+
 const writerGrantsSql = (role: LoginRole) => {
   const database = identifier(role.database, 'AUDIT_DATABASE_URL database');
   return [
@@ -150,6 +178,7 @@ const writerGrantsSql = (role: LoginRole) => {
     `GRANT USAGE ON SCHEMA public TO ${role.quoted}`,
     `GRANT SELECT, INSERT ON audit_log TO ${role.quoted}`,
     `GRANT USAGE ON SEQUENCE audit_log_seq_seq TO ${role.quoted}`,
+    `GRANT SELECT, INSERT ON audit_hash_epoch TO ${role.quoted}`,
   ];
 };
 
@@ -351,6 +380,7 @@ export async function migrate(target?: string | AuditMigrateTarget): Promise<voi
       lockedPreSql: [REFUSE_SPLIT_MAIN_SQL],
       postSql: [
         ...APPEND_ONLY_SQL,
+        ...HASH_EPOCH_SQL,
         CHAIN_MATCH_SQL,
         ...outboxGuardSql(CHAINED_HERE),
         ...CHAIN_UNIQUE_SQL,
@@ -413,6 +443,7 @@ export async function migrate(target?: string | AuditMigrateTarget): Promise<voi
         databaseUrl: withDatabase(mainUrl, writer.database),
         postSql: [
           ...APPEND_ONLY_SQL,
+          ...HASH_EPOCH_SQL,
           CHAIN_MATCH_SQL,
           ...CHAIN_UNIQUE_SQL,
           ...EMAIL_CHANGE_INDEX_SQL,
