@@ -1,5 +1,6 @@
 import { implement } from '@orpc/server';
 import { getUserId, mapErrors, type AdminGuard, type OssContext } from '@openora/core/server';
+import { LedgerProjectionStaleError } from '@openora/core/contracts';
 import { sportsbookAdminContract, sportsbookContract } from '../contract/index.js';
 import {
   SportsbookAlignProviderError,
@@ -118,7 +119,11 @@ export function createSportsbookRouter({
         {
           BAD_REQUEST: SportsbookCurrencyNotOfferedError,
           FORBIDDEN: [SportsbookGeoRestrictedError, SportsbookPlayerBlockedError],
-          SERVICE_UNAVAILABLE: [SportsbookUnavailableError, SportsbookProviderUnavailableError],
+          SERVICE_UNAVAILABLE: [
+            SportsbookUnavailableError,
+            SportsbookProviderUnavailableError,
+            LedgerProjectionStaleError,
+          ],
         },
         () => sessions.issue(getUserId(context), input, context.clientMeta.ip),
       ),
