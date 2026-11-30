@@ -4,21 +4,27 @@ import { desc, sql } from 'drizzle-orm';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import { migrate as migrateAudit } from '../../migrate.js';
-import { auditHashEpoch, auditLog } from '../../schema/index.js';
+import { auditHashEpoch, auditLog, HASH_VERSION } from '../../schema/index.js';
 import {
   appendAuditEntries,
   computeHash,
-  HASH_VERSION,
   hashEpochsOf,
   verifyAuditChain,
 } from '../audit.service.js';
 
 const STORED_AT = '2026-03-01T10:20:30.000Z';
 
+const UNSEAL_SQL = `ALTER TABLE audit_hash_epoch DISABLE TRIGGER USER;
+  DELETE FROM audit_hash_epoch;
+  ALTER TABLE audit_hash_epoch ENABLE ALWAYS TRIGGER audit_hash_epoch_in_order,
+    ENABLE ALWAYS TRIGGER audit_hash_epoch_append_only,
+    ENABLE ALWAYS TRIGGER audit_hash_epoch_no_truncate`;
+
 let db: TestDb;
 
 beforeEach(async () => {
   db = await createTestDb([migrateServer, migrateAudit]);
+  await db.drizzle.db.execute(sql.raw(UNSEAL_SQL));
 });
 
 afterEach(async () => {
@@ -127,12 +133,52 @@ const addEpoch = (version: number, fromSeq: number) =>
 const epochs = () => hashEpochsOf(db.drizzle.db);
 
 describe('audit hash epochs', () => {
-  it('appends a fresh chain under the current hash version without recording an epoch', async () => {
-    await appendWithDate();
+  it('records the current hash version from seq 1 when migrate finds an empty chain', async () => {
+    await migrateAudit(db.url);
+    await migrateAudit(db.url);
     await appendWithDate();
 
-    expect(await epochs()).toEqual([]);
+    expect(await epochs()).toEqual([{ version: HASH_VERSION, fromSeq: 1 }]);
     expect(await verifyAuditChain(db.drizzle.db)).toMatchObject({ valid: true, legacyDateRows: 0 });
+  });
+
+  it('records no epoch when migrate finds an unsealed chain with rows', async () => {
+    await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
+
+    await migrateAudit(db.url);
+
+    expect(await epochs()).toEqual([]);
+  });
+
+  it('records the current hash version after the last reserved seq when migrate finds an older epoch', async () => {
+    await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
+    await addEpoch(1, 1);
+    await db.drizzle.db.execute(sql`SELECT nextval(pg_get_serial_sequence('audit_log', 'seq'))`);
+
+    await migrateAudit(db.url);
+    await migrateAudit(db.url);
+    const [appended] = await appendWithDate();
+
+    expect(await epochs()).toEqual([
+      { version: 1, fromSeq: 1 },
+      { version: HASH_VERSION, fromSeq: 3 },
+    ]);
+    expect(appended?.seq).toBe(3);
+    expect(await verifyAuditChain(db.drizzle.db)).toMatchObject({ valid: true, legacyDateRows: 1 });
+  });
+
+  it('records the current hash version after an older epoch no row has reached yet', async () => {
+    await insertRow({ rateAsOf: {} }, { rateAsOf: STORED_AT });
+    await addEpoch(1, 5);
+
+    await migrateAudit(db.url);
+    const [appended] = await appendWithDate();
+
+    expect(await epochs()).toEqual([
+      { version: 1, fromSeq: 5 },
+      { version: HASH_VERSION, fromSeq: 6 },
+    ]);
+    expect(appended?.seq).toBe(6);
   });
 
   it('records no epoch while an unsealed chain still carries rows before it', async () => {

@@ -15,6 +15,12 @@ import { main as auditCopy, type CopyHooks } from '../audit-copy.service.js';
 
 const STORED_AT = '2026-03-01T10:20:30.000Z';
 
+const UNSEAL_SQL = `ALTER TABLE audit_hash_epoch DISABLE TRIGGER USER;
+  DELETE FROM audit_hash_epoch;
+  ALTER TABLE audit_hash_epoch ENABLE ALWAYS TRIGGER audit_hash_epoch_in_order,
+    ENABLE ALWAYS TRIGGER audit_hash_epoch_append_only,
+    ENABLE ALWAYS TRIGGER audit_hash_epoch_no_truncate`;
+
 let db: TestDb;
 let stdout: string[];
 
@@ -25,6 +31,7 @@ beforeEach(async () => {
     return true;
   });
   db = await createTestDb([migrateServer, migrateAudit]);
+  await db.drizzle.db.execute(sql.raw(UNSEAL_SQL));
 });
 
 afterEach(async () => {

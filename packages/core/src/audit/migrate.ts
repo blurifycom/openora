@@ -2,7 +2,7 @@ import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { runMigrations, withMigrationAdvisoryLock } from '@openora/core/server/migrate';
-import { CHAIN_SPLIT_MARK, CHAIN_SPLIT_SQL } from './schema/index.js';
+import { CHAIN_SPLIT_MARK, CHAIN_SPLIT_SQL, HASH_VERSION } from './schema/index.js';
 import { AUDIT_MIGRATION_LOCK } from './service/audit-split.service.js';
 
 const DENY_MUTATION_FN_SQL = `CREATE OR REPLACE FUNCTION audit_log_deny_mutation() RETURNS trigger
@@ -52,6 +52,30 @@ const HASH_EPOCH_SQL = [
      ENABLE ALWAYS TRIGGER audit_hash_epoch_append_only,
      ENABLE ALWAYS TRIGGER audit_hash_epoch_no_truncate`,
 ];
+
+const recordHashVersionSql = (onEmptyChain: boolean) => `DO $$
+   DECLARE
+     head bigint;
+     reserved bigint;
+     latest record;
+     next_from bigint;
+   BEGIN
+     PERFORM pg_advisory_xact_lock(hashtext('audit_log'));
+     SELECT max(seq) INTO head FROM audit_log;
+     SELECT version, from_seq AS start INTO latest FROM audit_hash_epoch ORDER BY version DESC LIMIT 1;
+     IF latest IS NULL THEN
+       IF head IS NULL AND ${onEmptyChain} THEN
+         INSERT INTO audit_hash_epoch (version, from_seq) VALUES (${HASH_VERSION}, 1);
+       END IF;
+     ELSIF latest.version < ${HASH_VERSION} THEN
+       EXECUTE format('SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END FROM %s',
+         pg_get_serial_sequence('audit_log', 'seq')) INTO reserved;
+       next_from := greatest(coalesce(head, 0), latest.start, reserved) + 1;
+       INSERT INTO audit_hash_epoch (version, from_seq) VALUES (${HASH_VERSION}, next_from);
+       PERFORM setval(pg_get_serial_sequence('audit_log', 'seq'), next_from - 1);
+     END IF;
+   END;
+   $$`;
 
 const CHAIN_MATCH_SQL = `CREATE OR REPLACE FUNCTION audit_outbox_entry_chained(chained_event_id uuid, entry jsonb)
    RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
@@ -343,6 +367,17 @@ async function inTransaction(client: PoolClient, statements: string[]): Promise<
   }
 }
 
+async function legacyChainEmpty(client: PoolClient): Promise<boolean> {
+  const { rows } = await client.query<{ present: boolean }>(
+    `SELECT to_regclass('public.audit_log') IS NOT NULL AS present`,
+  );
+  if (!rows[0]?.present) {
+    return true;
+  }
+  const { rowCount } = await client.query('SELECT 1 FROM audit_log LIMIT 1');
+  return rowCount === 0;
+}
+
 async function isSplit(client: Pool | PoolClient): Promise<boolean> {
   const { rows } = await client.query<{ split: boolean }>(CHAIN_SPLIT_SQL);
   return rows[0]?.split ?? false;
@@ -384,6 +419,7 @@ export async function migrate(target?: string | AuditMigrateTarget): Promise<voi
       postSql: [
         ...APPEND_ONLY_SQL,
         ...HASH_EPOCH_SQL,
+        recordHashVersionSql(true),
         CHAIN_MATCH_SQL,
         ...outboxGuardSql(CHAINED_HERE),
         ...CHAIN_UNIQUE_SQL,
@@ -440,6 +476,7 @@ export async function migrate(target?: string | AuditMigrateTarget): Promise<voi
       }
       await ensureLoginRole(client, writer);
       await ensureLoginRole(client, shipper);
+      const mainChainEmpty = await legacyChainEmpty(client);
 
       await runMigrations({
         ...MIGRATIONS,
@@ -447,6 +484,7 @@ export async function migrate(target?: string | AuditMigrateTarget): Promise<voi
         postSql: [
           ...APPEND_ONLY_SQL,
           ...HASH_EPOCH_SQL,
+          recordHashVersionSql(mainChainEmpty),
           CHAIN_MATCH_SQL,
           ...CHAIN_UNIQUE_SQL,
           ...EMAIL_CHANGE_INDEX_SQL,

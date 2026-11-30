@@ -63,6 +63,8 @@ export const auditHashEpoch = pgTable(
 
 export type AuditHashEpoch = typeof auditHashEpoch.$inferSelect;
 
+export const HASH_VERSION = 2;
+
 export const HASH_EPOCH_PRESENT_SQL = `SELECT to_regclass('public.audit_hash_epoch') IS NOT NULL AS present`;
 
 export type AuditLog = typeof auditLog.$inferSelect;

@@ -31,6 +31,7 @@ import {
   auditLog,
   CHAIN_SPLIT_SQL,
   HASH_EPOCH_PRESENT_SQL,
+  HASH_VERSION,
   type AuditHashEpoch,
   type AuditLog,
 } from '../schema/index.js';
@@ -382,8 +383,6 @@ async function enqueueManyAuditInTransaction(
     noteAuditWrite(actorId);
   }
 }
-
-export const HASH_VERSION = 2;
 
 const LEGACY_DATE_VERSION = 1;
 

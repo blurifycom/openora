@@ -2,11 +2,15 @@ import { parseArgs } from 'node:util';
 import { Client, Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { DrizzleDb } from '@openora/core/server';
-import { CHAIN_MOVED_TRIGGER, CHAIN_SPLIT_SQL, HASH_EPOCH_PRESENT_SQL } from '../schema/index.js';
+import {
+  CHAIN_MOVED_TRIGGER,
+  CHAIN_SPLIT_SQL,
+  HASH_EPOCH_PRESENT_SQL,
+  HASH_VERSION,
+} from '../schema/index.js';
 import { AUDIT_MIGRATIONS_TABLE, databaseOf, withDatabase } from '../migrate.js';
 import { AUDIT_MIGRATION_LOCK, INSTANCE_SQL, UNMARK_SPLIT_SQL } from './audit-split.service.js';
 import {
-  HASH_VERSION,
   verifyAuditChain,
   type AuditChainAnchor,
   type AuditChainVerdict,
@@ -278,7 +282,7 @@ async function copyStep(source: Client, target: Client): Promise<number> {
   );
   if (extra.length > 0 && rows[0]?.batch !== '[]') {
     throw new CopyError(
-      `the audit database records hash epochs the main audit_log lacks (${epochText(extra)}): copy nothing into a sealed chain`,
+      `the audit database records hash epochs the main audit_log lacks (${epochText(extra)}): copy nothing into a sealed chain; seal the main database with --seal-hash-epochs before splitting it again`,
     );
   }
   const { rowCount } = await target.query(
@@ -535,7 +539,11 @@ async function legacyScan(
   const verdict = await withDb(url, (db) => verifyAuditChain(db, anchor, legacyDates));
   if (!verdict.valid) {
     throw new CopyError(
-      `the chain is broken at seq ${verdict.firstBrokenSeq}: seal nothing, repair the chain first`,
+      `the chain is broken at seq ${verdict.firstBrokenSeq}: seal nothing, ${
+        legacyDates.beforeSeq === undefined
+          ? 'pass --legacy-dates-before-seq if rows before the date fix remain, else repair the chain first'
+          : 'repair the chain first'
+      }`,
     );
   }
   return verdict;

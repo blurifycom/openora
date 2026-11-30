@@ -78,6 +78,14 @@ const printed = () => stdout.join('');
 const UNMARK_SPLIT = 'COMMENT ON FUNCTION audit_outbox_deny_unshipped_delete() IS NULL';
 const UNFENCE = 'ALTER TABLE audit_log DISABLE TRIGGER audit_log_moved';
 
+const UNSEAL_SQL = `ALTER TABLE audit_hash_epoch DISABLE TRIGGER USER;
+  DELETE FROM audit_hash_epoch;
+  ALTER TABLE audit_hash_epoch ENABLE ALWAYS TRIGGER audit_hash_epoch_in_order,
+    ENABLE ALWAYS TRIGGER audit_hash_epoch_append_only,
+    ENABLE ALWAYS TRIGGER audit_hash_epoch_no_truncate`;
+
+const unsealMain = () => pool(db.url).query(UNSEAL_SQL);
+
 const ship = () =>
   drainAuditOutbox(
     drizzle(pool(env['AUDIT_SHIPPER_DATABASE_URL'] ?? ''), { casing: 'snake_case' }),
@@ -153,7 +161,6 @@ const fenced = async () => {
 
 describe('openora-audit-copy --retire', () => {
   it('drops the fenced main audit_log once the audit database holds it, and shipping goes on', async () => {
-    await pool(db.url).query('INSERT INTO audit_hash_epoch (version, from_seq) VALUES (2, 1)');
     await fenced();
     const main = pool(db.url);
 
@@ -357,7 +364,7 @@ describe('openora-audit-copy --retire', () => {
     await auditAdmin().query('INSERT INTO audit_hash_epoch (version, from_seq) VALUES (3, 11)');
 
     expect(await refusal(['--retire'])).toContain(
-      'audit_hash_epoch differs in the source (v3 from seq 10) and the target (v3 from seq 11)',
+      'audit_hash_epoch differs in the source (v2 from seq 1, v3 from seq 10) and the target (v2 from seq 1, v3 from seq 11)',
     );
   });
 
@@ -384,6 +391,7 @@ describe('openora-audit-copy --retire', () => {
 
 describe('openora-audit-copy --seal-hash-epochs on a split main', () => {
   it('seals the audit database once it holds the fenced main audit_log, then leaves it as it is', async () => {
+    await unsealMain();
     await fenced();
     stdout.length = 0;
 
@@ -397,6 +405,7 @@ describe('openora-audit-copy --seal-hash-epochs on a split main', () => {
   });
 
   it('refuses before the main audit_log is fenced', async () => {
+    await unsealMain();
     expect(await run('--apply')).toBe(0);
 
     expect(await refusal(['--seal-hash-epochs', '--apply'])).toContain(
@@ -406,6 +415,7 @@ describe('openora-audit-copy --seal-hash-epochs on a split main', () => {
   });
 
   it('refuses while the audit database lacks the head of the fenced main audit_log', async () => {
+    await unsealMain();
     await fenced();
     const main = pool(db.url);
     await main.query(UNFENCE);
@@ -430,6 +440,7 @@ describe('openora-audit-copy --seal-hash-epochs on a split main', () => {
   });
 
   it('copies nothing into a sealed audit database while main rows remain to copy', async () => {
+    await unsealMain();
     expect(await run('--apply')).toBe(0);
     await auditAdmin().query('INSERT INTO audit_hash_epoch (version, from_seq) VALUES (2, 1)');
     await db.drizzle.db.transaction((tx) =>
@@ -446,7 +457,7 @@ describe('openora-audit-copy --seal-hash-epochs on a split main', () => {
     );
 
     expect(await refusal(['--apply'])).toContain(
-      'the audit database records hash epochs the main audit_log lacks (v2 from seq 1): copy nothing into a sealed chain',
+      'the audit database records hash epochs the main audit_log lacks (v2 from seq 1): copy nothing into a sealed chain; seal the main database with --seal-hash-epochs before splitting it again',
     );
     expect(await rowCount(auditAdmin(), 'audit_log')).toBe(3);
   });
