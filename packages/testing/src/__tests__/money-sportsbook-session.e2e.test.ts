@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { JOB_QUEUE, SPORTSBOOK_LEDGER, queue } from '@openora/core/contracts';
 import { loadExtensions } from '@openora/core/server';
 import {
   asAdmin,
@@ -16,6 +17,9 @@ import {
 import { mockSportsbookProviderState } from '../test-sportsbook-provider-plugin.js';
 
 const PLAYER_IP = '203.0.113.20';
+const STALE_AFTER_SECONDS = 60;
+const POLL_TIMEOUT_MS = 20_000;
+const SPORTSBOOK_RECONCILE = queue('sportsbook.reconcile');
 const PASSWORD = 'password1234';
 type MoneyCaller = (path: string, init: RequestInit) => Promise<Response>;
 const MONEY_PROCESS_ENV = {
@@ -38,6 +42,8 @@ const MONEY_PROCESS_ENV = {
   ].join(','),
   SERVICE_NAME: 'money',
   REALTIME_NAMESPACE: 'money-sportsbook-e2e',
+  MONEY_PORTS_CALLERS: 'platform',
+  LEDGER_PROJECTION_STALE_MS: String(STALE_AFTER_SECONDS * 1000),
 } as const;
 
 const testPlugins = [
@@ -146,6 +152,51 @@ const openSession = (onMoney: MoneyCaller) =>
     body: JSON.stringify({ currency: 'USD' }),
   });
 
+const beatAgo = (seconds: number) =>
+  owner.query(
+    `insert into ledger_projection_heartbeat (projection, beat_at)
+     values ('play_eligibility', now() - make_interval(secs => $1))
+     on conflict (projection) do update set beat_at = excluded.beat_at`,
+    [seconds],
+  );
+
+const liveSessionOf = async (userId: string): Promise<string> => {
+  const { rows } = await owner.query<{ id: string }>(
+    'select id from sportsbook_session where user_id = $1 and revoked_at is null',
+    [userId],
+  );
+  const [row] = rows;
+  if (!row) {
+    throw new Error(`no live sportsbook session for ${userId}`);
+  }
+  return row.id;
+};
+
+async function waitUntil(check: () => Promise<boolean>): Promise<void> {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (!(await check())) {
+    if (Date.now() >= deadline) {
+      throw new Error(`condition not met within ${POLL_TIMEOUT_MS}ms`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+async function playerWithSession(): Promise<{ email: string; userId: string; sessionId: string }> {
+  const player = await newPlayer();
+  const res = await openSession(await signedInOnMoney(player.email));
+  expect(res.status).toBe(200);
+  return { ...player, sessionId: await liveSessionOf(player.userId) };
+}
+
+const liveSessionCount = async (userId: string): Promise<number> =>
+  (
+    await owner.query<{ total: number }>(
+      'select count(*)::int as total from sportsbook_session where user_id = $1 and revoked_at is null',
+      [userId],
+    )
+  ).rows[0]?.total ?? 0;
+
 const sessionsOf = async (userId: string): Promise<number> =>
   (
     await owner.query<{ total: number }>(
@@ -179,6 +230,8 @@ afterAll(async () => {
 });
 
 describe('a money process that may only read the player profile table', () => {
+  beforeEach(() => beatAgo(1));
+
   it('opens a sportsbook session for an eligible player', async () => {
     mockSportsbookProviderState.reset();
     const { email, userId } = await newPlayer();
@@ -201,7 +254,46 @@ describe('a money process that may only read the player profile table', () => {
     const res = await openSession(onMoney);
 
     expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ data: { reason: 'account_inactive' } });
     expect(await sessionsOf(userId)).toBe(0);
     expect(mockSportsbookProviderState.issued).toEqual([]);
+  });
+
+  it('answers 503 and opens no session while the play eligibility projection is stale', async () => {
+    mockSportsbookProviderState.reset();
+    const { email, userId } = await newPlayer();
+    const onMoney = await signedInOnMoney(email);
+    await beatAgo(STALE_AFTER_SECONDS * 10);
+
+    const res = await openSession(onMoney);
+
+    expect(res.status).toBe(503);
+    expect(await sessionsOf(userId)).toBe(0);
+    expect(mockSportsbookProviderState.issued).toEqual([]);
+  });
+
+  it('refuses the provider session lookup while the projection is stale', async () => {
+    const { sessionId } = await playerWithSession();
+    await beatAgo(STALE_AFTER_SECONDS * 10);
+
+    const outcome = await money.container
+      .get(SPORTSBOOK_LEDGER)
+      .session({ provider: 'test-provider', sessionId });
+
+    expect(outcome).toEqual({ status: 'refused', reason: 'session_invalid' });
+  });
+
+  it('still revokes a blocked player in the ineligible sweep while the projection is stale', async () => {
+    const eligible = await playerWithSession();
+    const blocked = await playerWithSession();
+    await owner.query('update ledger_play_eligibility set rg_blocked = true where user_id = $1', [
+      blocked.userId,
+    ]);
+    await beatAgo(STALE_AFTER_SECONDS * 10);
+
+    await money.container.get(JOB_QUEUE).enqueue(SPORTSBOOK_RECONCILE, {});
+
+    await waitUntil(async () => (await liveSessionCount(blocked.userId)) === 0);
+    expect(await liveSessionCount(eligible.userId)).toBe(1);
   });
 });
