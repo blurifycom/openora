@@ -250,11 +250,12 @@ async function verifyChainAt(
 ): Promise<void> {
   const verdict = await withDb(url, (db) => verifyAuditChain(db, anchor));
   const from = anchor ? `from seq ${anchor.fromSeq}` : 'full chain';
+  const legacy = `${verdict.legacyDateRows} rows by the legacy date rule`;
   if (!verdict.valid) {
-    say(`verify ${label}: broken at seq ${verdict.firstBrokenSeq} (${from})`);
+    say(`verify ${label}: broken at seq ${verdict.firstBrokenSeq} (${from}, ${legacy})`);
     throw new CopyError(`the chain is broken at seq ${verdict.firstBrokenSeq}`);
   }
-  say(`verify ${label}: valid (${from})`);
+  say(`verify ${label}: valid (${from}, ${legacy})`);
 }
 
 async function copyChain({ adminUrl, auditUrl, apply }: CopyOptions): Promise<CopyReport> {
