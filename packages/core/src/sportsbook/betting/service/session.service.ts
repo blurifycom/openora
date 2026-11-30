@@ -409,6 +409,10 @@ export class SportsbookSessionService {
       });
       if (page.length < SPORTSBOOK_RECONCILE_BATCH) {
         if (stale) {
+          logger.warn(
+            { revoked },
+            'sportsbook: ineligible sweep finished on a stale play eligibility projection',
+          );
           throw stale;
         }
         return revoked;

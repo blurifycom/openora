@@ -206,7 +206,9 @@ const sessionsOf = async (userId: string): Promise<number> =>
   ).rows[0]?.total ?? 0;
 
 beforeAll(async () => {
-  platform = await bootE2e({ plugins: [...(await loadExtensions()), ...testPlugins] });
+  platform = await withEnv({ JOB_WORKERS: '!sportsbook.*' }, async () =>
+    bootE2e({ plugins: [...(await loadExtensions()), ...testPlugins] }),
+  );
   owner = new Pool({ connectionString: platform.db.url });
   const moneyUrl = await createMoneyLogin();
   money = await withEnv(MONEY_PROCESS_ENV, async () =>
