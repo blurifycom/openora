@@ -249,12 +249,15 @@ export class DrizzleAdminUserDirectory implements AdminUserDirectory {
 
   async findPlayerIds(query: string, limit = 1000, options?: PlayerIdSearchOptions) {
     const term = `%${escapeLikePattern(query)}%`;
-    const conditions = [ilike(user.email, term), ilike(user.username, term)];
-    if (UuidSchema.safeParse(query).success) {
+    const conditions = options?.usernameOnly
+      ? [ilike(user.username, term)]
+      : [ilike(user.email, term), ilike(user.username, term)];
+    if (!options?.usernameOnly && UuidSchema.safeParse(query).success) {
       conditions.push(eq(player.id, query), eq(player.userId, query));
     }
+    const sortKey = sql<string>`lower(${user.username})`;
     const rows = await this.drizzle.db
-      .selectDistinct({ id: user.id })
+      .selectDistinct({ id: user.id, sortKey })
       .from(user)
       .leftJoin(player, eq(player.userId, user.id))
       .where(
@@ -266,7 +269,9 @@ export class DrizzleAdminUserDirectory implements AdminUserDirectory {
             : undefined,
         ),
       )
-      .limit(limit);
+      .orderBy(asc(sortKey), asc(user.id))
+      .limit(limit)
+      .offset(options?.offset ?? 0);
     return rows.map((r) => r.id);
   }
 
