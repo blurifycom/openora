@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
-import { eq, getTableName } from 'drizzle-orm';
+import { eq, getTableName, inArray } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { getRequestListener } from '@hono/node-server';
 import * as z from 'zod';
@@ -69,6 +69,7 @@ const PLATFORM_TABLES = [
 
 let platform: E2e;
 let platformServer: Server;
+let platformPort: number;
 let chat: TestApp;
 let chatRole: string;
 let owner: Pool;
@@ -123,20 +124,31 @@ async function createChatLogin(): Promise<string> {
   return url;
 }
 
-async function listen(app: TestApp): Promise<{ server: Server; origin: string }> {
+async function listen(
+  app: TestApp,
+  port = 0,
+): Promise<{ server: Server; origin: string; port: number }> {
   const server = createServer(getRequestListener(app.app.fetch));
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
   const address = server.address();
   if (address === null || typeof address === 'string') {
     throw new Error('the platform test server has no port');
   }
-  return { server, origin: `http://127.0.0.1:${address.port}` };
+  return { server, origin: `http://127.0.0.1:${address.port}`, port: address.port };
+}
+
+async function stopServer(server: Server): Promise<void> {
+  server.closeAllConnections();
+  await new Promise<void>((resolve) => {
+    server.close(() => resolve());
+  });
 }
 
 beforeAll(async () => {
   platform = await withEnv(PLATFORM_ENV, () => bootE2e());
   const listening = await listen(platform.app);
   platformServer = listening.server;
+  platformPort = listening.port;
   owner = new Pool({ connectionString: platform.db.url });
   const chatUrl = await createChatLogin();
   chatLogin = new Pool({ connectionString: chatUrl });
@@ -160,14 +172,9 @@ beforeAll(async () => {
 afterAll(async () => {
   await chat?.close();
   await chatLogin?.end();
-  platformServer?.closeAllConnections();
-  await new Promise<void>((resolve) => {
-    if (platformServer) {
-      platformServer.close(() => resolve());
-    } else {
-      resolve();
-    }
-  });
+  if (platformServer) {
+    await stopServer(platformServer);
+  }
   if (owner && chatRole) {
     await owner.query(`DROP OWNED BY "${chatRole}"`);
     await owner.query(`DROP ROLE "${chatRole}"`);
@@ -376,13 +383,56 @@ describe('mention search in a chat service on a database of its own', () => {
     await newPlayer(`${prefix}_other`);
     const warm = await mentionSearch(viewer, prefix);
     expect(warm.status).toBe(200);
-    platformServer.closeAllConnections();
-    await new Promise<void>((resolve) => {
-      platformServer.close(() => resolve());
-    });
+    await stopServer(platformServer);
+
+    try {
+      const res = await mentionSearch(viewer, prefix);
+
+      expect(res.status).toBe(503);
+    } finally {
+      platformServer = (await listen(platform.app, platformPort)).server;
+    }
+  });
+
+  it('still finds an active match when more players than a search window holds are hidden', async () => {
+    const prefix = sharedPrefix();
+    const viewer = await newPlayer(`${prefix}_viewer`);
+    const active = await newPlayer(`${prefix}_zactive`);
+    const hiddenIds: string[] = [];
+    for (let start = 0; start < 55; start += 11) {
+      const batch = await Promise.all(
+        Array.from({ length: 11 }, (_, offset) =>
+          registerPlayer(platform.app, {
+            email: `chat-own-db-${randomUUID()}@e2e.test`,
+            username: `${prefix}_h${String(start + offset).padStart(3, '0')}`,
+            password: PASSWORD,
+          }),
+        ),
+      );
+      hiddenIds.push(...batch);
+    }
+    const db = platform.app.container.get(DRIZZLE).db;
+    await db
+      .update(player)
+      .set({ status: 'closed' })
+      .where(inArray(player.userId, hiddenIds.slice(0, 14)));
+    await db
+      .update(user)
+      .set({ isActive: false })
+      .where(inArray(user.id, hiddenIds.slice(14, 28)));
+    await db
+      .update(user)
+      .set({ rgBlocked: true })
+      .where(inArray(user.id, hiddenIds.slice(28, 42)));
+    await db
+      .update(user)
+      .set({ banned: true })
+      .where(inArray(user.id, hiddenIds.slice(42)));
 
     const res = await mentionSearch(viewer, prefix);
 
-    expect(res.status).toBe(503);
-  });
+    expect(res.status).toBe(200);
+    const mentions = MentionsSchema.parse(await res.json());
+    expect(mentions.map((mention) => mention.userId)).toEqual([active.userId]);
+  }, 120_000);
 });

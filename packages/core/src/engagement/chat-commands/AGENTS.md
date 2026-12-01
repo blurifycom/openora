@@ -38,13 +38,16 @@ audit entry via `AUDIT_WRITER`.
 message; `GET /chat-command/mention-search` powers the type-ahead, excluding any player the caller
 has blocked or ignored via `CHAT_BLOCK_READER.getExcludedUserIds(viewerId)`. A player viewer sees
 players only; a staff viewer (`admin`, `super-admin`) also sees online staff that match the query.
-A player is listed only while active, not play-refused (self-excluded, cooling off, banned) and
-not suspended or closed, on the typed search and on the empty-query online list alike; a hidden
-player is not shown to a staff viewer either. The state is read from the account, so the search
-asks the reader for a full window and the route's `limit` slices what remains.
+A player is listed only while the account is active, not self-excluded or in a cooling-off block,
+not banned, and not suspended or closed, on the typed search and on the empty-query online list
+alike; a hidden player is not shown to a staff viewer either. This is core account state only: an
+overlay's `playEligibility` port is not consulted. The search applies it in SQL (`playableOnly`)
+before the window, so hidden players never use up the result, and the service filters the loaded
+accounts again for an identity service that predates the flag.
 The route accepts `limit` up to 100, but a typed search returns at most `PLAYER_SEARCH_MAX_LIMIT`
 (50) players: the account reader's search cap. The exclusion set travels with the search
-(`excludeUserIds`, filtered in SQL), so blocked players never use up the window; the service
+(`excludeUserIds`, filtered in SQL, at most `PLAYER_SEARCH_EXCLUDE_MAX` (500) ids; a viewer with more
+exclusions has the rest filtered on the result only), so blocked players do not use up the window; the service
 filters it again on the result, so an identity service that predates the field still never lists an
 excluded player.
 

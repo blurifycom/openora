@@ -231,6 +231,7 @@ export class ChatCommandsService {
       query,
       excludeUserId: viewerId,
       excludeUserIds: [...excluded].slice(0, PLAYER_SEARCH_EXCLUDE_MAX),
+      playableOnly: true,
       limit: PLAYER_SEARCH_MAX_LIMIT,
     });
     return matches.map((match) => match.userId).filter((id) => !excluded.has(id));

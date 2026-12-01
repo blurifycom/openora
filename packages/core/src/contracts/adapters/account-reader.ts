@@ -39,6 +39,7 @@ export type PlayerSearch = {
   query: string;
   excludeUserId: string;
   excludeUserIds?: readonly string[];
+  playableOnly?: boolean;
   limit: number;
 };
 
@@ -85,6 +86,7 @@ export const AccountReaderWire = {
       query: z.string().min(1).max(100),
       excludeUserId: UuidSchema,
       excludeUserIds: z.array(UuidSchema).max(PLAYER_SEARCH_EXCLUDE_MAX).optional(),
+      playableOnly: z.boolean().optional(),
       limit: z.number().int().min(1).max(PLAYER_SEARCH_MAX_LIMIT),
     }),
     output: z.object({ accounts: z.array(PlayerMatchSchema) }),
