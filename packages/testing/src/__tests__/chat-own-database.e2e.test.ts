@@ -129,7 +129,10 @@ async function listen(
   port = 0,
 ): Promise<{ server: Server; origin: string; port: number }> {
   const server = createServer(getRequestListener(app.app.fetch));
-  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', resolve);
+  });
   const address = server.address();
   if (address === null || typeof address === 'string') {
     throw new Error('the platform test server has no port');
