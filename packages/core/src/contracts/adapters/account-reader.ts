@@ -33,10 +33,12 @@ export const PlayerMatchSchema = AccountSchema.pick({
 export type PlayerMatch = z.infer<typeof PlayerMatchSchema>;
 
 export const PLAYER_SEARCH_MAX_LIMIT = 50;
+export const PLAYER_SEARCH_EXCLUDE_MAX = 500;
 
 export type PlayerSearch = {
   query: string;
   excludeUserId: string;
+  excludeUserIds?: readonly string[];
   limit: number;
 };
 
@@ -82,6 +84,7 @@ export const AccountReaderWire = {
     input: z.object({
       query: z.string().min(1).max(100),
       excludeUserId: UuidSchema,
+      excludeUserIds: z.array(UuidSchema).max(PLAYER_SEARCH_EXCLUDE_MAX).optional(),
       limit: z.number().int().min(1).max(PLAYER_SEARCH_MAX_LIMIT),
     }),
     output: z.object({ accounts: z.array(PlayerMatchSchema) }),

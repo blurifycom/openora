@@ -38,6 +38,11 @@ audit entry via `AUDIT_WRITER`.
 message; `GET /chat-command/mention-search` powers the type-ahead, excluding any player the caller
 has blocked or ignored via `CHAT_BLOCK_READER.getExcludedUserIds(viewerId)`. A player viewer sees
 players only; a staff viewer (`admin`, `super-admin`) also sees online staff that match the query.
+The route accepts `limit` up to 100, but a typed search returns at most `PLAYER_SEARCH_MAX_LIMIT`
+(50) players: the account reader's search cap. The exclusion set travels with the search
+(`excludeUserIds`, filtered in SQL), so blocked players never use up the window; the service
+filters it again on the result, so an identity service that predates the field still never lists an
+excluded player.
 
 ## Transfer check
 

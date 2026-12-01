@@ -246,6 +246,68 @@ describe('mention search in a chat service on a database of its own', () => {
     expect(mentions.map((mention) => mention.userId)).toEqual([kept.userId]);
   });
 
+  it('still finds a match when the viewer has blocked more players than a search window holds', async () => {
+    const prefix = sharedPrefix();
+    const viewer = await newPlayer(`${prefix}_viewer`);
+    const kept = await newPlayer(`${prefix}_zkept`);
+    const blockedCount = 55;
+    const blockedIds: string[] = [];
+    for (let start = 0; start < blockedCount; start += 11) {
+      const batch = await Promise.all(
+        Array.from({ length: Math.min(11, blockedCount - start) }, (_, offset) => {
+          const index = String(start + offset).padStart(3, '0');
+          return registerPlayer(platform.app, {
+            email: `chat-own-db-${randomUUID()}@e2e.test`,
+            username: `${prefix}_b${index}`,
+            password: PASSWORD,
+          });
+        }),
+      );
+      blockedIds.push(...batch);
+    }
+    for (const blockedId of blockedIds) {
+      const block = await chat.app.request('/chat/blocks', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: viewer.cookie },
+        body: JSON.stringify({ blockedId }),
+      });
+      expect(block.status).toBe(200);
+    }
+
+    const res = await mentionSearch(viewer, prefix);
+
+    expect(res.status).toBe(200);
+    const mentions = MentionsSchema.parse(await res.json());
+    expect(mentions.map((mention) => mention.userId)).toEqual([kept.userId]);
+  }, 120_000);
+
+  it('lists the online players of the room for an empty query, without the viewer or a blocked player', async () => {
+    const prefix = sharedPrefix();
+    const viewer = await newPlayer(`${prefix}_viewer`);
+    const online = await newPlayer(`${prefix}_online`);
+    const blockedOnline = await newPlayer(`${prefix}_blkon`);
+    const offline = await newPlayer(`${prefix}_offline`);
+    const block = await chat.app.request('/chat/blocks', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: viewer.cookie },
+      body: JSON.stringify({ blockedId: blockedOnline.userId }),
+    });
+    expect(block.status).toBe(200);
+    const presence = chat.container.get(CHAT_REALTIME_TRANSPORT).presence;
+    for (const member of [viewer, online, blockedOnline]) {
+      presence?.join(GLOBAL_CHANNEL, member.userId, randomUUID());
+    }
+
+    const res = await mentionSearch(viewer, '');
+
+    expect(res.status).toBe(200);
+    const ids = MentionsSchema.parse(await res.json()).map((mention) => mention.userId);
+    expect(ids).toContain(online.userId);
+    expect(ids).not.toContain(viewer.userId);
+    expect(ids).not.toContain(blockedOnline.userId);
+    expect(ids).not.toContain(offline.userId);
+  });
+
   it('shows online staff to a staff viewer only, never to a player', async () => {
     const prefix = sharedPrefix();
     const staffViewer = await newPlayer(`${prefix}_boss`, 'admin');
@@ -270,5 +332,21 @@ describe('mention search in a chat service on a database of its own', () => {
     );
     expect(staffSees).not.toContain(offlineStaff.userId);
     expect(playerSees).toEqual([plain.userId]);
+  });
+
+  it('answers 503 rather than 500 when the identity service cannot be reached', async () => {
+    const prefix = sharedPrefix();
+    const viewer = await newPlayer(`${prefix}_viewer`);
+    await newPlayer(`${prefix}_other`);
+    const warm = await mentionSearch(viewer, prefix);
+    expect(warm.status).toBe(200);
+    platformServer.closeAllConnections();
+    await new Promise<void>((resolve) => {
+      platformServer.close(() => resolve());
+    });
+
+    const res = await mentionSearch(viewer, prefix);
+
+    expect(res.status).toBe(503);
   });
 });

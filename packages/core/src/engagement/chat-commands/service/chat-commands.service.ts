@@ -14,7 +14,12 @@ import type {
   AuditWritePort,
   ChatRoomAccess,
 } from '@openora/core/contracts';
-import { GLOBAL_CHAT_ROOM_ID, PLAYER_SEARCH_MAX_LIMIT, chatChannel } from '@openora/core/contracts';
+import {
+  GLOBAL_CHAT_ROOM_ID,
+  PLAYER_SEARCH_EXCLUDE_MAX,
+  PLAYER_SEARCH_MAX_LIMIT,
+  chatChannel,
+} from '@openora/core/contracts';
 import { chatRoom } from '@openora/core/engagement/schema/chat';
 import type { SortOrder } from '@openora/core/contracts/kit';
 import type {
@@ -161,10 +166,11 @@ export class ChatCommandsService {
     const excluded = new Set(await this.blockReader.getExcludedUserIds(viewerId));
     excluded.add(viewerId);
     const canSeeStaff = await this.canSeeStaff(viewerId);
-    let ids =
-      query.length === 0
-        ? onlineUserIds
-        : await this.matchingPlayerIds(query, limit, viewerId, excluded);
+    const playerMatches =
+      query.length === 0 ? [] : await this.matchingPlayers({ query, limit, viewerId, excluded });
+    const usernames = new Map(playerMatches.map((match) => [match.userId, match.username]));
+    const loaded = new Map<string, Account>();
+    let ids = query.length === 0 ? onlineUserIds : playerMatches.map((match) => match.userId);
     if (canSeeStaff && query.length > 0) {
       const onlineAccounts = await this.accounts.getAccounts(onlineUserIds);
       const queryLower = query.toLowerCase();
@@ -177,6 +183,9 @@ export class ChatCommandsService {
             ),
         )
         .map((account) => account.userId);
+      for (const [id, account] of onlineAccounts) {
+        loaded.set(id, account);
+      }
       ids = [...new Set([...ids, ...matchingStaffIds])];
     }
     const candidateIds = ids.filter(
@@ -185,9 +194,16 @@ export class ChatCommandsService {
     if (candidateIds.length === 0) {
       return [];
     }
-    const accounts = await this.accounts.getAccounts(candidateIds);
+    const missing = candidateIds.filter((id) => !usernames.has(id) && !loaded.has(id));
+    for (const [id, account] of await this.accounts.getAccounts(missing)) {
+      loaded.set(id, account);
+    }
     const visible = candidateIds.flatMap((userId) => {
-      const account = accounts.get(userId);
+      const matchedUsername = usernames.get(userId);
+      if (matchedUsername !== undefined) {
+        return [{ userId, username: matchedUsername }];
+      }
+      const account = loaded.get(userId);
       if (!account) {
         return [];
       }
@@ -202,22 +218,28 @@ export class ChatCommandsService {
     return visible.slice(0, limit);
   }
 
-  private async matchingPlayerIds(
-    query: string,
-    limit: number,
-    viewerId: Uuid,
-    excluded: ReadonlySet<string>,
-  ) {
+  private async matchingPlayers({
+    query,
+    limit,
+    viewerId,
+    excluded,
+  }: {
+    query: string;
+    limit: number;
+    viewerId: Uuid;
+    excluded: ReadonlySet<string>;
+  }) {
     const matches = await this.accounts.searchPlayers({
       query,
       excludeUserId: viewerId,
-      limit: Math.min(limit + excluded.size, PLAYER_SEARCH_MAX_LIMIT),
+      excludeUserIds: [...excluded].slice(0, PLAYER_SEARCH_EXCLUDE_MAX),
+      limit: Math.min(limit, PLAYER_SEARCH_MAX_LIMIT),
     });
-    return matches.map((match) => match.userId).filter((id) => !excluded.has(id));
+    return matches.filter((match) => !excluded.has(match.userId));
   }
 
   private async canSeeStaff(viewerId: Uuid) {
-    const viewer = (await this.accounts.getAccounts([viewerId])).get(viewerId);
+    const viewer = (await this.accounts.getAccounts([viewerId], { fresh: true })).get(viewerId);
     return isStaffRole(viewer?.role);
   }
 }

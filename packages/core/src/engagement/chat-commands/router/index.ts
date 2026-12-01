@@ -1,6 +1,12 @@
 import { implement } from '@orpc/server';
 import { populateContractRouterPaths } from '@orpc/contract';
-import { assertRateLimit, getUserId, type OssContext, type AdminGuard } from '@openora/core/server';
+import {
+  assertRateLimit,
+  getUserId,
+  upstreamDownAs503,
+  type OssContext,
+  type AdminGuard,
+} from '@openora/core/server';
 import {
   makeRateLimitKey,
   RATE_LIMIT_KEYS,
@@ -22,7 +28,15 @@ export function createChatCommandsRouter(
   adminGuard: AdminGuard,
   limiter: RateLimiterAdapter,
 ) {
-  const os = implement(cc).$context<OssContext>();
+  const os = implement(cc)
+    .$context<OssContext>()
+    .use(async ({ next }) => {
+      try {
+        return await next();
+      } catch (err) {
+        throw upstreamDownAs503(err);
+      }
+    });
 
   return os.router({
     listCommands: os.listCommands.handler(() => svc.listCommands()),

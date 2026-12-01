@@ -226,6 +226,7 @@ export {
   ACCOUNTS_BATCH_MAX,
   AccountReaderWire,
   AccountSchema,
+  PLAYER_SEARCH_EXCLUDE_MAX,
   PLAYER_SEARCH_MAX_LIMIT,
   PlayerMatchSchema,
   playerIdsOf,
