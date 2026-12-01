@@ -36,18 +36,9 @@ const SOURCE_FLAG = {
 
 const FILE_HEREDOC =
   /^([ \t]*(?:cat|tee)[ \t]+(?:>[ \t]*)?([\w@%+=:,./~-]+)[ \t]+<<-?[ \t]*(['"])(\w+)\3[ \t]*\n)[\s\S]*?\n[ \t]*\4[ \t]*$/gm;
-const RUNS_CODE =
-  /\$\(|`|[<>]\(|\||\b(?:sh|bash|zsh|dash|ksh|fish|source|eval|exec|xargs|node|deno|bun|perl|ruby|python[\d.]*)\b|(?:^|[\s;&])\.{1,2}\/|(?:^|[;&\n])[ \t]*\.[ \t]/;
 const withoutFileHeredocs = (command) => {
-  const files = [];
-  const blanked = command.replace(FILE_HEREDOC, (_, head, file, quote, word) => {
-    files.push(basename(file));
-    return `${head}${word}`;
-  });
-  const rest = command.replace(FILE_HEREDOC, '');
-  return files.length && !RUNS_CODE.test(rest) && !files.some((file) => rest.includes(file))
-    ? blanked
-    : command;
+  const blanked = command.replace(FILE_HEREDOC, (_, head, file, quote, word) => `${head}${word}`);
+  return blanked !== command && !command.replace(FILE_HEREDOC, '').trim() ? blanked : command;
 };
 
 // Quoted prose (a title, a search pattern) or a quoted separator is blanked so a command named
@@ -66,7 +57,7 @@ const LEADING_CD =
   /^[ \t]*cd[ \t]+(?:'(\/[^'\n]*)'|"(\/[^"$`\\!\n]*)"|((?:\/|~\/)[\w@%+=:,./-]*))[ \t]*&&/;
 const NAMES_REPO = /[ \t](?:-\w*R|--repo)/;
 const FILE_BODY =
-  /(?<=[ \t](?:--description|--body|-d|-b)(?:[ \t]+|=))"\$\(cat[ \t]+(?:\/|~\/)[\w@%+=:,./-]+\)"(?=[ \t]|$)/g;
+  /(?<=^[ \t]*(?:gh[ \t][^\n]*?[ \t](?:--body|-b)|glab[ \t][^\n]*?[ \t](?:--description|-d))(?:[ \t]+|=))"\$\(cat[ \t]+(?:\/|~\/)[\w@%+=:,./-]+\)"(?=[ \t]|$)/g;
 const OUTPUT_TAIL =
   /(?:[ \t]+2>&1)?(?:[ \t]*\|[ \t]*(?:tail|head)(?:[ \t]+-n)?[ \t]+-?\d+)?[ \t]*$/;
 const literals = (command) =>

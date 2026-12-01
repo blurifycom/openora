@@ -58,7 +58,10 @@ test('commands that do not open a review are allowed', () => {
 
 test('a heredoc written to a file is data, one fed to a shell is not', () => {
   assert.equal(exitCode("cat > d.md <<'EOF'\nrun glab mr create --fill\nEOF"), ALLOWED);
-  assert.equal(exitCode("tee d.md <<'EOF'\ngh pr create\nEOF\ngit status"), ALLOWED);
+  assert.equal(exitCode("tee d.md <<'EOF'\ngh pr create\nEOF"), ALLOWED);
+  assert.equal(exitCode("tee d.md <<'EOF'\ngh pr create\nEOF\ngit status"), DENIED);
+  assert.equal(exitCode('cat > /tmp/x.s <<\'EOF\'\ngh pr create\nEOF\n"$SHELL" /tmp/x.s?'), DENIED);
+  assert.equal(exitCode("cat > /tmp/m <<'EOF'\nx:\n\tgh pr create\nEOF\nmake -f /tmp/?"), DENIED);
   assert.equal(exitCode('tee d.md <<EOF\ngh pr create\nEOF\ngit status'), DENIED);
   assert.equal(exitCode("cat <<'EOF' | sh\ngh pr create\nEOF"), DENIED);
   assert.equal(exitCode("cat > x.sh <<'EOF'\ngh pr create\nEOF\nsh x.sh"), DENIED);
@@ -224,6 +227,9 @@ test("a checkout of another repository is left to that repository's rules", () =
     assert.equal(from(`gh pr create --fill "$(cat ${other}/flag)"`), DENIED);
     assert.equal(from(`gh pr create --title "$(cat ${other}/flag)" --fill`), DENIED);
     assert.equal(from(`gh pr create --body "$(cat ${other}/desc.md)" --fill`), ALLOWED);
+    assert.equal(from(`gh pr create --fill -d "$(cat ${other}/flag)"`), DENIED);
+    assert.equal(from(`glab mr create --fill -d "$(cat ${other}/desc.md)"`), ALLOWED);
+    assert.equal(from(`glab mr create --fill -b "$(cat ${other}/flag)"`), DENIED);
     assert.equal(from('glab mr create --description "$(cat /a; id)" --fill'), DENIED);
     assert.equal(from('glab mr create --fill | sh'), DENIED);
     assert.equal(from("gh pr create -H x '--repo' o/r"), DENIED);
