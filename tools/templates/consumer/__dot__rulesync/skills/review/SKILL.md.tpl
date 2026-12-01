@@ -64,7 +64,8 @@ A pull request is reviewed round after round; re-reading the whole change each r
 5. Converge. A review that keeps finding something new on every fix never ends, and each round re-pays the whole roster. The rounds of one pull request are counted from the previous reviews' JSON (`round`, 1 when absent; write `round` into each new one):
  - Round 2: reviewers re-verify the open findings and read only the `--since` diff. A new finding is raised only at `[BLOCK]` and only on a line this diff changed; a `[WARN]` or `[INFO]` they notice goes to the report as `LATER:`, never to the fix list.
  - Round 3 onward: no reviewer is spawned when every changed line fixes an open finding; you check each fix against its finding and write the verdict. Anything else in the diff gets round-2 treatment.
- - After round 3, an open `[WARN]` no longer blocks: it goes to the description's `Dropped findings:` with why, and the verdict is APPROVED when no `[BLOCK]` is open. A money, audit, KYC or RG `[WARN]` is the exception: report it to the user instead of approving.
+ - After round 3, an open `[WARN]` no longer blocks: it goes to the description's `Dropped findings:` with why, and the verdict is APPROVED when no `[BLOCK]` is open.
+ - In every round, a money, audit, KYC, RG or security finding is never `LATER:` or dropped: it is fixed, or reported to the user instead of approving.
 
 ## 2b. Collect task context (mandatory - this is the spec axis)
 

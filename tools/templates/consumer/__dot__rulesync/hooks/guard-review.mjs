@@ -277,7 +277,7 @@ for (const segment of segments(rawCommand)) {
     (isHandMerge(segment) || (/\b(?:gh|glab)\s/.test(segment) && GRAPHQL_MERGE.test(rawCommand)))
   ) {
     deny(
-      'Blocked: the merge bot merges, never an agent. Leave the merge/pull request to it; a person who has to merge by hand runs it from their own terminal (`! <command>` in Claude Code), or lets agents merge with `"env": { "AGENT_MAY_MERGE": "1" }` in `.claude/settings.local.json` and a new session.',
+      'Blocked: the merge bot merges, never an agent. Leave the merge/pull request to it; ask the person: only they can merge, from their own terminal (`! <command>` in Claude Code), or allow agent merges for their own sessions.',
     );
   }
   const target = reviewTarget(segment, cwd);

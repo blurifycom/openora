@@ -9,7 +9,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deny, extractCommand, readPayload } from './_shared.mjs';
 
@@ -34,11 +34,21 @@ const SOURCE_FLAG = {
   glab: /\s(?:--source-branch(?:=|\s+)|-[fwy]*s(?:=|\s*))['"]?([^\s'"]+)/g,
 };
 
-const withoutFileHeredocs = (command) =>
-  command.replace(
-    /(\b(?:cat|tee)\b[^\n]*?<<-?[ \t]*(['"]?)(\w+)\2[^\n]*\n)[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g,
-    '$1$3',
-  );
+const FILE_HEREDOC =
+  /^([ \t]*(?:cat|tee)[ \t]+(?:>[ \t]*)?([\w@%+=:,./~-]+)[ \t]+<<-?[ \t]*(['"])(\w+)\3[ \t]*\n)[\s\S]*?\n[ \t]*\4[ \t]*$/gm;
+const RUNS_CODE =
+  /\$\(|`|[<>]\(|\||\b(?:sh|bash|zsh|dash|ksh|fish|source|eval|exec|xargs|node|deno|bun|perl|ruby|python[\d.]*)\b|(?:^|[\s;&])\.{1,2}\/|(?:^|[;&\n])[ \t]*\.[ \t]/;
+const withoutFileHeredocs = (command) => {
+  const files = [];
+  const blanked = command.replace(FILE_HEREDOC, (_, head, file, quote, word) => {
+    files.push(basename(file));
+    return `${head}${word}`;
+  });
+  const rest = command.replace(FILE_HEREDOC, '');
+  return files.length && !RUNS_CODE.test(rest) && !files.some((file) => rest.includes(file))
+    ? blanked
+    : command;
+};
 
 // Quoted prose (a title, a search pattern) or a quoted separator is blanked so a command named
 // inside it never counts and never cuts a flag list short; a quoted single word (a branch) is kept.
@@ -55,7 +65,8 @@ const PLAIN_CREATE =
 const LEADING_CD =
   /^[ \t]*cd[ \t]+(?:'(\/[^'\n]*)'|"(\/[^"$`\\!\n]*)"|((?:\/|~\/)[\w@%+=:,./-]*))[ \t]*&&/;
 const NAMES_REPO = /[ \t](?:-\w*R|--repo)/;
-const FILE_BODY = /(?<=[ \t=])"\$\(cat[ \t]+(?:\/|~\/)[\w@%+=:,./-]+\)"(?=[ \t]|$)/g;
+const FILE_BODY =
+  /(?<=[ \t](?:--description|--body|-d|-b)(?:[ \t]+|=))"\$\(cat[ \t]+(?:\/|~\/)[\w@%+=:,./-]+\)"(?=[ \t]|$)/g;
 const OUTPUT_TAIL =
   /(?:[ \t]+2>&1)?(?:[ \t]*\|[ \t]*(?:tail|head)(?:[ \t]+-n)?[ \t]+-?\d+)?[ \t]*$/;
 const literals = (command) =>
@@ -86,7 +97,7 @@ const opensFromHead = (raw, command) =>
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 const STAMPS_KEPT = 200;
 const stampFile = (root) =>
-  join(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'verified-heads');
+  join(resolve(root, git(root, 'rev-parse', '--git-common-dir')), 'verified-heads');
 const readStamps = (root) => {
   try {
     return readFileSync(stampFile(root), 'utf8').split('\n').filter(Boolean);
@@ -202,7 +213,7 @@ if (!state || !existsSync(join(state.root, '.rulesync', 'hooks', 'guard-mr.mjs')
   const flat = literals(rest);
   if (!foreign || !PLAIN_CREATE.test(flat) || NAMES_REPO.test(flat)) {
     deny(
-      `Blocked: ${state?.root ?? 'this directory'} is not a checkout of the repository this hook guards, so only one plain \`gh pr create\`/\`glab mr create\` runs there: at most a leading \`cd <absolute path> &&\`, a body as \`--body-file <file>\` or \`--description "$(cat <absolute path>)"\`, an optional trailing \`2>&1 | tail -n <n>\`, no other shell syntax, no \`-R\`, and no remote pointing at the guarded repository. ${foreign ? 'This command has other shell syntax or -R.' : 'Its remotes point at the guarded repository: open it from that checkout, where the verify stamp is checked.'}`,
+      `Blocked: ${state?.root ?? 'this directory'} is not a checkout of the repository this hook guards, so only one plain \`gh pr create\`/\`glab mr create\` runs there: at most a leading \`cd <absolute path> &&\`, a body as \`--body-file <file>\` or \`--description "$(cat <absolute path>)"\`, an optional trailing \`2>&1 | tail -n <n>\`, no other shell syntax, no \`-R\`, and no remote pointing at the guarded repository. ${foreign ? 'This command has other shell syntax or -R.' : 'No remote here proves it is another repository: there is none, one cannot be read, or one points at the guarded repository (then open it from that checkout, where the verify stamp is checked).'}`,
     );
   }
   process.exit(0);
