@@ -20,6 +20,7 @@ import type {
   RateLimitKey,
 } from '@openora/core/contracts';
 import {
+  ProfileUpdateDecisionSchema,
   RATE_LIMIT_KEYS,
   isAdultDateOfBirth,
   makeRateLimitKey,
@@ -319,7 +320,12 @@ export class ProfileService implements PlayerProvisioning {
       }
 
       if (changedKeys.length && this.updatePolicy) {
-        const decision = await this.updatePolicy.checkUpdate(tx, { userId, changes: updates });
+        const decision = ProfileUpdateDecisionSchema.parse(
+          await this.updatePolicy.checkUpdate(tx, {
+            userId,
+            changes: Object.freeze({ ...updates }),
+          }),
+        );
         if (!decision.allowed) {
           throw new ProfileUpdateRefusedError(decision.reason);
         }

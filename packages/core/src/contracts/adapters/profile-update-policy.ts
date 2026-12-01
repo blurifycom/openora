@@ -5,7 +5,7 @@ import type { ProfileUpdateChanges, ProfileUpdateDecision } from '../schemas/pro
 export type ProfileUpdatePolicy = {
   checkUpdate(
     tx: unknown,
-    input: { userId: User['id']; changes: ProfileUpdateChanges },
+    input: { userId: User['id']; changes: Readonly<ProfileUpdateChanges> },
   ): Promise<ProfileUpdateDecision>;
 };
 

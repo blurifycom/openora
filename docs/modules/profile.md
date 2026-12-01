@@ -15,7 +15,11 @@ rule can read or write the operator's own tables atomically with the profile wri
 
 A refusal rolls the whole update back: no profile row changes, no username change is applied and no
 audit record is written. The player sees a conflict whose typed data carries the policy's reason,
-so a client keys its copy off that reason rather than the message.
+so a client keys its copy off that reason rather than the message. The reason is sent to the player
+as is, so it must be a stable code that carries no personal data or internal state; a decision that
+does not match `ProfileUpdateDecisionSchema` fails the request and writes nothing. The policy gets a
+frozen copy of the changed fields: it can only allow or refuse the update, never change what is
+written.
 
 The policy is not asked about a request that changes nothing, and not about a username-only change,
 because the username lives in identity and is not part of the profile fields the policy sees. A

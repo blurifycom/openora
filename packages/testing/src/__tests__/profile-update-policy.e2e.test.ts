@@ -153,6 +153,34 @@ describe('a profile update when an update policy is bound', () => {
     expect(await profileRow(e2e, userId)).toMatchObject({ firstName: null, lastName: null });
   });
 
+  it('cannot add a field to what is written', async () => {
+    const { client, userId } = await newPlayer(e2e);
+    state.decide = async (_tx, { changes }) => {
+      Reflect.set(changes, 'dateOfBirth', '1990-01-01');
+      return { allowed: true };
+    };
+
+    const res = await client.patch('/profile', { firstName: 'Lin' });
+
+    expect(res.status).toBe(200);
+    const row = await profileRow(e2e, userId);
+    expect(row.firstName).toBe('Lin');
+    expect(row.dateOfBirth).toBeNull();
+  });
+
+  it('writes nothing when a refusal carries no reason', async () => {
+    const { client, userId, playerId } = await newPlayer(e2e);
+    const before = await profileRow(e2e, userId);
+    const auditedBefore = (await profileAuditRows(e2e, playerId)).length;
+    state.decide = async () => ({ allowed: false, reason: '' });
+
+    const res = await client.patch('/profile', { firstName: 'Kay' });
+
+    expect(res.ok).toBe(false);
+    expect(await profileRow(e2e, userId)).toEqual(before);
+    expect(await profileAuditRows(e2e, playerId)).toHaveLength(auditedBefore);
+  });
+
   it('does not consult the policy for a username-only change', async () => {
     const { client } = await newPlayer(e2e);
     state.decide = async () => ({ allowed: false, reason: 'always_refused' });
