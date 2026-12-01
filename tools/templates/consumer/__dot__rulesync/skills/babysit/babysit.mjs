@@ -57,10 +57,13 @@ const draftedIds = (branch) => {
     return new Set();
   }
 };
+const BOT_NOTE =
+  /^project_\d+_bot_|\[bot\]$|-bot$|^(?:github-actions|dependabot|renovate|codecov|sonarcloud)$/i;
 const unansweredIds = (lastComments, me, branch) => {
   const drafted = draftedIds(branch);
   return lastComments
     .filter((comment) => comment.author !== me && !comment.reactors.includes(me))
+    .filter((comment) => !(comment.general && BOT_NOTE.test(comment.author ?? '')))
     .map((comment) => String(comment.id))
     .filter((id) => !drafted.has(id))
     .sort();
@@ -106,7 +109,12 @@ function github() {
     .flatMap(({ repository }) => repository.pullRequest.reviewThreads.nodes)
     .filter((thread) => !thread.isResolved)
     .flatMap((thread) => thread.comments.nodes)
-    .concat(pages[0].repository.pullRequest.comments.nodes)
+    .concat(
+      pages[0].repository.pullRequest.comments.nodes.map((comment) => ({
+        ...comment,
+        general: true,
+      })),
+    )
     // a summary-only review has no thread: changes requested or a body is a request until answered
     .concat(
       (pages[0].repository.pullRequest.latestReviews?.nodes ?? []).filter(
@@ -168,6 +176,7 @@ function gitlab() {
     .map((note) => ({
       ...note,
       author: note.author?.username,
+      general: note.type !== 'DiffNote',
       reactors: json('glab', [
         'api',
         `projects/${mr.project_id}/merge_requests/${mr.iid}/notes/${note.id}/award_emoji`,

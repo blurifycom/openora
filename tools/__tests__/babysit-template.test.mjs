@@ -43,7 +43,7 @@ const pr = (fields) =>
       ...fields,
     }),
   );
-const threads = (lastCommentIds, reactions = [], reviews = []) =>
+const threads = (lastCommentIds, reactions = [], reviews = [], general = []) =>
   writeFileSync(
     join(repo, 'threads.json'),
     JSON.stringify([
@@ -67,7 +67,7 @@ const threads = (lastCommentIds, reactions = [], reviews = []) =>
                   },
                 })),
               },
-              comments: { nodes: [] },
+              comments: { nodes: general },
               latestReviews: { nodes: reviews },
             },
           },
@@ -143,6 +143,20 @@ test('a summary-only review is unanswered until the account reacts; an empty app
   assert.equal(once(), 'none');
   threads([], [], [review({ body: 'mine', author: { login: 'me' } })]);
   assert.equal(once(), 'none');
+});
+
+const note = (id, login) => ({ id, body: 'status', author: { login }, reactions: { nodes: [] } });
+
+test('a bot status note on the PR is no thread; a person note or a bot review thread is', () => {
+  pr({});
+  threads([], [], [], [note('N1', 'github-actions')]);
+  assert.equal(once(), 'none');
+  threads([], [], [], [note('N2', 'renovate[bot]')]);
+  assert.equal(once(), 'none');
+  threads([], [], [], [note('N3', 'reviewer')]);
+  assert.equal(once(), 'threads N3');
+  threads(['C9'], [], [], [note('N1', 'github-actions')]);
+  assert.equal(once(), 'threads C9');
 });
 
 test('a PR held by a live session reads watched, watching or not; a dead holder does not count', async () => {
