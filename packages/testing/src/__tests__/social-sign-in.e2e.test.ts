@@ -474,6 +474,7 @@ describe('social sign-in', () => {
     const { location, cookie } = await socialSignIn('google');
 
     expect(location.searchParams.get('error')).toBe('two_factor_required');
+    expect(location.searchParams.get('twoFactorMethod')).toBe('app');
     expect(cookie).toMatch(/two_factor=/);
     expect(await currentUser(cookie)).toBeNull();
     expect(await liveSessions(userId)).toHaveLength(before);
@@ -482,6 +483,52 @@ describe('social sign-in', () => {
       .from(verification)
       .where(and(eq(verification.value, userId), like(verification.identifier, '2fa-%')));
     expect(challenges.length).toBeGreaterThan(0);
+  });
+
+  it('names the email delivery method on a two-factor redirect', async () => {
+    const { userId } = await socialPlayer();
+    await db()
+      .update(user)
+      .set({ twoFactorEnabled: true, twoFactorMethod: 'email' })
+      .where(eq(user.id, userId));
+
+    const { location, cookie } = await socialSignIn('google');
+
+    expect(location.origin + location.pathname).toBe(ERROR_CALLBACK_URL);
+    expect(location.searchParams.get('error')).toBe('two_factor_required');
+    expect(location.searchParams.get('twoFactorMethod')).toBe('email');
+    expect(await currentUser(cookie)).toBeNull();
+  });
+
+  it('carries no delivery method on a refusal', async () => {
+    const { userId } = await socialPlayer();
+    await db()
+      .update(user)
+      .set({ isActive: false, twoFactorEnabled: true, twoFactorMethod: 'email' })
+      .where(eq(user.id, userId));
+
+    const { location } = await socialSignIn('google');
+
+    expect(location.searchParams.get('error')).toBe('account_restricted');
+    expect(location.searchParams.has('twoFactorMethod')).toBe(false);
+  });
+
+  it('signs in an account that must set up two-factor into a setup-only session', async () => {
+    const { userId } = await socialPlayer();
+    await db()
+      .update(user)
+      .set({ requireTwoFactorOnLogin: true, twoFactorEnabled: false, twoFactorMethod: null })
+      .where(eq(user.id, userId));
+
+    const { location, cookie } = await socialSignIn('google');
+
+    expect(location.href).toBe(CALLBACK_URL);
+    expect(await currentUser(cookie)).toMatchObject({ id: userId });
+    const guarded = await e2e.app.app.request('/wallet/balance', { headers: { cookie } });
+    expect(guarded.status).toBe(403);
+    expect(await guarded.json()).toMatchObject({
+      data: { reason: 'two_factor_setup_required' },
+    });
   });
 
   it('suffixes a username that is already taken, compared case-insensitively', async () => {

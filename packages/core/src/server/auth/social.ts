@@ -12,8 +12,10 @@ import { generateRandomString } from 'better-auth/crypto';
 import {
   SOCIAL_PROVIDERS,
   SOCIAL_SIGN_IN_ERRORS,
+  TwoFactorDeliveryMethodSchema,
   type SocialProvider,
   type SocialSignInError,
+  type TwoFactorDeliveryMethod,
 } from '@openora/core/contracts';
 
 export const SOCIAL_CALLBACK_PATH = '/callback/:id';
@@ -37,7 +39,7 @@ export type SocialServerContext = Record<string, unknown> | undefined;
 
 export type SocialSessionVerdict =
   | { kind: 'allow' }
-  | { kind: 'two_factor' }
+  | { kind: 'two_factor'; twoFactorMethod: TwoFactorDeliveryMethod }
   | { kind: 'refuse'; error: SocialSignInError; email?: string };
 
 export type SocialSignInHooks = {
@@ -224,6 +226,7 @@ export function socialBetterAuthOptions(social: SocialAuthOptions) {
         withQuery(errorURL, {
           error,
           ...(verdict.kind === 'refuse' && verdict.email ? { email: verdict.email } : {}),
+          ...(verdict.kind === 'two_factor' ? { twoFactorMethod: verdict.twoFactorMethod } : {}),
         }),
       );
     }),
@@ -249,6 +252,13 @@ export function toSocialSignInError(code: string): SocialSignInError {
   );
 }
 
+const REDIRECT_KEYS_SET_BY_CODE: ReadonlySet<string> = new Set([
+  'error',
+  'error_description',
+  'email',
+  'twoFactorMethod',
+]);
+
 export function normalizeSocialRedirect(
   location: string,
   config: Pick<SocialAuthConfig, 'baseURL' | 'trustedOrigins'>,
@@ -266,7 +276,7 @@ export function normalizeSocialRedirect(
       ? new URL(fallbackOrigin)
       : new URL(target.origin + target.pathname);
   for (const [key, value] of target.searchParams) {
-    if (key !== 'error' && key !== 'error_description' && key !== 'email') {
+    if (!REDIRECT_KEYS_SET_BY_CODE.has(key)) {
       destination.searchParams.set(key, value);
     }
   }
@@ -274,6 +284,12 @@ export function normalizeSocialRedirect(
   const email = target.searchParams.get('email');
   if (code === 'email_verification_required' && email) {
     destination.searchParams.set('email', email);
+  }
+  const twoFactorMethod = TwoFactorDeliveryMethodSchema.safeParse(
+    target.searchParams.get('twoFactorMethod'),
+  );
+  if (code === 'two_factor_required' && twoFactorMethod.success) {
+    destination.searchParams.set('twoFactorMethod', twoFactorMethod.data);
   }
   return destination.toString();
 }

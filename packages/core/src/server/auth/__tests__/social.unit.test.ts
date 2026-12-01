@@ -118,6 +118,33 @@ describe('normalizeSocialRedirect', () => {
     expect(dropped.searchParams.has('email')).toBe(false);
   });
 
+  it('keeps a known delivery method only for a two-factor redirect', () => {
+    for (const method of ['app', 'email'] as const) {
+      const kept = new URL(
+        normalizeSocialRedirect(
+          `https://play.example.test/sign-in?error=two_factor_required&twoFactorMethod=${method}`,
+          CONFIG,
+        ),
+      );
+      expect(kept.searchParams.get('error')).toBe('two_factor_required');
+      expect(kept.searchParams.get('twoFactorMethod')).toBe(method);
+    }
+    const otherCode = new URL(
+      normalizeSocialRedirect(
+        'https://play.example.test/sign-in?error=account_restricted&twoFactorMethod=email',
+        CONFIG,
+      ),
+    );
+    expect(otherCode.searchParams.has('twoFactorMethod')).toBe(false);
+    const unknownMethod = new URL(
+      normalizeSocialRedirect(
+        'https://play.example.test/sign-in?error=two_factor_required&twoFactorMethod=pigeon',
+        CONFIG,
+      ),
+    );
+    expect(unknownMethod.searchParams.has('twoFactorMethod')).toBe(false);
+  });
+
   it('sends the api error page to the first trusted origin', () => {
     expect(
       normalizeSocialRedirect(

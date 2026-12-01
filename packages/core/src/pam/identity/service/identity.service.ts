@@ -1120,7 +1120,6 @@ export class IdentityService {
         lockoutUntil: user.lockoutUntil,
         role: user.role,
         twoFactorEnabled: user.twoFactorEnabled,
-        requireTwoFactorOnLogin: user.requireTwoFactorOnLogin,
       })
       .from(user)
       .where(eq(user.id, userId))
@@ -1169,8 +1168,8 @@ export class IdentityService {
       await this.sendSocialEmailVerification(account.email);
       return { kind: 'refuse', error: 'email_verification_required', email: account.email };
     }
-    if (account.twoFactorEnabled || account.requireTwoFactorOnLogin) {
-      return { kind: 'two_factor' };
+    if (account.twoFactorEnabled) {
+      return { kind: 'two_factor', twoFactorMethod: await this.resolveTwoFactorMethod(account.id) };
     }
     const method = SocialProviderSchema.parse(provider);
     await this.drizzle.db
