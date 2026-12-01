@@ -146,6 +146,12 @@ export const WalletBalancesSchema = z.object({
   balances: z.array(WalletBalanceSchema),
 });
 
+export const WITHDRAWAL_AVAILABILITIES = ['open', 'locked', 'verification_required'] as const;
+export const WithdrawalAvailabilitySchema = z.object({
+  status: z.enum(WITHDRAWAL_AVAILABILITIES),
+});
+export type WithdrawalAvailability = z.infer<typeof WithdrawalAvailabilitySchema>;
+
 export const WalletBalanceChangeReasonSchema = z.enum([
   'deposit',
   'withdrawal',
@@ -745,6 +751,10 @@ export const walletContract = {
   getBalance: oc.route({ method: 'GET', path: '/wallet/balance' }).output(WalletBalanceSchema),
 
   getBalances: oc.route({ method: 'GET', path: '/wallet/balances' }).output(WalletBalancesSchema),
+
+  getWithdrawalAvailability: oc
+    .route({ method: 'GET', path: '/wallet/withdrawal-availability' })
+    .output(WithdrawalAvailabilitySchema),
 
   streamBalance: oc
     .route({ method: 'GET', path: '/wallet/balance/stream' })

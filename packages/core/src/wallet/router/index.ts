@@ -257,6 +257,10 @@ export function createWalletRouter({
 
     getBalances: os.getBalances.handler(({ context }) => wallet.getBalances(getUserId(context))),
 
+    getWithdrawalAvailability: os.getWithdrawalAvailability.handler(({ context }) =>
+      wallet.getWithdrawalAvailability(getUserId(context)),
+    ),
+
     streamBalance: os.streamBalance.handler(({ signal, context }) => {
       return createWalletBalanceStream(realtime, getUserId(context), signal);
     }),
