@@ -2,7 +2,7 @@ import type { AuditWritePort } from '@openora/core/contracts';
 
 type AuditEntry = Parameters<AuditWritePort['record']>[0];
 
-export const mock = <T>(partial: object = {}): T => partial as unknown as T;
+export const mock = <T>(partial: Partial<T> = {}): T => partial as T;
 
 export type RecordingAuditWriter = AuditWritePort & { readonly entries: readonly AuditEntry[] };
 

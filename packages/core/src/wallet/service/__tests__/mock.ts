@@ -11,8 +11,9 @@ import {
   type PlayerTags,
   type WithdrawalSecurity,
 } from '@openora/core/contracts';
+import { mock } from '@openora/core/testing';
 
-export const mock = <T>(partial: object = {}): T => partial as unknown as T;
+export { mock };
 
 type MockedEventBus = EventBus & { emit: Mock; on: Mock; emitInTransaction: Mock };
 
