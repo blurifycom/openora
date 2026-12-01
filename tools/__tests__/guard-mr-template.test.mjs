@@ -296,3 +296,20 @@ test("a checkout of another repository is left to that repository's rules", () =
     rmSync(other, { recursive: true, force: true });
   }
 });
+
+test('older stamps stay valid up to the cap', () => {
+  const verifiedSha = execFileSync('git', ['rev-parse', 'verified'], {
+    cwd: repo,
+    encoding: 'utf8',
+  }).trim();
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'later');
+  assert.equal(stamp(), 0);
+  assert.equal(exitCode('gh pr create'), ALLOWED);
+  assert.equal(exitCode('glab mr create --source-branch verified'), ALLOWED);
+  const fillers = Array.from({ length: 200 }, (_, i) => i.toString(16).padStart(40, 'f'));
+  writeFileSync(join(repo, '.git', 'verified-heads'), `${[verifiedSha, ...fillers].join('\n')}\n`);
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'newest');
+  assert.equal(stamp(), 0);
+  assert.equal(exitCode('gh pr create'), ALLOWED);
+  assert.equal(exitCode('glab mr create --source-branch verified'), DENIED);
+});

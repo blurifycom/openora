@@ -8,7 +8,7 @@
 // names two different source branches is denied. Git errors fail open, like every other guard.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deny, extractCommand, readPayload } from './_shared.mjs';
@@ -138,10 +138,12 @@ if (process.argv.includes('--stamp')) {
   const state = checkout(process.cwd());
   if (state?.isClean) {
     const kept = readStamps(state.root).filter((head) => head !== state.head);
+    const file = stampFile(state.root);
     writeFileSync(
-      stampFile(state.root),
+      `${file}.${process.pid}`,
       `${[...kept, state.head].slice(-STAMPS_KEPT).join('\n')}\n`,
     );
+    renameSync(`${file}.${process.pid}`, file);
   } else {
     process.stderr.write(
       'verify passed on uncommitted changes: commit, then rerun `pnpm verify` before opening an MR/PR.\n',
