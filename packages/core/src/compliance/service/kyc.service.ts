@@ -36,7 +36,7 @@ import {
   ClientMeta,
   resolveExchangeRatePivot,
 } from '@openora/core/contracts';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import * as z from 'zod';
 import { kycVerification, type KycVerification } from '../schema/index.js';
 import { player } from '@openora/core/pam/schema/profile';
@@ -699,7 +699,7 @@ export class KycVerificationService {
       .select({ status: kycVerification.status, triggeredBy: kycVerification.triggeredBy })
       .from(kycVerification)
       .where(and(eq(kycVerification.userId, userId), eq(kycVerification.tier, 'basic')))
-      .orderBy(desc(kycVerification.createdAt))
+      .orderBy(desc(sql`coalesce(${kycVerification.decidedAt}, ${kycVerification.createdAt})`))
       .limit(1);
     if (latestBasic?.triggeredBy === 'manual' && latestBasic.status === 'approved') {
       return;
@@ -967,7 +967,7 @@ export class KycVerificationService {
       const applied = await this.applyManualDecision(trx, {
         userId,
         tier,
-        status: status,
+        status,
         reason,
         actorId,
         referenceIdPrefix: 'manual-override',
@@ -975,8 +975,9 @@ export class KycVerificationService {
       });
       await this.emitUpdated(trx, {
         userId,
+        playerId: current.id,
         tier,
-        status: status,
+        status,
         previousStatus: currentStatus ?? null,
         playerTransition: applied.playerTransition,
         actorId,
@@ -985,9 +986,6 @@ export class KycVerificationService {
       });
       return { ...applied, previousStatus: currentStatus ?? null, changed: true };
     });
-    if (!outcome.row) {
-      throw new KycVerificationNotFoundError(userId);
-    }
     return outcome.row;
   }
 
