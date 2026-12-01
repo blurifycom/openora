@@ -194,8 +194,8 @@ describe('isDecided', () => {
 });
 
 describe('resolveManualStatus', () => {
-  it('turns a manual approval into manually_overridden', () => {
-    expect(resolveManualStatus('approved')).toBe('manually_overridden');
+  it('stores a manual approval as approved', () => {
+    expect(resolveManualStatus('approved')).toBe('approved');
   });
 
   it('leaves every other override status unchanged', () => {

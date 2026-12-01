@@ -117,7 +117,7 @@ export function isDecided(status: KycStatus) {
 }
 
 export function resolveManualStatus(status: KycOverrideStatus): KycStatus {
-  return status === 'approved' ? 'manually_overridden' : status;
+  return status;
 }
 
 const UNDERAGE_REASON = 'underage';
