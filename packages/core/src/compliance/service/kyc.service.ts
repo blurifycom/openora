@@ -116,10 +116,6 @@ export function isDecided(status: KycStatus) {
   );
 }
 
-export function resolveManualStatus(status: KycOverrideStatus): KycStatus {
-  return status;
-}
-
 const UNDERAGE_REASON = 'underage';
 
 const UNREADABLE_DATE_OF_BIRTH_REASON = 'date_of_birth_unreadable';
@@ -687,6 +683,16 @@ export class KycVerificationService {
       return;
     }
 
+    const [latestBasic] = await this.drizzle.db
+      .select({ status: kycVerification.status, triggeredBy: kycVerification.triggeredBy })
+      .from(kycVerification)
+      .where(and(eq(kycVerification.userId, userId), eq(kycVerification.tier, 'basic')))
+      .orderBy(desc(kycVerification.createdAt))
+      .limit(1);
+    if (latestBasic?.triggeredBy === 'manual' && latestBasic.status === 'approved') {
+      return;
+    }
+
     const depositsByCurrency = await this.walletReader.getDepositsByCurrency(userId);
     const pivotCurrency = resolveExchangeRatePivot(this.platformConfig?.exchangeRate);
     const totalDeposits = await sumInPivot(
@@ -919,17 +925,17 @@ export class KycVerificationService {
     reason: string,
     actorId: User['id'],
   ) {
-    const resolvedStatus = resolveManualStatus(status);
     const outcome = await this.drizzle.db.transaction(async (trx) => {
       const current = await this.requirePlayerRowForUpdate(userId, trx);
       const latest = await this.latestVerification(userId, tier, trx);
       const currentStatus = tier === 'basic' ? current.kycStatus : latest?.status;
       if (
+        latest &&
         currentStatus &&
-        normalizeKycStatus(currentStatus) === normalizeKycStatus(resolvedStatus)
+        normalizeKycStatus(currentStatus) === normalizeKycStatus(status)
       ) {
         return {
-          row: latest ? toDto(latest) : null,
+          row: toDto(latest),
           playerTransition: null,
           previousStatus: currentStatus ?? null,
           changed: false,
@@ -938,16 +944,16 @@ export class KycVerificationService {
       const applied = await this.applyManualDecision(trx, {
         userId,
         tier,
-        status: resolvedStatus,
+        status: status,
         reason,
         actorId,
         referenceIdPrefix: 'manual-override',
-        decidedAt: isDecided(resolvedStatus) ? new Date() : null,
+        decidedAt: isDecided(status) ? new Date() : null,
       });
       await this.emitUpdated(trx, {
         userId,
         tier,
-        status: resolvedStatus,
+        status: status,
         previousStatus: currentStatus ?? null,
         playerTransition: applied.playerTransition,
         actorId,
