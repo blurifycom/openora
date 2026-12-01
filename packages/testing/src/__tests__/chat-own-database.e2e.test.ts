@@ -1,0 +1,274 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { eq, getTableName } from 'drizzle-orm';
+import { Pool } from 'pg';
+import { getRequestListener } from '@hono/node-server';
+import * as z from 'zod';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DRIZZLE, loadExtensions } from '@openora/core/server';
+import { CHAT_REALTIME_TRANSPORT } from '@openora/core/contracts';
+import {
+  account,
+  adminTrustedDevice,
+  phoneVerificationSession,
+  session,
+  smsOtpSession,
+  twoFactor,
+  user,
+  verification,
+} from '@openora/core/pam/schema/identity';
+import { player, playerAcquisition } from '@openora/core/pam/schema/profile';
+import {
+  bootE2e,
+  bootTestApp,
+  closeE2e,
+  registerPlayer,
+  type E2e,
+  type TestApp,
+} from '../index.js';
+
+const PASSWORD = 'password1234';
+const INTERNAL_API_SECRET = 'e2e-internal-api-secret-0123456789abcdef';
+const CHAT_SERVICE_NAME = 'chat';
+const GLOBAL_ROOM = '__global';
+const GLOBAL_CHANNEL = 'chat:global';
+const CHAT_MANIFEST = [
+  'chat',
+  'chat-commands',
+  'identity:no-routes',
+  'audit:no-routes',
+  'iam:no-routes',
+  'mail:no-routes',
+  'compliance:no-routes',
+  'player-management:no-routes',
+  'wallet:no-routes',
+  'exchange-rate:no-routes',
+  'gaming:no-routes',
+  'tag:no-routes',
+].join(',');
+
+const PLATFORM_ENV = {
+  INTERNAL_API_SECRETS: INTERNAL_API_SECRET,
+  ACCOUNT_READER_CALLERS: CHAT_SERVICE_NAME,
+  SESSION_RESOLVER_CALLERS: CHAT_SERVICE_NAME,
+  ADMIN_PERMISSION_CALLERS: CHAT_SERVICE_NAME,
+} as const;
+
+const PLATFORM_TABLES = [
+  user,
+  session,
+  account,
+  verification,
+  twoFactor,
+  smsOtpSession,
+  phoneVerificationSession,
+  adminTrustedDevice,
+  player,
+  playerAcquisition,
+].map((table) => getTableName(table));
+
+let platform: E2e;
+let platformServer: Server;
+let chat: TestApp;
+let chatRole: string;
+let owner: Pool;
+let chatLogin: Pool;
+
+async function withEnv<T>(vars: Record<string, string>, run: () => Promise<T>): Promise<T> {
+  const previous = Object.fromEntries(Object.keys(vars).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, vars);
+  try {
+    return await run();
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  }
+}
+
+function loginUrl(role: string, password: string): string {
+  const url = new URL(platform.db.url);
+  url.username = role;
+  url.password = password;
+  return url.toString();
+}
+
+async function createChatLogin(): Promise<string> {
+  const role = `chat_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  const password = randomUUID();
+  await owner.query(`CREATE ROLE "${role}" LOGIN PASSWORD '${password}'`);
+  await owner.query(
+    `GRANT CONNECT ON DATABASE "${new URL(platform.db.url).pathname.slice(1)}" TO "${role}"`,
+  );
+  await owner.query(`GRANT USAGE ON SCHEMA public TO "${role}"`);
+  await owner.query(
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${role}"`,
+  );
+  await owner.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "${role}"`);
+  for (const table of PLATFORM_TABLES) {
+    await owner.query(`REVOKE ALL ON "${table}" FROM "${role}"`);
+  }
+  chatRole = role;
+  const url = loginUrl(role, password);
+  const probe = new Pool({ connectionString: url });
+  try {
+    await expect(probe.query('select 1 from "user"')).rejects.toThrow(/permission denied/);
+  } finally {
+    await probe.end();
+  }
+  return url;
+}
+
+async function listen(app: TestApp): Promise<{ server: Server; origin: string }> {
+  const server = createServer(getRequestListener(app.app.fetch));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (address === null || typeof address === 'string') {
+    throw new Error('the platform test server has no port');
+  }
+  return { server, origin: `http://127.0.0.1:${address.port}` };
+}
+
+beforeAll(async () => {
+  platform = await withEnv(PLATFORM_ENV, () => bootE2e());
+  const listening = await listen(platform.app);
+  platformServer = listening.server;
+  owner = new Pool({ connectionString: platform.db.url });
+  const chatUrl = await createChatLogin();
+  chatLogin = new Pool({ connectionString: chatUrl });
+  chat = await withEnv(
+    {
+      INTERNAL_API_SECRETS: INTERNAL_API_SECRET,
+      IDENTITY_SERVICE_URL: listening.origin,
+      SERVICE_NAME: CHAT_SERVICE_NAME,
+      REALTIME_NAMESPACE: 'chat-own-database-e2e',
+      SERVICE_MANIFEST: CHAT_MANIFEST,
+    },
+    async () =>
+      bootTestApp({
+        plugins: await loadExtensions(),
+        databaseUrl: chatUrl,
+        sharedRedisUrl: platform.app.redisUrl,
+      }),
+  );
+}, 180_000);
+
+afterAll(async () => {
+  await chat?.close();
+  await chatLogin?.end();
+  platformServer?.closeAllConnections();
+  await new Promise<void>((resolve) => {
+    if (platformServer) {
+      platformServer.close(() => resolve());
+    } else {
+      resolve();
+    }
+  });
+  if (owner && chatRole) {
+    await owner.query(`DROP OWNED BY "${chatRole}"`);
+    await owner.query(`DROP ROLE "${chatRole}"`);
+  }
+  await owner?.end();
+  await closeE2e(platform);
+});
+
+type NewPlayer = { userId: string; username: string; cookie: string };
+
+async function signIn(email: string): Promise<string> {
+  const res = await platform.app.app.request('/identity/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password: PASSWORD }),
+  });
+  expect(res.status).toBe(200);
+  const cookie = res.headers.get('set-cookie')?.split(';')[0];
+  if (!cookie) {
+    throw new Error('login set no session cookie');
+  }
+  return cookie;
+}
+
+async function newPlayer(username: string, role?: 'admin'): Promise<NewPlayer> {
+  const email = `chat-own-db-${randomUUID()}@e2e.test`;
+  const userId = await registerPlayer(platform.app, { email, username, password: PASSWORD });
+  if (role) {
+    await platform.app.container
+      .get(DRIZZLE)
+      .db.update(user)
+      .set({ role })
+      .where(eq(user.id, userId));
+  }
+  return { userId, username, cookie: await signIn(email) };
+}
+
+const sharedPrefix = () => `mq${randomInt(10 ** 6, 10 ** 7)}`;
+
+const mentionSearch = (viewer: NewPlayer, q: string) =>
+  chat.app.request(`/chat-command/mention-search?q=${q}&roomId=${GLOBAL_ROOM}&limit=20`, {
+    headers: { cookie: viewer.cookie },
+  });
+
+const MentionsSchema = z.array(z.object({ userId: z.string(), username: z.string() }));
+
+describe('mention search in a chat service on a database of its own', () => {
+  it('lists the other players matching the query through the identity service, never the viewer', async () => {
+    const prefix = sharedPrefix();
+    const viewer = await newPlayer(`${prefix}_viewer`);
+    const other = await newPlayer(`${prefix}_other`);
+
+    const res = await mentionSearch(viewer, prefix);
+
+    expect(res.status).toBe(200);
+    const mentions = MentionsSchema.parse(await res.json());
+    expect(mentions).toEqual([{ userId: other.userId, username: other.username }]);
+  });
+
+  it('leaves out a player the viewer has blocked', async () => {
+    const prefix = sharedPrefix();
+    const viewer = await newPlayer(`${prefix}_viewer`);
+    const kept = await newPlayer(`${prefix}_kept`);
+    const blocked = await newPlayer(`${prefix}_blocked`);
+
+    const block = await chat.app.request('/chat/blocks', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: viewer.cookie },
+      body: JSON.stringify({ blockedId: blocked.userId }),
+    });
+    expect(block.status).toBe(200);
+    const res = await mentionSearch(viewer, prefix);
+
+    expect(res.status).toBe(200);
+    const mentions = MentionsSchema.parse(await res.json());
+    expect(mentions.map((mention) => mention.userId)).toEqual([kept.userId]);
+  });
+
+  it('shows online staff to a staff viewer only, never to a player', async () => {
+    const prefix = sharedPrefix();
+    const staffViewer = await newPlayer(`${prefix}_boss`, 'admin');
+    const onlineStaff = await newPlayer(`${prefix}_ops`, 'admin');
+    const offlineStaff = await newPlayer(`${prefix}_off`, 'admin');
+    const plain = await newPlayer(`${prefix}_plain`);
+    const playerViewer = await newPlayer(`${prefix}_viewer`);
+    chat.container
+      .get(CHAT_REALTIME_TRANSPORT)
+      .presence?.join(GLOBAL_CHANNEL, onlineStaff.userId, randomUUID());
+
+    const asStaff = await mentionSearch(staffViewer, prefix);
+    const asPlayer = await mentionSearch(playerViewer, prefix);
+
+    expect(asStaff.status).toBe(200);
+    expect(asPlayer.status).toBe(200);
+    const staffSees = MentionsSchema.parse(await asStaff.json()).map((mention) => mention.userId);
+    const playerSees = MentionsSchema.parse(await asPlayer.json()).map((mention) => mention.userId);
+    expect(staffSees).toHaveLength(3);
+    expect(staffSees).toEqual(
+      expect.arrayContaining([onlineStaff.userId, plain.userId, playerViewer.userId]),
+    );
+    expect(staffSees).not.toContain(offlineStaff.userId);
+    expect(playerSees).toEqual([plain.userId]);
+  });
+});

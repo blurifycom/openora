@@ -36,7 +36,8 @@ audit entry via `AUDIT_WRITER`.
 
 `mention` does not go through a dedicated post route. The `@username` pattern is typed inline in a
 message; `GET /chat-command/mention-search` powers the type-ahead, excluding any player the caller
-has blocked or ignored via `CHAT_BLOCK_READER.getExcludedUserIds(viewerId)`.
+has blocked or ignored via `CHAT_BLOCK_READER.getExcludedUserIds(viewerId)`. A player viewer sees
+players only; a staff viewer (`admin`, `super-admin`) also sees online staff that match the query.
 
 ## Transfer check
 
@@ -58,7 +59,10 @@ never bind it to a remote one.
 
 ## Ports consumed
 
-- `ADMIN_USER_DIRECTORY` - `findPlayerIds`/`lookupPlayers` for `@mention` autocomplete.
+- `ACCOUNT_READER` - `searchPlayers`/`getAccounts` for `@mention` autocomplete and the viewer's role. A
+  chat service on a database of its own gets the identity service's reader here, so the search never
+  reads a platform table; it matches usernames, and a staff viewer also sees online staff whose name
+  or username matches.
 - `CHAT_BLOCK_READER` - `getExcludedUserIds(viewerId)` to filter blocked and ignored players out of
   mention search; `getBlockedUserIds(viewerId)` for blocks alone, so a probe outside chat never
   reveals an ignore; `getBlockerIds(userId)` for the users who block `userId`, in one read.
