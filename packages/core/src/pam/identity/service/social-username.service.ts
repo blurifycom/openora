@@ -53,14 +53,16 @@ export async function generateSocialUsername(
   { name, email }: { name: string; email: string },
   {
     operatorReserved,
-    isTaken,
-  }: { operatorReserved: readonly string[]; isTaken: (username: string) => Promise<boolean> },
+    takenAmong,
+  }: {
+    operatorReserved: readonly string[];
+    takenAmong: (candidates: readonly string[]) => Promise<ReadonlySet<string>>;
+  },
 ): Promise<string | null> {
   const base = socialUsernameBase(name, email, operatorReserved);
-  for (const candidate of socialUsernameCandidates(base)) {
-    if (isUsernameAllowed(candidate, operatorReserved) && !(await isTaken(candidate))) {
-      return candidate;
-    }
-  }
-  return null;
+  const candidates = [...new Set(socialUsernameCandidates(base))].filter((candidate) =>
+    isUsernameAllowed(candidate, operatorReserved),
+  );
+  const taken = await takenAmong(candidates);
+  return candidates.find((candidate) => !taken.has(candidate.toLowerCase())) ?? null;
 }

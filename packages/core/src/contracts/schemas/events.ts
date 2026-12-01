@@ -271,6 +271,11 @@ export const domainEventSchemas = {
     attemptsRemaining: z.number().int().optional(),
     countryCode: CountryCodeSchema.nullable().optional(),
   }),
+  'identity.social_account.linked': authContextBase.extend({
+    userId: UuidSchema,
+    playerId: UuidSchema.nullable(),
+    provider: SocialProviderSchema,
+  }),
   'identity.user.logout': authContextBase.extend({
     userId: UuidSchema,
     playerId: UuidSchema.nullable(),

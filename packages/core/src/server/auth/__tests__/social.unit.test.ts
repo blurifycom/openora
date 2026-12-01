@@ -101,21 +101,15 @@ describe('normalizeSocialRedirect', () => {
     expect(target.searchParams.has('error_description')).toBe(false);
   });
 
-  it('keeps the email only for a verification redirect', () => {
-    const kept = new URL(
+  it('never carries the email in a redirect', () => {
+    const target = new URL(
       normalizeSocialRedirect(
         'https://play.example.test/sign-in?error=email_verification_required&email=a%40b.test',
         CONFIG,
       ),
     );
-    expect(kept.searchParams.get('email')).toBe('a@b.test');
-    const dropped = new URL(
-      normalizeSocialRedirect(
-        'https://play.example.test/sign-in?error=account_restricted&email=a%40b.test',
-        CONFIG,
-      ),
-    );
-    expect(dropped.searchParams.has('email')).toBe(false);
+    expect(target.searchParams.get('error')).toBe('email_verification_required');
+    expect(target.searchParams.has('email')).toBe(false);
   });
 
   it('keeps a known delivery method only for a two-factor redirect', () => {

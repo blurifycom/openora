@@ -89,6 +89,7 @@ export function createAuth(options: AuthOptions): BetterAuthType {
         language: { type: 'string', required: false, input: true, defaultValue: 'en' },
         registeredEmail: { type: 'string', required: false, input: false, returned: false },
       },
+      ...(social ? { validateUserInfo: social.validateUserInfo } : {}),
     },
     databaseHooks: {
       user: {
@@ -102,6 +103,7 @@ export function createAuth(options: AuthOptions): BetterAuthType {
           ...(social ? { after: social.afterUserCreate } : {}),
         },
       },
+      ...(social ? { account: { create: { after: social.afterAccountCreate } } } : {}),
     },
     emailAndPassword: {
       enabled: true,

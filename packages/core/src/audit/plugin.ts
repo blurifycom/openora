@@ -1293,6 +1293,17 @@ export async function mapEventToRecord(
     };
   }
 
+  if (topic === 'identity.social_account.linked') {
+    const playerId = p['playerId'];
+    return {
+      ...base,
+      ...identitySubject(p),
+      actorId: str(playerId ?? p['userId']),
+      actorType: 'player',
+      after: { linkedProvider: p['provider'] ?? null },
+    };
+  }
+
   if (
     topic === 'identity.user.login' ||
     topic === 'identity.user.logout' ||

@@ -178,6 +178,7 @@ export const StartSocialSignInOutputSchema = z.object({ url: z.url() });
 
 export const SOCIAL_SIGN_IN_ERRORS = [
   'email_not_found',
+  'provider_email_unverified',
   'account_not_linked',
   'email_verification_required',
   'two_factor_required',

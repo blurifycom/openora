@@ -38,15 +38,35 @@ describe('generateSocialUsername', () => {
     const taken = new Set(['ada', 'ada2', 'ada3']);
     const username = await generateSocialUsername(
       { name: 'Ada', email: 'ada@x.test' },
-      { operatorReserved: [], isTaken: async (candidate) => taken.has(candidate) },
+      { operatorReserved: [], takenAmong: async () => taken },
     );
     expect(username).toBe('ada4');
+  });
+
+  it('asks for every candidate in one lookup', async () => {
+    const lookups: (readonly string[])[] = [];
+    await generateSocialUsername(
+      { name: 'Ada', email: 'ada@x.test' },
+      {
+        operatorReserved: [],
+        takenAmong: async (candidates) => {
+          lookups.push(candidates);
+          return new Set(['ada']);
+        },
+      },
+    );
+    expect(lookups).toHaveLength(1);
+    expect(lookups[0]).toContain('ada');
+    expect(lookups[0]).toContain('ada2');
   });
 
   it('gives up when every candidate is taken', async () => {
     const username = await generateSocialUsername(
       { name: 'Ada', email: 'ada@x.test' },
-      { operatorReserved: [], isTaken: async () => true },
+      {
+        operatorReserved: [],
+        takenAmong: async (candidates) => new Set(candidates.map((c) => c.toLowerCase())),
+      },
     );
     expect(username).toBeNull();
   });

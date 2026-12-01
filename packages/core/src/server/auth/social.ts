@@ -12,6 +12,7 @@ import { generateRandomString } from 'better-auth/crypto';
 import {
   SOCIAL_PROVIDERS,
   SOCIAL_SIGN_IN_ERRORS,
+  SocialProviderSchema,
   TwoFactorDeliveryMethodSchema,
   type SocialProvider,
   type SocialSignInError,
@@ -40,7 +41,7 @@ export type SocialServerContext = Record<string, unknown> | undefined;
 export type SocialSessionVerdict =
   | { kind: 'allow' }
   | { kind: 'two_factor'; twoFactorMethod: TwoFactorDeliveryMethod }
-  | { kind: 'refuse'; error: SocialSignInError; email?: string };
+  | { kind: 'refuse'; error: SocialSignInError };
 
 export type SocialSignInHooks = {
   prepareUser: (args: {
@@ -52,6 +53,8 @@ export type SocialSignInHooks = {
     userId: string;
     serverContext: SocialServerContext;
   }) => Promise<SocialSignInError | null>;
+  reviewLink: (args: { userId: string }) => Promise<SocialSignInError | null>;
+  onAccountLinked: (args: { userId: string; provider: SocialProvider }) => Promise<void>;
   reviewSession: (args: {
     userId: string;
     sessionToken: string;
@@ -147,12 +150,38 @@ export function socialBetterAuthOptions(social: SocialAuthOptions) {
     account: {
       accountLinking: { enabled: true, trustedProviders: [] },
     },
+    validateUserInfo: async ({
+      user,
+      source,
+    }: {
+      user: { id?: unknown };
+      source: { action: string };
+    }): Promise<{ error: SocialSignInError } | undefined> => {
+      if (source.action !== 'link-account' || typeof user.id !== 'string') {
+        return undefined;
+      }
+      const refused = await social.hooks.reviewLink({ userId: user.id });
+      return refused ? { error: refused } : undefined;
+    },
+    afterAccountCreate: async (
+      created: { userId: string; providerId: string },
+      context: { path?: string } | null | undefined,
+    ): Promise<void> => {
+      const provider = SocialProviderSchema.safeParse(created.providerId);
+      if (!isSocialCallback(context) || !provider.success) {
+        return;
+      }
+      await social.hooks.onAccountLinked({ userId: created.userId, provider: provider.data });
+    },
     beforeUserCreate: async (
-      user: { email: string; name: string },
+      user: { email: string; name: string; emailVerified?: boolean },
       context: { path?: string } | null | undefined,
     ): Promise<{ username: string; name: string } | null> => {
       if (!isSocialCallback(context)) {
         return null;
+      }
+      if (user.emailVerified !== true) {
+        throw refusal('provider_email_unverified');
       }
       const prepared = await social.hooks.prepareUser({
         email: user.email,
@@ -185,12 +214,17 @@ export function socialBetterAuthOptions(social: SocialAuthOptions) {
         return;
       }
       const state = await getOAuthState();
-      const verdict = await social.hooks.reviewSession({
-        userId: created.user.id,
-        sessionToken: created.session.token,
-        provider: String(ctx.params?.['id'] ?? ''),
-        serverContext: state?.serverContext,
-      });
+      const verdict = await social.hooks
+        .reviewSession({
+          userId: created.user.id,
+          sessionToken: created.session.token,
+          provider: String(ctx.params?.['id'] ?? ''),
+          serverContext: state?.serverContext,
+        })
+        .catch((err: unknown): SocialSessionVerdict => {
+          ctx.context.logger.error('social sign-in review failed', err);
+          return { kind: 'refuse', error: 'unknown' };
+        });
       if (verdict.kind === 'allow') {
         return;
       }
@@ -225,7 +259,6 @@ export function socialBetterAuthOptions(social: SocialAuthOptions) {
       throw ctx.redirect(
         withQuery(errorURL, {
           error,
-          ...(verdict.kind === 'refuse' && verdict.email ? { email: verdict.email } : {}),
           ...(verdict.kind === 'two_factor' ? { twoFactorMethod: verdict.twoFactorMethod } : {}),
         }),
       );
@@ -281,10 +314,6 @@ export function normalizeSocialRedirect(
     }
   }
   destination.searchParams.set('error', code);
-  const email = target.searchParams.get('email');
-  if (code === 'email_verification_required' && email) {
-    destination.searchParams.set('email', email);
-  }
   const twoFactorMethod = TwoFactorDeliveryMethodSchema.safeParse(
     target.searchParams.get('twoFactorMethod'),
   );

@@ -7,11 +7,11 @@ import { player } from '@openora/core/pam/schema/profile';
 import { countryRule } from '@openora/core/compliance/schema';
 import {
   bootE2e,
-  capturedEmailsFor,
   closeE2e,
   registerPlayer,
   registrationRequestHeaders,
-  waitForEmail,
+  secretFromTotpUri,
+  totpCode,
   type E2e,
 } from '../index.js';
 
@@ -29,6 +29,7 @@ const CALLBACK_URL = `${WEB_ORIGIN}/welcome`;
 const ERROR_CALLBACK_URL = `${WEB_ORIGIN}/sign-in`;
 const BLOCKED_COUNTRY_IP = '203.0.113.30';
 const BLOCKED_COUNTRY = 'TR';
+const ALLOWED_COUNTRY_IP = '203.0.113.20';
 const POLL_MS = 50;
 const POLL_TIMEOUT_MS = 10_000;
 
@@ -41,6 +42,7 @@ let googleIdentity: GoogleIdentity | undefined;
 let xIdentity: XIdentity | undefined;
 let previousEnv: Record<string, string | undefined>;
 const loginEvents: { userId: string; provider?: string | undefined }[] = [];
+const linkEvents: { userId: string; provider: string }[] = [];
 
 const realFetch = globalThis.fetch;
 
@@ -147,8 +149,9 @@ async function socialSignIn(
   provider: Provider,
   {
     ip = nextIp(),
+    callbackIp = ip,
     beforeCallback,
-  }: { ip?: string; beforeCallback?: (state: string) => Promise<void> } = {},
+  }: { ip?: string; callbackIp?: string; beforeCallback?: (state: string) => Promise<void> } = {},
 ) {
   const start = await startSignIn(provider, ip);
   expect(start.status).toBe(200);
@@ -160,7 +163,7 @@ async function socialSignIn(
   await beforeCallback?.(state);
   const callback = await e2e.app.app.request(
     `/api/auth/callback/${provider}?code=provider-code&state=${encodeURIComponent(state)}`,
-    { headers: { cookie: cookiesFrom(start).join('; '), 'x-real-ip': ip } },
+    { headers: { cookie: cookiesFrom(start).join('; '), 'x-real-ip': callbackIp } },
   );
   expect(callback.status).toBe(302);
   const location = new URL(callback.headers.get('location') ?? '');
@@ -237,6 +240,9 @@ describe('social sign-in', () => {
     });
     e2e.app.container.get(EVENT_BUS).on('identity.user.login', async (payload) => {
       loginEvents.push(payload);
+    });
+    e2e.app.container.get(EVENT_BUS).on('identity.social_account.linked', async (payload) => {
+      linkEvents.push(payload);
     });
   });
 
@@ -328,6 +334,31 @@ describe('social sign-in', () => {
       .from(account)
       .where(eq(account.userId, userId));
     expect(linked.map((row) => row.providerId).sort()).toEqual(['credential', 'google']);
+    expect(
+      await waitFor(() =>
+        linkEvents.find((event) => event.userId === userId && event.provider === 'google'),
+      ),
+    ).toBeDefined();
+  });
+
+  it('refuses to link google to a staff account and links nothing', async () => {
+    const email = uniqueEmail('staff');
+    const userId = await registerPlayer(e2e.app, { email });
+    await db().update(user).set({ role: 'admin' }).where(eq(user.id, userId));
+    googleIdentity = { sub: uniqueId('google'), email, emailVerified: true, name: 'Staff' };
+    const before = (await liveSessions(userId)).length;
+
+    const { location, cookie } = await socialSignIn('google');
+
+    expect(`${location.origin}${location.pathname}`).toBe(ERROR_CALLBACK_URL);
+    expect(location.searchParams.get('error')).toBe('account_restricted');
+    expect(await currentUser(cookie)).toBeNull();
+    expect(await liveSessions(userId)).toHaveLength(before);
+    const linked = await db()
+      .select({ providerId: account.providerId })
+      .from(account)
+      .where(eq(account.userId, userId));
+    expect(linked.map((row) => row.providerId)).toEqual(['credential']);
   });
 
   it('refuses to link when the provider reports the email unverified', async () => {
@@ -387,21 +418,50 @@ describe('social sign-in', () => {
     expect(await registeredEvent(created?.id ?? '')).toMatchObject({ provider: 'twitter' });
   });
 
-  it('creates an unverified new account without a session and sends the verification code', async () => {
+  it('creates nothing for a new sign-up whose provider email is unverified', async () => {
     const email = uniqueEmail('unverified-new');
     googleIdentity = { sub: uniqueId('google'), email, emailVerified: false, name: 'Pending' };
 
     const { location, cookie } = await socialSignIn('google');
 
     expect(`${location.origin}${location.pathname}`).toBe(ERROR_CALLBACK_URL);
-    expect(location.searchParams.get('error')).toBe('email_verification_required');
-    expect(location.searchParams.get('email')).toBe(email);
-    const created = await userByEmail(email);
-    expect(created).toMatchObject({ emailVerified: false });
+    expect(location.searchParams.get('error')).toBe('provider_email_unverified');
+    expect(location.searchParams.has('email')).toBe(false);
     expect(await currentUser(cookie)).toBeNull();
-    expect(await liveSessions(created?.id ?? '')).toHaveLength(0);
-    expect(await waitForEmail(email, (mail) => /verify/i.test(mail.subject))).toBeDefined();
-    expect(capturedEmailsFor(email).length).toBeGreaterThan(0);
+    expect(await userByEmail(email)).toBeUndefined();
+    const accounts = await db()
+      .select()
+      .from(account)
+      .where(eq(account.accountId, googleIdentity.sub));
+    expect(accounts).toHaveLength(0);
+  });
+
+  it('creates nothing for a sign-up that finishes from a blocked country', async () => {
+    const email = uniqueEmail('geo-callback');
+    googleIdentity = { sub: uniqueId('google'), email, emailVerified: true, name: 'Traveller' };
+    await db().insert(countryRule).values({ countryCode: BLOCKED_COUNTRY, action: 'block' });
+    try {
+      const { location, cookie } = await socialSignIn('google', {
+        ip: ALLOWED_COUNTRY_IP,
+        callbackIp: BLOCKED_COUNTRY_IP,
+      });
+
+      expect(location.searchParams.get('error')).toBe('registration_unavailable');
+      expect(await currentUser(cookie)).toBeNull();
+      expect(await userByEmail(email)).toBeUndefined();
+    } finally {
+      await db().delete(countryRule).where(eq(countryRule.countryCode, BLOCKED_COUNTRY));
+    }
+  });
+
+  it('rate limits starts from one ip', async () => {
+    const ip = nextIp();
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      statuses.push((await startSignIn('google', ip)).status);
+    }
+    expect(statuses.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
+    expect(statuses[5]).toBe(429);
   });
 
   it('refuses to start from a blocked country', async () => {
@@ -455,6 +515,21 @@ describe('social sign-in', () => {
     expect(await liveSessions(userId)).toHaveLength(0);
   });
 
+  it('refuses a locked-out account', async () => {
+    const { userId } = await socialPlayer();
+    await db()
+      .update(user)
+      .set({ lockoutUntil: new Date(Date.now() + 60_000) })
+      .where(eq(user.id, userId));
+    const before = (await liveSessions(userId)).length;
+
+    const { location, cookie } = await socialSignIn('google');
+
+    expect(location.searchParams.get('error')).toBe('account_restricted');
+    expect(await currentUser(cookie)).toBeNull();
+    expect(await liveSessions(userId)).toHaveLength(before);
+  });
+
   it('refuses an inactive account', async () => {
     const { userId } = await socialPlayer();
     await db().update(user).set({ isActive: false }).where(eq(user.id, userId));
@@ -483,6 +558,45 @@ describe('social sign-in', () => {
       .from(verification)
       .where(and(eq(verification.value, userId), like(verification.identifier, '2fa-%')));
     expect(challenges.length).toBeGreaterThan(0);
+  });
+
+  it('completes a two-factor challenge from a social sign-in with an authenticator code', async () => {
+    const email = uniqueEmail('totp');
+    const password = 'password1234';
+    const userId = await registerPlayer(e2e.app, { email, password });
+    const login = await e2e.app.app.request('/identity/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    expect(login.status).toBe(200);
+    const sessionCookie = cookiesFrom(login).join('; ');
+    const enable = await e2e.app.app.request('/identity/2fa/enable', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: sessionCookie },
+      body: JSON.stringify({ password }),
+    });
+    expect(enable.status).toBe(200);
+    const { totpUri } = (await enable.json()) as { totpUri: string };
+    const secret = secretFromTotpUri(totpUri);
+    const confirm = await e2e.app.app.request('/identity/2fa/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: sessionCookie },
+      body: JSON.stringify({ code: totpCode(secret) }),
+    });
+    expect(confirm.status).toBe(200);
+    googleIdentity = { sub: uniqueId('google'), email, emailVerified: true, name: 'Totp' };
+
+    const { location, cookie } = await socialSignIn('google');
+
+    expect(location.searchParams.get('error')).toBe('two_factor_required');
+    const verify = await e2e.app.app.request('/identity/2fa/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ code: totpCode(secret, Date.now() + 30_000) }),
+    });
+    expect(verify.status).toBe(200);
+    expect((await currentUser(cookiesFrom(verify).join('; ')))?.id).toBe(userId);
   });
 
   it('names the email delivery method on a two-factor redirect', async () => {
