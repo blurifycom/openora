@@ -41,6 +41,7 @@ import { RankChallengeService } from '../service/rank-challenge.service.js';
 import {
   RankChallengeAdminService,
   RankChallengeLadderCurrencyHeldError,
+  RankChallengeLadderTierClaimedError,
   RankChallengeLadderVersionConflictError,
 } from '../service/rank-challenge-admin.service.js';
 import {
@@ -335,6 +336,7 @@ export function createGamificationRouter({
               {
                 CONFLICT: [
                   RankChallengeLadderCurrencyHeldError,
+                  RankChallengeLadderTierClaimedError,
                   RankChallengeLadderVersionConflictError,
                 ],
               },
