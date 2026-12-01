@@ -22,7 +22,7 @@ const adminRole = ac.newRole({
   sportsbook: ['view', 'configure', 'suspend'],
   affiliate: ['view', 'manage'],
   sessions: ['view', 'revoke'],
-  'player-note': ['view', 'create'],
+  'player-note': ['view', 'create', 'update', 'delete'],
   'tag-rule': ['view', 'update'],
   tag: ['view', 'create', 'delete'],
   'chat-room': ['view', 'create', 'update', 'delete'],

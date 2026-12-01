@@ -279,6 +279,17 @@ export class AdminGuard {
       : Promise.resolve(null);
   }
 
+  reportDenied<R extends ResourceName>(caller: AdminCaller, resource: R, action: ActionOf<R>) {
+    this.emitUnauthorized(
+      caller.userId,
+      caller.role,
+      resource,
+      action,
+      caller.ip,
+      caller.userAgent,
+    );
+  }
+
   private emitUnauthorized(
     userId: string,
     role: string | undefined,

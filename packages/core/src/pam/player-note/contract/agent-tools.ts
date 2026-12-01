@@ -7,7 +7,7 @@ export const addNoteAction = defineActionType({
   title: 'Add a player note',
   description:
     "Adds an internal note to a player's account that only admins can read. Use it to record a " +
-    'finding or the reason behind another action; a note cannot be edited or deleted once added.',
+    'finding or the reason behind another action; a note added this way cannot be edited or deleted.',
   schemaVersion: 1,
   iam: { resource: 'player-note', action: 'create' },
   reversible: false,

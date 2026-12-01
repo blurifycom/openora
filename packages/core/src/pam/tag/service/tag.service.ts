@@ -221,12 +221,15 @@ export class TagService implements PlayerTags {
 
   public async listPlayerTags({
     playerId,
+    includeRemoved = false,
     page,
     limit,
     sortBy,
     sortOrder,
-  }: PaginationOptions<{ playerId: Player['id'] }, PlayerTagSortBy>) {
-    const where = and(eq(playerTag.playerId, playerId), isNull(playerTag.removedAt));
+  }: PaginationOptions<{ playerId: Player['id']; includeRemoved?: boolean }, PlayerTagSortBy>) {
+    const where = includeRemoved
+      ? eq(playerTag.playerId, playerId)
+      : and(eq(playerTag.playerId, playerId), isNull(playerTag.removedAt));
     const db = this.drizzle.db;
     const dir = (sortOrder ?? 'desc') === 'asc' ? asc : desc;
     const TAG_SORT_COLS = {
@@ -243,7 +246,7 @@ export class TagService implements PlayerTags {
         .from(playerTag)
         .innerJoin(tag, eq(playerTag.tagId, tag.id))
         .where(where)
-        .orderBy(dir(tagSortCol), desc(playerTag.id))
+        .orderBy(sql`(${playerTag.removedAt} is not null)`, dir(tagSortCol), desc(playerTag.id))
         .limit(limit)
         .offset(pageToOffset(page, limit)),
       db.select({ n: count() }).from(playerTag).where(where),

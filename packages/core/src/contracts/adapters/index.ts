@@ -209,6 +209,7 @@ export {
   playerFactsOf,
   playerIdsOfUsers,
   userContactsOf,
+  userDisplayNamesOf,
   userIdOfPlayer,
   userIdsOfPlayers,
   withPlayerIds,
