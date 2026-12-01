@@ -50,7 +50,12 @@ const ADMIN_COMMAND_SORT_COLUMNS = {
 
 const isStaffRole = (role: string | undefined) => role === 'admin' || role === 'super-admin';
 
-const isPlayerAccount = (account: Account) => account.role === 'player' && account.player !== null;
+const isMentionablePlayer = (account: Account) =>
+  account.role === 'player' &&
+  account.player !== null &&
+  account.isActive &&
+  !account.excluded &&
+  !account.player.closed;
 
 export class ChatCommandsService {
   constructor(
@@ -166,11 +171,10 @@ export class ChatCommandsService {
     const excluded = new Set(await this.blockReader.getExcludedUserIds(viewerId));
     excluded.add(viewerId);
     const canSeeStaff = await this.canSeeStaff(viewerId);
-    const playerMatches =
-      query.length === 0 ? [] : await this.matchingPlayers({ query, limit, viewerId, excluded });
-    const usernames = new Map(playerMatches.map((match) => [match.userId, match.username]));
+    const matchedIds =
+      query.length === 0 ? [] : await this.matchingPlayerIds({ query, viewerId, excluded });
     const loaded = new Map<string, Account>();
-    let ids = query.length === 0 ? onlineUserIds : playerMatches.map((match) => match.userId);
+    let ids = query.length === 0 ? onlineUserIds : matchedIds;
     if (canSeeStaff && query.length > 0) {
       const onlineAccounts = await this.accounts.getAccounts(onlineUserIds);
       const queryLower = query.toLowerCase();
@@ -194,23 +198,19 @@ export class ChatCommandsService {
     if (candidateIds.length === 0) {
       return [];
     }
-    const missing = candidateIds.filter((id) => !usernames.has(id) && !loaded.has(id));
+    const missing = candidateIds.filter((id) => !loaded.has(id));
     for (const [id, account] of await this.accounts.getAccounts(missing)) {
       loaded.set(id, account);
     }
     const visible = candidateIds.flatMap((userId) => {
-      const matchedUsername = usernames.get(userId);
-      if (matchedUsername !== undefined) {
-        return [{ userId, username: matchedUsername }];
-      }
       const account = loaded.get(userId);
       if (!account) {
         return [];
       }
-      if (isPlayerAccount(account)) {
+      if (isMentionablePlayer(account)) {
         return [{ userId, username: account.username }];
       }
-      if (!canSeeStaff || !onlineIds.has(userId)) {
+      if (!canSeeStaff || !onlineIds.has(userId) || !isStaffRole(account.role)) {
         return [];
       }
       return [{ userId, username: account.name || account.username }];
@@ -218,14 +218,12 @@ export class ChatCommandsService {
     return visible.slice(0, limit);
   }
 
-  private async matchingPlayers({
+  private async matchingPlayerIds({
     query,
-    limit,
     viewerId,
     excluded,
   }: {
     query: string;
-    limit: number;
     viewerId: Uuid;
     excluded: ReadonlySet<string>;
   }) {
@@ -233,9 +231,9 @@ export class ChatCommandsService {
       query,
       excludeUserId: viewerId,
       excludeUserIds: [...excluded].slice(0, PLAYER_SEARCH_EXCLUDE_MAX),
-      limit: Math.min(limit, PLAYER_SEARCH_MAX_LIMIT),
+      limit: PLAYER_SEARCH_MAX_LIMIT,
     });
-    return matches.filter((match) => !excluded.has(match.userId));
+    return matches.map((match) => match.userId).filter((id) => !excluded.has(id));
   }
 
   private async canSeeStaff(viewerId: Uuid) {

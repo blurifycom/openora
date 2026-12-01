@@ -334,6 +334,42 @@ describe('mention search in a chat service on a database of its own', () => {
     expect(playerSees).toEqual([plain.userId]);
   });
 
+  it('hides self-excluded, closed, suspended and deactivated players from a typed search and an empty query', async () => {
+    const prefix = sharedPrefix();
+    const viewer = await newPlayer(`${prefix}_viewer`);
+    const active = await newPlayer(`${prefix}_active`);
+    const selfExcluded = await newPlayer(`${prefix}_selfex`);
+    const closed = await newPlayer(`${prefix}_closed`);
+    const suspended = await newPlayer(`${prefix}_susp`);
+    const deactivated = await newPlayer(`${prefix}_deact`);
+    const db = platform.app.container.get(DRIZZLE).db;
+    await db
+      .update(player)
+      .set({ status: 'self_excluded' })
+      .where(eq(player.userId, selfExcluded.userId));
+    await db.update(player).set({ status: 'closed' }).where(eq(player.userId, closed.userId));
+    await db.update(player).set({ status: 'suspended' }).where(eq(player.userId, suspended.userId));
+    await db.update(user).set({ isActive: false }).where(eq(user.id, deactivated.userId));
+    const presence = chat.container.get(CHAT_REALTIME_TRANSPORT).presence;
+    for (const member of [active, selfExcluded, closed, suspended, deactivated]) {
+      presence?.join(GLOBAL_CHANNEL, member.userId, randomUUID());
+    }
+    const hidden = [selfExcluded, closed, suspended, deactivated].map((member) => member.userId);
+
+    const typed = await mentionSearch(viewer, prefix);
+    const online = await mentionSearch(viewer, '');
+
+    expect(typed.status).toBe(200);
+    expect(online.status).toBe(200);
+    const typedIds = MentionsSchema.parse(await typed.json()).map((mention) => mention.userId);
+    const onlineIds = MentionsSchema.parse(await online.json()).map((mention) => mention.userId);
+    expect(typedIds).toEqual([active.userId]);
+    expect(onlineIds).toContain(active.userId);
+    for (const id of hidden) {
+      expect(onlineIds).not.toContain(id);
+    }
+  });
+
   it('answers 503 rather than 500 when the identity service cannot be reached', async () => {
     const prefix = sharedPrefix();
     const viewer = await newPlayer(`${prefix}_viewer`);
