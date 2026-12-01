@@ -149,13 +149,30 @@ const note = (id, login) => ({ id, body: 'status', author: { login }, reactions:
 
 test('a bot status note on the PR is no thread; a person note or a bot review thread is', () => {
   pr({});
-  threads([], [], [], [note('N1', 'github-actions')]);
+  threads(
+    [],
+    [],
+    [],
+    [{ ...note('N1', 'github-actions'), author: { login: 'github-actions', __typename: 'Bot' } }],
+  );
   assert.equal(once(), 'none');
-  threads([], [], [], [note('N2', 'renovate[bot]')]);
+  threads([], [], [], [note('N2', 'someone-bot')]);
+  assert.equal(once(), 'threads N2');
+  threads(
+    [],
+    [],
+    [],
+    [{ ...note('N4', 'coderabbitai'), author: { login: 'coderabbitai', __typename: 'Bot' } }],
+  );
   assert.equal(once(), 'none');
   threads([], [], [], [note('N3', 'reviewer')]);
   assert.equal(once(), 'threads N3');
-  threads(['C9'], [], [], [note('N1', 'github-actions')]);
+  threads(
+    ['C9'],
+    [],
+    [],
+    [{ ...note('N1', 'github-actions'), author: { login: 'github-actions', __typename: 'Bot' } }],
+  );
   assert.equal(once(), 'threads C9');
 });
 

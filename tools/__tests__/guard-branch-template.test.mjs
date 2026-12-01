@@ -8,6 +8,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -61,6 +62,15 @@ test('a new branch name outside the pattern is denied before the branch exists',
     'git branch -m old fix/no-ticket',
     `git -C ${ruled} worktree add .claude/worktrees/y -b bad`,
     'pnpm install && git checkout -b nope',
+    'git switch --create bad',
+    'git checkout -bbad',
+    'git -c core.x=y checkout -b bad',
+    'FOO=1 git checkout -b bad',
+    'git checkout -qb bad',
+    'git checkout --orphan bad',
+    'git branch bad',
+    'git branch --track bad origin/dev',
+    'git worktree add .claude/worktrees/feat+AB-1+x',
   ]) {
     const result = run(ruled, command);
     assert.equal(result.status, 2, command);
@@ -75,6 +85,15 @@ test('a matching name, a shared branch, a plain checkout or a repo with no patte
     'git checkout dev',
     'git switch dev',
     'echo "git checkout -b bad"',
+    'BR=feat/x; git checkout -b "$BR"',
+    'git checkout -b $(cat name)',
+    "cat > run.sh <<'EOF'\ngit checkout -b bad\nEOF\nchmod +x run.sh",
+    `cd ${free} && git checkout -b anything`,
+    'git branch -d bad',
+    'git branch --list',
+    'git worktree add .claude/worktrees/dev',
+    'git worktree add --detach .claude/worktrees/x',
+    'git worktree add .claude/worktrees/x fix/AB-12/y',
   ]) {
     assert.equal(run(ruled, command).status, 0, command);
   }
@@ -82,7 +101,13 @@ test('a matching name, a shared branch, a plain checkout or a repo with no patte
 });
 
 test('after worktree add the worktreeinclude files missing there are copied, present ones kept', () => {
-  writeFileSync(join(ruled, '.worktreeinclude'), '# env\n.env\napps/api/.env\nmissing.env\n');
+  writeFileSync(
+    join(ruled, '.worktreeinclude'),
+    '# env\n.env\nconf\n../outside.env\napps/api/.env\nmissing.env\n',
+  );
+  mkdirSync(join(ruled, 'conf'));
+  writeFileSync(join(ruled, 'conf', 'a.env'), 'A=1\n');
+  writeFileSync(join(root, 'outside.env'), 'OUT=1\n');
   writeFileSync(join(ruled, '.env'), 'ROOT=1\n');
   mkdirSync(join(ruled, 'apps', 'api'), { recursive: true });
   writeFileSync(join(ruled, 'apps', 'api', '.env'), 'API=1\n');
@@ -94,5 +119,28 @@ test('after worktree add the worktreeinclude files missing there are copied, pre
   assert.equal(readFileSync(join(target, '.env'), 'utf8'), 'KEEP=1\n');
   assert.equal(readFileSync(join(target, 'apps', 'api', '.env'), 'utf8'), 'API=1\n');
   assert.equal(existsSync(join(target, 'missing.env')), false);
+  assert.equal(readFileSync(join(target, 'conf', 'a.env'), 'utf8'), 'A=1\n');
+  assert.equal(existsSync(join(ruled, '.claude', 'worktrees', 'outside.env')), false);
+
   assert.match(JSON.parse(result.stdout).hookSpecificOutput.additionalContext, /apps\/api\/\.env/);
+});
+
+test('a worktree add that did not make a worktree copies nothing into the main checkout', () => {
+  mkdirSync(join(ruled, 'apps', 'web'), { recursive: true });
+  const result = run(ruled, 'git worktree add apps/web -b chore/AB-0/z', '--post');
+  assert.equal(result.status, 0);
+  assert.equal(existsSync(join(ruled, 'apps', 'web', '.env')), false);
+});
+
+test('a symlink the branch committed never carries a copy outside the worktree', () => {
+  const outside = join(root, 'outside-dir');
+  mkdirSync(outside);
+  const target = join(ruled, '.claude', 'worktrees', 's');
+  execFileSync('git', ['-C', ruled, 'worktree', 'add', '-q', '-b', 'chore/AB-0/s', target]);
+  symlinkSync(outside, join(target, 'apps'));
+  symlinkSync(join(root, 'dangling.env'), join(target, '.env'));
+  const result = run(ruled, 'git worktree add -b chore/AB-0/s .claude/worktrees/s', '--post');
+  assert.equal(result.status, 0);
+  assert.equal(existsSync(join(outside, 'api', '.env')), false);
+  assert.equal(existsSync(join(root, 'dangling.env')), false);
 });
