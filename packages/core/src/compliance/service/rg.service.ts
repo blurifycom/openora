@@ -69,6 +69,16 @@ export function toWireCurrency(type: LimitType, currency: string | null): string
   return type === 'session' ? null : currency;
 }
 
+export function limitChangeCurrencies(
+  row: Pick<LimitRow, 'type' | 'currency' | 'pendingCurrency'>,
+): { currency: string | null; previousCurrency: string | null } {
+  const type = row.type as LimitType;
+  return {
+    currency: toWireCurrency(type, row.pendingCurrency ?? row.currency),
+    previousCurrency: toWireCurrency(type, row.currency),
+  };
+}
+
 export type ResolvedLimitRow = Omit<LimitRow, 'currency'> & { currency: string };
 
 export async function isWeakening(
@@ -452,6 +462,7 @@ export class RgService {
             previousMinutes: existing.minutes,
             requestedAmount: existing.pendingAmount,
             requestedMinutes: existing.pendingMinutes,
+            ...limitChangeCurrencies(existing),
             initiatedBy,
             ip: meta?.ip ?? null,
             userAgent: meta?.userAgent ?? null,

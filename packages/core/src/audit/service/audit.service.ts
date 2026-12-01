@@ -14,8 +14,9 @@ import {
   type EventBus,
   type SerializedRow,
 } from '@openora/core/server';
-import { eq, and, or, gt, gte, lte, like, asc, desc, sql, inArray } from 'drizzle-orm';
+import { eq, and, or, gt, gte, lte, like, asc, desc, sql, inArray, type SQL } from 'drizzle-orm';
 import {
+  CurrencyTickerSchema,
   LimitChangeKindSchema,
   LimitPeriodSchema,
   LimitTypeSchema,
@@ -45,6 +46,12 @@ import {
 } from '../contract/index.js';
 
 const RG_LIMIT_ACTION_PREFIX = 'rg.limit.';
+const RG_LIMIT_CONFIRMED = 'rg.limit.change_confirmed';
+
+const isConfirmedRaise = (action: string, after: unknown) =>
+  action === RG_LIMIT_CONFIRMED && isRecord(after) && after['kind'] === 'increase';
+
+const notConfirmedRaise = sql`not (${auditLog.action} = ${RG_LIMIT_CONFIRMED} and coalesce(${auditLog.after}->>'kind', '') = 'increase')`;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -81,6 +88,7 @@ function toMyRgHistoryEntry(row: RgHistoryRow): MyRgHistoryEntry {
     kind: pick(LimitChangeKindSchema, after['kind']),
     previousAmount: pick(MoneyAmountSchema, after['previousAmount']),
     newAmount: pick(MoneyAmountSchema, newAmountRaw),
+    currency: pick(CurrencyTickerSchema, after['currency']),
     previousMinutes: typeof after['previousMinutes'] === 'number' ? after['previousMinutes'] : null,
     newMinutes: typeof newMinutesRaw === 'number' ? newMinutesRaw : null,
     effectiveAt: typeof after['effectiveAt'] === 'string' ? after['effectiveAt'] : null,
@@ -235,7 +243,7 @@ function endOfDayUtc(dateStr: string): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
 }
 
-function buildWhere(filters: AuditExportFilters) {
+function buildWhere(filters: AuditExportFilters, extra?: SQL) {
   const {
     actorId,
     actorType,
@@ -266,6 +274,7 @@ function buildWhere(filters: AuditExportFilters) {
       : undefined,
     fromDate ? gte(auditLog.createdAt, startOfDayUtc(fromDate)) : undefined,
     toDate ? lte(auditLog.createdAt, endOfDayUtc(toDate)) : undefined,
+    extra,
   );
 }
 
@@ -273,22 +282,23 @@ function chainPage(
   db: DrizzleDb | DrizzleTx,
   filters: AuditExportFilters,
   { offset, limit }: { offset: number; limit: number },
+  extra?: SQL,
 ) {
   const dir = (filters.sortOrder ?? 'desc') === 'asc' ? asc : desc;
   return db
     .select()
     .from(auditLog)
-    .where(buildWhere(filters))
+    .where(buildWhere(filters, extra))
     .orderBy(dir(AUDIT_SORT_COLS[filters.sortBy ?? 'createdAt']), dir(auditLog.seq))
     .limit(limit)
     .offset(offset);
 }
 
-async function chainCount(db: DrizzleDb | DrizzleTx, filters: AuditExportFilters) {
+async function chainCount(db: DrizzleDb | DrizzleTx, filters: AuditExportFilters, extra?: SQL) {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(auditLog)
-    .where(buildWhere(filters));
+    .where(buildWhere(filters, extra));
   return row?.count ?? 0;
 }
 
@@ -733,7 +743,7 @@ export class AuditService {
         const pending = queued
           .filter(({ eventId }) => !chainedIds.has(eventId))
           .map(({ row }) => row);
-        const chained = await chainCount(tx, scope);
+        const chained = await chainCount(tx, scope, notConfirmedRaise);
         const lead = newestFirst ? pending.reverse() : [];
         const tail = newestFirst ? [] : pending;
         const fromLead = lead.slice(offset, offset + limit);
@@ -741,10 +751,12 @@ export class AuditService {
         const rows =
           room > 0
             ? (
-                await chainPage(tx, scope, {
-                  offset: Math.max(0, offset - lead.length),
-                  limit: room,
-                })
+                await chainPage(
+                  tx,
+                  scope,
+                  { offset: Math.max(0, offset - lead.length), limit: room },
+                  notConfirmedRaise,
+                )
               ).map((row) => ({ ...toDto(row), id: row.eventId ?? row.id }))
             : [];
         const tailStart = Math.max(0, offset - lead.length - chained);
@@ -778,6 +790,9 @@ export class AuditService {
         return [];
       }
       const { action, actorType, after, createdAt } = parsed.data;
+      if (isConfirmedRaise(action, after)) {
+        return [];
+      }
       const row: RgHistoryRow = { id: eventId, action, actorType, after, createdAt };
       return [{ eventId, row }];
     });
