@@ -387,6 +387,34 @@ is `SPORTSBOOK_LEDGER` unchanged.
 - **Buying crypto with fiat never credits the ledger.** An on-ramp vendor delivers to an address
   this module issued, and the ordinary deposit path credits the coins when they land. The vendor's
   status updates move only the order record, owned by `wallet_on_ramp_order`, and the audit log.
+- **A large manual adjustment waits for a second super admin.** With
+  `wallet.manualAdjustmentApprovalThreshold` unset, every manual adjustment applies at once, as
+  before. With it set, an adjustment, credit or debit, whose amount priced into the exchange-rate
+  pivot currency is strictly above the threshold is written as a `pending` manual credit or debit
+  that moves no balance, and answers `pending`; one at or below applies at once. The threshold is
+  read in the pivot currency and is checked per request: several requests below it are not added
+  together, and neither is a series over time. The decision needs a rate, so with the threshold set
+  a request that cannot be priced is refused with `WalletReferenceRateUnavailableError` and nothing
+  is written. `requestedBy` on the row is the admin who asked, and the idempotency key behaves as
+  for an applied adjustment. Approval takes the row lock, applies the balance move once, stamps
+  `balanceAfter`, completes the row and emits `wallet.manual_adjustment.created`, so a listener sees
+  an applied adjustment exactly once however it was applied. An approver who is the requester is
+  refused with a conflict in the service, not only in a UI, and so is a row that records no
+  requester; a debit the balance no longer covers is refused and the row stays pending. Rejection
+  closes a pending row as `rejected` and moves nothing; the requester may reject their own, since
+  that only cancels. A row decided already answers a conflict, except that the admin who decided it
+  repeating the same decision gets the existing result and changes nothing. The row's `reviewReason`
+  holds the requester's reason while it is pending and the rejecting reason once rejected; the
+  requester's reason stays in the `wallet.manual_adjustment.requested` audit row. The three steps
+  are audited and emitted as `wallet.manual_adjustment.requested`, `.approved` and `.rejected`, each
+  in the transaction that makes the change, and the three routes under `/wallet/manual-adjustments`
+  (the pending list, `{transactionId}/approve` and `{transactionId}/reject`) need a super admin. A
+  held or rejected row never appears in the player's own history, so the staff reason is not shown;
+  staff histories show every status. A reconciliation finding can be resolved as credited only by a
+  manual credit that is completed, and the ledger invariant counts a hand-settled withdrawal or swap
+  only through a completed manual credit. While a held row waits, it keeps the ledger invariant
+  baseline of its wallet and currency from moving past it, as any non-final row does, so decide held
+  rows promptly.
 - **Admin actions are guarded and audited.** The guard is the first line of the handler. A manual
   adjustment, an approval, a rejection, a hold, a catalog edit and a resolved finding each write an
   audit entry naming the actor and the reason.
