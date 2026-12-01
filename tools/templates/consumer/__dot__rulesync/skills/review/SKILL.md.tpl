@@ -61,6 +61,11 @@ A pull request is reviewed round after round; re-reading the whole change each r
 3. Split the prior findings: those on a file in the new `REVIEWABLE:` set go to the owning reviewer to re-verify; the rest carry over unchanged. An open finding whose owning lens the new roster leaves out adds that lens for this round, so a fix is never left unchecked.
 4. A reviewer from the previous round still addressable in this session is continued with `SendMessage` (the new `REVIEWABLE:` lines, the `--since` diff, and its findings to re-verify), never spawned fresh: it already holds the files and the rules, so a round costs a few tool calls instead of a full read. A new session, a lens the previous round did not run, or a `RISK:` tier that changes that lens's effort spawns fresh.
 
+5. Converge. A review that keeps finding something new on every fix never ends, and each round re-pays the whole roster. The rounds of one pull request are counted from the previous reviews' JSON (`round`, 1 when absent; write `round` into each new one):
+ - Round 2: reviewers re-verify the open findings and read only the `--since` diff. A new finding is raised only at `[BLOCK]` and only on a line this diff changed; a `[WARN]` or `[INFO]` they notice goes to the report as `LATER:`, never to the fix list.
+ - Round 3 onward: no reviewer is spawned when every changed line fixes an open finding; you check each fix against its finding and write the verdict. Anything else in the diff gets round-2 treatment.
+ - After round 3, an open `[WARN]` no longer blocks: it goes to the description's `Dropped findings:` with why, and the verdict is APPROVED when no `[BLOCK]` is open. A money, audit, KYC or RG `[WARN]` is the exception: report it to the user instead of approving.
+
 ## 2b. Collect task context (mandatory - this is the spec axis)
 
 Distill everything here into ONE context block of at most ~40 lines; it is the only task context reviewers receive.

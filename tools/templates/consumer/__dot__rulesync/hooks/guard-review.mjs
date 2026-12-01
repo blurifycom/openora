@@ -7,8 +7,9 @@
 // PR/MR that names two different source branches is denied.
 // Each command in a chain is judged on its own: a branch delete or a tag-only push passes, and
 // so does a PR/MR opened from a shared branch (a promotion, which no branch review covers). A
-// push to a shared branch and a hand merge (`gh pr|stack merge`, `glab mr merge`) are denied
-// outright: the merge bot merges. Git errors fail open, like every other guard.
+// push to a shared branch is denied outright, and so is a hand merge (`gh pr|stack merge`,
+// `glab mr merge`) unless the person set AGENT_MAY_MERGE=1 for the session. Git errors fail open,
+// like every other guard.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -271,9 +272,12 @@ for (const segment of segments(rawCommand)) {
   if (cd) {
     cwd = within(cwd, cd[1]);
   }
-  if (isHandMerge(segment) || (/\b(?:gh|glab)\s/.test(segment) && GRAPHQL_MERGE.test(rawCommand))) {
+  if (
+    process.env.AGENT_MAY_MERGE !== '1' &&
+    (isHandMerge(segment) || (/\b(?:gh|glab)\s/.test(segment) && GRAPHQL_MERGE.test(rawCommand)))
+  ) {
     deny(
-      'Blocked: the merge bot merges, never an agent. Leave the merge/pull request to it; a person who has to merge by hand runs it from their own terminal (`! <command>` in Claude Code).',
+      'Blocked: the merge bot merges, never an agent. Leave the merge/pull request to it; a person who has to merge by hand runs it from their own terminal (`! <command>` in Claude Code), or lets agents merge with `"env": { "AGENT_MAY_MERGE": "1" }` in `.claude/settings.local.json` and a new session.',
     );
   }
   const target = reviewTarget(segment, cwd);
