@@ -45,6 +45,7 @@ import {
   projectionHeartbeatArmed,
   projectionHeartbeatEveryMs,
   parseInternalCallers,
+  resolveSocialAuthConfig,
 } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
@@ -453,6 +454,7 @@ export default {
           }),
           sessions,
           playEligibility: makePlayEligibilityPublisher(c),
+          social: resolveSocialAuthConfig(),
         }),
         sessions,
         new PhoneLoginService({

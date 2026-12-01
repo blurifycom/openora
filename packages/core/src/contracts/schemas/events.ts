@@ -47,6 +47,7 @@ import { PermissionLevelSchema } from './iam.js';
 import {
   AutoLogoutDurationSchema,
   RegistrationFailureReasonSchema,
+  SocialProviderSchema,
   UsernameSchema,
 } from './identity.js';
 import {
@@ -221,6 +222,8 @@ export const AUTHENTICATION_METHODS = [
   'totp',
   'otp',
   'backup_code',
+  'google',
+  'twitter',
 ] as const;
 export const AuthenticationMethodSchema = z.enum(AUTHENTICATION_METHODS);
 export type AuthenticationMethod = z.infer<typeof AuthenticationMethodSchema>;
@@ -245,6 +248,7 @@ export const domainEventSchemas = {
     termsVersion: z.string().optional(),
     acceptedTerms: z.literal(true).optional(),
     acceptedAge: z.literal(true).optional(),
+    provider: SocialProviderSchema.optional(),
   }),
   'identity.user.registration.failed': authContextBase.extend({
     email: z.email(),
@@ -254,6 +258,7 @@ export const domainEventSchemas = {
   'identity.user.login': authContextBase.extend({
     userId: UuidSchema,
     playerId: UuidSchema.nullable(),
+    provider: SocialProviderSchema.optional(),
   }),
   'identity.authentication.succeeded': authContextBase.extend({
     userId: UuidSchema,

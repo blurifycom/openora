@@ -37,6 +37,9 @@ const DURING_TWO_FACTOR_SETUP = { allowPendingTwoFactorSetup: true } as const;
 
 const REACHABLE_DURING_TWO_FACTOR_SETUP: ReadonlySet<string> = new Set([
   'register',
+  'socialProviders',
+  'startSocialSignIn',
+  'socialCallback',
   'usernameAvailable',
   'registrationPolicy',
   'login',
@@ -114,6 +117,20 @@ export function createIdentityRouter(
       mapErrors({ CONFLICT: UsernameConflictError, BAD_REQUEST: UsernameBlockedError }, () =>
         identity.register(input, context.request.headers),
       ),
+    ),
+
+    socialProviders: os.socialProviders.handler(() => identity.socialProviders()),
+
+    startSocialSignIn: os.startSocialSignIn.handler(({ input, context }) =>
+      identity.startSocialSignIn(
+        input,
+        context.request.headers,
+        context.resHeaders ?? new Headers(),
+      ),
+    ),
+
+    socialCallback: os.socialCallback.handler(({ input, context }) =>
+      identity.socialCallback(input, context.request.headers, context.resHeaders ?? new Headers()),
     ),
 
     usernameAvailable: os.usernameAvailable.handler(({ input, context }) =>

@@ -6,6 +6,7 @@ import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { organization, admin as adminPlugin, twoFactor, emailOTP } from 'better-auth/plugins';
 import type { DrizzleDb, DrizzleTx } from '../db/index.js';
 import { ac, roles } from './permissions.js';
+import { socialBetterAuthOptions, type SocialAuthOptions } from './social.js';
 import { OTP_CODE_LENGTH, OTP_EXPIRES_IN_SEC, type MailTemplate } from '@openora/core/contracts';
 
 function maskEmail(email: string): string {
@@ -46,13 +47,24 @@ export type AuthOptions = {
   cookieDomain?: string;
   twoFactor?: TwoFactorOptions;
   readOnlySessions?: boolean;
+  social?: SocialAuthOptions;
 };
 
 export function createAuth(options: AuthOptions): BetterAuthType {
   const dispatchOtpMail: DispatchOtpMail = options.dispatchOtpMail ?? (() => {});
   const cookieDomain = options.cookieDomain ?? process.env['AUTH_COOKIE_DOMAIN'];
+  const social = options.social ? socialBetterAuthOptions(options.social) : undefined;
 
   const auth: BetterAuthType = betterAuth({
+    ...(social
+      ? {
+          baseURL: social.baseURL,
+          trustedOrigins: social.trustedOrigins,
+          socialProviders: social.socialProviders,
+          account: social.account,
+          hooks: { after: social.callbackHook },
+        }
+      : {}),
     database: drizzleAdapter(options.db, {
       provider: 'pg',
       schema: options.schema,
@@ -63,6 +75,7 @@ export function createAuth(options: AuthOptions): BetterAuthType {
         validateSchema: false,
       },
       ...(cookieDomain ? { crossSubDomainCookies: { enabled: true, domain: cookieDomain } } : {}),
+      ...(social ? { useSecureCookies: social.useSecureCookies } : {}),
     },
     session: {
       expiresIn: 30 * 24 * 60 * 60,
@@ -80,7 +93,13 @@ export function createAuth(options: AuthOptions): BetterAuthType {
     databaseHooks: {
       user: {
         create: {
-          before: async (u) => ({ data: { registeredEmail: u.email } }),
+          before: async (u, context) => ({
+            data: {
+              registeredEmail: u.email,
+              ...(await social?.beforeUserCreate(u, context)),
+            },
+          }),
+          ...(social ? { after: social.afterUserCreate } : {}),
         },
       },
     },
