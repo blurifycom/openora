@@ -39,7 +39,7 @@ export function withUsernameSuffix(base: string, suffix: number): string {
   return `${base.slice(0, USERNAME_MAX_LENGTH - digits.length)}${digits}`;
 }
 
-export function* socialUsernameCandidates(base: string): Generator<string> {
+function* socialUsernameCandidates(base: string): Generator<string> {
   yield base;
   for (let suffix = 2; suffix < 2 + SEQUENTIAL_SUFFIX_ATTEMPTS; suffix += 1) {
     yield withUsernameSuffix(base, suffix);
