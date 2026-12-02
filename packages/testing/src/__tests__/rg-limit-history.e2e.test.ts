@@ -23,13 +23,13 @@ afterAll(async () => {
   await closeE2e(e2e);
 });
 
-async function setLimit(client: TestClient, type: string, amount: string) {
+async function setLimit(client: TestClient, type: string, amount: string, currency = 'USD') {
   const res = await client.put('/compliance/limits', {
     type,
     period: 'daily',
     amount,
     minutes: null,
-    currency: 'USD',
+    currency,
   });
   expect(res.status).toBe(200);
   return (await readJson(res)) as { id: string; pendingKind: string | null };
@@ -54,12 +54,22 @@ async function history(client: TestClient) {
   return (await readJson(res)) as { items: MyRgHistoryEntry[]; total: number };
 }
 
-const brief = ({ action, type, kind, newAmount, currency }: MyRgHistoryEntry) => ({
+const brief = ({
   action,
   type,
   kind,
+  previousAmount,
+  newAmount,
+  currency,
+  previousCurrency,
+}: MyRgHistoryEntry) => ({
+  action,
+  type,
+  kind,
+  previousAmount: previousAmount === null ? null : Number(previousAmount),
   newAmount: newAmount === null ? null : Number(newAmount),
   currency,
+  previousCurrency,
 });
 
 describe('player limit history', () => {
@@ -77,12 +87,54 @@ describe('player limit history', () => {
     await confirm(client, loss.id);
 
     const expected = [
-      { action: 'rg.limit.change_confirmed', type: 'loss', kind: 'removal', newAmount: null },
-      { action: 'rg.limit.change_requested', type: 'loss', kind: 'removal', newAmount: null },
-      { action: 'rg.limit.set', type: 'loss', kind: null, newAmount: 50 },
-      { action: 'rg.limit.set', type: 'deposit', kind: null, newAmount: 150 },
-      { action: 'rg.limit.change_requested', type: 'deposit', kind: 'increase', newAmount: 150 },
-      { action: 'rg.limit.set', type: 'deposit', kind: null, newAmount: 100 },
+      {
+        action: 'rg.limit.change_confirmed',
+        type: 'loss',
+        kind: 'removal',
+        previousAmount: 50,
+        newAmount: null,
+        previousCurrency: 'USD',
+      },
+      {
+        action: 'rg.limit.change_requested',
+        type: 'loss',
+        kind: 'removal',
+        previousAmount: 50,
+        newAmount: null,
+        previousCurrency: 'USD',
+      },
+      {
+        action: 'rg.limit.set',
+        type: 'loss',
+        kind: null,
+        previousAmount: null,
+        newAmount: 50,
+        previousCurrency: null,
+      },
+      {
+        action: 'rg.limit.set',
+        type: 'deposit',
+        kind: null,
+        previousAmount: 100,
+        newAmount: 150,
+        previousCurrency: 'USD',
+      },
+      {
+        action: 'rg.limit.change_requested',
+        type: 'deposit',
+        kind: 'increase',
+        previousAmount: 100,
+        newAmount: 150,
+        previousCurrency: 'USD',
+      },
+      {
+        action: 'rg.limit.set',
+        type: 'deposit',
+        kind: null,
+        previousAmount: null,
+        newAmount: 100,
+        previousCurrency: null,
+      },
     ].map((row) => ({ ...row, currency: 'USD' }));
 
     const queued = await history(client);
@@ -93,6 +145,49 @@ describe('player limit history', () => {
     const chained = await history(client);
     expect(chained.items.map(brief)).toEqual(expected);
     expect(chained.total).toBe(expected.length);
+  });
+
+  it('keeps the previous currency apart when a limit changes currency', async () => {
+    const { client } = await newPlayer(e2e.app, 'rg-history-fx');
+
+    const deposit = await setLimit(client, 'deposit', '100', 'USD');
+    expect((await setLimit(client, 'deposit', '150', 'EUR')).pendingKind).toBe('increase');
+    await skipCooldown(deposit.id);
+    await confirm(client, deposit.id);
+
+    const expected = [
+      {
+        action: 'rg.limit.set',
+        type: 'deposit',
+        kind: null,
+        previousAmount: 100,
+        newAmount: 150,
+        currency: 'EUR',
+        previousCurrency: 'USD',
+      },
+      {
+        action: 'rg.limit.change_requested',
+        type: 'deposit',
+        kind: 'increase',
+        previousAmount: 100,
+        newAmount: 150,
+        currency: 'EUR',
+        previousCurrency: 'USD',
+      },
+      {
+        action: 'rg.limit.set',
+        type: 'deposit',
+        kind: null,
+        previousAmount: null,
+        newAmount: 100,
+        currency: 'USD',
+        previousCurrency: null,
+      },
+    ];
+
+    expect((await history(client)).items.map(brief)).toEqual(expected);
+    await flushAudit(e2e.app);
+    expect((await history(client)).items.map(brief)).toEqual(expected);
   });
 
   it('refuses an anonymous read', async () => {

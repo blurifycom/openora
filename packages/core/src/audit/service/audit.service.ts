@@ -89,6 +89,7 @@ function toMyRgHistoryEntry(row: RgHistoryRow): MyRgHistoryEntry {
     previousAmount: pick(MoneyAmountSchema, after['previousAmount']),
     newAmount: pick(MoneyAmountSchema, newAmountRaw),
     currency: pick(CurrencyTickerSchema, after['currency']),
+    previousCurrency: pick(CurrencyTickerSchema, after['previousCurrency']),
     previousMinutes: typeof after['previousMinutes'] === 'number' ? after['previousMinutes'] : null,
     newMinutes: typeof newMinutesRaw === 'number' ? newMinutesRaw : null,
     effectiveAt: typeof after['effectiveAt'] === 'string' ? after['effectiveAt'] : null,

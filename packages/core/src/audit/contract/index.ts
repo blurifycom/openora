@@ -84,6 +84,7 @@ export const MyRgHistoryEntrySchema = z.object({
   previousAmount: MoneyAmountSchema.nullable(),
   newAmount: MoneyAmountSchema.nullable(),
   currency: CurrencyTickerSchema.nullable(),
+  previousCurrency: CurrencyTickerSchema.nullable(),
   previousMinutes: z.number().int().nullable(),
   newMinutes: z.number().int().nullable(),
   effectiveAt: TimestampSchema.nullable(),
