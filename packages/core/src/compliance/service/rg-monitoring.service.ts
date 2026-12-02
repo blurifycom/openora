@@ -93,8 +93,9 @@ export class RgMonitoringService {
       const limitAmount = limit.amount;
       const { from } = periodWindow(limit.period as LimitPeriod, now);
       let actualAmount: string;
+      let limitCurrency: string;
       try {
-        const limitCurrency = requireLimitCurrency(limit).currency;
+        limitCurrency = requireLimitCurrency(limit).currency;
         actualAmount = await this.spendFor(
           this.drizzle.db,
           userId,
@@ -122,6 +123,7 @@ export class RgMonitoringService {
           limit: limitAmount,
           period: limit.period as LimitPeriod,
           pct: thresholdPct(moneyToNumber(actualAmount), moneyToNumber(limitAmount)),
+          currency: limitCurrency,
         });
       } else {
         await this.clearFlag(userId, 'limit_threshold', limit.type);
