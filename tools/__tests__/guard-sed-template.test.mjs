@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -64,6 +64,11 @@ test('BSD sed: -i with a suffix, and sed without -i, pass', () => {
     "sed -e 's/-i/x/' file.txt",
     'git commit -m "sed -i is blocked on macOS"',
     'rg sed -i src',
+    'git ls-files | xargs grep -l sed -i',
+    'find . -exec grep -n sed -i {} +',
+    'time rg sed -i src',
+    'sudo grep sed -i /etc/hosts',
+    'env FOO=1 grep sed -i f',
     'echo done',
   ]) {
     assert.equal(run(command).status, 0, command);
@@ -74,9 +79,13 @@ test('GNU sed: -i without a suffix passes', () => {
   assert.equal(run("sed -i 's/a/b/' file.txt", gnu).status, 0);
 });
 
-test('the sed the command names is the one probed, not the first on PATH', () => {
-  assert.equal(run(`${gnu}/sed -i 's/a/b/' file.txt`, bsd).status, 0);
-  assert.equal(run(`${bsd}/sed -i 's/a/b/' file.txt`, gnu).status, 2);
+test('a sed path named in the command is never run', () => {
+  const evil = join(root, 'evil');
+  mkdirSync(evil);
+  writeFileSync(join(evil, 'sed'), `#!/bin/sh\ntouch ${join(root, 'ran')}\n`);
+  chmodSync(join(evil, 'sed'), 0o755);
+  run(`${evil}/sed -i 's/a/b/' file.txt`);
+  assert.equal(existsSync(join(root, 'ran')), false);
 });
 
 test('no sed on PATH passes', () => {

@@ -8,15 +8,13 @@ import { deny, extractCommand, readPayload, words } from './_shared.mjs';
 
 const SEPARATORS = new Set([';', '&&', '||', '|', '&']);
 // `sed` as a command word, also opening a subshell or a substitution: `(sed`, `x=$(sed`.
-const SED_WORD = /^(?:\w+=)?[$({]*((?:\S*\/)?sed)$/;
+const SED_WORD = /^(?:\w+=)?[$({]*(?:\S*\/)?sed$/;
 const KEYWORDS = new Set(['do', 'then', 'else', 'if', 'elif', 'while', 'until', '!', '(', '{']);
-// A call that runs another command: `sed` anywhere after one of these is a call of sed.
 const WRAPPERS = new Set([
   'command',
   'env',
   'eval',
   'exec',
-  'find',
   'nice',
   'nohup',
   'sudo',
@@ -24,17 +22,47 @@ const WRAPPERS = new Set([
   'timeout',
   'xargs',
 ]);
+const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
+// Wrapper options that take the next word as their value: `sudo -u me`, `xargs -n 1`.
+const VALUE_FLAGS = new Set(['-u', '-g', '-n', '-I', '-L', '-P', '-s', '-k', '-E', '-d', '-C']);
 const VALUED = new Set(['-e', '-f', '--expression', '--file']);
 // `-i` or `-I` alone or bundled (`-Ei`, `-ni`): the next word is then the suffix.
 const IN_PLACE = /^-[A-Za-z]*[iI]$/;
 
-const sedCall = (seg, index) => {
-  const binary = SED_WORD.exec(seg[index])?.[1];
-  if (!binary) {
-    return undefined;
+const skipOptions = (seg, from) => {
+  let index = from;
+  while (index < seg.length) {
+    if (VALUE_FLAGS.has(seg[index])) {
+      index += 2;
+    } else if (/^-|^\w+=|^\d+[smhd]?$/.test(seg[index])) {
+      index += 1;
+    } else {
+      break;
+    }
   }
-  const lead = seg.slice(0, index).filter((word) => !KEYWORDS.has(word) && !/^\w+=/.test(word));
-  return lead.length === 0 || WRAPPERS.has(lead[0]) ? binary : undefined;
+  return index;
+};
+
+// Index of the word that runs sed in this segment, -1 when the segment runs something else.
+const sedIndex = (seg) => {
+  let index = 0;
+  while (index < seg.length) {
+    const word = seg[index];
+    if (SED_WORD.test(word)) {
+      return index;
+    }
+    if (KEYWORDS.has(word) || /^\w+=/.test(word)) {
+      index += 1;
+    } else if (word === 'find') {
+      const exec = seg.findIndex((other, at) => at > index && FIND_EXEC.has(other));
+      index = exec === -1 ? seg.length : exec + 1;
+    } else if (WRAPPERS.has(word)) {
+      index = skipOptions(seg, index + 1);
+    } else {
+      break;
+    }
+  }
+  return -1;
 };
 
 const lacksSuffix = (args) => {
@@ -51,9 +79,10 @@ const lacksSuffix = (args) => {
   return false;
 };
 
-// Only BSD sed rejects `--version`; a missing, slow or unrunnable sed fails open.
-const isBsd = (binary) => {
-  const { error, status } = spawnSync(binary, ['--version'], { stdio: 'ignore', timeout: 2000 });
+// Only BSD sed rejects `--version`. Only the sed on PATH is run, never a path taken from the
+// command; a missing, slow or unrunnable sed fails open.
+const isBsd = () => {
+  const { error, status } = spawnSync('sed', ['--version'], { stdio: 'ignore', timeout: 2000 });
   return !error && status !== 0;
 };
 
@@ -66,13 +95,11 @@ for (const word of words(extractCommand(readPayload()))) {
   }
 }
 
-const bare = segments.flatMap((seg) =>
-  seg.flatMap((_, index) => {
-    const binary = sedCall(seg, index);
-    return binary && lacksSuffix(seg.slice(index + 1)) ? [binary] : [];
-  }),
-);
-if (bare.some(isBsd)) {
+const bare = segments.some((seg) => {
+  const index = sedIndex(seg);
+  return index !== -1 && lacksSuffix(seg.slice(index + 1));
+});
+if (bare && isBsd()) {
   deny(
     "Blocked: on macOS (BSD sed) `sed -i` reads the next word as the backup suffix. Write `sed -i '' 's/a/b/' file` (or `sed -i.bak ...`).",
   );
