@@ -196,6 +196,8 @@ const limitChangeBase = authContextBase.extend({
   previousMinutes: z.number().int().nullable(),
   requestedAmount: MoneyAmountSchema.nullable(),
   requestedMinutes: z.number().int().nullable(),
+  currency: CurrencyTickerSchema.nullable().default(null),
+  previousCurrency: CurrencyTickerSchema.nullable().default(null),
 });
 
 export const KycStatusUpdatedSchema = z.object({
@@ -1406,6 +1408,10 @@ export const domainEventVersions: Partial<Record<DomainEventName, number>> = {
   'wallet.manual_adjustment.created': 2,
   'wallet.balance.changed': 2,
   'rg.limit.set': 5,
+  'rg.limit.change_requested': 2,
+  'rg.limit.change_confirmed': 2,
+  'rg.limit.change_cancelled': 2,
+  'rg.limit.change_expired': 2,
   'rg.cooling_off.activated': 2,
   'rg.self_exclusion.activated': 4,
   'gaming.category.games_reordered': 3,

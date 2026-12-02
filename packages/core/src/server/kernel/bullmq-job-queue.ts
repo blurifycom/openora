@@ -8,6 +8,7 @@ import type {
   WorkerRegistration,
   ScheduledJobSchedule,
 } from '@openora/core/contracts';
+import { queue } from '@openora/core/contracts';
 import { createLogger } from './logger.js';
 import {
   noopScheduledJobObserver,
@@ -25,6 +26,8 @@ const RETENTION = { removeOnComplete: RETAIN_COMPLETED, removeOnFail: RETAIN_FAI
 const ERROR_LOG_INTERVAL_MS = 60_000;
 
 const CLOSE_SETTLE_MS = 2_000;
+
+const PROBE_QUEUE = queue('readiness-probe');
 
 type JobEnvelope = {
   payload: unknown;
@@ -160,6 +163,15 @@ export class BullMqJobQueue implements JobQueueAdapter {
     await Promise.allSettled([...this.queues.values()].map((q) => q.close()));
   }
 
+  async ping(): Promise<void> {
+    const probeQueue = this.getQueue(PROBE_QUEUE);
+    const client = await probeQueue.client;
+    if (client.status !== 'ready') {
+      throw new Error('Redis is not ready');
+    }
+    await client.get(probeQueue.toKey('ping'));
+  }
+
   private track<T>(write: Promise<T>): Promise<T> {
     this.pending.add(write);
     const settled = () => this.pending.delete(write);
@@ -172,7 +184,10 @@ export class BullMqJobQueue implements JobQueueAdapter {
     if (existing) {
       return existing;
     }
-    const created = new Queue<JobEnvelope>(queue, { connection: this.connection });
+    const created = new Queue<JobEnvelope>(queue, {
+      connection: this.connection,
+      skipMetasUpdate: queue === PROBE_QUEUE,
+    });
     created.on('error', (error) => this.logRedisError(queue, error));
     this.queues.set(queue, created);
     return created;

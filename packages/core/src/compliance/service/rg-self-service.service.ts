@@ -34,6 +34,7 @@ import {
   limitSlotKey,
   isWeakening,
   toDbCurrency,
+  limitChangeCurrencies,
   toWireCurrency,
   readLimitSlot,
   requireLimitCurrency,
@@ -423,6 +424,7 @@ export class RgSelfServiceService {
           previousMinutes: row.minutes,
           requestedAmount: row.pendingAmount,
           requestedMinutes: row.pendingMinutes,
+          ...limitChangeCurrencies(row),
           expiresAt: (row.pendingExpiresAt ?? now).toISOString(),
         });
       }
@@ -537,6 +539,7 @@ export class RgSelfServiceService {
       previousMinutes: previous.minutes,
       requestedAmount: row.pendingAmount,
       requestedMinutes: row.pendingMinutes,
+      ...limitChangeCurrencies(row),
       effectiveAt: (row.pendingEffectiveAt ?? new Date()).toISOString(),
       expiresAt: (row.pendingExpiresAt ?? new Date()).toISOString(),
       initiatedBy: 'player',
@@ -557,6 +560,7 @@ export class RgSelfServiceService {
       previousMinutes: row.minutes,
       requestedAmount: row.pendingAmount,
       requestedMinutes: row.pendingMinutes,
+      ...limitChangeCurrencies(row),
     };
   }
 

@@ -72,6 +72,7 @@ export const FriendRequestEntrySchema = z.object({
   friendshipId: UuidSchema,
   userId: UuidSchema,
   username: z.string(),
+  avatarUrl: z.string().nullable(),
   direction: FriendRequestDirectionSchema,
   createdAt: TimestampSchema,
   mutualFriendsCount: z.number().int().min(0).nullable(),
