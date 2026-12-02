@@ -12,7 +12,7 @@ import {
   statSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { deny, extractCommand, readPayload } from './_shared.mjs';
+import { deny, extractCommand, readPayload, words } from './_shared.mjs';
 
 const SHARED = /^(?:main|master|dev|develop|stage|staging|prod|production)$/;
 const CREATE_FLAGS = {
@@ -23,7 +23,6 @@ const CREATE_FLAGS = {
 const BRANCH_LIST_FLAGS =
   /^-(?:[dDmMcCalrv]|-(?:delete|move|copy|list|all|remotes|contains|merged|no-merged|show-current|edit-description|set-upstream-to|unset-upstream)\b)/;
 const SHELL_EXPANSION = /[$`(]/;
-const HEREDOC = /<<-?\s*(['"]?)([\w-]+)\1[^\n]*\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g;
 const SEPARATORS = new Set([';', '&&', '||', '|', '&']);
 
 const git = (cwd, ...args) => {
@@ -43,15 +42,6 @@ const real = (path) => {
     return path;
   }
 };
-
-const words = (command) =>
-  [
-    ...command
-      .replace(HEREDOC, '')
-      .matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|(&&|\|\||[;|&\n])|([^\s'";|&]+)/g),
-  ].map(([, single, double, separator, bare]) =>
-    separator ? (separator === '\n' ? ';' : separator) : (single ?? double ?? bare),
-  );
 
 const gitCalls = (command, cwd) => {
   const calls = [];

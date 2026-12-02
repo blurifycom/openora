@@ -265,6 +265,12 @@ const missingWiring = [
     'a PreToolUse "Bash" hook running guard-comments.mjs',
   ],
   [
+    '.claude/settings.json',
+    'guard-sed.mjs',
+    'the macOS sed gate',
+    'a PreToolUse "Bash" hook running guard-sed.mjs',
+  ],
+  [
     'package.json',
     'guard-mr.mjs --stamp',
     'the verify gate',
