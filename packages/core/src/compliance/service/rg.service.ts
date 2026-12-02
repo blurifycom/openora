@@ -72,10 +72,9 @@ export function toWireCurrency(type: LimitType, currency: string | null): string
 export function limitChangeCurrencies(
   row: Pick<LimitRow, 'type' | 'currency' | 'pendingCurrency'>,
 ): { currency: string | null; previousCurrency: string | null } {
-  const type = row.type as LimitType;
   return {
-    currency: toWireCurrency(type, row.pendingCurrency ?? row.currency),
-    previousCurrency: toWireCurrency(type, row.currency),
+    currency: toWireCurrency(row.type, row.pendingCurrency ?? row.currency),
+    previousCurrency: toWireCurrency(row.type, row.currency),
   };
 }
 
