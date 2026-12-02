@@ -176,7 +176,7 @@ export class ChatCommandsService {
     const loaded = new Map<string, Account>();
     let ids = query.length === 0 ? onlineUserIds : matchedIds;
     if (canSeeStaff && query.length > 0) {
-      const onlineAccounts = await this.accounts.getAccounts(onlineUserIds);
+      const onlineAccounts = await this.accounts.getAccounts(onlineUserIds, { fresh: true });
       const queryLower = query.toLowerCase();
       const matchingStaffIds = [...onlineAccounts.values()]
         .filter(
@@ -199,7 +199,7 @@ export class ChatCommandsService {
       return [];
     }
     const missing = candidateIds.filter((id) => !loaded.has(id));
-    for (const [id, account] of await this.accounts.getAccounts(missing)) {
+    for (const [id, account] of await this.accounts.getAccounts(missing, { fresh: true })) {
       loaded.set(id, account);
     }
     const visible = candidateIds.flatMap((userId) => {

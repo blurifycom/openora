@@ -380,6 +380,31 @@ describe('mention search in a chat service on a database of its own', () => {
     }
   });
 
+  it('drops an online player from an empty query as soon as they self-exclude, past the account cache', async () => {
+    const prefix = sharedPrefix();
+    const viewer = await newPlayer(`${prefix}_viewer`);
+    const target = await newPlayer(`${prefix}_target`);
+    chat.container
+      .get(CHAT_REALTIME_TRANSPORT)
+      .presence?.join(GLOBAL_CHANNEL, target.userId, randomUUID());
+
+    const before = await mentionSearch(viewer, '');
+    expect(before.status).toBe(200);
+    expect(MentionsSchema.parse(await before.json()).map((m) => m.userId)).toContain(target.userId);
+    await platform.app.container
+      .get(DRIZZLE)
+      .db.update(player)
+      .set({ status: 'self_excluded' })
+      .where(eq(player.userId, target.userId));
+
+    const after = await mentionSearch(viewer, '');
+
+    expect(after.status).toBe(200);
+    expect(MentionsSchema.parse(await after.json()).map((m) => m.userId)).not.toContain(
+      target.userId,
+    );
+  });
+
   it('answers 503 rather than 500 when the identity service cannot be reached', async () => {
     const prefix = sharedPrefix();
     const viewer = await newPlayer(`${prefix}_viewer`);
