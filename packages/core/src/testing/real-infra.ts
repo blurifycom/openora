@@ -46,7 +46,12 @@ export async function waitForConsumerGroup(
 
 type LockWaiterDb = Pick<TestDb, 'drizzle'>;
 
-async function waitForLockWaiter(db: LockWaiterDb, lock: SQL, timeoutMs: number): Promise<void> {
+async function waitForLockWaiter(
+  db: LockWaiterDb,
+  lock: SQL,
+  timeoutMs: number,
+  waiters = 1,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const { rows } = await db.drizzle.db.execute<{ waiting: number }>(
@@ -55,15 +60,19 @@ async function waitForLockWaiter(db: LockWaiterDb, lock: SQL, timeoutMs: number)
           where ${lock} and not l.granted
             and a.datname = current_database()`,
     );
-    if ((rows[0]?.waiting ?? 0) > 0) {
+    if ((rows[0]?.waiting ?? 0) >= waiters) {
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
 
-export function waitForAdvisoryLockWaiter(db: LockWaiterDb, timeoutMs = 3000): Promise<void> {
-  return waitForLockWaiter(db, sql`l.locktype = 'advisory'`, timeoutMs);
+export function waitForAdvisoryLockWaiter(
+  db: LockWaiterDb,
+  timeoutMs = 3000,
+  waiters = 1,
+): Promise<void> {
+  return waitForLockWaiter(db, sql`l.locktype = 'advisory'`, timeoutMs, waiters);
 }
 
 export function waitForRowLockWaiter(db: LockWaiterDb, timeoutMs = 3000): Promise<void> {
