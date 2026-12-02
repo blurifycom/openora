@@ -1,4 +1,4 @@
-import { metrics, type Meter } from '@opentelemetry/api';
+import { createNoopMeter, metrics, type Meter } from '@opentelemetry/api';
 import { createLogger } from '../kernel/logger.js';
 
 const logger = createLogger('metrics');
@@ -42,12 +42,16 @@ export function bindToMeter<T>(
   bind: (meter: Meter) => Bound<T>,
 ): MeterBinding<T> {
   let state: { meter: Meter; bound: Bound<T> } | undefined;
+  let released = false;
 
   function current(): T {
-    const meter = resolveMeter();
+    const meter = released ? createNoopMeter() : resolveMeter();
     if (state?.meter !== meter) {
-      state?.bound.release();
+      const previous = state;
       state = { meter, bound: bind(meter) };
+      if (previous) {
+        safely(previous.bound.release);
+      }
     }
     return state.bound.instruments;
   }
@@ -61,9 +65,13 @@ export function bindToMeter<T>(
   return {
     current,
     release() {
+      released = true;
       rebinders.delete(rebind);
-      state?.bound.release();
+      const previous = state;
       state = undefined;
+      if (previous) {
+        safely(previous.bound.release);
+      }
     },
   };
 }

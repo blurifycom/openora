@@ -1,4 +1,8 @@
-import { metrics, type MeterProvider as MeterProviderApi } from '@opentelemetry/api';
+import {
+  createNoopMeter,
+  metrics,
+  type MeterProvider as MeterProviderApi,
+} from '@opentelemetry/api';
 import { ExportResultCode, type ExportResult } from '@opentelemetry/core';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import {
@@ -124,7 +128,7 @@ class FailureTolerantExporter implements PushMetricExporter {
 let globalOwner: MeterProvider | undefined;
 
 export function isMetricsActive(): boolean {
-  return globalOwner !== undefined;
+  return metrics.getMeter('openora') !== createNoopMeter();
 }
 
 function createProvider(env: Env, exporter: PushMetricExporter | undefined): MeterProvider {
@@ -158,6 +162,7 @@ export function startMetrics(
         'another meter provider is already registered globally; openora metrics go to that provider',
       );
       provider.shutdown().catch(() => undefined);
+      rebindMeters();
       return undefined;
     }
     globalOwner = provider;

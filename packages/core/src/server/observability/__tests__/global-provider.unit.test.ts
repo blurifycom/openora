@@ -136,4 +136,32 @@ describe('provider metrics through the global meter provider', () => {
 
     expect(isMetricsActive()).toBe(false);
   });
+
+  it('does not observe a released job queue again when a late run records', async () => {
+    const { exporter, runtime } = start();
+    let reads = 0;
+    const jobs = createJobQueueMetrics(() => {
+      reads += 1;
+      return [];
+    });
+    jobs.dispose();
+
+    jobs.recordExecution({ queue: 'payouts', outcome: 'completed', durationMs: 5 });
+    await exported(exporter, runtime, 'job_queue_jobs');
+
+    expect(reads).toBe(0);
+  });
+
+  it('reports metrics active while a provider it does not own is registered', async () => {
+    const foreign = start();
+    const refused = startMetrics(
+      { OTEL_METRIC_EXPORT_INTERVAL: '3600000' },
+      { exporter: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE) },
+    );
+
+    expect(refused).toBeUndefined();
+    expect(isMetricsActive()).toBe(true);
+    await foreign.runtime.shutdown();
+    expect(isMetricsActive()).toBe(false);
+  });
 });

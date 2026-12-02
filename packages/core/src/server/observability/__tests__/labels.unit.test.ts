@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { boundedLabel } from '../labels.js';
 
 describe('boundedLabel', () => {
-  it.each(['psp', 'create_deposit', 'gaming.category.sweep', 'http2', 'oauth2'])(
-    'keeps the bounded name %s',
-    (value) => {
-      expect(boundedLabel(value)).toBe(value);
-    },
-  );
+  it.each([
+    'psp',
+    'create_deposit',
+    'gaming.category.sweep',
+    'http2',
+    'oauth2',
+    'trc20',
+    'erc20',
+    'sha256',
+  ])('keeps the bounded name %s', (value) => {
+    expect(boundedLabel(value)).toBe(value);
+  });
 
   it.each([
     ['an amount', '250'],
@@ -24,6 +30,8 @@ describe('boundedLabel', () => {
     ['a nanoid', 'v1stgxr8_z5jdhi6b-myt'],
     ['a cuid', 'tz4a98xxat96iws9zmbrgj3a'],
     ['a lowercased base58 address', 'rpemhgqduhwbfqqokwpbqxjyhqmgcxrw'],
+    ['digits split by a separator', 'ab3_cd4'],
+    ['a short mixed id', 'usr-k2_m9'],
   ])('sends %s to other', (_, value) => {
     expect(boundedLabel(value)).toBe('other');
   });
