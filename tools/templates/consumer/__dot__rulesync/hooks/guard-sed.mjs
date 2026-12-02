@@ -2,43 +2,39 @@
 // PreToolUse guard: BSD sed (macOS) takes the word after `-i` as the backup suffix, so
 // `sed -i 's/a/b/' file` errors or edits the wrong file. Denied there unless the suffix is given:
 // `sed -i '' ...` or `sed -i.bak ...`. GNU sed (Linux, or gnubin on a Mac) is left alone.
-// Fails open like every other guard: only a positive match denies.
 
 import { spawnSync } from 'node:child_process';
 import { deny, extractCommand, readPayload, words } from './_shared.mjs';
 
 const SEPARATORS = new Set([';', '&&', '||', '|', '&']);
-// Words that may sit right before `sed` in a call: wrappers, loop and branch keywords.
-const LEADS = new Set([
+// `sed` as a command word, also opening a subshell or a substitution: `(sed`, `x=$(sed`.
+const SED_WORD = /^(?:\w+=)?[$({]*((?:\S*\/)?sed)$/;
+const KEYWORDS = new Set(['do', 'then', 'else', 'if', 'elif', 'while', 'until', '!', '(', '{']);
+// A call that runs another command: `sed` anywhere after one of these is a call of sed.
+const WRAPPERS = new Set([
   'command',
   'env',
+  'eval',
   'exec',
+  'find',
+  'nice',
   'nohup',
   'sudo',
   'time',
+  'timeout',
   'xargs',
-  'do',
-  'then',
-  'else',
-  '!',
-  '(',
-  '{',
 ]);
-const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 const VALUED = new Set(['-e', '-f', '--expression', '--file']);
-// `-i` alone or bundled (`-Ei`, `-ni`): the next word is then the suffix.
-const IN_PLACE = /^-[A-Za-z]*i$/;
+// `-i` or `-I` alone or bundled (`-Ei`, `-ni`): the next word is then the suffix.
+const IN_PLACE = /^-[A-Za-z]*[iI]$/;
 
-const isSed = (seg, index) => {
-  if (!/(?:^|\/)sed$/.test(seg[index])) {
-    return false;
+const sedCall = (seg, index) => {
+  const binary = SED_WORD.exec(seg[index])?.[1];
+  if (!binary) {
+    return undefined;
   }
-  let lead = index - 1;
-  while (lead >= 0 && /^-/.test(seg[lead]) && !FIND_EXEC.has(seg[lead])) {
-    lead -= 1;
-  }
-  const word = seg[lead];
-  return word === undefined || LEADS.has(word) || FIND_EXEC.has(word) || /^\w+=/.test(word);
+  const lead = seg.slice(0, index).filter((word) => !KEYWORDS.has(word) && !/^\w+=/.test(word));
+  return lead.length === 0 || WRAPPERS.has(lead[0]) ? binary : undefined;
 };
 
 const lacksSuffix = (args) => {
@@ -55,9 +51,9 @@ const lacksSuffix = (args) => {
   return false;
 };
 
-// Only BSD sed rejects `--version`; a missing sed fails open.
-const bsdSed = () => {
-  const { error, status } = spawnSync('sed', ['--version'], { stdio: 'ignore' });
+// Only BSD sed rejects `--version`; a missing, slow or unrunnable sed fails open.
+const isBsd = (binary) => {
+  const { error, status } = spawnSync(binary, ['--version'], { stdio: 'ignore', timeout: 2000 });
   return !error && status !== 0;
 };
 
@@ -70,10 +66,13 @@ for (const word of words(extractCommand(readPayload()))) {
   }
 }
 
-const bare = segments.some((seg) =>
-  seg.some((_, index) => isSed(seg, index) && lacksSuffix(seg.slice(index + 1))),
+const bare = segments.flatMap((seg) =>
+  seg.flatMap((_, index) => {
+    const binary = sedCall(seg, index);
+    return binary && lacksSuffix(seg.slice(index + 1)) ? [binary] : [];
+  }),
 );
-if (bare && bsdSed()) {
+if (bare.some(isBsd)) {
   deny(
     "Blocked: on macOS (BSD sed) `sed -i` reads the next word as the backup suffix. Write `sed -i '' 's/a/b/' file` (or `sed -i.bak ...`).",
   );

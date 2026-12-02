@@ -52,12 +52,18 @@ export function deny(message) {
 
 const HEREDOC = /<<-?\s*(['"]?)([\w-]+)\1[^\n]*\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g;
 
-/** Shell words of a command: quotes stripped (an empty string stays), separators as their own words. */
+/** Shell words: glued quotes join (`-i''` is `-i`), an empty string stays, separators are words. */
 export const words = (command) =>
   [
     ...command
       .replace(HEREDOC, '')
-      .matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|(&&|\|\||[;|&\n])|([^\s'";|&]+)/g),
-  ].map(([, single, double, separator, bare]) =>
-    separator ? (separator === '\n' ? ';' : separator) : (single ?? double ?? bare),
+      .matchAll(/(&&|\|\||[;|&\n])|((?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'";|&])+)/g),
+  ].map(([, separator, word]) =>
+    separator
+      ? separator === '\n'
+        ? ';'
+        : separator
+      : [...word.matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|([^'"]+)/g)]
+          .map(([, single, double, bare]) => single ?? double ?? bare)
+          .join(''),
   );

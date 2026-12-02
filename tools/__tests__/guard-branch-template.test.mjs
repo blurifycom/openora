@@ -82,6 +82,7 @@ test('a matching name, a shared branch, a plain checkout or a repo with no patte
   for (const command of [
     'git worktree add -b chore/AB-0/ok .claude/worktrees/ok',
     'git checkout -b fix/AB-12/y',
+    "git checkout -b fix/AB-12/'y'",
     'git checkout dev',
     'git switch dev',
     'echo "git checkout -b bad"',
