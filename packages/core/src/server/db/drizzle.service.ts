@@ -22,6 +22,7 @@ export class DrizzleService {
   private readonly pools: Pool[];
   private readonly primaryUrl: string;
   private probePool: Pool | undefined;
+  private disposed = false;
   readonly db: NodePgDatabase;
   readonly replica: NodePgDatabase;
 
@@ -42,11 +43,15 @@ export class DrizzleService {
   }
 
   async ping(timeoutMs: number): Promise<void> {
+    if (this.disposed) {
+      throw new Error('database service is disposed');
+    }
     this.probePool ??= openProbePool(this.primaryUrl, timeoutMs);
     await this.probePool.query('select 1');
   }
 
   async dispose(): Promise<void> {
+    this.disposed = true;
     const pools = this.probePool ? [...this.pools, this.probePool] : this.pools;
     await Promise.all(pools.map((pool) => pool.end()));
   }
