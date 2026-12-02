@@ -5,6 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import * as z from 'zod';
 import { DRIZZLE } from '@openora/core/server';
 import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
+import { backfillPlayEligibility } from '@openora/core/pam/identity/seed';
 import { user } from '@openora/core/pam/schema/identity';
 import {
   OnRampCheckoutSchema,
@@ -14,6 +15,7 @@ import {
   SwapResultSchema,
 } from '@openora/core/wallet/contract';
 import { wallet, walletTransaction } from '@openora/core/wallet/schema';
+import { ledgerPlayEligibilityProjection } from '@openora/core/wallet/seed';
 import { registerAndMaterializePlayer } from '../index.js';
 import { signTestOnRampWebhook, TEST_ON_RAMP_SIGNATURE_HEADER } from '../test-on-ramp-plugin.js';
 import {
@@ -411,6 +413,7 @@ describe('player on-ramp purchase', () => {
   it('an on-ramp checkout from a restricted player is refused', async () => {
     const { client, userId } = await newPlayer();
     await db().update(user).set({ rgBlocked: true }).where(eq(user.id, userId));
+    await backfillPlayEligibility(db(), ledgerPlayEligibilityProjection(db()));
 
     const checkout = await client.post('/wallet/on-ramp/checkout', checkoutBody());
     const options = await client.get('/wallet/on-ramp/options');
