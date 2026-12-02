@@ -1,5 +1,10 @@
 import { metrics } from '@opentelemetry/api';
-import { InMemoryMetricExporter, AggregationTemporality } from '@opentelemetry/sdk-metrics';
+import {
+  AggregationTemporality,
+  InMemoryMetricExporter,
+  MeterProvider,
+  PeriodicExportingMetricReader,
+} from '@opentelemetry/sdk-metrics';
 import { afterEach, describe, expect, it } from 'vitest';
 import { registerDbPoolMetrics } from '../db-pool-metrics.js';
 import { createJobQueueMetrics } from '../job-queue-metrics.js';
@@ -152,16 +157,40 @@ describe('provider metrics through the global meter provider', () => {
     expect(reads).toBe(0);
   });
 
-  it('reports metrics active while a provider it does not own is registered', async () => {
-    const foreign = start();
-    const refused = startMetrics(
-      { OTEL_METRIC_EXPORT_INTERVAL: '3600000' },
-      { exporter: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE) },
-    );
+  it('reports through a provider registered outside openora', async () => {
+    const jobs = createJobQueueMetrics(() => [
+      [
+        'payouts',
+        {
+          getJobCounts: async () => ({ waiting: 2 }),
+          getWaiting: async () => [],
+        },
+      ],
+    ]);
+    const exporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
+    const foreign = new MeterProvider({
+      readers: [new PeriodicExportingMetricReader({ exporter, exportIntervalMillis: 3_600_000 })],
+    });
+    try {
+      expect(isMetricsActive()).toBe(false);
+      metrics.setGlobalMeterProvider(foreign);
+      const refused = startMetrics(
+        { OTEL_METRIC_EXPORT_INTERVAL: '3600000' },
+        { exporter: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE) },
+      );
 
-    expect(refused).toBeUndefined();
-    expect(isMetricsActive()).toBe(true);
-    await foreign.runtime.shutdown();
-    expect(isMetricsActive()).toBe(false);
+      expect(refused).toBeUndefined();
+      expect(isMetricsActive()).toBe(true);
+      await foreign.forceFlush();
+      const names = exporter
+        .getMetrics()
+        .flatMap((batch) => batch.scopeMetrics)
+        .flatMap((scope) => scope.metrics)
+        .map((metric) => metric.descriptor.name);
+      expect(names).toContain('job_queue_jobs');
+    } finally {
+      jobs.dispose();
+      await foreign.shutdown();
+    }
   });
 });
