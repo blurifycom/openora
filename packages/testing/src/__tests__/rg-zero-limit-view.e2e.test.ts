@@ -1,24 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LimitViewSchema } from '@openora/core/compliance/contract';
-import { user } from '@openora/core/pam/schema/identity';
-import { DRIZZLE } from '@openora/core/server';
-import { ledgerPlayEligibility } from '@openora/core/wallet/schema';
-import {
-  bootE2e,
-  closeE2e,
-  registerAndMaterializePlayer,
-  uniqueUsername,
-  type E2e,
-} from '../index.js';
+import { bootE2e, closeE2e, registerEligiblePlayer, type E2e } from '../index.js';
 
-type Player = Awaited<ReturnType<typeof registerAndMaterializePlayer>>;
-
-const POLL_MS = 100;
-const POLL_TIMEOUT_MS = 30_000;
-
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+type Player = Awaited<ReturnType<typeof registerEligiblePlayer>>;
 
 let e2e: E2e;
 
@@ -28,35 +13,7 @@ beforeAll(async () => {
 
 afterAll(() => closeE2e(e2e));
 
-const dbOf = () => e2e.app.container.get(DRIZZLE).db;
-
-async function eligibilityProjected(userId: string): Promise<boolean> {
-  const [account] = await dbOf()
-    .select({ version: user.playEligibilityVersion })
-    .from(user)
-    .where(eq(user.id, userId))
-    .limit(1);
-  const [projected] = await dbOf()
-    .select({ version: ledgerPlayEligibility.version })
-    .from(ledgerPlayEligibility)
-    .where(eq(ledgerPlayEligibility.userId, userId))
-    .limit(1);
-  return account !== undefined && projected?.version === account.version;
-}
-
-async function newPlayer(): Promise<Player> {
-  const player = await registerAndMaterializePlayer(e2e.app, {
-    email: `${uniqueUsername('rg0')}@example.test`,
-  });
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
-  while (!(await eligibilityProjected(player.userId))) {
-    if (Date.now() >= deadline) {
-      throw new Error(`play eligibility not projected within ${POLL_TIMEOUT_MS}ms`);
-    }
-    await delay(POLL_MS);
-  }
-  return player;
-}
+const newPlayer = (): Promise<Player> => registerEligiblePlayer(e2e, 'rg0');
 
 async function limitView(player: Player, type: string) {
   const res = await player.client.get('/compliance/limits');
