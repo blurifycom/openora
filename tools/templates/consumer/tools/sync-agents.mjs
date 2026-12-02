@@ -29,6 +29,7 @@ const SYNCED_ROOTS = [
   'docs/standards/',
   'docs/agents/',
   'tools/sync-agents.mjs',
+  'tools/oss-session.mjs',
   'tools/oss-worktree.mjs',
   'tools/review-precheck.mjs',
 ];
@@ -281,6 +282,12 @@ const missingWiring = [
     'guard-branch.mjs\\" --post',
     'the worktree env copy',
     'a PostToolUse "Bash" hook running guard-branch.mjs --post',
+  ],
+  [
+    'package.json',
+    'oss-session.mjs',
+    'the oss:session script',
+    '"oss:session": "node tools/oss-session.mjs"',
   ],
   [
     'package.json',

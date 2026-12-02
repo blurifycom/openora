@@ -295,7 +295,8 @@ The scaffold's `.rulesync/` (skills, subagents, commands, hooks, shared rules) a
 When a consumer change needs a core change, agents in the consumer repo make both, from any agent tool:
 
 - `pnpm oss:worktree <branch>` in the consumer creates a git worktree of this repo under `.worktrees/` (gitignored here). The consumer's `guard-core` hook allows writes there and nowhere else in the checkout.
-- Both repos use the same branch name, which is what pairs them. Neither request links to the other.
+- This repo's hooks, the `oss-dev` MCP server and the agents load only in a session whose working directory is a checkout of this repo, never in a consumer session granted access to it. A small fix (an export, a field, a few lines) is made in the worktree from the consumer session, with `pnpm -C <worktree> verify` run by hand. Real core work goes through `pnpm oss:session <branch> "<brief>"`, which runs a full session of this repo in the worktree and ends on a PR here; `--iterm2` opens it in a new iTerm2 pane (a zsh or bash profile) to watch.
+- Both repos use the same branch name, which is what pairs them. The consumer's request links the PR here; a PR here never links back or names the operator.
 - The consumer's `review` skill reviews the diff here by this repo's own rules and cross-checks the contract between the two.
 
 The consumer's `docs/agents/cross-repo.md` has the full conventions and how each agent tool is granted access to the checkout.
