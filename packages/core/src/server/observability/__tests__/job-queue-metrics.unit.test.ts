@@ -24,7 +24,7 @@ describe('job queue metrics', () => {
         ['wallet-settle', queueWith({ waiting: 4, active: 1, failed: 2, delayed: 0 }, 90_000)],
         ['mail-send', queueWith({ waiting: 0 }, null)],
       ],
-      harness.meter,
+      () => harness.meter,
     );
     const counts = await harness.collect('job_queue_jobs');
     const wallet = Object.fromEntries(
@@ -58,14 +58,17 @@ describe('job queue metrics', () => {
           },
         ],
       ],
-      harness.meter,
+      () => harness.meter,
     );
     expect(await harness.collect('job_queue_jobs')).toEqual([]);
   });
 
   it('records completions and failures by queue, job and outcome', async () => {
     harness = createHarness();
-    const queueMetrics = createJobQueueMetrics(() => [], harness.meter);
+    const queueMetrics = createJobQueueMetrics(
+      () => [],
+      () => harness.meter,
+    );
     queueMetrics.recordExecution({
       queue: 'wallet-settle',
       outcome: 'completed',
@@ -102,7 +105,7 @@ describe('job queue metrics', () => {
           },
         ],
       ],
-      harness.meter,
+      () => harness.meter,
     );
     await harness.collect('job_queue_jobs');
     queueMetrics.dispose();

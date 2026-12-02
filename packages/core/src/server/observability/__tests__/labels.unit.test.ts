@@ -18,6 +18,12 @@ describe('boundedLabel', () => {
     ['a long base58 address', 'tq5ngxk9hjrvjc7wvj2kq6nm8ckz4xvf3u'],
     ['a player id', 'player-102938'],
     ['free text', 'deposit failed for user'],
+    ['a two digit amount', '50'],
+    ['an exponent amount', '1e3'],
+    ['a numbered player', 'player_42'],
+    ['a nanoid', 'v1stgxr8_z5jdhi6b-myt'],
+    ['a cuid', 'tz4a98xxat96iws9zmbrgj3a'],
+    ['a lowercased base58 address', 'rpemhgqduhwbfqqokwpbqxjyhqmgcxrw'],
   ])('sends %s to other', (_, value) => {
     expect(boundedLabel(value)).toBe('other');
   });

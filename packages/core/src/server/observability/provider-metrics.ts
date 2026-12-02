@@ -1,5 +1,4 @@
 import {
-  metrics,
   type Attributes,
   type BatchObservableCallback,
   type Counter,
@@ -7,8 +6,8 @@ import {
   type Meter,
   type ObservableGauge,
 } from '@opentelemetry/api';
-import { createLogger } from '../kernel/logger.js';
 import { boundedLabel } from './labels.js';
+import { bindToMeter, globalMeter, safely, type MeterResolver } from './meter-binding.js';
 
 export const PROVIDER_REQUEST_OUTCOMES = ['success', 'failure', 'timeout'] as const;
 export type ProviderRequestOutcome = (typeof PROVIDER_REQUEST_OUTCOMES)[number];
@@ -55,36 +54,11 @@ function isTimeoutError(error: unknown): boolean {
 
 const REQUEST_OUTCOMES: ReadonlySet<string> = new Set(PROVIDER_REQUEST_OUTCOMES);
 const CALLBACK_OUTCOMES: ReadonlySet<string> = new Set(PROVIDER_CALLBACK_OUTCOMES);
-const FAILURE_LOG_INTERVAL_MS = 60_000;
-
-const logger = createLogger('provider-metrics');
-const rebinders = new Set<() => void>();
-
-export function rebindProviderMetrics(): void {
-  for (const rebind of rebinders) {
-    safely(rebind);
-  }
-}
-let failureLoggedAt = Number.NEGATIVE_INFINITY;
-
-function safely(record: () => void): void {
-  try {
-    record();
-  } catch (err) {
-    const now = Date.now();
-    if (now - failureLoggedAt >= FAILURE_LOG_INTERVAL_MS) {
-      failureLoggedAt = now;
-      logger.warn({ err }, 'provider metric not recorded');
-    }
-  }
-}
-
 function defaultClassifyError(error: unknown): ProviderRequestOutcome {
   return isTimeoutError(error) ? 'timeout' : 'failure';
 }
 
 type Instruments = {
-  meter: Meter;
   requests: Counter;
   duration: Histogram;
   callbacks: Counter;
@@ -93,13 +67,10 @@ type Instruments = {
   observePending: BatchObservableCallback;
 };
 
-export function createProviderMetrics(
-  resolveMeter: () => Meter = () => metrics.getMeter('openora'),
-): ProviderMetrics {
+export function createProviderMetrics(resolveMeter: MeterResolver = globalMeter): ProviderMetrics {
   const sources = new Set<PendingItemsSource>();
-  let bound: Instruments | undefined;
 
-  function bind(meter: Meter): Instruments {
+  function bind(meter: Meter): { instruments: Instruments; release(): void } {
     const pendingItems = meter.createObservableGauge('provider_pending_items', {
       description: 'Items waiting on an external provider',
       unit: '{item}',
@@ -130,8 +101,7 @@ export function createProviderMetrics(
       }
     };
     meter.addBatchObservableCallback(observePending, [pendingItems, pendingOldest]);
-    return {
-      meter,
+    const instruments: Instruments = {
       requests: meter.createCounter('provider_requests_total', {
         description: 'Outbound calls to an external provider',
         unit: '{request}',
@@ -149,19 +119,15 @@ export function createProviderMetrics(
       pendingOldest,
       observePending,
     };
+    return {
+      instruments,
+      release: () =>
+        meter.removeBatchObservableCallback(observePending, [pendingItems, pendingOldest]),
+    };
   }
 
-  function instruments(): Instruments {
-    const meter = resolveMeter();
-    if (bound?.meter !== meter) {
-      bound?.meter.removeBatchObservableCallback(bound.observePending, [
-        bound.pendingItems,
-        bound.pendingOldest,
-      ]);
-      bound = bind(meter);
-    }
-    return bound;
-  }
+  const binding = bindToMeter(resolveMeter, bind);
+  const instruments = binding.current;
 
   function recordRequest(
     labels: ProviderRequestLabels,
@@ -177,10 +143,6 @@ export function createProviderMetrics(
     requests.add(1, attributes);
     duration.record(durationMs / 1000, attributes);
   }
-
-  rebinders.add(() => {
-    instruments();
-  });
 
   return {
     recordRequest(labels, outcome, durationMs) {

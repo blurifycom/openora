@@ -14,7 +14,7 @@ describe('db pool metrics', () => {
     harness = createHarness(AggregationTemporality.DELTA);
     const unregister = registerDbPoolMetrics(
       () => [['main', { totalCount: 7, idleCount: 2, waitingCount: 3, options: { max: 10 } }]],
-      harness.meter,
+      () => harness.meter,
     );
     const states = Object.fromEntries(
       (await harness.collect('db_pool_connections')).map((p) => [p.attributes['state'], p.value]),

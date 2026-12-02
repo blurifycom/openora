@@ -8,7 +8,7 @@ import type {
   WorkerRegistration,
 } from '@openora/core/contracts';
 import { createJobQueueMetrics } from '../observability/job-queue-metrics.js';
-import { isMetricsEnabled } from '../observability/metrics-provider.js';
+import { isMetricsActive } from '../observability/metrics-provider.js';
 import { createLogger } from './logger.js';
 
 type AnyWorker = WorkerRegistration<unknown>;
@@ -93,7 +93,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
       { connection: this.connection, concurrency: registration.options?.concurrency ?? 1 },
     );
 
-    if (isMetricsEnabled()) {
+    if (isMetricsActive()) {
       this.getQueue(queueName);
     }
     worker.on('error', (error) => this.logRedisError(queueName, error));

@@ -14,7 +14,7 @@ import {
   type ResourceMetrics,
 } from '@opentelemetry/sdk-metrics';
 import { createLogger } from '../kernel/logger.js';
-import { rebindProviderMetrics } from './provider-metrics.js';
+import { rebindMeters } from './meter-binding.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -121,6 +121,22 @@ class FailureTolerantExporter implements PushMetricExporter {
   }
 }
 
+let globalOwner: MeterProvider | undefined;
+
+export function isMetricsActive(): boolean {
+  return globalOwner !== undefined;
+}
+
+function createProvider(env: Env, exporter: PushMetricExporter | undefined): MeterProvider {
+  const { intervalMs, timeoutMs } = resolveExportTiming(env);
+  const reader = new PeriodicExportingMetricReader({
+    exporter: new FailureTolerantExporter(exporter ?? new OTLPMetricExporter()),
+    exportIntervalMillis: intervalMs,
+    exportTimeoutMillis: timeoutMs,
+  });
+  return new MeterProvider({ resource: buildMetricsResource(env), readers: [reader] });
+}
+
 export function startMetrics(
   env: Env = process.env,
   options: MetricsOptions = {},
@@ -128,23 +144,27 @@ export function startMetrics(
   if (!options.exporter && !isMetricsEnabled(env)) {
     return undefined;
   }
-  const { intervalMs, timeoutMs } = resolveExportTiming(env);
-  const reader = new PeriodicExportingMetricReader({
-    exporter: new FailureTolerantExporter(options.exporter ?? new OTLPMetricExporter()),
-    exportIntervalMillis: intervalMs,
-    exportTimeoutMillis: timeoutMs,
-  });
-  const provider = new MeterProvider({ resource: buildMetricsResource(env), readers: [reader] });
-  const ownsGlobal = options.registerGlobal !== false && metrics.setGlobalMeterProvider(provider);
-  if (options.registerGlobal !== false && !ownsGlobal) {
-    logger.warn(
-      'another meter provider is already registered globally; openora metrics go to that provider',
-    );
+  let provider: MeterProvider;
+  try {
+    provider = createProvider(env, options.exporter);
+  } catch (err) {
+    logger.warn({ err }, 'metrics not started: the exporter could not be created');
+    return undefined;
   }
-  if (ownsGlobal) {
-    rebindProviderMetrics();
+  const registerGlobal = options.registerGlobal !== false;
+  if (registerGlobal) {
+    if (!metrics.setGlobalMeterProvider(provider)) {
+      logger.warn(
+        'another meter provider is already registered globally; openora metrics go to that provider',
+      );
+      provider.shutdown().catch(() => undefined);
+      return undefined;
+    }
+    globalOwner = provider;
+    rebindMeters();
   }
   const settleTimeoutMs = options.settleTimeoutMs ?? SETTLE_TIMEOUT_MS;
+  let stopped: Promise<void> | undefined;
   return {
     provider,
     forceFlush: () =>
@@ -152,16 +172,20 @@ export function startMetrics(
         provider.forceFlush().catch((err: unknown) => logger.warn({ err }, 'metrics flush failed')),
         settleTimeoutMs,
       ),
-    shutdown: async () => {
-      if (ownsGlobal) {
-        metrics.disable();
-      }
-      await settleWithin(
-        provider
-          .shutdown()
-          .catch((err: unknown) => logger.warn({ err }, 'metrics shutdown failed')),
-        settleTimeoutMs,
-      );
+    shutdown: () => {
+      stopped ??= (async () => {
+        if (globalOwner === provider) {
+          globalOwner = undefined;
+          metrics.disable();
+        }
+        await settleWithin(
+          provider
+            .shutdown()
+            .catch((err: unknown) => logger.warn({ err }, 'metrics shutdown failed')),
+          settleTimeoutMs,
+        );
+      })();
+      return stopped;
     },
   };
 }

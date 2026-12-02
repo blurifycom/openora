@@ -1,8 +1,10 @@
 import { metrics } from '@opentelemetry/api';
 import { InMemoryMetricExporter, AggregationTemporality } from '@opentelemetry/sdk-metrics';
 import { afterEach, describe, expect, it } from 'vitest';
+import { registerDbPoolMetrics } from '../db-pool-metrics.js';
+import { createJobQueueMetrics } from '../job-queue-metrics.js';
+import { isMetricsActive, startMetrics, type MetricsRuntime } from '../metrics-provider.js';
 import { providerMetrics } from '../provider-metrics.js';
-import { startMetrics, type MetricsRuntime } from '../metrics-provider.js';
 
 const runtimes: MetricsRuntime[] = [];
 
@@ -70,5 +72,68 @@ describe('provider metrics through the global meter provider', () => {
     expect(await exported(second.exporter, second.runtime, 'provider_callbacks_total')).toEqual([
       1,
     ]);
+  });
+
+  it('exports pool and job metrics built before metrics started', async () => {
+    const stopPool = registerDbPoolMetrics(() => [
+      ['main', { totalCount: 3, idleCount: 1, waitingCount: 2, options: { max: 10 } }],
+    ]);
+    const jobs = createJobQueueMetrics(() => []);
+    try {
+      const { exporter, runtime } = start();
+      jobs.recordExecution({ queue: 'payouts', outcome: 'completed', durationMs: 5 });
+
+      expect(await exported(exporter, runtime, 'db_pool_pending_requests')).toEqual([2]);
+      expect(await exported(exporter, runtime, 'job_executions_total')).toEqual([1]);
+    } finally {
+      stopPool();
+      jobs.dispose();
+    }
+  });
+
+  it('stops observing a pool once it is released', async () => {
+    const { exporter, runtime } = start();
+    const stopPool = registerDbPoolMetrics(() => [
+      ['main', { totalCount: 3, idleCount: 1, waitingCount: 2, options: { max: 10 } }],
+    ]);
+    stopPool();
+
+    expect(await exported(exporter, runtime, 'db_pool_pending_requests')).toEqual([]);
+  });
+
+  it('refuses a second runtime while the first owns the global provider', async () => {
+    const first = start();
+    const second = startMetrics(
+      { OTEL_METRIC_EXPORT_INTERVAL: '3600000' },
+      { exporter: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE) },
+    );
+
+    expect(second).toBeUndefined();
+    providerMetrics.recordCallback({ provider: 'psp', type: 'deposit_confirmed' }, 'accepted');
+    expect(await exported(first.exporter, first.runtime, 'provider_callbacks_total')).toEqual([1]);
+  });
+
+  it('does not release a newer owner when an old runtime shuts down again', async () => {
+    const first = start();
+    await first.runtime.shutdown();
+    runtimes.splice(runtimes.indexOf(first.runtime), 1);
+    const second = start();
+
+    await first.runtime.shutdown();
+    providerMetrics.recordCallback({ provider: 'psp', type: 'deposit_confirmed' }, 'accepted');
+
+    expect(isMetricsActive()).toBe(true);
+    expect(await exported(second.exporter, second.runtime, 'provider_callbacks_total')).toEqual([
+      1,
+    ]);
+  });
+
+  it('reports metrics inactive after the owner shuts down', async () => {
+    const { runtime } = start();
+    expect(isMetricsActive()).toBe(true);
+
+    await runtime.shutdown();
+
+    expect(isMetricsActive()).toBe(false);
   });
 });
