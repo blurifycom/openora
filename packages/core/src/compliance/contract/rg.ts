@@ -118,6 +118,7 @@ export const LimitThresholdDetailSchema = z.object({
   pct: z.number(),
   currency: CurrencyTickerSchema.optional(),
 });
+export type LimitThresholdDetail = z.infer<typeof LimitThresholdDetailSchema>;
 export const SessionTimeDetailSchema = z.object({
   sessionMinutes: z.number(),
   limitMinutes: z.number(),

@@ -17,11 +17,11 @@ import {
   type RgLimitLedgerPort,
   type User,
 } from '@openora/core/contracts';
-import { userLimit, rgFlag, rgExclusion } from '../schema/index.js';
+import { userLimit, rgFlag, rgExclusion, type UserLimit } from '../schema/index.js';
 import { requireLimitCurrency, RgLimitCurrencyUnresolvedError } from './rg.service.js';
 import { session } from '@openora/core/pam/schema/identity';
 import type { RgFlagListItem, ListRgFlagsInput, RgFlagDetail } from '../contract/index.js';
-import { isAtThreshold, thresholdPct } from './rg-eval.js';
+import { isAtThreshold, limitTypeVerdict, thresholdPct, type LimitReading } from './rg-eval.js';
 
 const logger = createLogger('compliance-rg-monitoring');
 
@@ -86,48 +86,65 @@ export class RgMonitoringService {
       .from(userLimit)
       .where(eq(userLimit.userId, userId));
 
+    const readingsByType = new Map<string, LimitReading[]>();
     for (const limit of limits) {
       if (limit.period === 'session' || limit.type === 'session' || limit.amount === null) {
         continue;
       }
-      const limitAmount = limit.amount;
-      const { from } = periodWindow(limit.period as LimitPeriod, now);
-      let actualAmount: string;
-      let limitCurrency: string;
-      try {
-        limitCurrency = requireLimitCurrency(limit).currency;
-        actualAmount = await this.spendFor(
-          this.drizzle.db,
-          userId,
-          limit.type as LimitType,
-          limit.period as LimitPeriod,
-          from,
-          limitCurrency,
-        );
-      } catch (err) {
-        if (
-          !(err instanceof RgRateUnavailableError) &&
-          !(err instanceof RgLimitCurrencyUnresolvedError)
-        ) {
-          throw err;
-        }
-        logger.warn(
-          { err, userId, limitType: limit.type },
-          'RG flag evaluation skipped: rate or currency missing',
-        );
-        continue;
+      const reading = await this.readLimit(userId, limit, limit.amount, now);
+      readingsByType.set(limit.type, [...(readingsByType.get(limit.type) ?? []), reading]);
+    }
+
+    for (const [limitType, readings] of readingsByType) {
+      const verdict = limitTypeVerdict(readings);
+      if (verdict.kind === 'raise') {
+        await this.raiseFlag(userId, 'limit_threshold', limitType, verdict.detail);
+      } else if (verdict.kind === 'clear') {
+        await this.clearFlag(userId, 'limit_threshold', limitType);
       }
-      if (isAtThreshold(moneyToNumber(actualAmount), moneyToNumber(limitAmount))) {
-        await this.raiseFlag(userId, 'limit_threshold', limit.type, {
-          actual: actualAmount,
+    }
+  }
+
+  private async readLimit(
+    userId: User['id'],
+    limit: UserLimit,
+    limitAmount: string,
+    now: Date,
+  ): Promise<LimitReading> {
+    const period = limit.period as LimitPeriod;
+    const { from } = periodWindow(period, now);
+    try {
+      const currency = requireLimitCurrency(limit).currency;
+      const actual = await this.spendFor(
+        this.drizzle.db,
+        userId,
+        limit.type as LimitType,
+        period,
+        from,
+        currency,
+      );
+      return {
+        kind: 'read',
+        detail: {
+          actual,
           limit: limitAmount,
-          period: limit.period as LimitPeriod,
-          pct: thresholdPct(moneyToNumber(actualAmount), moneyToNumber(limitAmount)),
-          currency: limitCurrency,
-        });
-      } else {
-        await this.clearFlag(userId, 'limit_threshold', limit.type);
+          period,
+          pct: thresholdPct(moneyToNumber(actual), moneyToNumber(limitAmount)),
+          currency,
+        },
+      };
+    } catch (err) {
+      if (
+        !(err instanceof RgRateUnavailableError) &&
+        !(err instanceof RgLimitCurrencyUnresolvedError)
+      ) {
+        throw err;
       }
+      logger.warn(
+        { err, userId, limitType: limit.type },
+        'RG flag evaluation skipped: rate or currency missing',
+      );
+      return { kind: 'unknown' };
     }
   }
 
