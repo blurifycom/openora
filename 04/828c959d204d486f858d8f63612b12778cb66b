@@ -1,0 +1,21 @@
+packages/core/src/compliance/service/rg.service.ts
+  s_7b1994d97812ba::t_9a03f5860ab9cc 76-77
+docs/standards/audit.md
+  s_7b1994d97812ba::t_9a03f5860ab9cc 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "04828c959d204d486f858d8f63612b12778cb66b",
+  "prompts": {},
+  "sessions": {
+    "s_7b1994d97812ba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f0d4df80-5e5b-4632-8818-050560e30dec",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Oleksandr Kapituła <oleksandr@dev-effectivity.pl>"
+    }
+  }
+}
