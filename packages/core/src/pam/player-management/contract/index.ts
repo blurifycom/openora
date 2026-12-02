@@ -11,7 +11,7 @@ import {
   UsernameSchema,
   AccountManagerSchema,
 } from '@openora/core/contracts';
-import { paginated } from '@openora/core/contracts/kit';
+import { PageQuerySchema, paginated } from '@openora/core/contracts/kit';
 
 export { PlayerSchema, PlayerStatusSchema, KycStatusSchema };
 export * from './agent-tools.js';
@@ -126,7 +126,7 @@ export const playerContract = populateContractRouterPaths({
   playerSearch: oc
     .route({ method: 'GET', path: '/players/search' })
     .input(
-      z.object({
+      PageQuerySchema.extend({
         q: z.string().min(1).max(50),
         limit: z.coerce.number().int().min(1).max(100).default(20),
       }),

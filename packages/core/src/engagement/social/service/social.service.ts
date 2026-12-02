@@ -38,7 +38,7 @@ export const SelfFriendRequestError = createDomainError(
   () => 'You cannot send a friend request to yourself',
 );
 
-export const FriendRequestTargetNotFoundError = makeNotFoundError('FriendRequestTarget');
+export const FriendRequestTargetNotFoundError = makeNotFoundError('Player');
 
 export const FriendRequestUnavailableError = makeConflictError(
   'FRIEND_REQUEST_UNAVAILABLE',
