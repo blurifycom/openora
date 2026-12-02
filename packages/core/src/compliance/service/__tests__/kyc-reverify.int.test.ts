@@ -2,24 +2,25 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type {
-  AuditWritePort,
   ExchangeRateReader,
   IdentityReader,
   KycAdapter,
   KycStatus,
-  KycStatusWriter,
   PlatformConfig,
   User,
   WalletCurrencyTotal,
   WalletReader,
 } from '@openora/core/contracts';
-import type { EventBus } from '@openora/core/server';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { migrate as migrateIdentity } from '@openora/core/pam/migrate/identity';
 import { migrate as migrateProfile } from '@openora/core/pam/migrate/profile';
 import { player } from '@openora/core/pam/schema/profile';
 import {
+  PlayerKycStatusWriter,
   createTestDb,
+  makeAuditWriter,
+  makeEventBus,
+  mock,
   seedPlayerWithUser,
   waitForAdvisoryLockWaiter,
   type TestDb,
@@ -49,55 +50,27 @@ afterEach(async () => {
   await db.drop();
 });
 
-function makeStatusWriter(): KycStatusWriter {
-  return {
-    async setStatus(userId, status, _opts, tx) {
-      const target = (tx as TestDb['drizzle']['db'] | undefined) ?? db.drizzle.db;
-      const [before] = await target
-        .select({ id: player.id, kycStatus: player.kycStatus })
-        .from(player)
-        .where(eq(player.userId, userId))
-        .for('update');
-      if (!before || before.kycStatus === status) {
-        return null;
-      }
-      await target.update(player).set({ kycStatus: status }).where(eq(player.userId, userId));
-      return { playerId: before.id, previousStatus: before.kycStatus };
-    },
-  };
-}
-
 function makeHarness(): Harness {
   let deposits: WalletCurrencyTotal[] = [];
-  const emitInTransaction = vi.fn(async () => undefined);
+  const events = makeEventBus();
   const convert = vi.fn(async () => null);
-  const audit: AuditWritePort = {
-    auditedTopics: new Set<string>(),
-    record: vi.fn(async () => undefined),
-    recordInTransaction: vi.fn(async () => undefined),
-    recordManyInTransaction: vi.fn(async () => undefined),
-  };
   const service = new KycVerificationService({
     drizzle: db.drizzle,
-    events: { emit: vi.fn(), on: vi.fn(), emitInTransaction } as unknown as EventBus,
-    audit,
-    kycAdapter: {} as KycAdapter,
-    statusWriter: makeStatusWriter(),
-    identityReader: {
-      getPlayerIdByUserId: vi.fn(async () => null),
-    } as unknown as IdentityReader,
-    platformConfig: {
+    events,
+    audit: makeAuditWriter(),
+    kycAdapter: mock<KycAdapter>(),
+    statusWriter: new PlayerKycStatusWriter(db.drizzle),
+    identityReader: mock<IdentityReader>({ getPlayerIdByUserId: vi.fn(async () => null) }),
+    platformConfig: mock<PlatformConfig>({
       kyc: { reverifyThresholds: { [PIVOT]: THRESHOLD } },
       exchangeRate: { pivot: PIVOT },
-    } as unknown as PlatformConfig,
-    exchangeRateReader: { getRate: vi.fn(async () => null), convert } as ExchangeRateReader,
-    walletReader: {
-      getDepositsByCurrency: vi.fn(async () => deposits),
-    } as unknown as WalletReader,
+    }),
+    exchangeRateReader: mock<ExchangeRateReader>({ getRate: vi.fn(async () => null), convert }),
+    walletReader: mock<WalletReader>({ getDepositsByCurrency: vi.fn(async () => deposits) }),
   });
   return {
     service,
-    emitInTransaction,
+    emitInTransaction: events.emitInTransaction,
     convert,
     setDeposits: (rows) => {
       deposits = rows;
@@ -268,8 +241,11 @@ describe('deposit re-KYC trigger', () => {
 
     const releaseLock = await holdReverifyLock(userId);
     const deposits = Promise.all([service.handleDeposit(userId), service.handleDeposit(userId)]);
-    await waitForAdvisoryLockWaiter(db, 3000, 2);
-    await releaseLock();
+    try {
+      await waitForAdvisoryLockWaiter(db, { waiters: 2 });
+    } finally {
+      await releaseLock();
+    }
     await deposits;
 
     const reverifications = (await basicRows(userId)).filter(
@@ -288,9 +264,12 @@ describe('deposit re-KYC trigger', () => {
     const releaseLock = await holdReverifyLock(userId);
 
     const deposit = service.handleDeposit(userId);
-    await waitForAdvisoryLockWaiter(db);
-    await service.overrideStatus(userId, 'basic', 'rejected', 'fraud review', ADMIN_ID);
-    await releaseLock();
+    try {
+      await waitForAdvisoryLockWaiter(db);
+      await service.overrideStatus(userId, 'basic', 'rejected', 'fraud review', ADMIN_ID);
+    } finally {
+      await releaseLock();
+    }
     await deposit;
 
     expect(await playerStatus(userId)).toBe('rejected');

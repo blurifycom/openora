@@ -69,8 +69,7 @@ async function waitForLockWaiter(
 
 export function waitForAdvisoryLockWaiter(
   db: LockWaiterDb,
-  timeoutMs = 3000,
-  waiters = 1,
+  { timeoutMs = 3000, waiters = 1 }: { timeoutMs?: number; waiters?: number } = {},
 ): Promise<void> {
   return waitForLockWaiter(db, sql`l.locktype = 'advisory'`, timeoutMs, waiters);
 }

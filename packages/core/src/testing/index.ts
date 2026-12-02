@@ -22,6 +22,8 @@ export {
   type SeedPlayerOverrides,
 } from './seed-player.js';
 export { seedCompletedDeposit } from './seed-wallet.js';
+export { mock, makeEventBus, makeAuditWriter, type MockedEventBus } from './doubles.js';
+export { PlayerKycStatusWriter } from '../pam/player-management/service/kyc-status-writer.js';
 export {
   createMcpKernel,
   type McpAuthorization,
