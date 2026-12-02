@@ -13,6 +13,7 @@ import {
   IDENTITY_READER,
   ADMIN_USER_DIRECTORY,
   JOB_QUEUE,
+  LEDGER_PLAY_ELIGIBILITY,
   PLAY_ELIGIBILITY,
   AUDIT_WRITER,
   McpToolError,
@@ -94,7 +95,7 @@ export default {
       (svc ??= new TagService(
         c.get(DRIZZLE),
         c.get(EVENT_BUS),
-        c.get(PLAY_ELIGIBILITY),
+        c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : c.get(PLAY_ELIGIBILITY),
         c.get(AUDIT_WRITER),
       ));
 

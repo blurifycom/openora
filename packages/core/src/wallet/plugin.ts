@@ -36,7 +36,6 @@ import {
   RATE_LIMITER,
   PLAYER_TAGS,
   PLAYER_SEGMENT_READER,
-  PLAY_ELIGIBILITY,
   RG_LIMITS,
   RG_LIMIT_LEDGER,
   RG_LIMITS_SOURCE,
@@ -371,7 +370,7 @@ export default {
         depositAdmission: c.has(DEPOSIT_ADMISSION_POLICY)
           ? c.get(DEPOSIT_ADMISSION_POLICY)
           : undefined,
-        playEligibility: c.get(PLAY_ELIGIBILITY),
+        playEligibility: sharedPlayEligibility(c),
         grantLedger: c.has(BONUS_GRANT_LEDGER) ? c.get(BONUS_GRANT_LEDGER) : undefined,
         bonusFundLocks: bonusFundLocks(c),
         bonusLifecycle: c.has(BONUS_LIFECYCLE) ? c.get(BONUS_LIFECYCLE) : undefined,
@@ -713,7 +712,7 @@ export default {
               wallet,
               adapter: onRampAdapter,
               audit: c.get(AUDIT_WRITER),
-              playEligibility: c.get(PLAY_ELIGIBILITY),
+              playEligibility: sharedPlayEligibility(c),
               geoCheck,
               limiter: c.get(RATE_LIMITER),
               cache: c.has(CACHE) ? c.get(CACHE) : undefined,

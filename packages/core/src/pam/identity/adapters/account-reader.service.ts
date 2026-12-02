@@ -10,10 +10,29 @@ import {
   type PlayerSearch,
   isPlayRefused,
 } from '@openora/core/contracts';
-import { and, asc, eq, ilike, inArray, isNotNull, ne, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  ne,
+  notInArray,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { player } from '@openora/core/pam/schema/profile';
 import { user } from '../schema/index.js';
 import { PlayEligibilityService } from '../service/play-eligibility.service.js';
+
+const playableAccount = () =>
+  and(
+    eq(user.isActive, true),
+    sql`not (${user.rgBlocked} and (${user.rgBlockedUntil} is null or ${user.rgBlockedUntil} > now()))`,
+    sql`not (coalesce(${user.banned}, false) and (${user.banExpires} is null or ${user.banExpires} > now()))`,
+    notInArray(player.status, ['self_excluded', 'suspended', 'closed']),
+  );
 
 const toMatch = ({ userId, username, avatarUrl }: Account): PlayerMatch => ({
   userId,
@@ -59,12 +78,20 @@ export class DrizzleAccountReader implements AccountReader {
     return account ? toMatch(account) : null;
   }
 
-  async searchPlayers({ query, excludeUserId, limit }: PlayerSearch): Promise<PlayerMatch[]> {
+  async searchPlayers({
+    query,
+    excludeUserId,
+    excludeUserIds = [],
+    playableOnly = false,
+    limit,
+  }: PlayerSearch): Promise<PlayerMatch[]> {
     const accounts = await this.select(
       and(
         ne(user.id, excludeUserId),
+        excludeUserIds.length > 0 ? notInArray(user.id, [...excludeUserIds]) : undefined,
         ilike(user.username, likeContains(query)),
         eq(user.role, 'player'),
+        playableOnly ? playableAccount() : undefined,
       ),
       {
         playersOnly: true,

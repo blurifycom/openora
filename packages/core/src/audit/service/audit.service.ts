@@ -14,8 +14,9 @@ import {
   type EventBus,
   type SerializedRow,
 } from '@openora/core/server';
-import { eq, and, or, gt, gte, lte, like, asc, desc, sql, inArray } from 'drizzle-orm';
+import { eq, and, or, gt, gte, lte, like, asc, desc, sql, inArray, type SQL } from 'drizzle-orm';
 import {
+  CurrencyTickerSchema,
   LimitChangeKindSchema,
   LimitPeriodSchema,
   LimitTypeSchema,
@@ -26,7 +27,15 @@ import {
   type User,
   type Uuid,
 } from '@openora/core/contracts';
-import { auditLog, CHAIN_SPLIT_SQL, type AuditLog } from '../schema/index.js';
+import {
+  auditHashEpoch,
+  auditLog,
+  CHAIN_SPLIT_SQL,
+  HASH_EPOCH_PRESENT_SQL,
+  HASH_VERSION,
+  type AuditHashEpoch,
+  type AuditLog,
+} from '../schema/index.js';
 import {
   AuditActorTypeSchema,
   AuditSnapshotSchema,
@@ -37,6 +46,12 @@ import {
 } from '../contract/index.js';
 
 const RG_LIMIT_ACTION_PREFIX = 'rg.limit.';
+const RG_LIMIT_CONFIRMED = 'rg.limit.change_confirmed';
+
+const isConfirmedRaise = (action: string, after: unknown) =>
+  action === RG_LIMIT_CONFIRMED && isRecord(after) && after['kind'] === 'increase';
+
+const notConfirmedRaise = sql`not (${auditLog.action} = ${RG_LIMIT_CONFIRMED} and coalesce(${auditLog.after}->>'kind', '') = 'increase')`;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -73,6 +88,8 @@ function toMyRgHistoryEntry(row: RgHistoryRow): MyRgHistoryEntry {
     kind: pick(LimitChangeKindSchema, after['kind']),
     previousAmount: pick(MoneyAmountSchema, after['previousAmount']),
     newAmount: pick(MoneyAmountSchema, newAmountRaw),
+    currency: pick(CurrencyTickerSchema, after['currency']),
+    previousCurrency: pick(CurrencyTickerSchema, after['previousCurrency']),
     previousMinutes: typeof after['previousMinutes'] === 'number' ? after['previousMinutes'] : null,
     newMinutes: typeof newMinutesRaw === 'number' ? newMinutesRaw : null,
     effectiveAt: typeof after['effectiveAt'] === 'string' ? after['effectiveAt'] : null,
@@ -104,21 +121,87 @@ type CanonicalHashInput = Pick<
   | 'prevHash'
 > & { createdAt: string };
 
-export function sortKeysDeep(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortKeysDeep);
-  }
-  if (value === null || typeof value !== 'object') {
-    return value;
-  }
-  return Object.fromEntries(
-    Object.keys(value as Record<string, unknown>)
-      .sort()
-      .map((key) => [key, sortKeysDeep((value as Record<string, unknown>)[key])]),
+function hasToJson(value: unknown): value is { toJSON: () => unknown } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'toJSON' in value &&
+    typeof value.toJSON === 'function'
   );
 }
 
-function canonicalHashInput(fields: CanonicalHashInput): string {
+export function sortKeysDeep(value: unknown): unknown {
+  const json = hasToJson(value) ? value.toJSON() : value;
+  if (Array.isArray(json)) {
+    return json.map(sortKeysDeep);
+  }
+  if (!isRecord(json)) {
+    return json;
+  }
+  return Object.fromEntries(
+    Object.keys(json)
+      .sort()
+      .map((key) => [key, sortKeysDeep(json[key])]),
+  );
+}
+
+function isIsoTimestamp(value: string): boolean {
+  const time = Date.parse(value);
+  return !Number.isNaN(time) && new Date(time).toISOString() === value;
+}
+
+const LEGACY_DATE_POSITIONS_MAX = 12;
+
+type TimestampCursor = { index: number };
+
+function withTimestampsReplaced(
+  value: unknown,
+  replace: (index: number) => boolean,
+  cursor: TimestampCursor,
+): unknown {
+  if (typeof value === 'string') {
+    if (!isIsoTimestamp(value)) {
+      return value;
+    }
+    const index = cursor.index;
+    cursor.index += 1;
+    return replace(index) ? {} : value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => withTimestampsReplaced(item, replace, cursor));
+  }
+  if (isRecord(value)) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        withTimestampsReplaced(item, replace, cursor),
+      ]),
+    );
+  }
+  return value;
+}
+
+function isoTimestampCount(fields: CanonicalHashInput): number {
+  const cursor = { index: 0 };
+  withTimestampsReplaced(fields.before ?? null, () => false, cursor);
+  withTimestampsReplaced(fields.after ?? null, () => false, cursor);
+  return cursor.index;
+}
+
+function* legacyDateSelections(positions: number): Generator<(index: number) => boolean> {
+  yield () => true;
+  if (positions > LEGACY_DATE_POSITIONS_MAX) {
+    return;
+  }
+  for (let mask = 2 ** positions - 2; mask > 0; mask -= 1) {
+    yield (index) => (mask & (1 << index)) !== 0;
+  }
+}
+
+function canonicalHashInput(
+  fields: CanonicalHashInput,
+  snapshotForm: (value: unknown) => unknown,
+): string {
   return JSON.stringify({
     id: fields.id,
     actorId: fields.actorId,
@@ -126,8 +209,8 @@ function canonicalHashInput(fields: CanonicalHashInput): string {
     action: fields.action,
     resourceType: fields.resourceType,
     resourceId: fields.resourceId,
-    before: sortKeysDeep(fields.before ?? null),
-    after: sortKeysDeep(fields.after ?? null),
+    before: snapshotForm(fields.before ?? null),
+    after: snapshotForm(fields.after ?? null),
     result: fields.result ?? null,
     seq: fields.seq,
     createdAt: fields.createdAt,
@@ -135,8 +218,20 @@ function canonicalHashInput(fields: CanonicalHashInput): string {
   });
 }
 
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
 export function computeHash(fields: CanonicalHashInput): string {
-  return createHash('sha256').update(canonicalHashInput(fields)).digest('hex');
+  return sha256(canonicalHashInput(fields, sortKeysDeep));
+}
+
+function computeLegacyDateHash(
+  fields: CanonicalHashInput,
+  replace: (index: number) => boolean,
+): string {
+  const cursor = { index: 0 };
+  const snapshotForm = (value: unknown) =>
+    sortKeysDeep(withTimestampsReplaced(value, replace, cursor));
+  return sha256(canonicalHashInput(fields, snapshotForm));
 }
 
 function startOfDayUtc(dateStr: string): Date {
@@ -149,7 +244,7 @@ function endOfDayUtc(dateStr: string): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 23, 59, 59, 999));
 }
 
-function buildWhere(filters: AuditExportFilters) {
+function buildWhere(filters: AuditExportFilters, extra?: SQL) {
   const {
     actorId,
     actorType,
@@ -180,6 +275,7 @@ function buildWhere(filters: AuditExportFilters) {
       : undefined,
     fromDate ? gte(auditLog.createdAt, startOfDayUtc(fromDate)) : undefined,
     toDate ? lte(auditLog.createdAt, endOfDayUtc(toDate)) : undefined,
+    extra,
   );
 }
 
@@ -187,22 +283,23 @@ function chainPage(
   db: DrizzleDb | DrizzleTx,
   filters: AuditExportFilters,
   { offset, limit }: { offset: number; limit: number },
+  extra?: SQL,
 ) {
   const dir = (filters.sortOrder ?? 'desc') === 'asc' ? asc : desc;
   return db
     .select()
     .from(auditLog)
-    .where(buildWhere(filters))
+    .where(buildWhere(filters, extra))
     .orderBy(dir(AUDIT_SORT_COLS[filters.sortBy ?? 'createdAt']), dir(auditLog.seq))
     .limit(limit)
     .offset(offset);
 }
 
-async function chainCount(db: DrizzleDb | DrizzleTx, filters: AuditExportFilters) {
+async function chainCount(db: DrizzleDb | DrizzleTx, filters: AuditExportFilters, extra?: SQL) {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(auditLog)
-    .where(buildWhere(filters));
+    .where(buildWhere(filters, extra));
   return row?.count ?? 0;
 }
 
@@ -298,6 +395,26 @@ async function enqueueManyAuditInTransaction(
   }
 }
 
+const LEGACY_DATE_VERSION = 1;
+
+export type HashEpoch = Pick<AuditHashEpoch, 'version' | 'fromSeq'>;
+
+class HashVersionError extends Error {
+  constructor(version: number) {
+    super(
+      `audit_hash_epoch names hash version ${version}, this build hashes with version ${HASH_VERSION}: deploy the build that knows it`,
+    );
+  }
+}
+
+class HashVersionPendingError extends Error {
+  constructor(version: number) {
+    super(
+      `audit_hash_epoch ends at hash version ${version}, this build hashes with version ${HASH_VERSION}: run the audit migrate before this build appends`,
+    );
+  }
+}
+
 function latestChainHash(txn: DrizzleTx) {
   return txn
     .select({ hash: auditLog.hash })
@@ -363,6 +480,10 @@ export async function appendAuditEntries(
     if (fresh.length === 0) {
       return [];
     }
+    const latestEpoch = (await hashEpochsOf(txn)).at(-1);
+    if (latestEpoch && latestEpoch.version < HASH_VERSION) {
+      throw new HashVersionPendingError(latestEpoch.version);
+    }
     const headHash = await latestChainHash(txn);
     const { rows: reserved } = await txn.execute<{ seq: string | number }>(
       sql`SELECT nextval(pg_get_serial_sequence('audit_log', 'seq')) AS seq
@@ -414,40 +535,127 @@ export async function recordAuditInTransaction(
   return row;
 }
 
-const hashOf = (row: AuditLog) =>
-  computeHash({
-    id: row.id,
-    actorId: row.actorId ?? null,
-    actorType: row.actorType,
-    action: row.action,
-    resourceType: row.resourceType,
-    resourceId: row.resourceId ?? null,
-    before: row.before ?? null,
-    after: row.after ?? null,
-    result: row.result ?? null,
-    seq: row.seq,
-    createdAt: row.createdAt.toISOString(),
-    prevHash: row.prevHash ?? null,
-  });
+const hashFieldsOf = (row: AuditLog): CanonicalHashInput => ({
+  id: row.id,
+  actorId: row.actorId ?? null,
+  actorType: row.actorType,
+  action: row.action,
+  resourceType: row.resourceType,
+  resourceId: row.resourceId ?? null,
+  before: row.before ?? null,
+  after: row.after ?? null,
+  result: row.result ?? null,
+  seq: row.seq,
+  createdAt: row.createdAt.toISOString(),
+  prevHash: row.prevHash ?? null,
+});
+
+export type RowHashMatch = 'current' | 'legacyDate' | 'mismatch';
+
+export type LegacyDateRule = { beforeSeq?: number };
+
+export function hashVersionAt(
+  seq: AuditLog['seq'],
+  epochs: readonly HashEpoch[],
+  legacyDates: LegacyDateRule = {},
+): number {
+  if (epochs.length === 0) {
+    return legacyDates.beforeSeq !== undefined && seq < legacyDates.beforeSeq
+      ? LEGACY_DATE_VERSION
+      : HASH_VERSION;
+  }
+  let version = LEGACY_DATE_VERSION;
+  for (const epoch of epochs) {
+    if (epoch.fromSeq <= seq) {
+      version = epoch.version;
+    }
+  }
+  return version;
+}
+
+export function rowHashMatch(row: AuditLog, version: number): RowHashMatch {
+  const fields = hashFieldsOf(row);
+  if (row.hash === computeHash(fields)) {
+    return 'current';
+  }
+  if (version !== LEGACY_DATE_VERSION) {
+    return 'mismatch';
+  }
+  const positions = isoTimestampCount(fields);
+  if (positions === 0) {
+    return 'mismatch';
+  }
+  for (const replace of legacyDateSelections(positions)) {
+    if (row.hash === computeLegacyDateHash(fields, replace)) {
+      return 'legacyDate';
+    }
+  }
+  return 'mismatch';
+}
 
 const VERIFY_CHUNK_SIZE = 1_000;
 
 export type AuditChainAnchor = { fromSeq: AuditLog['seq']; fromHash: AuditLog['hash'] };
 
+type LegacyDateCount = {
+  legacyDateRows: number;
+  lastLegacyDateSeq: AuditLog['seq'] | null;
+  hashEpochs: HashEpoch[];
+};
+
 export type AuditChainVerdict =
-  | { valid: true }
-  | { valid: false; firstBrokenSeq: AuditLog['seq']; rowId: AuditLog['id'] | null };
+  | ({ valid: true } & LegacyDateCount)
+  | ({
+      valid: false;
+      firstBrokenSeq: AuditLog['seq'];
+      rowId: AuditLog['id'] | null;
+    } & LegacyDateCount);
+
+export async function hashEpochsOf(db: DrizzleDb | DrizzleTx): Promise<HashEpoch[]> {
+  const { rows } = await db.execute<{ present: boolean }>(sql.raw(HASH_EPOCH_PRESENT_SQL));
+  if (!rows[0]?.present) {
+    return [];
+  }
+  const epochs = await db
+    .select({ version: auditHashEpoch.version, fromSeq: auditHashEpoch.fromSeq })
+    .from(auditHashEpoch)
+    .orderBy(asc(auditHashEpoch.fromSeq));
+  const unknown = epochs.find(({ version }) => version > HASH_VERSION);
+  if (unknown) {
+    throw new HashVersionError(unknown.version);
+  }
+  return epochs;
+}
 
 export async function verifyAuditChain(
   db: DrizzleDb,
   anchor?: AuditChainAnchor,
+  legacyDates: LegacyDateRule = {},
 ): Promise<AuditChainVerdict> {
   let expectedPrevHash: string | null = null;
   let cursor: number | null = null;
+  const count: LegacyDateCount = {
+    legacyDateRows: 0,
+    lastLegacyDateSeq: null,
+    hashEpochs: await hashEpochsOf(db),
+  };
+  const intact = (row: AuditLog) => {
+    const match = rowHashMatch(row, hashVersionAt(row.seq, count.hashEpochs, legacyDates));
+    if (match === 'legacyDate') {
+      count.legacyDateRows += 1;
+      count.lastLegacyDateSeq = row.seq;
+    }
+    return match !== 'mismatch';
+  };
   if (anchor) {
     const [row] = await db.select().from(auditLog).where(eq(auditLog.seq, anchor.fromSeq)).limit(1);
-    if (!row || row.hash !== anchor.fromHash || row.hash !== hashOf(row)) {
-      return { valid: false, firstBrokenSeq: anchor.fromSeq, rowId: row?.id ?? null };
+    if (!row || row.hash !== anchor.fromHash || !intact(row)) {
+      return {
+        valid: false,
+        firstBrokenSeq: anchor.fromSeq,
+        rowId: row?.id ?? null,
+        ...count,
+      };
     }
     expectedPrevHash = row.hash;
     cursor = row.seq;
@@ -460,14 +668,14 @@ export async function verifyAuditChain(
       .orderBy(auditLog.seq)
       .limit(VERIFY_CHUNK_SIZE);
     for (const row of rows) {
-      if (row.prevHash !== expectedPrevHash || row.hash !== hashOf(row)) {
-        return { valid: false, firstBrokenSeq: row.seq, rowId: row.id };
+      if (row.prevHash !== expectedPrevHash || !intact(row)) {
+        return { valid: false, firstBrokenSeq: row.seq, rowId: row.id, ...count };
       }
       expectedPrevHash = row.hash;
       cursor = row.seq;
     }
     if (rows.length < VERIFY_CHUNK_SIZE) {
-      return { valid: true };
+      return { valid: true, ...count };
     }
   }
 }
@@ -536,7 +744,7 @@ export class AuditService {
         const pending = queued
           .filter(({ eventId }) => !chainedIds.has(eventId))
           .map(({ row }) => row);
-        const chained = await chainCount(tx, scope);
+        const chained = await chainCount(tx, scope, notConfirmedRaise);
         const lead = newestFirst ? pending.reverse() : [];
         const tail = newestFirst ? [] : pending;
         const fromLead = lead.slice(offset, offset + limit);
@@ -544,10 +752,12 @@ export class AuditService {
         const rows =
           room > 0
             ? (
-                await chainPage(tx, scope, {
-                  offset: Math.max(0, offset - lead.length),
-                  limit: room,
-                })
+                await chainPage(
+                  tx,
+                  scope,
+                  { offset: Math.max(0, offset - lead.length), limit: room },
+                  notConfirmedRaise,
+                )
               ).map((row) => ({ ...toDto(row), id: row.eventId ?? row.id }))
             : [];
         const tailStart = Math.max(0, offset - lead.length - chained);
@@ -581,6 +791,9 @@ export class AuditService {
         return [];
       }
       const { action, actorType, after, createdAt } = parsed.data;
+      if (isConfirmedRaise(action, after)) {
+        return [];
+      }
       const row: RgHistoryRow = { id: eventId, action, actorType, after, createdAt };
       return [{ eventId, row }];
     });
@@ -621,7 +834,7 @@ export class AuditService {
     return [header, ...lines].join('\n');
   }
 
-  verifyChain(anchor?: AuditChainAnchor): Promise<AuditChainVerdict> {
-    return verifyAuditChain(this.auditDrizzle.db, anchor);
+  verifyChain(anchor?: AuditChainAnchor, legacyDates?: LegacyDateRule): Promise<AuditChainVerdict> {
+    return verifyAuditChain(this.auditDrizzle.db, anchor, legacyDates);
   }
 }

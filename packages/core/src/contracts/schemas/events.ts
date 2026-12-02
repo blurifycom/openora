@@ -47,6 +47,7 @@ import { PermissionLevelSchema } from './iam.js';
 import {
   AutoLogoutDurationSchema,
   RegistrationFailureReasonSchema,
+  SocialProviderSchema,
   UsernameSchema,
 } from './identity.js';
 import {
@@ -78,6 +79,12 @@ import { SystemEventMetadataSchema } from './chat-command-metadata.js';
 import { ChatContextRefSchema, EnsureChatContextRoomInputSchema } from './chat-context-room.js';
 
 const authContextBase = ClientMetaSchema.partial();
+
+export const PROJECTION_REPAIR_REQUEST_MAX_USERS = 500;
+
+const ProjectionRepairRequestSchema = z.object({
+  userIds: z.array(UuidSchema).min(1).max(PROJECTION_REPAIR_REQUEST_MAX_USERS),
+});
 const lobbyLayoutAuditSnapshotSchema = LobbyLayoutSnapshotSchema;
 
 const iamRoleEventBase = z
@@ -190,6 +197,8 @@ const limitChangeBase = authContextBase.extend({
   previousMinutes: z.number().int().nullable(),
   requestedAmount: MoneyAmountSchema.nullable(),
   requestedMinutes: z.number().int().nullable(),
+  currency: CurrencyTickerSchema.nullable().default(null),
+  previousCurrency: CurrencyTickerSchema.nullable().default(null),
 });
 
 export const KycStatusUpdatedSchema = z.object({
@@ -215,6 +224,8 @@ export const AUTHENTICATION_METHODS = [
   'totp',
   'otp',
   'backup_code',
+  'google',
+  'twitter',
 ] as const;
 export const AuthenticationMethodSchema = z.enum(AUTHENTICATION_METHODS);
 export type AuthenticationMethod = z.infer<typeof AuthenticationMethodSchema>;
@@ -239,6 +250,7 @@ export const domainEventSchemas = {
     termsVersion: z.string().optional(),
     acceptedTerms: z.literal(true).optional(),
     acceptedAge: z.literal(true).optional(),
+    provider: SocialProviderSchema.optional(),
   }),
   'identity.user.registration.failed': authContextBase.extend({
     email: z.email(),
@@ -248,6 +260,7 @@ export const domainEventSchemas = {
   'identity.user.login': authContextBase.extend({
     userId: UuidSchema,
     playerId: UuidSchema.nullable(),
+    provider: SocialProviderSchema.optional(),
   }),
   'identity.authentication.succeeded': authContextBase.extend({
     userId: UuidSchema,
@@ -259,6 +272,11 @@ export const domainEventSchemas = {
     reason: z.string().nullable().optional(),
     attemptsRemaining: z.number().int().optional(),
     countryCode: CountryCodeSchema.nullable().optional(),
+  }),
+  'identity.social_account.linked': authContextBase.extend({
+    userId: UuidSchema,
+    playerId: UuidSchema.nullable(),
+    provider: SocialProviderSchema,
   }),
   'identity.user.logout': authContextBase.extend({
     userId: UuidSchema,
@@ -415,9 +433,16 @@ export const domainEventSchemas = {
     playerId: UuidSchema.nullable(),
   }),
   'identity.play_eligibility.changed': PlayEligibilitySnapshotSchema,
+  'identity.play_eligibility.repair_requested': ProjectionRepairRequestSchema,
   'compliance.rg_limits.changed': RgLimitsSnapshotSchema,
+  'compliance.rg_limits.repair_requested': ProjectionRepairRequestSchema,
   'identity.user.deactivated': authContextBase.extend({ userId: UuidSchema, actorId: UuidSchema }),
   'identity.user.reactivated': authContextBase.extend({ userId: UuidSchema, actorId: UuidSchema }),
+  'identity.session.seen': z.object({
+    userId: UuidSchema,
+    sessionId: UuidSchema,
+    seenAt: TimestampSchema,
+  }),
   'identity.session.revoked': authContextBase.extend({
     userId: UuidSchema,
     playerId: UuidSchema.nullable(),
@@ -472,6 +497,33 @@ export const domainEventSchemas = {
     .extend({
       playerId: UuidSchema.nullable(),
       adminId: UuidSchema,
+      direction: z.enum(['credit', 'debit']),
+      reason: z.string(),
+    })
+    .extend(authContextBase.shape),
+  'wallet.manual_adjustment.requested': walletTxnBase
+    .extend({
+      playerId: UuidSchema.nullable(),
+      adminId: UuidSchema,
+      direction: z.enum(['credit', 'debit']),
+      reason: z.string(),
+      pivotAmount: MoneyAmountSchema,
+      pivotCurrency: CurrencyTickerSchema,
+    })
+    .extend(authContextBase.shape),
+  'wallet.manual_adjustment.approved': walletTxnBase
+    .extend({
+      playerId: UuidSchema.nullable(),
+      adminId: UuidSchema,
+      requestedBy: UuidSchema,
+      direction: z.enum(['credit', 'debit']),
+    })
+    .extend(authContextBase.shape),
+  'wallet.manual_adjustment.rejected': walletTxnBase
+    .extend({
+      playerId: UuidSchema.nullable(),
+      adminId: UuidSchema,
+      requestedBy: UuidSchema,
       direction: z.enum(['credit', 'debit']),
       reason: z.string(),
     })
@@ -1393,6 +1445,10 @@ export const domainEventVersions: Partial<Record<DomainEventName, number>> = {
   'wallet.manual_adjustment.created': 2,
   'wallet.balance.changed': 2,
   'rg.limit.set': 5,
+  'rg.limit.change_requested': 2,
+  'rg.limit.change_confirmed': 2,
+  'rg.limit.change_cancelled': 2,
+  'rg.limit.change_expired': 2,
   'rg.cooling_off.activated': 2,
   'rg.self_exclusion.activated': 4,
   'gaming.category.games_reordered': 3,

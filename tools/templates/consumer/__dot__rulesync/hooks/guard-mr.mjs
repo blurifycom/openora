@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 // PreToolUse guard: no merge/pull request until `pnpm verify` passed on the commit being sent.
 // A full `pnpm verify` run (no extra arguments) ends with `node .rulesync/hooks/guard-mr.mjs
-// --stamp`, which records HEAD in node_modules/.cache/verify-head when the tree is clean; a
-// `--stamp` outside the verify script is refused. Opening an MR/PR (CLI, push option, REST or
-// GraphQL) is denied unless that record matches the commit it sends: the named source branch
+// --stamp`; a `--stamp` outside the verify script is refused. Opening an MR/PR (CLI, push option,
+// REST or GraphQL) is denied unless the commit it sends was stamped: the named source branch
 // (`--source-branch`, `--head`), else HEAD of a clean tree. A promotion from a shared branch was
 // verified by that branch's pipeline and passes. Every create in a chain is checked, and one that
 // names two different source branches is denied. Git errors fail open, like every other guard.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deny, extractCommand, readPayload } from './_shared.mjs';
 
@@ -35,6 +34,13 @@ const SOURCE_FLAG = {
   glab: /\s(?:--source-branch(?:=|\s+)|-[fwy]*s(?:=|\s*))['"]?([^\s'"]+)/g,
 };
 
+const FILE_HEREDOC =
+  /^([ \t]*(?:cat|tee)[ \t]+(?:>[ \t]*)?([\w@%+=:,./~-]+)[ \t]+<<-?[ \t]*(['"])(\w+)\3[ \t]*\n)[\s\S]*?\n[ \t]*\4[ \t]*$/gm;
+const withoutFileHeredocs = (command) => {
+  const blanked = command.replace(FILE_HEREDOC, (_, head, file, quote, word) => `${head}${word}`);
+  return blanked !== command && !command.replace(FILE_HEREDOC, '').trim() ? blanked : command;
+};
+
 // Quoted prose (a title, a search pattern) or a quoted separator is blanked so a command named
 // inside it never counts and never cuts a flag list short; a quoted single word (a branch) is kept.
 const blankProse = (command) =>
@@ -50,11 +56,17 @@ const PLAIN_CREATE =
 const LEADING_CD =
   /^[ \t]*cd[ \t]+(?:'(\/[^'\n]*)'|"(\/[^"$`\\!\n]*)"|((?:\/|~\/)[\w@%+=:,./-]*))[ \t]*&&/;
 const NAMES_REPO = /[ \t](?:-\w*R|--repo)/;
+const FILE_BODY =
+  /(?<=^[ \t]*(?:gh[ \t][^\n]*?[ \t](?:--body|-b)|glab[ \t][^\n]*?[ \t](?:--description|-d))(?:[ \t]+|=))"\$\(cat[ \t]+(?:\/|~\/)[\w@%+=:,./-]+\)"(?=[ \t]|$)/g;
+const OUTPUT_TAIL =
+  /(?:[ \t]+2>&1)?(?:[ \t]*\|[ \t]*(?:tail|head)(?:[ \t]+-n)?[ \t]+-?\d+)?[ \t]*$/;
 const literals = (command) =>
-  command.replace(
-    /(?<=[ \t=])(?:'([^'\n]*)'|"([^"$`\\!\n]*)")(?=[ \t]|$)/g,
-    (quoted, single, double) => ((single ?? double).startsWith('-') ? quoted : '_'),
-  );
+  command
+    .replace(FILE_BODY, '_')
+    .replace(OUTPUT_TAIL, '')
+    .replace(/(?<=[ \t=])(?:'([^'\n]*)'|"([^"$`\\!\n]*)")(?=[ \t]|$)/g, (quoted, single, double) =>
+      (single ?? double).startsWith('-') ? quoted : '_',
+    );
 // `owner/repo` from a remote URL (ssh or https, with or without .git).
 const slug = (value) =>
   value
@@ -74,7 +86,16 @@ const opensFromHead = (raw, command) =>
       (REVIEW_COLLECTION.test(raw) && WRITES.test(command) && !READS.test(command))));
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
-const stampFile = (root) => join(root, 'node_modules', '.cache', 'verify-head');
+const STAMPS_KEPT = 200;
+const stampFile = (root) =>
+  join(resolve(root, git(root, 'rev-parse', '--git-common-dir')), 'verified-heads');
+const readStamps = (root) => {
+  try {
+    return readFileSync(stampFile(root), 'utf8').split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+};
 
 const checkout = (cwd) => {
   try {
@@ -107,8 +128,13 @@ if (process.argv.includes('--stamp')) {
   }
   const state = checkout(process.cwd());
   if (state?.isClean) {
-    mkdirSync(dirname(stampFile(state.root)), { recursive: true });
-    writeFileSync(stampFile(state.root), state.head);
+    const kept = readStamps(state.root).filter((head) => head !== state.head);
+    const file = stampFile(state.root);
+    writeFileSync(
+      `${file}.${process.pid}`,
+      `${[...kept, state.head].slice(-STAMPS_KEPT).join('\n')}\n`,
+    );
+    renameSync(`${file}.${process.pid}`, file);
   } else {
     process.stderr.write(
       'verify passed on uncommitted changes: commit, then rerun `pnpm verify` before opening an MR/PR.\n',
@@ -118,7 +144,7 @@ if (process.argv.includes('--stamp')) {
 }
 
 const payload = readPayload();
-const raw = extractCommand(payload);
+const raw = withoutFileHeredocs(extractCommand(payload));
 const into = LEADING_CD.exec(raw);
 const bare = into?.[3];
 const cdPath =
@@ -180,25 +206,18 @@ if (!state || !existsSync(join(state.root, '.rulesync', 'hooks', 'guard-mr.mjs')
   const flat = literals(rest);
   if (!foreign || !PLAIN_CREATE.test(flat) || NAMES_REPO.test(flat)) {
     deny(
-      'Blocked: from a checkout of another repository only one plain `gh pr create`/`glab mr create` runs, after at most a leading `cd <absolute path> &&`, with no other shell syntax or `-R` (pass the body with `--body-file`), and none of its remotes may point here.',
+      `Blocked: ${state?.root ?? 'this directory'} is not a checkout of the repository this hook guards, so only one plain \`gh pr create\`/\`glab mr create\` runs there: at most a leading \`cd <absolute path> &&\`, a body as \`--body-file <file>\` or \`--description "$(cat <absolute path>)"\`, an optional trailing \`2>&1 | tail -n <n>\`, no other shell syntax, no \`-R\`, and no remote pointing at the guarded repository. ${foreign ? 'This command has other shell syntax or -R.' : 'No remote here proves it is another repository: there is none, one cannot be read, or one points at the guarded repository (then open it from that checkout, where the verify stamp is checked).'}`,
     );
   }
   process.exit(0);
 }
-const readStamp = () => {
-  try {
-    return readFileSync(stampFile(state.root), 'utf8').trim();
-  } catch {
-    return '';
-  }
-};
-const stamp = readStamp();
+const stamps = new Set(readStamps(state.root));
 for (const source of pending) {
   const sent = source ? branchCommit(state.root, source) : state.head;
   // Only the checked-out commit can carry uncommitted edits.
-  if (!sent || (sent === state.head && !state.isClean) || stamp !== sent) {
+  if (!sent || (sent === state.head && !state.isClean) || !stamps.has(sent)) {
     deny(
-      'Blocked: run `pnpm verify` (no extra arguments) on a clean checkout of the commit this merge/pull request sends. It records the verified commit; this check compares it with that commit.',
+      `Blocked: ${sent ? `commit ${sent.slice(0, 9)}` : `branch ${source}`} has no verify stamp. Run \`pnpm verify\` (no extra arguments) on a clean checkout of it, in any worktree of this repository, then retry the same command.`,
     );
   }
 }

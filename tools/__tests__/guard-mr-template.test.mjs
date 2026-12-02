@@ -56,6 +56,22 @@ test('commands that do not open a review are allowed', () => {
   assert.equal(exitCode('rg createPullRequest src'), ALLOWED);
 });
 
+test('a heredoc written to a file is data, one fed to a shell is not', () => {
+  assert.equal(exitCode("cat > d.md <<'EOF'\nrun glab mr create --fill\nEOF"), ALLOWED);
+  assert.equal(exitCode("tee d.md <<'EOF'\ngh pr create\nEOF"), ALLOWED);
+  assert.equal(exitCode("tee d.md <<'EOF'\ngh pr create\nEOF\ngit status"), DENIED);
+  assert.equal(exitCode('cat > /tmp/x.s <<\'EOF\'\ngh pr create\nEOF\n"$SHELL" /tmp/x.s?'), DENIED);
+  assert.equal(exitCode("cat > /tmp/m <<'EOF'\nx:\n\tgh pr create\nEOF\nmake -f /tmp/?"), DENIED);
+  assert.equal(exitCode('tee d.md <<EOF\ngh pr create\nEOF\ngit status'), DENIED);
+  assert.equal(exitCode("cat <<'EOF' | sh\ngh pr create\nEOF"), DENIED);
+  assert.equal(exitCode("cat > x.sh <<'EOF'\ngh pr create\nEOF\nsh x.sh"), DENIED);
+  assert.equal(exitCode("cat > x.sh <<'EOF'\ngh pr create\nEOF\n/tmp/x.sh"), DENIED);
+  assert.equal(exitCode("tee >(sh) <<'EOF'\ngh pr create\nEOF"), DENIED);
+  assert.equal(exitCode(": cat; sh <<'EOF'\ngh pr create\nEOF"), DENIED);
+  assert.equal(exitCode("cat > d.md <<'EOF'\nx\nEOF\ngh pr create"), DENIED);
+  assert.equal(exitCode("sh <<'EOF'\ngh pr create\nEOF"), DENIED);
+});
+
 test('a promotion from a shared branch needs no stamp', () => {
   assert.equal(exitCode('glab mr create --source-branch dev --target-branch stage'), ALLOWED);
   assert.equal(exitCode('gh pr create --head stage --base prod'), ALLOWED);
@@ -201,6 +217,21 @@ test("a checkout of another repository is left to that repository's rules", () =
     assert.equal(from("gh pr create -''R o/r -H x"), DENIED);
     assert.equal(from('gh pr create --re""po=o/r -H x'), DENIED);
     assert.equal(from('gh pr create -H x "-R" o/r'), DENIED);
+    assert.equal(
+      from(`glab mr create --draft -s feat --description "$(cat ${other}/desc.md)" --yes`),
+      ALLOWED,
+    );
+    assert.equal(from('glab mr create --draft --fill --yes 2>&1 | tail -2'), ALLOWED);
+    assert.equal(from('glab mr create --fill | tail -n 3'), ALLOWED);
+    assert.equal(from('glab mr create --description "$(cat desc.md)" --fill'), DENIED);
+    assert.equal(from(`gh pr create --fill "$(cat ${other}/flag)"`), DENIED);
+    assert.equal(from(`gh pr create --title "$(cat ${other}/flag)" --fill`), DENIED);
+    assert.equal(from(`gh pr create --body "$(cat ${other}/desc.md)" --fill`), ALLOWED);
+    assert.equal(from(`gh pr create --fill -d "$(cat ${other}/flag)"`), DENIED);
+    assert.equal(from(`glab mr create --fill -d "$(cat ${other}/desc.md)"`), ALLOWED);
+    assert.equal(from(`glab mr create --fill -b "$(cat ${other}/flag)"`), DENIED);
+    assert.equal(from('glab mr create --description "$(cat /a; id)" --fill'), DENIED);
+    assert.equal(from('glab mr create --fill | sh'), DENIED);
     assert.equal(from("gh pr create -H x '--repo' o/r"), DENIED);
     const fromHere = (command, home = process.env.HOME) =>
       spawnSync('node', [guard], {
@@ -234,8 +265,14 @@ test("a checkout of another repository is left to that repository's rules", () =
     git('worktree', 'add', '-q', '--detach', unstamped);
     try {
       assert.equal(stamp(), ALLOWED);
-      assert.equal(fromHere(`cd ${unstamped} && gh pr create --fill`), DENIED);
+      assert.equal(fromHere(`cd ${unstamped} && gh pr create --fill`), ALLOWED);
       assert.equal(from(`cd ${repo} && gh pr create --fill`), ALLOWED);
+      execFileSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'w'],
+        { cwd: unstamped },
+      );
+      assert.equal(fromHere(`cd ${unstamped} && gh pr create --fill`), DENIED);
     } finally {
       git('worktree', 'remove', '--force', unstamped);
     }
@@ -264,4 +301,21 @@ test("a checkout of another repository is left to that repository's rules", () =
   } finally {
     rmSync(other, { recursive: true, force: true });
   }
+});
+
+test('older stamps stay valid up to the cap', () => {
+  const verifiedSha = execFileSync('git', ['rev-parse', 'verified'], {
+    cwd: repo,
+    encoding: 'utf8',
+  }).trim();
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'later');
+  assert.equal(stamp(), 0);
+  assert.equal(exitCode('gh pr create'), ALLOWED);
+  assert.equal(exitCode('glab mr create --source-branch verified'), ALLOWED);
+  const fillers = Array.from({ length: 200 }, (_, i) => i.toString(16).padStart(40, 'f'));
+  writeFileSync(join(repo, '.git', 'verified-heads'), `${[verifiedSha, ...fillers].join('\n')}\n`);
+  git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'newest');
+  assert.equal(stamp(), 0);
+  assert.equal(exitCode('gh pr create'), ALLOWED);
+  assert.equal(exitCode('glab mr create --source-branch verified'), DENIED);
 });

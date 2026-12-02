@@ -226,6 +226,7 @@ export {
   ACCOUNTS_BATCH_MAX,
   AccountReaderWire,
   AccountSchema,
+  PLAYER_SEARCH_EXCLUDE_MAX,
   PLAYER_SEARCH_MAX_LIMIT,
   PlayerMatchSchema,
   playerIdsOf,
@@ -464,6 +465,8 @@ export {
 
 export type { PlayerProvisioning, PlayerRegistrationRecord } from './player-provisioning.js';
 export { PLAYER_PROVISIONING } from './player-provisioning.js';
+export type { ProfileUpdatePolicy } from './profile-update-policy.js';
+export { PROFILE_UPDATE_POLICY } from './profile-update-policy.js';
 
 export type { AggregatorAdapter, AggregatorGame, AggregatorWebhookVerifier } from './aggregator.js';
 export { AGGREGATOR_ADAPTER, AGGREGATOR_WEBHOOK_VERIFIER } from './aggregator.js';

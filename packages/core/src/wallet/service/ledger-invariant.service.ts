@@ -14,6 +14,7 @@ const settledByHand = (kind: 'unknown_at_provider' | 'stuck_swap', defaultProvid
   select 1 from wallet_reconciliation_finding f
   join wallet_transaction m on m.id = f.transaction_id
   where f.kind = ${kind} and f.status = 'resolved' and m.type = 'manual_credit'
+    and m.status = 'completed'
     and m.wallet_id = t.wallet_id
     and f.provider_name = coalesce(t.provider_name, ${defaultProvider})
     and f.external_id in (t.provider_ref_id, t.id::text))`;

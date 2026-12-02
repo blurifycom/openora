@@ -3,7 +3,7 @@ name: ship
 targets: ['*']
 description: >
   Take one {{trackerKey}} ticket from plan to a green, reviewed MR with nobody in the loop: planner
-  plans it with test cases, builder builds it, tester attacks it, the reviewers review it, then it
+  plans it with test cases, builder builds it, the reviewers review it, tester attacks it, then it
   pushes the ticket branch, opens the MR, moves the ticket and watches the MR until it is ready for a
   person to review. Resumable: every run reads the ticket,
   branch, MR and CI and does the next step, including fixing a red pipeline or new review comments.
@@ -18,7 +18,7 @@ The orchestrator: one ticket key in, a green MR in Code Review out. You own the 
 ## Coordinates
 
 - Jira: per `docs/agents/issue-tracker.md`, project `{{trackerKey}}`. Code forge: `{{gitRemotePath}}`, target `{{mrTarget}}`, commands in `docs/agents/forge.md`.
-- `{{ossDir}}` (the linked OSS checkout) is read-only. Core-only work goes through `handoff.md`.
+- `{{ossDir}}` (the linked OSS checkout) is read-only outside an OSS worktree. Core-only work goes through `handoff.md`: a small fix in the worktree, real core work through `pnpm oss:session`.
 
 ## Arguments
 
@@ -28,7 +28,7 @@ The orchestrator: one ticket key in, a green MR in Code Review out. You own the 
 ## What ship may write without asking
 
 - Jira, on this ticket and its sub-tasks only: the Plan comment (and its test cases where the repo's `test-plan` skill keeps them), a questions comment, a blocker comment, the MR link comment, and the transitions to In Progress and to Code Review. Nothing else: no field edits, no other transitions, no other tickets.
-- Git: commits on the ticket branch `<type>/{{trackerKey}}-XXX/<slug>` and pushing it. Never a push to `{{mrTarget}}`, `stage`, `prod` or any shared branch.
+- Git: commits on the ticket branch `<type>/{{trackerKey}}-XXX/<slug>` and pushing it, and for a Core-only part the OSS worktree and draft PR on the same branch name per `handoff.md` (its `oss:session` run pushes and opens it). Never a push to `{{mrTarget}}`, `stage`, `prod` or any shared branch.
 - Force-push: only `git push --force-with-lease` on the ticket branch, and only while every commit on the remote branch past `{{mrTarget}}` is your own (`git log --format=%ae origin/{{mrTarget}}..origin/<branch>` shows only your `git config user.email`). Someone else's commit there: merge, never push over it. Never a plain `--force`.
 - Merging: into a feature branch only (`{{mrTarget}}` merged into the ticket branch to clear conflicts). Never into `{{mrTarget}}`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `main` or `master`.
 - The forge: opening the MR for that branch, reacting on its review threads (`eyes` picked up, `thumbsup` fixed, `question` needs an answer) and resolving a thread the fix addressed. Never a comment, reply, review or verdict note on the MR (a hook blocks them): the developer writes MR text by hand, so replies are drafts the user posts. Your `thumbsup` or `question` on a thread's last comment is what tells `babysit.mjs` it is handled; `eyes` alone stays pending.
@@ -71,7 +71,7 @@ Every run starts here, so a run that died midway resumes where it stopped. Read 
 | ------------------------------------------- | ------------------------------------------- |
 | No Plan comment on the ticket               | 1. Plan                                     |
 | Plan, no branch                             | 2. Build                                    |
-| Branch, no MR                               | 3. Test, 4. Review, 4b. Evidence, 5. Open the MR |
+| Branch, no MR                               | 3. Review, 4. Test, 4b. Evidence, 5. Open the MR |
 | MR open, CI red or conflicts                | 6. `fix-pipeline` skill                     |
 | MR open, review threads with no reaction    | 6. `fix-review-comments` skill              |
 | MR open, CI running, or green and answered  | 7. Ready for review                         |
@@ -85,7 +85,7 @@ Start `planner` with the ticket key. It returns `Asked:` with questions, or the 
 
 - `Asked:` -> post the questions as one comment on the ticket, report them, stop.
 - A plan -> post it, without its Core-only section, as one comment titled "Plan" (test cases where the repo's `test-plan` skill keeps them, if it has one), move the ticket to In Progress. `--ask`: show it and stop for approval.
-- A Core-only section -> write the work order per `handoff.md` and drop that part; ship the rest.
+- A Core-only section -> deliver that part per `handoff.md`: wait for the OSS PR, then build the dependent slices on the linked worktree and link the OSS PR in the MR. Ship the independent slices meanwhile.
 
 ### 2. Build
 
@@ -94,34 +94,36 @@ Add a worktree for the ticket branch off the freshly fetched `{{mrTarget}}`, per
 - `Blocked:` -> post the reason as one comment on the ticket, report it, stop.
 - Done -> check its reply holds the gate output from HEAD and `git status` is clean. Missing either: send it back once to run the gate, then treat it as blocked.
 
-### 3. Test
+### 3. Review
 
-Start `tester` in the worktree with the plan's test cases, for its verify pass: no videos yet. It returns an AC table.
+Run the **review** skill on the branch against `{{mrTarget}}` as soon as `builder` is done, before any tester pass: its precheck, risk tier, request trace and evidence gate run before any reviewer reads the diff. A design flaw takes a reviewer minutes to find and voids every tester pass run before it. Hand its reviewers the plan's test cases, and on a round after 4 the tester's AC table, mutation rows included, so they dig where testing could not reach. This is the self-review the MR is opened on: people reviewing the MR later read it by hand and do not run an AI review again, so nothing goes out that this step has not passed.
 
-- Every row PASS -> 4.
-- Any FAIL -> back to `builder` with the failing rows only, then `tester` again.
-- UNCHECKED rows ride along to the MR description; they do not block, except a case or a mutation row on a money, KYC, responsible-gambling or authz path: back to `tester` once to run it, still UNCHECKED -> blocker comment, report it, stop.
-- A SURVIVED mutation row is a FAIL: back to `builder` with the row (the test that catches it, or the code that makes it testable), then `tester` again. A money, KYC, responsible-gambling or authz change with no mutation rows goes back to `tester` once to add them.
-- A failing spec called pre-existing without its run on the base commit -> back to `tester` once to run it there. Still unrun: it is a FAIL.
+Every finding with a fix gets fixed, whatever its severity, but only once it holds and only within the review skill's convergence rule (§2a): a `LATER:` line or a WARN it drops after review round 3 goes to the MR description, not back to `builder`. Dedupe across reviewers, then check each yourself before anything changes: open its `file:line` and confirm the evidence on this branch. One that doesn't hold (wrong line, the code already handles it, a claim the code doesn't show) is dropped and goes to the MR description's "How it was checked" with why. A product call the ticket doesn't settle goes to `expert`, then is fixed or rides along as an open question. Send the rest to `builder` in one go, then 3 again. A later round of 3 reviews only the commits since the last one and whether each sent finding is fixed. Clean means the review skill says **APPROVED** and no finding is left that holds, other than those the convergence rule moved to the MR description. Clean before any tester pass -> 4; clean on a round after 4 -> 4b, or 4 first for the cases that round's fixes touched.
 
-### 4. Review
+### 4. Test
 
-Run the **review** skill on the branch against `{{mrTarget}}`: its precheck, risk tier, request trace and evidence gate run before any reviewer reads the diff. Hand its reviewers the tester's AC table, mutation rows included, so they dig where testing could not reach. This is the self-review the MR is opened on: people reviewing the MR later read it by hand and do not run an AI review again, so nothing goes out that this step has not passed.
+Start `tester` in the worktree with the plan's test cases, for its verify pass: every case, the attacks and the mutation rows, once, on reviewed code; no videos yet. It returns an AC table.
 
-Every finding with a fix gets fixed, whatever its severity, but only once it holds. Dedupe across reviewers, then check each yourself before anything changes: open its `file:line` and confirm the evidence on this branch. One that doesn't hold (wrong line, the code already handles it, a claim the code doesn't show) is dropped and goes to the MR description's "How it was checked" with why. A product call the ticket doesn't settle goes to `expert`, then is fixed or rides along as an open question. Send the rest to `builder` in one go, then 3 for the cases they touch and 4 again. A later round of 4 reviews only the commits since the last one and whether each sent finding is fixed. Clean means the review skill says **APPROVED** and no finding is left that holds; only then 4b.
+- Every row PASS -> 3 on the commits since the last review (the tester's tests and any fixes), with the AC table.
+- Any FAIL -> back to `builder` with the failing rows only, then 3 on its commits, then a re-test.
+- UNCHECKED rows ride along to the MR description; they do not block, except a case or a mutation row on a money, KYC, responsible-gambling or authz path: a re-test once to run it, still UNCHECKED -> blocker comment, report it, stop.
+- A SURVIVED mutation row is a FAIL: back to `builder` with the row (the test that catches it, or the code that makes it testable), then a re-test. A money, KYC, responsible-gambling or authz change with no mutation rows gets a re-test once to add them.
+- A failing spec called pre-existing without its run on the base commit -> a re-test once to run it there. Still unrun: it is a FAIL.
 
-Rounds of 3 and 4 share one budget: three. After the third with anything still failing, post a blocker comment naming what is left, report it, stop.
+A re-test is a fresh `tester`, never the previous one continued with `SendMessage`: a resumed tester carries every earlier round in its context. Its brief is short: the failing or touched rows only, the worktree path and its slot facts (ports, database, Redis db), and the hard rules (both lists above, never push).
+
+Steps 3, 4 and 4b share one budget of three rounds. A round is one trip back to `builder`; a pass that sends nothing back is not a round, and the review after 4 always runs. After the third round with anything still failing, post a blocker comment naming what is left, report it, stop.
 
 ### 4b. Record evidence
 
-The code is final now, so the videos are recorded once, here, never in an earlier round. Start `tester` for its evidence pass on HEAD: every browser spec that drives an AC, new or existing, runs once with video on, `playwright-cli` only for an AC no spec drives. It returns one clip path per AC, and one per Before cell on a fix.
+The code is final now, so the videos are recorded once, here, never in an earlier round. Start a fresh `tester` for its evidence pass on HEAD: every browser spec that drives an AC, new or existing, runs once with video on, `playwright-cli` only for an AC no spec drives. It returns one clip path per AC, and one per Before cell on a fix.
 
-- A spec that fails here -> back to `builder` with it, then 3 for the cases it touches, 4 on the new commits, 4b again. That round counts against the same budget of three.
+- A spec that fails here -> back to `builder` with it (a round), then 3 on the new commits, 4 for the cases it touches, 4b again.
 - Every AC that needs a clip has its row in the Evidence table, or a look-only change has its before and after screenshots -> 5.
 
 ### 5. Open the MR
 
-The pushed HEAD is the commit step 4 approved: anything committed after it, 4b specs included, goes back to 4 first (`guard-review` blocks the push otherwise). That round counts against the budget of three, and 4b is not repeated unless app code changed. `--ask`: report the SHA and stop for "yes push". Then run **create-pr** (it opens the MR as a draft) with the tester's AC table and the 4b clip paths. Comment the MR link on the ticket and move it to Code Review in the same turn. Then 7.
+The pushed HEAD is the commit step 3 approved: anything committed after it, 4b specs included, goes back to 3 first (`guard-review` blocks the push otherwise). 4b is not repeated unless app code changed. `--ask`: report the SHA and stop for "yes push". Then run **create-pr** (it opens the MR as a draft) with the tester's AC table and the 4b clip paths. Comment the MR link on the ticket and move it to Code Review in the same turn. Then 7.
 
 ### 6. Red CI and review comments
 
@@ -129,7 +131,7 @@ Run the repo's `fix-pipeline` skill on a red pipeline or conflicts, `fix-review-
 
 - Each thread is checked against the code on this branch first: correct | already handled | wrong on this branch | out of scope. Only a correct one changes code; the rest get an answer.
 - A red job is reproduced locally first; `builder` fixes its cause. Never skip or loosen a test.
-- Every fix goes to `builder`. Then `tester` re-runs the cases the fix touches and leaves a test that fails without it, and 4 runs on the new commits. Then 4b records again only the ACs the fix touched, and those clips replace their cells in the MR description. Nothing is pushed untested.
+- Every fix goes to `builder`. Then 3 runs on its commits, a fresh `tester` re-runs the cases the fix touches and leaves a test that fails without it, and 3 runs on the tester's commits. Then 4b records again only the ACs the fix touched, and those clips replace their cells in the MR description. Nothing is pushed untested.
 - Push the ticket branch without asking (a force-push only as above). Then draft one reply per thread in the user's voice, with what changed and the test that proves it, or why nothing changed, and print them for the user to post; never post them. React per thread too: `thumbsup` and resolve when the fix addressed it, `question` when it needs an answer or you disagree (that thread stays open and its question goes in the ticket's questions comment, the single place for open questions). Record every thread you handled (a drafted reply, or a bot note that needs none) as the babysit skill does, in `.claude/reviews/<branch with / as +>.replies.md` and `.drafted.json`, so the watcher and a resumed run skip it.
 
 Then 7.
@@ -150,7 +152,7 @@ Keep watching until the MR merges or closes, for as long as the session lives. Y
 ## Rules
 
 - One ticket, one branch, one MR, however big the change: a story shipped by its own key is one MR for its whole scope, a sub-task shipped by its own key is one MR for that sub-task. Never split it into several MRs or a stack; splitting a ticket is a person's call, made by creating sub-tasks.
-- You edit no code, commit nothing and run no gate yourself, however small the fix: every fix goes to `builder`. Code changed after 3 means 3 runs again for the cases it touches, and 4 for the new commits.
+- You edit no code, commit nothing and run no gate yourself, however small the fix: every fix goes to `builder`. Code changed after 4 means 3 runs on the new commits, and 4 again for the cases it touches.
 - A subagent that stops short (no gate output, uncommitted work) goes back to it once, never finished by you.
 - Never claim a step passed without its output: the gate from HEAD, the AC table, the review findings.
 - A run you resume with a branch but no MR re-runs 3 and 4: verdicts from a dead run are gone.

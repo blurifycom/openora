@@ -47,4 +47,11 @@ export class RedisCache implements CacheAdapter {
     }
     await this.client.del(keys);
   }
+
+  async ping(): Promise<void> {
+    if (!this.client.isReady) {
+      throw new Error('Redis is not ready');
+    }
+    await this.client.ping();
+  }
 }

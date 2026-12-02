@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { parseFlags, required, targetUrlOf } from '../audit-copy.service.js';
+import { describe, expect, it, vi } from 'vitest';
+import { main, parseFlags, required, targetUrlOf } from '../audit-copy.service.js';
 
 const ADMIN = 'postgres://owner:s3cret@db-a.example.test:5432/appdb?sslmode=require';
 
@@ -69,11 +69,42 @@ describe('required', () => {
 
 describe('parseFlags', () => {
   it.each([
-    [[], { apply: false, fence: false, drain: false }],
-    [['--apply'], { apply: true, fence: false, drain: false }],
-    [['--fence'], { apply: false, fence: true, drain: false }],
-    [['--drain-outbox'], { apply: false, fence: false, drain: true }],
-    [['--apply', '--fence'], { apply: true, fence: true, drain: false }],
+    [[], { apply: false, fence: false, drain: false, retire: false, seal: false, legacyDates: {} }],
+    [
+      ['--apply'],
+      { apply: true, fence: false, drain: false, retire: false, seal: false, legacyDates: {} },
+    ],
+    [
+      ['--fence'],
+      { apply: false, fence: true, drain: false, retire: false, seal: false, legacyDates: {} },
+    ],
+    [
+      ['--drain-outbox'],
+      { apply: false, fence: false, drain: true, retire: false, seal: false, legacyDates: {} },
+    ],
+    [
+      ['--seal-hash-epochs', '--apply'],
+      { apply: true, fence: false, drain: false, retire: false, seal: true, legacyDates: {} },
+    ],
+    [
+      ['--retire', '--apply'],
+      { apply: true, fence: false, drain: false, retire: true, seal: false, legacyDates: {} },
+    ],
+    [
+      ['--apply', '--fence'],
+      { apply: true, fence: true, drain: false, retire: false, seal: false, legacyDates: {} },
+    ],
+    [
+      ['--legacy-dates-before-seq', '4021'],
+      {
+        apply: false,
+        fence: false,
+        drain: false,
+        retire: false,
+        seal: false,
+        legacyDates: { beforeSeq: 4021 },
+      },
+    ],
   ])('reads %j', (argv, expected) => {
     expect(parseFlags(argv)).toEqual(expected);
   });
@@ -84,6 +115,9 @@ describe('parseFlags', () => {
     ['postgres://owner:s3cret@h.example.test/appdb'],
     ['--database', 'postgres://owner:s3cret@h.example.test/appdb'],
     ['-a'],
+    ['--legacy-dates-before-seq'],
+    ['--legacy-dates-before-seq', '-1'],
+    ['--legacy-dates-before', '2026-11-30T03:00:00.000Z'],
   ])('rejects %j with the usage line only', (...argv) => {
     let message = '';
     try {
@@ -91,6 +125,45 @@ describe('parseFlags', () => {
     } catch (error) {
       message = error instanceof Error ? error.message : '';
     }
-    expect(message).toBe('usage: openora-audit-copy [--apply] [--fence | --drain-outbox]');
+    expect(message).toBe(
+      'usage: openora-audit-copy [--apply] [--fence | --drain-outbox | --retire | --seal-hash-epochs] [--legacy-dates-before-seq <seq>]',
+    );
+  });
+
+  it.each([
+    ['0'],
+    ['1.5'],
+    ['1e3'],
+    ['9007199254740993'],
+    ['postgres://owner:[redacted]@h.example.test/appdb'],
+  ])('rejects the legacy date cutoff %s without echoing it', (value) => {
+    let message = '';
+    try {
+      parseFlags(['--legacy-dates-before-seq', value]);
+    } catch (error) {
+      message = error instanceof Error ? error.message : '';
+    }
+    expect(message).toBe(
+      '--legacy-dates-before-seq is not a positive whole number\nusage: openora-audit-copy [--apply] [--fence | --drain-outbox | --retire | --seal-hash-epochs] [--legacy-dates-before-seq <seq>]',
+    );
+  });
+});
+
+describe('main', () => {
+  it.each([
+    [['--fence', '--retire']],
+    [['--drain-outbox', '--retire']],
+    [['--fence', '--drain-outbox']],
+    [['--retire', '--seal-hash-epochs']],
+  ])('refuses %j together before it reads any url', async (argv) => {
+    const errors = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await main(argv, {})).toBe(1);
+      expect(errors.mock.calls.map(([line]) => String(line)).join('')).toMatch(
+        /--fence, --drain-outbox, --retire and --seal-hash-epochs are mutually exclusive/,
+      );
+    } finally {
+      errors.mockRestore();
+    }
   });
 });

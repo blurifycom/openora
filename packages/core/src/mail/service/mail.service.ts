@@ -1,14 +1,15 @@
 import { createLogger } from '@openora/core/server';
-import type {
-  AuditWritePort,
-  EmailTemplateRenderer,
-  EmailSenderPort,
-  JobQueueAdapter,
-  MailTemplate,
-  MailToAddressInput,
-  MailToUserInput,
-  MailRecipientDirectory,
-  PlayEligibilityPort,
+import {
+  isPlayRefused,
+  type AuditWritePort,
+  type EmailTemplateRenderer,
+  type EmailSenderPort,
+  type JobQueueAdapter,
+  type MailTemplate,
+  type MailToAddressInput,
+  type MailToUserInput,
+  type MailRecipientDirectory,
+  type PlayEligibilityPort,
 } from '@openora/core/contracts';
 import { MAIL_SEND_QUEUE, type EncryptedMailSendJob, type MailSendJob } from '../contract/index.js';
 import { createMailPayloadCipher, type MailPayloadCipher } from './mail-payload.service.js';
@@ -24,6 +25,11 @@ const REGULATORY_KEYS = new Set<MailTemplate['key']>([
   'rgSelfExclusionActivated',
   'rgSelfExclusionLifted',
   'kycResubmissionRequested',
+]);
+
+const PLAY_AGAIN_KEYS = new Set<MailTemplate['key']>([
+  'rgCoolingOffLifted',
+  'rgSelfExclusionLifted',
 ]);
 
 const MAIL_ENQUEUE_OPTS = {
@@ -113,6 +119,10 @@ export class MailService {
   }
 
   async deliver(job: MailSendJob, attempt = 1): Promise<void> {
+    if (await this.isStillRestricted(job)) {
+      logger.info({ key: job.template.key }, 'mail skipped: player still restricted from play');
+      return;
+    }
     const resolved = await this.resolveRecipient(job);
     if (!resolved) {
       await this.recordRegulatoryOutcome('mail.regulatory_delivery.failed', job, {
@@ -137,6 +147,13 @@ export class MailService {
       locale: resolved.locale,
       attempt,
     });
+  }
+
+  private async isStillRestricted({ template, recipient }: MailSendJob): Promise<boolean> {
+    if (!PLAY_AGAIN_KEYS.has(template.key) || recipient.kind !== 'user') {
+      return false;
+    }
+    return this.playEligibility === null || isPlayRefused(this.playEligibility, recipient.userId);
   }
 
   private async withCurrentEligibility(job: MailSendJob): Promise<MailTemplate> {

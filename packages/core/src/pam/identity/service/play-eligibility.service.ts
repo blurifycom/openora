@@ -1,11 +1,13 @@
 import {
   DrizzleService,
+  createLogger,
   type DrizzleDb,
   type DrizzleTx,
   type EventBus,
 } from '@openora/core/server';
 import { eq, gt, inArray, sql } from 'drizzle-orm';
 import {
+  PROJECTION_REPAIR_REQUEST_MAX_USERS,
   playRefusalOf,
   type PlayEligibilityPort,
   type PlayEligibilityProjectionPort,
@@ -16,6 +18,8 @@ import {
 import { player } from '@openora/core/pam/schema/profile';
 import { user } from '../schema/index.js';
 import { isRgBlocked } from './rg-guard.service.js';
+
+const log = createLogger('identity:play-eligibility');
 
 export class PlayEligibilityService implements PlayEligibilityPort {
   constructor(private readonly drizzle: DrizzleService) {}
@@ -186,4 +190,45 @@ export async function playEligibilityOf(
   }
   const rows = await committedState(db).where(inArray(user.id, [...userIds]));
   return rows.map((row) => snapshotOf(row.userId, row));
+}
+
+export async function republishPlayEligibility(
+  publisher: Pick<PlayEligibilityPublisher, 'sync'>,
+  userIds: readonly User['id'][],
+): Promise<User['id'][]> {
+  const failed: User['id'][] = [];
+  for (const userId of userIds) {
+    try {
+      await publisher.sync(userId);
+    } catch (err) {
+      log.error({ err, userId }, 'identity: re-publishing play eligibility failed');
+      failed.push(userId);
+    }
+  }
+  return failed;
+}
+
+export async function requestPlayEligibilityRepair(
+  db: Pick<DrizzleDb, 'transaction'>,
+  events: Pick<EventBus, 'emitInTransaction'>,
+  userIds: readonly User['id'][],
+): Promise<User['id'][]> {
+  const failed: User['id'][] = [];
+  for (let from = 0; from < userIds.length; from += PROJECTION_REPAIR_REQUEST_MAX_USERS) {
+    const batch = userIds.slice(from, from + PROJECTION_REPAIR_REQUEST_MAX_USERS);
+    try {
+      await db.transaction((tx) =>
+        events.emitInTransaction(tx, 'identity.play_eligibility.repair_requested', {
+          userIds: batch,
+        }),
+      );
+    } catch (err) {
+      log.error(
+        { err, players: batch.length },
+        'identity: requesting a play eligibility repair failed',
+      );
+      failed.push(...batch);
+    }
+  }
+  return failed;
 }

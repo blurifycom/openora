@@ -157,6 +157,54 @@ export const RegisterInputSchema = credentialsBase.extend({
 
 export const RegisterOutputSchema = z.object({ status: z.literal('check-email') });
 
+export const SOCIAL_PROVIDERS = ['google', 'twitter'] as const;
+export const SocialProviderSchema = z.enum(SOCIAL_PROVIDERS);
+export type SocialProvider = z.infer<typeof SocialProviderSchema>;
+
+export const SocialProvidersOutputSchema = z.object({ providers: z.array(SocialProviderSchema) });
+
+export const StartSocialSignInInputSchema = z.object({
+  provider: SocialProviderSchema,
+  acceptedTerms: z.literal(true),
+  acceptedAge: z.literal(true),
+  callbackURL: z.url(),
+  errorCallbackURL: z.url(),
+  acquisition: RegistrationAcquisitionSchema.optional().catch(undefined),
+  timezone: TimezoneSchema.optional(),
+});
+export type StartSocialSignInInput = z.infer<typeof StartSocialSignInInputSchema>;
+
+export const StartSocialSignInOutputSchema = z.object({ url: z.url() });
+
+export const SOCIAL_SIGN_IN_ERRORS = [
+  'email_not_found',
+  'provider_email_unverified',
+  'account_not_linked',
+  'email_verification_required',
+  'two_factor_required',
+  'registration_unavailable',
+  'account_restricted',
+  'rate_limited',
+  'unknown',
+] as const;
+export const SocialSignInErrorSchema = z.enum(SOCIAL_SIGN_IN_ERRORS);
+export type SocialSignInError = z.infer<typeof SocialSignInErrorSchema>;
+
+export const SocialCallbackInputSchema = z.object({
+  provider: z.string().max(32),
+  code: z.string().max(2048).optional(),
+  state: z.string().max(512).optional(),
+  error: z.string().max(256).optional(),
+  error_description: z.string().max(1024).optional(),
+  iss: z.string().max(512).optional(),
+});
+export type SocialCallbackInput = z.infer<typeof SocialCallbackInputSchema>;
+
+export const SocialCallbackOutputSchema = z.object({
+  status: z.literal(302),
+  headers: z.object({ location: z.string() }),
+});
+
 export const UsernameAvailabilityInputSchema = z.object({ username: UsernameSchema });
 
 export const UsernameAvailabilityOutputSchema = z.object({ available: z.boolean() });

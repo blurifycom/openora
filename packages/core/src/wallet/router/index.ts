@@ -79,6 +79,10 @@ import {
   HeldDepositNotFoundError,
   DepositStillHeldError,
   DepositAlreadyOnLedgerError,
+  ManualAdjustmentNotFoundError,
+  ManualAdjustmentNotPendingError,
+  ManualAdjustmentRequesterMissingError,
+  ManualAdjustmentSelfApprovalError,
 } from '../service/wallet.service.js';
 import {
   SwapService,
@@ -345,6 +349,70 @@ export function createWalletRouter({
         () => wallet.manualAdjust({ ...input, adminId, ip, userAgent }),
       );
     }),
+
+    manualAdjustments: {
+      listPending: os.manualAdjustments.listPending.handler(async ({ input, context }) => {
+        await adminGuard.assertSuperAdmin(context, {
+          resource: 'wallet',
+          action: 'listManualAdjustments',
+        });
+        return wallet.listPendingManualAdjustments(input);
+      }),
+
+      approve: os.manualAdjustments.approve.handler(async ({ input, context }) => {
+        const {
+          userId: adminId,
+          ip,
+          userAgent,
+        } = await adminGuard.assertSuperAdmin(context, {
+          resource: 'wallet',
+          action: 'approveManualAdjustment',
+        });
+        return mapErrors(
+          {
+            NOT_FOUND: [ManualAdjustmentNotFoundError, PlayerNotFoundError],
+            BAD_REQUEST: InsufficientBalanceError,
+            CONFLICT: [
+              ManualAdjustmentNotPendingError,
+              ManualAdjustmentSelfApprovalError,
+              ManualAdjustmentRequesterMissingError,
+            ],
+          },
+          () =>
+            wallet.approveManualAdjustment({
+              adminId,
+              transactionId: input.transactionId,
+              ip,
+              userAgent,
+            }),
+        );
+      }),
+
+      reject: os.manualAdjustments.reject.handler(async ({ input, context }) => {
+        const {
+          userId: adminId,
+          ip,
+          userAgent,
+        } = await adminGuard.assertSuperAdmin(context, {
+          resource: 'wallet',
+          action: 'rejectManualAdjustment',
+        });
+        return mapErrors(
+          {
+            NOT_FOUND: ManualAdjustmentNotFoundError,
+            CONFLICT: [ManualAdjustmentNotPendingError, ManualAdjustmentRequesterMissingError],
+          },
+          () =>
+            wallet.rejectManualAdjustment({
+              adminId,
+              transactionId: input.transactionId,
+              reason: input.reason,
+              ip,
+              userAgent,
+            }),
+        );
+      }),
+    },
 
     listTransactions: os.listTransactions.handler(({ context, input }) =>
       mapErrors({ BAD_REQUEST: UnsupportedAmountCurrencyError }, () =>

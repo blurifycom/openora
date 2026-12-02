@@ -427,3 +427,21 @@ test('ROSTER spawns only the lenses the diff needs', () => {
     }
   }
 });
+
+test('--worktree reads uncommitted and untracked changes without moving HEAD or the index', () => {
+  git('checkout', '-q', '-b', 'worktree-base', 'dev');
+  const head = git('rev-parse', 'HEAD');
+  write({
+    'apps/web/src/other.ts': 'export const other = 3;\n',
+    'apps/api/src/untracked.ts': 'export const untracked = 1;\n',
+  });
+  const out = precheck('--base', 'dev', '--worktree');
+  assert.ok(out.some((row) => row.startsWith('NOTE: --worktree reviews snapshot ')));
+  assert.throws(() => precheck('--base', 'dev', '--worktree', '--head', 'dev'));
+  assert.ok(out.includes('REVIEWABLE: apps/web/src/other.ts +1/-1'));
+  assert.ok(out.includes('REVIEWABLE: apps/api/src/untracked.ts +1/-0'));
+  assert.equal(git('rev-parse', 'HEAD'), head);
+  assert.equal(git('diff', '--cached', '--name-only'), '');
+  git('checkout', '-q', '--', '.');
+  git('clean', '-qfd');
+});

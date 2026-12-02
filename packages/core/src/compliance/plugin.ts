@@ -72,6 +72,8 @@ import {
   readSnapshots,
   RgLimitsPublisher,
   rgLimitsPage,
+  republishRgLimits,
+  requestRgLimitsRepair,
 } from './service/rg-limits-publisher.service.js';
 import { RgSelfServiceService } from './service/rg-self-service.service.js';
 import {
@@ -195,6 +197,7 @@ export default {
     let selfServiceRef: RgSelfServiceService | null = null;
     let monitorRef: RgMonitoringService | null = null;
     let healRecentLimitsRef: (() => Promise<number>) | null = null;
+    let rgLimitsOwner: ((userIds: readonly string[]) => Promise<string[]>) | null = null;
     let limitsHeartbeatRef: (() => Promise<void>) | null = null;
     const monitoring = (c: TypedContainer<CoreTokenCatalog>) =>
       (monitorRef ??= new RgMonitoringService({
@@ -216,20 +219,10 @@ export default {
     ctx.provideSealed(RG_LIMITS_SOURCE, (c) => ({
       page: (after, limit) => rgLimitsPage(c.get(DRIZZLE).db, after, limit),
       snapshots: (userIds) => readSnapshots(c.get(DRIZZLE).db, userIds),
-      repair: async (userIds) => {
-        const db = c.get(DRIZZLE).db;
-        const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
-        const failed: string[] = [];
-        for (const userId of userIds) {
-          try {
-            await db.transaction((tx) => publisher.publish(tx, userId));
-          } catch (err) {
-            logger.error({ err, userId }, 'compliance: re-publishing limits failed');
-            failed.push(userId);
-          }
-        }
-        return failed;
-      },
+      repair: (userIds) =>
+        rgLimitsOwner
+          ? rgLimitsOwner(userIds)
+          : requestRgLimitsRepair(c.get(DRIZZLE).db, c.get(EVENT_BUS), userIds),
     }));
     ctx.provide(RG_EXCLUSION_READER, (c) => ({
       getExclusionState: async (userId, tx) => {
@@ -322,6 +315,23 @@ export default {
           return { outcome: changed ? 'applied' : 'already_applied' };
         },
       };
+    });
+
+    ctx.events.on('compliance.rg_limits.repair_requested', async (payload) => {
+      const parsed = domainEventSchemas['compliance.rg_limits.repair_requested'].safeParse(payload);
+      if (!parsed.success) {
+        return;
+      }
+      if (!rgLimitsOwner) {
+        throw new Error('compliance: a limits repair arrived before its router was built');
+      }
+      const failed = await rgLimitsOwner(parsed.data.userIds);
+      if (failed.length > 0) {
+        logger.error(
+          { failed: failed.length, requested: parsed.data.userIds.length },
+          'compliance: limits repair left players unpublished until reconciliation requests it again',
+        );
+      }
     });
 
     ctx.events.on('compliance.kyc.updated', (payload, envelope) => {
@@ -498,13 +508,7 @@ export default {
         }
         logger.warn(msg);
       }
-      backfillRgLimitsAtBoot(c);
       limitsHeartbeatRef = () => c.get(RG_LIMIT_LEDGER).heartbeat();
-      healRecentLimitsRef = () =>
-        backfillRgLimits(c.get(DRIZZLE).db, c.get(RG_LIMIT_LEDGER), {
-          changedSince: new Date(Date.now() - RECENT_LIMIT_CHANGE_MS),
-          events: c.get(EVENT_BUS),
-        });
       const kyc = kycVerification(c);
       const compliance = makeComplianceService(c);
       complianceRef = compliance;
@@ -524,6 +528,14 @@ export default {
 
       jobQueueRef = c.get(JOB_QUEUE);
       if (options?.mounted !== false) {
+        const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
+        rgLimitsOwner = (userIds) => republishRgLimits(c.get(DRIZZLE).db, publisher, userIds);
+        backfillRgLimitsAtBoot(c);
+        healRecentLimitsRef = () =>
+          backfillRgLimits(c.get(DRIZZLE).db, c.get(RG_LIMIT_LEDGER), {
+            changedSince: new Date(Date.now() - RECENT_LIMIT_CHANGE_MS),
+            events: c.get(EVENT_BUS),
+          });
         void jobQueueRef
           .schedule(RG_MONITOR_QUEUE, 'rg-monitor', {}, { everyMs: 60_000 })
           .catch((err) => logger.error({ err }, 'rg-monitor schedule failed'));

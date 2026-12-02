@@ -8,6 +8,7 @@ import {
   BioBlockedError,
   UnderageDateOfBirthError,
   DateOfBirthLockedError,
+  ProfileUpdateRefusedError,
 } from '../service/profile.service.js';
 import { UsernameBlockedError } from '../../shared/username.js';
 
@@ -27,6 +28,7 @@ export function createProfileRouter(profile: ProfileService) {
             UnderageDateOfBirthError,
             DateOfBirthLockedError,
           ],
+          CONFLICT: ProfileUpdateRefusedError,
         },
         () => profile.updateMyProfile(getUserId(context), input),
       ),

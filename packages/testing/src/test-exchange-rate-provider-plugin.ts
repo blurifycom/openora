@@ -6,13 +6,17 @@ import {
 } from '@openora/core/contracts';
 
 export const TEST_EXCHANGE_RATE = '2.000000000000000000';
+export const TEST_UNPRICED_CURRENCY = 'NORATE';
 
 export default {
   id: 'testing-exchange-rate-provider',
   dependsOn: ['exchange-rate'],
   register(ctx) {
     const provider = {
-      async getRate() {
+      async getRate(from: string) {
+        if (from.toUpperCase() === TEST_UNPRICED_CURRENCY) {
+          throw new Error(`no rate for ${from}`);
+        }
         return { rate: TEST_EXCHANGE_RATE, asOf: new Date().toISOString() };
       },
     } satisfies ExchangeRateProvider;

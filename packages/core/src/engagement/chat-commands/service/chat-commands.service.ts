@@ -8,12 +8,18 @@ import {
 import type {
   Uuid,
   ChatBlockReader,
-  AdminUserDirectory,
+  Account,
+  AccountReader,
   RealtimeTransport,
   AuditWritePort,
   ChatRoomAccess,
 } from '@openora/core/contracts';
-import { GLOBAL_CHAT_ROOM_ID, chatChannel } from '@openora/core/contracts';
+import {
+  GLOBAL_CHAT_ROOM_ID,
+  PLAYER_SEARCH_EXCLUDE_MAX,
+  PLAYER_SEARCH_MAX_LIMIT,
+  chatChannel,
+} from '@openora/core/contracts';
 import { chatRoom } from '@openora/core/engagement/schema/chat';
 import type { SortOrder } from '@openora/core/contracts/kit';
 import type {
@@ -44,10 +50,17 @@ const ADMIN_COMMAND_SORT_COLUMNS = {
 
 const isStaffRole = (role: string | undefined) => role === 'admin' || role === 'super-admin';
 
+const isMentionablePlayer = (account: Account) =>
+  account.role === 'player' &&
+  account.player !== null &&
+  account.isActive &&
+  !account.excluded &&
+  !account.player.closed;
+
 export class ChatCommandsService {
   constructor(
     private readonly drizzle: DrizzleService,
-    private readonly directory: AdminUserDirectory,
+    private readonly accounts: AccountReader,
     private readonly blockReader: ChatBlockReader,
     private readonly transport: RealtimeTransport,
     private readonly audit: AuditWritePort,
@@ -155,32 +168,32 @@ export class ChatCommandsService {
     }
 
     const onlineIds = new Set(onlineUserIds);
-    const excluded = new Set(await this.blockReader.getExcludedUserIds(viewerId));
+    const [excludedIds, canSeeStaff] = await Promise.all([
+      this.blockReader.getExcludedUserIds(viewerId),
+      this.canSeeStaff(viewerId),
+    ]);
+    const excluded = new Set(excludedIds);
     excluded.add(viewerId);
-    const canSeeAdminUsers = await this.canSeeAdminUsers(viewerId);
-    let ids =
-      query.length === 0
-        ? onlineUserIds
-        : await this.directory.findPlayerIds(query, limit, {
-            excludeUserIds: [...excluded],
-            playerOnly: true,
-          });
-    if (canSeeAdminUsers && query.length > 0) {
-      const onlineAccounts = await this.directory.lookupUsers(onlineUserIds);
+    const matchedIds =
+      query.length === 0 ? [] : await this.matchingPlayerIds({ query, viewerId, excluded });
+    const loaded = new Map<string, Account>();
+    let ids = query.length === 0 ? onlineUserIds : matchedIds;
+    if (canSeeStaff && query.length > 0) {
+      const onlineAccounts = await this.accounts.getAccounts(onlineUserIds);
       const queryLower = query.toLowerCase();
-      const matchingAdminIds = onlineAccounts
+      const matchingStaffIds = [...onlineAccounts.values()]
         .filter(
           (account) =>
             isStaffRole(account.role) &&
-            [account.name, account.email].some((value) =>
-              value?.toLowerCase().includes(queryLower),
+            [account.name, account.username].some((value) =>
+              value.toLowerCase().includes(queryLower),
             ),
         )
-        .map((account) => account.id);
-      ids = [...new Set([...ids, ...matchingAdminIds])];
-    }
-    if (ids.length === 0) {
-      return [];
+        .map((account) => account.userId);
+      for (const [id, account] of onlineAccounts) {
+        loaded.set(id, account);
+      }
+      ids = [...new Set([...ids, ...matchingStaffIds])];
     }
     const candidateIds = ids.filter(
       (id) => !excluded.has(id) && (query.length > 0 || onlineIds.has(id)),
@@ -188,33 +201,54 @@ export class ChatCommandsService {
     if (candidateIds.length === 0) {
       return [];
     }
-    const summaries = await this.directory.lookupPlayers(candidateIds);
-    if (!canSeeAdminUsers) {
-      return summaries.slice(0, limit).map((s) => ({ userId: s.userId, username: s.username }));
+    const missing = candidateIds.filter((id) => !loaded.has(id));
+    for (const [id, account] of await this.accounts.getAccounts(missing)) {
+      loaded.set(id, account);
     }
-
-    const summaryById = new Map(summaries.map((summary) => [summary.userId, summary.username]));
-    const accounts = await this.directory.lookupUsers(candidateIds);
-    const accountsById = new Map(accounts.map((account) => [account.id, account]));
-    const visible = candidateIds.flatMap((userId) => {
-      const username = summaryById.get(userId);
-      if (username) {
-        return [{ userId, username }];
-      }
-      const account = accountsById.get(userId);
-      if (!account || !onlineIds.has(userId)) {
-        return [];
-      }
-      return [{ userId, username: account.name ?? account.email }];
-    });
-    return visible.slice(0, limit);
+    const visibleIn = (accounts: ReadonlyMap<string, Account>, userIds: readonly string[]) =>
+      userIds.flatMap((userId) => {
+        const account = accounts.get(userId);
+        if (!account) {
+          return [];
+        }
+        if (isMentionablePlayer(account)) {
+          return [{ userId, username: account.username }];
+        }
+        if (!canSeeStaff || !onlineIds.has(userId) || !isStaffRole(account.role)) {
+          return [];
+        }
+        return [{ userId, username: account.name || account.username }];
+      });
+    const shortlist = visibleIn(loaded, candidateIds)
+      .slice(0, limit)
+      .map((mention) => mention.userId);
+    if (shortlist.length === 0) {
+      return [];
+    }
+    return visibleIn(await this.accounts.getAccounts(shortlist, { fresh: true }), shortlist);
   }
 
-  private async canSeeAdminUsers(viewerId: Uuid) {
-    if (typeof this.directory.get !== 'function') {
-      return false;
-    }
-    const viewer = await this.directory.get(viewerId);
+  private async matchingPlayerIds({
+    query,
+    viewerId,
+    excluded,
+  }: {
+    query: string;
+    viewerId: Uuid;
+    excluded: ReadonlySet<string>;
+  }) {
+    const matches = await this.accounts.searchPlayers({
+      query,
+      excludeUserId: viewerId,
+      excludeUserIds: [...excluded].slice(0, PLAYER_SEARCH_EXCLUDE_MAX),
+      playableOnly: true,
+      limit: PLAYER_SEARCH_MAX_LIMIT,
+    });
+    return matches.map((match) => match.userId).filter((id) => !excluded.has(id));
+  }
+
+  private async canSeeStaff(viewerId: Uuid) {
+    const viewer = (await this.accounts.getAccounts([viewerId], { fresh: true })).get(viewerId);
     return isStaffRole(viewer?.role);
   }
 }

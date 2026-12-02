@@ -8,4 +8,12 @@ export function composeContract<T extends Record<string, AnyContract>>(slices: T
   return populateContractRouterPaths({ health: healthContract, ...slices });
 }
 
-export { healthContract } from './health.js';
+export {
+  healthContract,
+  READINESS_CHECK_NAMES,
+  livenessSchema,
+  readinessCheckSchema,
+  readinessSchema,
+  type Liveness,
+  type Readiness,
+} from './health.js';

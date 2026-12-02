@@ -1,6 +1,7 @@
 import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
+  CurrencyTickerSchema,
   LimitChangeKindSchema,
   LimitPeriodSchema,
   LimitTypeSchema,
@@ -82,6 +83,8 @@ export const MyRgHistoryEntrySchema = z.object({
   kind: LimitChangeKindSchema.nullable(),
   previousAmount: MoneyAmountSchema.nullable(),
   newAmount: MoneyAmountSchema.nullable(),
+  currency: CurrencyTickerSchema.nullable(),
+  previousCurrency: CurrencyTickerSchema.nullable(),
   previousMinutes: z.number().int().nullable(),
   newMinutes: z.number().int().nullable(),
   effectiveAt: TimestampSchema.nullable(),

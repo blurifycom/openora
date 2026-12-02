@@ -443,27 +443,36 @@ export class PlayerService implements PlayerActivityTracker {
     return { total, active, newLastWeek, selfExcluded };
   }
 
-  async searchPlayers(
-    q: string,
-    limit: number,
-    viewerId: User['id'],
-  ): Promise<PlayerSearchResult[]> {
-    const ids = await this.userDirectory.findPlayerIds(q, limit);
+  async searchPlayers({
+    q,
+    page,
+    limit,
+    viewerId,
+  }: {
+    q: string;
+    page: number;
+    limit: number;
+    viewerId: User['id'];
+  }): Promise<PlayerSearchResult[]> {
+    const excluded = await this.blockReader.getExcludedUserIds(viewerId);
+    const ids = await this.userDirectory.findPlayerIds(q, limit, {
+      excludeUserIds: [viewerId, ...excluded],
+      playerOnly: true,
+      usernameOnly: true,
+      offset: pageToOffset(page, limit),
+    });
     if (ids.length === 0) {
       return [];
     }
-    const excluded = new Set(await this.blockReader.getExcludedUserIds(viewerId));
-    const filteredIds = ids.filter((id) => !excluded.has(id));
-    if (filteredIds.length === 0) {
-      return [];
-    }
-    const summaries = await this.userDirectory.lookupPlayers(filteredIds);
-    return summaries.map((s) => ({
-      userId: s.userId,
-      username: s.username,
-      avatarUrl: s.avatarUrl,
-      level: s.level,
-    }));
+    const summaries = new Map(
+      (await this.userDirectory.lookupPlayers(ids)).map((s) => [s.userId, s]),
+    );
+    return ids.flatMap((id) => {
+      const s = summaries.get(id);
+      return s
+        ? [{ userId: s.userId, username: s.username, avatarUrl: s.avatarUrl, level: s.level }]
+        : [];
+    });
   }
 
   async getPlayerProfile(userId: User['id'], viewerId: User['id']): Promise<PlayerProfileCard> {

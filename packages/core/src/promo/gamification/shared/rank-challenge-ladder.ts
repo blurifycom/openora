@@ -6,6 +6,8 @@ import {
   type PromoRankChallengeTier,
 } from '../schema/index.js';
 
+export const LADDER_LOCK_KEY = 'promo_rank_challenge_ladder';
+
 export const TIER_COLUMNS = {
   id: promoRankChallengeTier.id,
   key: promoRankChallengeTier.key,
