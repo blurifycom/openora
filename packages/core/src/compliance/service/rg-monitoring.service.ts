@@ -45,6 +45,12 @@ const SESSION_LIMIT = { type: 'session', period: 'session' } as const;
 
 const SWEEP_CONCURRENCY = 10;
 
+type MoneyLimit = UserLimit & { amount: string };
+
+function isMoneyLimit(limit: UserLimit): limit is MoneyLimit {
+  return limit.period !== 'session' && limit.type !== 'session' && limit.amount !== null;
+}
+
 export type RgMonitoringDeps = {
   drizzle: DrizzleService;
   directory?: AdminUserDirectory | null;
@@ -81,17 +87,29 @@ export class RgMonitoringService {
       await this.raiseFlag(userId, 'self_excluded_login', null, { trigger, kind });
       return;
     }
-    const limits = await this.drizzle.db
-      .select()
-      .from(userLimit)
-      .where(eq(userLimit.userId, userId));
+    const [limits, flagged] = await Promise.all([
+      this.drizzle.db
+        .select()
+        .from(userLimit)
+        .where(eq(userLimit.userId, userId))
+        .orderBy(userLimit.type, userLimit.period, userLimit.currency),
+      this.drizzle.db
+        .select({ limitType: rgFlag.limitType })
+        .from(rgFlag)
+        .where(
+          and(
+            eq(rgFlag.userId, userId),
+            eq(rgFlag.flagType, 'limit_threshold'),
+            eq(rgFlag.status, 'active'),
+          ),
+        ),
+    ]);
 
-    const readingsByType = new Map<string, LimitReading[]>();
-    for (const limit of limits) {
-      if (limit.period === 'session' || limit.type === 'session' || limit.amount === null) {
-        continue;
-      }
-      const reading = await this.readLimit(userId, limit, limit.amount, now);
+    const readingsByType = new Map<string, LimitReading[]>(
+      flagged.flatMap((f) => (f.limitType === null ? [] : [[f.limitType, []]])),
+    );
+    for (const limit of limits.filter(isMoneyLimit)) {
+      const reading = await this.readLimit({ userId, limit, now });
       readingsByType.set(limit.type, [...(readingsByType.get(limit.type) ?? []), reading]);
     }
 
@@ -105,21 +123,23 @@ export class RgMonitoringService {
     }
   }
 
-  private async readLimit(
-    userId: User['id'],
-    limit: UserLimit,
-    limitAmount: string,
-    now: Date,
-  ): Promise<LimitReading> {
-    const period = limit.period as LimitPeriod;
-    const { from } = periodWindow(period, now);
+  private async readLimit({
+    userId,
+    limit,
+    now,
+  }: {
+    userId: User['id'];
+    limit: MoneyLimit;
+    now: Date;
+  }): Promise<LimitReading> {
+    const { from } = periodWindow(limit.period, now);
     try {
       const currency = requireLimitCurrency(limit).currency;
       const actual = await this.spendFor(
         this.drizzle.db,
         userId,
-        limit.type as LimitType,
-        period,
+        limit.type,
+        limit.period,
         from,
         currency,
       );
@@ -127,9 +147,9 @@ export class RgMonitoringService {
         kind: 'read',
         detail: {
           actual,
-          limit: limitAmount,
-          period,
-          pct: thresholdPct(moneyToNumber(actual), moneyToNumber(limitAmount)),
+          limit: limit.amount,
+          period: limit.period,
+          pct: thresholdPct(moneyToNumber(actual), moneyToNumber(limit.amount)),
           currency,
         },
       };
@@ -267,10 +287,6 @@ export class RgMonitoringService {
     limitCurrency: string,
   ): Promise<string> {
     return this.ledger.spendFor(db, userId, type, period, from, limitCurrency);
-  }
-
-  clearLimitThresholdFlag(userId: User['id'], limitType: string): Promise<void> {
-    return this.clearFlag(userId, 'limit_threshold', limitType);
   }
 
   private async raiseFlag(
