@@ -1,0 +1,83 @@
+import { metrics, type Attributes, type Meter } from '@opentelemetry/api';
+import { boundedLabel } from './labels.js';
+
+const QUEUE_STATES = ['waiting', 'active', 'failed', 'delayed'] as const;
+const DURATION_BUCKETS_SECONDS = [0.01, 0.05, 0.1, 0.5, 1, 5, 15, 60, 300, 900];
+
+export type QueueStatsSource = {
+  getJobCounts(...states: (typeof QUEUE_STATES)[number][]): Promise<Record<string, number>>;
+  getWaiting(start: number, end: number): Promise<{ timestamp: number }[]>;
+};
+
+export type JobExecution = {
+  queue: string;
+  job: string;
+  outcome: 'completed' | 'failed';
+  durationMs: number | null;
+};
+
+export type JobQueueMetrics = {
+  recordExecution(execution: JobExecution): void;
+};
+
+export function createJobQueueMetrics(
+  queues: () => Iterable<[string, QueueStatsSource]>,
+  meter: Meter = metrics.getMeter('openora'),
+): JobQueueMetrics {
+  const jobs = meter.createObservableGauge('job_queue_jobs', {
+    description: 'Jobs per queue and state',
+  });
+  const oldest = meter.createObservableGauge('job_queue_oldest_waiting_age_seconds', {
+    description: 'Age of the oldest waiting job per queue',
+    unit: 's',
+  });
+  const executions = meter.createCounter('job_executions_total', {
+    description: 'Job attempts by queue, job name and outcome',
+  });
+  const duration = meter.createHistogram('job_execution_duration_seconds', {
+    description: 'Job attempt duration by queue, job name and outcome',
+    unit: 's',
+    advice: { explicitBucketBoundaries: DURATION_BUCKETS_SECONDS },
+  });
+
+  meter.addBatchObservableCallback(
+    async (result) => {
+      await Promise.all(
+        [...queues()].map(async ([name, queue]) => {
+          const queueLabel = boundedLabel(name);
+          const [counts, head] = await Promise.all([
+            queue.getJobCounts(...QUEUE_STATES),
+            queue.getWaiting(0, 0),
+          ]).catch(() => [null, null] as const);
+          if (!counts) {
+            return;
+          }
+          for (const state of QUEUE_STATES) {
+            result.observe(jobs, counts[state] ?? 0, { queue: queueLabel, state });
+          }
+          const oldestTimestamp = head?.[0]?.timestamp;
+          result.observe(
+            oldest,
+            oldestTimestamp === undefined ? 0 : Math.max(0, (Date.now() - oldestTimestamp) / 1000),
+            { queue: queueLabel },
+          );
+        }),
+      );
+    },
+    [jobs, oldest],
+  );
+
+  return {
+    recordExecution(execution) {
+      const attributes: Attributes = {
+        queue: boundedLabel(execution.queue),
+        job: boundedLabel(execution.job),
+        outcome: execution.outcome,
+      };
+      executions.add(1, attributes);
+      if (execution.durationMs !== null) {
+        duration.record(execution.durationMs / 1000, attributes);
+      }
+    },
+  };
+}

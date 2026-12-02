@@ -9,6 +9,7 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { createPool, type PoolSizeEnv } from './drizzle.js';
 import { withReplicas } from 'drizzle-orm/pg-core';
 import { createLogger } from '../kernel/logger.js';
+import { registerDbPoolMetrics } from '../observability/db-pool-metrics.js';
 
 export const DRIZZLE: Token<DrizzleService> = createToken('DRIZZLE');
 
@@ -20,10 +21,14 @@ export const AUDIT_SHIPPER_DRIZZLE: SealedToken<DrizzleService> =
 
 export class DrizzleService {
   private readonly pools: Pool[];
+  private readonly unregisterPoolMetrics: () => void;
   readonly db: NodePgDatabase;
   readonly replica: NodePgDatabase;
 
-  constructor(url?: string, { poolSize }: { poolSize?: PoolSizeEnv } = {}) {
+  constructor(
+    url?: string,
+    { poolSize, poolName = 'main' }: { poolSize?: PoolSizeEnv; poolName?: string } = {},
+  ) {
     const primaryUrl = url ?? process.env['DATABASE_URL'];
     if (!primaryUrl) {
       throw new Error('DATABASE_URL is required');
@@ -31,6 +36,12 @@ export class DrizzleService {
     const replicaUrls = url ? [] : parseReplicaUrls(process.env['DATABASE_REPLICA_URLS']);
 
     this.pools = [primaryUrl, ...replicaUrls].map((pooled) => openPool(pooled, poolSize));
+    this.unregisterPoolMetrics = registerDbPoolMetrics(() =>
+      this.pools.map((pool, index): [string, Pool] => [
+        index === 0 ? poolName : `${poolName}-replica-${index}`,
+        pool,
+      ]),
+    );
     const [primary, ...replicas] = this.pools.map((pool) =>
       drizzle(pool, { casing: 'snake_case' }),
     );
@@ -39,6 +50,7 @@ export class DrizzleService {
   }
 
   async dispose(): Promise<void> {
+    this.unregisterPoolMetrics();
     await Promise.all(this.pools.map((pool) => pool.end()));
   }
 }
