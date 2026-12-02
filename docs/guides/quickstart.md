@@ -78,7 +78,7 @@ The defaults in `.env.example` point at the containers from step 1 (`DATABASE_UR
 For an orchestrator, use the two probes instead of `/health`:
 
 - `GET /healthz` is liveness. It touches no dependency and answers `200 {"status":"ok"}` while the process serves.
-- `GET /readyz` is readiness. It checks Postgres (`database`), the cache (`cache`) and the job queue (`jobQueue`), each with a 2 second timeout. It answers `200` when all pass and `503` otherwise, with a body such as `{"status":"unavailable","checks":{"database":"ok","cache":"fail","jobQueue":"fail"}}`. The body never carries a connection string or an error message. A check is left out when its adapter does not implement `ping`.
+- `GET /readyz` is readiness. It checks Postgres (`database`), the cache (`cache`) and the job queue (`jobQueue`), each with a 2 second timeout. It answers `200` when all pass and `503` otherwise, with a body such as `{"status":"unavailable","checks":{"database":"ok","cache":"fail","jobQueue":"fail"}}`. The body never carries a connection string or an error message. A check is left out when its adapter does not implement `ping`, and the process logs that once. The database check runs on its own single-connection pool, so a busy request pool does not mark the instance unready. Concurrent requests share one check round, and its result is reused for 1 second, so an anonymous caller cannot multiply the load. The probes are plain routes outside the API contract, so `/docs` does not list them.
 
 `disableHealthModule` turns off `/health`, `/healthz` and `/readyz` together.
 

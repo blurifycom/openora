@@ -153,7 +153,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
     if (client.status !== 'ready') {
       throw new Error('Redis is not ready');
     }
-    await probeQueue.getJobCounts();
+    await client.get(probeQueue.toKey('ping'));
   }
 
   private track<T>(write: Promise<T>): Promise<T> {
@@ -168,7 +168,10 @@ export class BullMqJobQueue implements JobQueueAdapter {
     if (existing) {
       return existing;
     }
-    const created = new Queue<JobEnvelope>(queue, { connection: this.connection });
+    const created = new Queue<JobEnvelope>(queue, {
+      connection: this.connection,
+      skipMetasUpdate: queue === PROBE_QUEUE,
+    });
     created.on('error', (error) => this.logRedisError(queue, error));
     this.queues.set(queue, created);
     return created;
