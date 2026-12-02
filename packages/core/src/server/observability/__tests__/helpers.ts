@@ -6,7 +6,7 @@ import {
 } from '@opentelemetry/sdk-metrics';
 import { startMetrics, type MetricsRuntime } from '../metrics-provider.js';
 
-export type ObservedPoint = { attributes: Attributes; value: unknown };
+type ObservedPoint = { attributes: Attributes; value: unknown };
 
 export type Harness = {
   meter: Meter;

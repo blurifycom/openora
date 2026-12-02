@@ -14,7 +14,7 @@ export type QueueStatsSource = {
   getWaiting(start: number, end: number): Promise<{ timestamp: number }[]>;
 };
 
-export type JobExecution = {
+type JobExecution = {
   queue: string;
   outcome: 'completed' | 'failed';
   durationMs: number | null;
