@@ -38,6 +38,8 @@ export type AdminUserListOptions = {
 export type PlayerIdSearchOptions = {
   excludeUserIds?: readonly string[];
   playerOnly?: boolean;
+  usernameOnly?: boolean;
+  offset?: number;
 };
 
 export type AdminPlayerSummary = {
