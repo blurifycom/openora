@@ -3,6 +3,7 @@ export * from './identity.js';
 export * from './iam.js';
 export * from './compliance.js';
 export * from './player.js';
+export * from './profile-update.js';
 export * from './wallet-tx.js';
 export * from './promo.js';
 export * from './display-currency.js';
