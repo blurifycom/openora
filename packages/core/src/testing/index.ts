@@ -23,6 +23,13 @@ export {
 } from './seed-player.js';
 export { seedCompletedDeposit } from './seed-wallet.js';
 export {
+  mock,
+  makeEventBus,
+  makeAuditWriter,
+  makeKycStatusWriter,
+  type MockedEventBus,
+} from './doubles.js';
+export {
   createMcpKernel,
   type McpAuthorization,
   type McpAuthorizer,
