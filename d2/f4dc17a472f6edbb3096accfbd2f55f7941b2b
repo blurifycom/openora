@@ -1,0 +1,24 @@
+packages/core/src/audit/contract/index.ts
+  s_7b1994d97812ba::t_34f50eac72a305 87
+packages/core/src/audit/service/audit.service.ts
+  s_7b1994d97812ba::t_34f50eac72a305 92
+packages/testing/src/__tests__/rg-limit-history.e2e.test.ts
+  s_7b1994d97812ba::t_52a2e38bb68a08 26,32,57,61-69,72,90-137,150-190
+  s_7b1994d97812ba::t_291f7f886d2dd0 191-192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d2f4dc17a472f6edbb3096accfbd2f55f7941b2b",
+  "prompts": {},
+  "sessions": {
+    "s_7b1994d97812ba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f0d4df80-5e5b-4632-8818-050560e30dec",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Oleksandr Kapituła <oleksandr@dev-effectivity.pl>"
+    }
+  }
+}
