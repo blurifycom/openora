@@ -14,7 +14,12 @@ const LEDGER_RECORD_SQL = appendOnlyTableSql('wallet_transaction', {
     'tx_hash',
     'turnover_state',
   ],
-  setOnceColumns: ['balance_after', 'real_share', 'turnover_contribution'],
+  setOnceColumns: [
+    'balance_after',
+    'real_share',
+    'reversed_transaction_id',
+    'turnover_contribution',
+  ],
   terminal: {
     column: 'status',
     values: ['completed', 'failed', 'rejected', 'cancelled', 'refunded'],

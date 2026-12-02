@@ -34,6 +34,7 @@ import {
   balanceKey,
   creditWalletBalance,
   railFor,
+  recordHoldRefund,
   debitWalletBalance,
   readWalletBalance,
   stampBalanceAfter,
@@ -345,7 +346,7 @@ export class SwapService {
         return;
       }
       const userId = await this.userIdForWallet(txn, out.walletId);
-      await creditWalletBalance(txn, out.walletId, out.currency, out.amount);
+      await recordHoldRefund(txn, out);
       await this.audit.recordInTransaction(txn, {
         actorType: 'system',
         action: 'wallet.swap.refunded',

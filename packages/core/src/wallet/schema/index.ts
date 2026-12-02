@@ -194,6 +194,7 @@ export const walletTransaction = pgTable(
   (t) => [
     index('wallet_transaction_wallet_id_idx').on(t.walletId),
     index('wallet_transaction_created_at_idx').on(t.createdAt),
+    index('wallet_transaction_wallet_id_created_at_id_idx').on(t.walletId, t.createdAt, t.id),
     index('wallet_transaction_type_idx').on(t.type),
     index('wallet_transaction_status_idx').on(t.status),
     index('wallet_transaction_rail_idx').on(t.rail),

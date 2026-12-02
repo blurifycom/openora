@@ -19,12 +19,16 @@ const settledByHand = (kind: 'unknown_at_provider' | 'stuck_swap', defaultProvid
     and f.provider_name = coalesce(t.provider_name, ${defaultProvider})
     and f.external_id in (t.provider_ref_id, t.id::text))`;
 
+const hasHoldRefund = sql`exists (
+  select 1 from wallet_transaction refund
+  where refund.reversed_transaction_id = t.id and refund.type = 'hold_refund')`;
+
 const moves = sql`case
   when t.type = 'deposit' then t.status = 'completed'
   when t.type = 'withdrawal' then t.status not in ('failed', 'rejected', 'cancelled', 'refunded')
-    or ${settledByHand('unknown_at_provider', DEFAULT_PAYMENT_PROVIDER)}
+    or ${hasHoldRefund} or ${settledByHand('unknown_at_provider', DEFAULT_PAYMENT_PROVIDER)}
   when t.type = 'swap_out' then t.status <> 'failed'
-    or ${settledByHand('stuck_swap', SWAP_DESK_PROVIDER_LABEL)}
+    or ${hasHoldRefund} or ${settledByHand('stuck_swap', SWAP_DESK_PROVIDER_LABEL)}
   else t.status = 'completed'
 end`;
 

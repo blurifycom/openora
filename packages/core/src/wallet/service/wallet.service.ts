@@ -681,6 +681,27 @@ async function creditAndStampBalance(
   }
 }
 
+export async function recordHoldRefund(
+  txn: DrizzleTx,
+  debit: Pick<WalletTransaction, 'id' | 'walletId' | 'currency' | 'amount'>,
+): Promise<void> {
+  const { walletId, currency, amount } = debit;
+  const balance = findOneOrThrow(
+    await creditWalletBalance(txn, walletId, currency, amount),
+    new Error('Wallet credit returned no balance'),
+  );
+  await txn.insert(walletTransaction).values({
+    walletId,
+    type: 'hold_refund',
+    status: 'completed',
+    direction: 'credit',
+    amount,
+    currency,
+    balanceAfter: balance.amount,
+    reversedTransactionId: debit.id,
+  });
+}
+
 export async function collectWalletBalance(
   txn: DrizzleDb,
   walletId: Wallet['id'],
@@ -3203,7 +3224,7 @@ export class WalletService {
       });
     } catch (err) {
       if (err instanceof PaymentRejectedError) {
-        await this.finalizeFailedWithdrawal({ tx, adminId, userId, playerId, amount });
+        await this.finalizeFailedWithdrawal({ tx, adminId, userId, playerId });
         throw err;
       }
       logger.error(
@@ -3225,7 +3246,7 @@ export class WalletService {
     }
 
     if (result.status === 'failed') {
-      await this.finalizeFailedWithdrawal({ tx, adminId, userId, playerId, amount });
+      await this.finalizeFailedWithdrawal({ tx, adminId, userId, playerId });
       return { transactionId: tx.id, status: 'failed' };
     }
 
@@ -3282,14 +3303,13 @@ export class WalletService {
     adminId,
     userId,
     playerId,
-    amount,
   }: {
     tx: WalletTransaction;
     adminId: User['id'] | null;
     userId: User['id'];
     playerId: Player['id'] | null;
-    amount: string;
   }): Promise<void> {
+    const { amount } = tx;
     await this.drizzle.db.transaction(async (txn) => {
       const updated = await txn
         .update(walletTransaction)
@@ -3299,7 +3319,7 @@ export class WalletService {
       if (updated.length === 0) {
         return;
       }
-      await creditWalletBalance(txn, tx.walletId, tx.currency, amount);
+      await recordHoldRefund(txn, tx);
       await this.audit.recordInTransaction(txn, {
         actorType: adminId ? 'admin' : 'system',
         actorId: adminId,
@@ -3373,7 +3393,6 @@ export class WalletService {
         adminId: null,
         userId,
         playerId,
-        amount: tx.amount,
       });
     }
   }
@@ -4062,7 +4081,7 @@ export class WalletService {
         new WithdrawalNotFoundError(withdrawalId),
       );
 
-      await creditWalletBalance(txn, updated.walletId, updated.currency, updated.amount);
+      await recordHoldRefund(txn, updated);
 
       const userId = await this.userIdForWallet(updated.walletId, txn);
       await this.events.emitInTransaction(txn, 'wallet.withdrawal.rejected', {

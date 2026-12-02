@@ -18,6 +18,7 @@ export const WALLET_TRANSACTION_TYPES = [
   'win_reversal',
   'donation',
   'referral_reward',
+  'hold_refund',
 ] as const;
 
 export const WALLET_TRANSACTION_STATUSES = [
