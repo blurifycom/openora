@@ -1,21 +1,16 @@
-import type { QueueName } from './job-queue.js';
+import type { QueueName, RepeatOptions } from './job-queue.js';
 import { createToken, type Token } from './token.js';
 
-export type ScheduledJobSchedule = {
+export type ScheduledJobSchedule = RepeatOptions & {
   scheduleId: string;
   queue: QueueName;
-  cron?: string;
-  everyMs?: number;
-  timezone?: string;
 };
 
-export type ScheduledJobHandle = string | number | object;
-
-export type ScheduledJobObserver = {
-  onScheduled(schedule: ScheduledJobSchedule): void;
-  onStart(schedule: ScheduledJobSchedule): ScheduledJobHandle;
-  onSuccess(handle: ScheduledJobHandle, durationMs: number): void;
-  onFailure(handle: ScheduledJobHandle, error: Error, durationMs: number): void;
+export type ScheduledJobObserver<Handle = unknown> = {
+  onScheduled(schedule: ScheduledJobSchedule): void | Promise<void>;
+  onStart(schedule: ScheduledJobSchedule): Handle;
+  onSuccess(handle: Handle, durationMs: number): void | Promise<void>;
+  onFailure(handle: Handle, error: Error, durationMs: number): void | Promise<void>;
 };
 
 export const SCHEDULED_JOB_OBSERVER: Token<ScheduledJobObserver> =

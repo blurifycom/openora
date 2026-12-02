@@ -37,13 +37,6 @@ function toJobId(idempotencyKey: string): string {
   return /^\d+$/.test(encoded) ? `key-${encoded}` : encoded;
 }
 
-function scheduleOf(job: Job<JobEnvelope>, queue: QueueName): ScheduledJobSchedule | undefined {
-  if (job.data.schedule) {
-    return job.data.schedule;
-  }
-  return job.repeatJobKey ? { scheduleId: job.repeatJobKey, queue } : undefined;
-}
-
 export class BullMqJobQueue implements JobQueueAdapter {
   private readonly logger = createLogger('bullmq-job-queue');
   private readonly connection: ConnectionOptions;
@@ -98,7 +91,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
     const worker = new Worker<JobEnvelope>(
       queueName,
       (job) =>
-        runObserved(this.observer, scheduleOf(job, queueName), async () => {
+        runObserved(this.observer, job.data.schedule, async () => {
           const ctx: JobContext<unknown> = {
             id: job.id ?? '',
             name: queueName,
@@ -133,13 +126,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
     payload: T,
     repeat: RepeatOptions,
   ): Promise<void> {
-    const schedule: ScheduledJobSchedule = {
-      scheduleId,
-      queue,
-      ...(repeat.cron !== undefined && { cron: repeat.cron }),
-      ...(repeat.everyMs !== undefined && { everyMs: repeat.everyMs }),
-      ...(repeat.timezone !== undefined && { timezone: repeat.timezone }),
-    };
+    const schedule: ScheduledJobSchedule = { ...repeat, scheduleId, queue };
     const envelope: JobEnvelope = { payload, meta: {}, schedule };
     return this.track(
       this.getQueue(queue)

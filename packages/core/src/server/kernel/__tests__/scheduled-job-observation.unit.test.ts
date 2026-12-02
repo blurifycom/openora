@@ -4,11 +4,7 @@ import {
   type ScheduledJobObserver,
   type ScheduledJobSchedule,
 } from '@openora/core/contracts';
-import {
-  noopScheduledJobObserver,
-  notifyScheduled,
-  runObserved,
-} from '../scheduled-job-observation.js';
+import { notifyScheduled, runObserved } from '../scheduled-job-observation.js';
 
 const schedule: ScheduledJobSchedule = {
   scheduleId: 'wallet-sweep-hourly',
@@ -19,9 +15,9 @@ const schedule: ScheduledJobSchedule = {
 
 type Call = { hook: string; args: unknown[] };
 
-function recordingObserver(overrides: Partial<ScheduledJobObserver> = {}) {
+function recordingObserver(overrides: Partial<ScheduledJobObserver<string>> = {}) {
   const calls: Call[] = [];
-  const observer: ScheduledJobObserver = {
+  const observer: ScheduledJobObserver<string> = {
     onScheduled: (s) => {
       calls.push({ hook: 'onScheduled', args: [s] });
     },
@@ -92,7 +88,7 @@ describe('runObserved', () => {
 
     const reported = calls[1]?.args[1];
     expect(reported).toBeInstanceOf(Error);
-    expect((reported as Error).message).toBe('plain string');
+    expect(reported).toMatchObject({ message: 'plain string' });
   });
 
   it('runs an ad hoc job without touching the observer', async () => {
@@ -183,14 +179,67 @@ describe('notifyScheduled', () => {
   });
 });
 
-describe('noopScheduledJobObserver', () => {
-  it('lets a scheduled job run and settle', async () => {
-    await expect(
-      runObserved(
-        () => noopScheduledJobObserver,
-        schedule,
-        async () => 7,
-      ),
-    ).resolves.toBe(7);
+describe('async observer hooks', () => {
+  async function collectUnhandled(run: () => Promise<void>): Promise<unknown[]> {
+    const unhandled: unknown[] = [];
+    const listener = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', listener);
+    try {
+      await run();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      process.off('unhandledRejection', listener);
+    }
+    return unhandled;
+  }
+
+  it('contains a rejecting async hook so the job settles and nothing goes unhandled', async () => {
+    const rejecting = async (): Promise<void> => {
+      throw new Error('check-in endpoint down');
+    };
+    const { observer } = recordingObserver({
+      onScheduled: rejecting,
+      onSuccess: rejecting,
+      onFailure: rejecting,
+    });
+    const jobError = new Error('job failed');
+
+    const unhandled = await collectUnhandled(async () => {
+      notifyScheduled(() => observer, schedule);
+      await expect(
+        runObserved(
+          () => observer,
+          schedule,
+          async () => 'done',
+        ),
+      ).resolves.toBe('done');
+      await expect(
+        runObserved(
+          () => observer,
+          schedule,
+          async () => {
+            throw jobError;
+          },
+        ),
+      ).rejects.toBe(jobError);
+    });
+
+    expect(unhandled).toEqual([]);
+  });
+
+  it('closes the run with an undefined handle when onStart returns nothing', async () => {
+    const { observer, calls } = recordingObserver();
+    const silentStart: ScheduledJobObserver = { ...observer, onStart: () => undefined };
+
+    await runObserved(
+      () => silentStart,
+      schedule,
+      async () => 'done',
+    );
+
+    expect(calls.map((c) => c.hook)).toEqual(['onSuccess']);
+    expect(calls[0]?.args[0]).toBeUndefined();
   });
 });

@@ -1,30 +1,44 @@
-import type {
-  ScheduledJobHandle,
-  ScheduledJobObserver,
-  ScheduledJobSchedule,
-} from '@openora/core/contracts';
+import type { ScheduledJobObserver, ScheduledJobSchedule } from '@openora/core/contracts';
 import { createLogger } from './logger.js';
 
 const logger = createLogger('scheduled-job-observer');
 
 export const noopScheduledJobObserver: ScheduledJobObserver = {
   onScheduled: () => undefined,
-  onStart: () => '',
+  onStart: () => undefined,
   onSuccess: () => undefined,
   onFailure: () => undefined,
 };
 
 export type ObserverResolver = () => ScheduledJobObserver;
 
-function guarded<T>(hook: string, schedule: ScheduledJobSchedule, call: () => T): T | undefined {
-  try {
-    return call();
-  } catch (err) {
+type Guarded<T> = { ok: true; value: T } | { ok: false };
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    'then' in value &&
+    typeof value.then === 'function'
+  );
+}
+
+function guarded<T>(hook: string, schedule: ScheduledJobSchedule, call: () => T): Guarded<T> {
+  const report = (err: unknown) => {
     logger.error(
       { hook, queue: schedule.queue, scheduleId: schedule.scheduleId, err },
-      '[scheduled-job-observer] observer hook threw; the job is unaffected',
+      '[scheduled-job-observer] observer hook failed; the job is unaffected',
     );
-    return undefined;
+  };
+  try {
+    const value = call();
+    if (isThenable(value)) {
+      Promise.resolve(value).catch(report);
+    }
+    return { ok: true, value };
+  } catch (err) {
+    report(err);
+    return { ok: false };
   }
 }
 
@@ -45,21 +59,19 @@ export async function runObserved<T>(
     return execute();
   }
   const startedAt = performance.now();
-  const handle: ScheduledJobHandle | undefined = guarded('onStart', schedule, () =>
-    resolve().onStart(schedule),
-  );
+  const start = guarded('onStart', schedule, () => resolve().onStart(schedule));
   try {
     const result = await execute();
-    if (handle !== undefined) {
+    if (start.ok) {
       const durationMs = performance.now() - startedAt;
-      guarded('onSuccess', schedule, () => resolve().onSuccess(handle, durationMs));
+      guarded('onSuccess', schedule, () => resolve().onSuccess(start.value, durationMs));
     }
     return result;
   } catch (thrown) {
-    if (handle !== undefined) {
+    if (start.ok) {
       const durationMs = performance.now() - startedAt;
       guarded('onFailure', schedule, () =>
-        resolve().onFailure(handle, toError(thrown), durationMs),
+        resolve().onFailure(start.value, toError(thrown), durationMs),
       );
     }
     throw thrown;
