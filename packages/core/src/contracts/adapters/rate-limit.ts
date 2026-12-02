@@ -2,6 +2,7 @@ import { createToken, type Token } from './token.js';
 
 export const RATE_LIMIT_KEYS = {
   REGISTER: 'register',
+  SOCIAL_SIGN_IN_IP: 'social-sign-in-ip',
   LOGIN: 'login',
   LOGIN_IP: 'login-ip',
   ENABLE_2FA: 'enable2fa',

@@ -11,6 +11,7 @@ export const SUBSCRIBED_TOPICS = [
   'identity.user.unlocked',
   'identity.password.admin_reset_requested',
   'identity.user.logout',
+  'identity.social_account.linked',
   'identity.user.phone_login',
   'identity.phone_otp.requested',
   'identity.phone_otp.cancelled',
