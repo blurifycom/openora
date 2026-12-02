@@ -343,3 +343,24 @@ rewards already unlocked stay claimable until they expire. Switching it on start
 zero. A close that resets runs because the streak is off writes one audit record with the count. A self-exclusion or cooling-off forfeits unclaimed rewards without a notification, and
 nothing is restored when it ends. Saving the config needs write access to bonuses and is audited
 with the staff member who made the change.
+
+## The rank challenge ladder
+
+The rank challenge is a ladder of one-off prizes: the first player whose lifetime wager crosses a
+tier claims it, and nobody else can. A claim is permanent, so an admin save may rename, re-price
+or move a claimed tier but never remove it. Such a save is refused with a conflict error whose
+data names the claimed tier keys and the reason (`RankChallengeLadderTierClaimedDataSchema`), and
+the ladder stays as it was. Saves are also refused when the ladder changed since the admin loaded
+it, and a change of currency is refused once any tier is claimed.
+
+A save and a claim are serialized on one advisory lock, `LADDER_LOCK_KEY` in
+`packages/core/src/promo/gamification/shared/rank-challenge-ladder.ts`. The save holds it
+exclusively for its whole transaction. A wager takes it shared only when it crosses a tier nobody
+has claimed yet, so a bet that crosses no unclaimed tier never touches it. Claimers do
+not block each other on the lock, though two claims on the same tier still serialize on its unique
+claim row, and a save waiting for the lock holds up new claims until it commits. Under the lock the
+claim re-reads the tiers it is about to take and claims only those still on the ladder, in the
+ladder's currency, at a threshold the player has reached, at the prize the tier carries then.
+Whichever commits first decides: a claim that commits first makes the save refuse, and a save that
+removes a tier first leaves the wager to claim nothing from it while the bet itself commits. Any
+new path that writes a claim has to take the same lock, or a save can remove the tier under it.

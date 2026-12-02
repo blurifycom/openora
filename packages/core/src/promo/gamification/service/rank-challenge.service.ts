@@ -1,4 +1,4 @@
-import { asc, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import type {
   IdentityReader,
   ExchangeRateReader,
@@ -7,7 +7,12 @@ import type {
   WagerTrackingCommands,
   WagerTrackingWalletCredit,
 } from '@openora/core/contracts';
-import { moneyCompare, type DrizzleService, type DrizzleTx } from '@openora/core/server';
+import {
+  moneyCompare,
+  withAdvisoryXactLocks,
+  type DrizzleService,
+  type DrizzleTx,
+} from '@openora/core/server';
 import type {
   PlayerRankChallenge,
   RankChallengeLadder,
@@ -21,6 +26,7 @@ import {
   promoRankConfig,
 } from '../schema/index.js';
 import {
+  LADDER_LOCK_KEY,
   nameWinners,
   TIER_COLUMNS,
   withUsernames,
@@ -106,21 +112,50 @@ export class RankChallengeService implements WagerTrackingCommands {
       return [];
     }
 
-    for (const tier of contestable.sort((a, b) => a.position - b.position)) {
-      const [won] = await tx
+    await withAdvisoryXactLocks(
+      tx,
+      [LADDER_LOCK_KEY],
+      () =>
+        this.claimTiers(tx, {
+          userId: args.userId,
+          currency: ladderCurrency,
+          lifetimeWagered: wager.lifetimeWagered,
+          tierIds: contestable.map((t) => t.id),
+        }),
+      'shared',
+    );
+    return [];
+  }
+
+  private async claimTiers(
+    tx: DrizzleTx,
+    crossing: { userId: Uuid; currency: string; lifetimeWagered: string; tierIds: Uuid[] },
+  ): Promise<void> {
+    const live = await tx
+      .select(TIER_COLUMNS)
+      .from(promoRankChallengeTier)
+      .where(
+        and(
+          inArray(promoRankChallengeTier.id, crossing.tierIds),
+          eq(promoRankChallengeTier.currency, crossing.currency),
+        ),
+      )
+      .orderBy(asc(promoRankChallengeTier.position));
+    for (const tier of live) {
+      if (moneyCompare(tier.wagerThreshold, crossing.lifetimeWagered) > 0) {
+        continue;
+      }
+      await tx
         .insert(promoRankChallengeClaim)
         .values({
           tierId: tier.id,
-          userId: args.userId,
-          currency: ladderCurrency,
+          userId: crossing.userId,
+          currency: crossing.currency,
           cashAmount: tier.cashAmount,
           physicalItem: tier.physicalItem,
         })
-        .onConflictDoNothing({ target: promoRankChallengeClaim.tierId })
-        .returning({ id: promoRankChallengeClaim.id });
-      void won;
+        .onConflictDoNothing({ target: promoRankChallengeClaim.tierId });
     }
-    return [];
   }
 
   private async getTiers(): Promise<{ currency: string; tiers: RankChallengeTier[] }> {

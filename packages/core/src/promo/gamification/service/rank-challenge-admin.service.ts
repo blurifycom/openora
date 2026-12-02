@@ -8,13 +8,16 @@ import {
   type DrizzleService,
   type DrizzleTx,
 } from '@openora/core/server';
-import type {
-  RankChallengeAdminLadder,
-  RankChallengeClaim,
-  SetRankChallengeLadderInput,
+import {
+  RankChallengeLadderErrorReasonSchema,
+  type RankChallengeAdminLadder,
+  type RankChallengeClaim,
+  type RankChallengeLadderTierClaimedData,
+  type SetRankChallengeLadderInput,
 } from '../contract/index.js';
 import { promoRankChallengeClaim, promoRankChallengeTier } from '../schema/index.js';
 import {
+  LADDER_LOCK_KEY,
   nameWinners,
   TIER_COLUMNS,
   withUsernames,
@@ -23,16 +26,24 @@ import {
 
 export const RankChallengeLadderCurrencyHeldError = createDomainError(
   'RankChallengeLadderCurrencyHeldError',
-  () => 'the ladder currency cannot change once a player has wagered toward it',
+  () => 'the ladder currency cannot change once a tier is claimed',
+  { reason: RankChallengeLadderErrorReasonSchema.enum.currency_held },
 );
 
 export const RankChallengeLadderVersionConflictError = createDomainError(
   'RankChallengeLadderVersionConflictError',
   () => 'the ladder changed since it was loaded; reload it and apply the edit again',
-  { reason: 'stale_version' },
+  { reason: RankChallengeLadderErrorReasonSchema.enum.stale_version },
 );
 
-const LADDER_LOCK_KEY = 'promo_rank_challenge_ladder';
+export class RankChallengeLadderTierClaimedError extends Error {
+  readonly data: RankChallengeLadderTierClaimedData;
+  constructor(tierKeys: string[]) {
+    super(`a claimed tier cannot be removed from the ladder: ${tierKeys.join(', ')}`);
+    this.name = 'RankChallengeLadderTierClaimedError';
+    this.data = { reason: RankChallengeLadderErrorReasonSchema.enum.tier_claimed, tierKeys };
+  }
+}
 
 export const ladderVersion = (rows: readonly object[]) =>
   createHash('sha256').update(JSON.stringify(rows)).digest('hex');
@@ -141,10 +152,18 @@ export class RankChallengeAdminService {
     }
 
     const kept = new Set(input.tiers.flatMap((t) => (t.id === undefined ? [] : [t.id])));
-    const currentIds = before.tiers.map((t) => t.id);
-    const removed = currentIds.filter((id) => !kept.has(id));
+    const removed = before.tiers.filter((t) => !kept.has(t.id));
+    const claimed = removed.filter((t) => t.winnerUserId !== null);
+    if (claimed.length > 0) {
+      throw new RankChallengeLadderTierClaimedError(claimed.map((t) => t.key));
+    }
     if (removed.length > 0) {
-      await tx.delete(promoRankChallengeTier).where(inArray(promoRankChallengeTier.id, removed));
+      await tx.delete(promoRankChallengeTier).where(
+        inArray(
+          promoRankChallengeTier.id,
+          removed.map((t) => t.id),
+        ),
+      );
     }
 
     for (const tier of input.tiers) {

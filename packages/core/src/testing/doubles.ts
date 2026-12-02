@@ -38,3 +38,24 @@ export const makeKycStatusWriter = (db: TestDb): KycStatusWriter => ({
     return { playerId: before.id, previousStatus: before.kycStatus };
   },
 });
+
+type AuditEntry = Parameters<AuditWritePort['record']>[0];
+
+export type RecordingAuditWriter = AuditWritePort & { readonly entries: readonly AuditEntry[] };
+
+export function recordingAuditWriter(
+  beforeWrite: () => Promise<void> = async () => {},
+): RecordingAuditWriter {
+  const entries: AuditEntry[] = [];
+  const write = async (written: readonly AuditEntry[]) => {
+    await beforeWrite();
+    entries.push(...written);
+  };
+  return {
+    entries,
+    auditedTopics: new Set<string>(),
+    record: (entry) => write([entry]),
+    recordInTransaction: (_tx, entry) => write([entry]),
+    recordManyInTransaction: (_tx, written) => write(written),
+  };
+}

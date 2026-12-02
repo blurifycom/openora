@@ -497,6 +497,20 @@ export type RankChallengeLadder = z.infer<typeof RankChallengeLadderSchema>;
 
 const RankChallengeLadderVersionSchema = z.string().min(1).max(128);
 
+export const RankChallengeLadderErrorReasonSchema = z.enum([
+  'stale_version',
+  'currency_held',
+  'tier_claimed',
+]);
+
+export const RankChallengeLadderTierClaimedDataSchema = z.object({
+  reason: z.literal(RankChallengeLadderErrorReasonSchema.enum.tier_claimed),
+  tierKeys: z.array(z.string()).min(1),
+});
+export type RankChallengeLadderTierClaimedData = z.infer<
+  typeof RankChallengeLadderTierClaimedDataSchema
+>;
+
 export const RankChallengeAdminLadderSchema = RankChallengeLadderSchema.extend({
   version: RankChallengeLadderVersionSchema,
 });
