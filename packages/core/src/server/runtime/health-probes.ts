@@ -41,9 +41,9 @@ async function runCheck(check: Check, timeoutMs: number): Promise<CheckResult> {
   return 'ok';
 }
 
-export type ReadinessProbe = () => Promise<Readiness>;
+type ReadinessProbe = () => Promise<Readiness>;
 
-export function createReadinessProbe(
+function createReadinessProbe(
   container: Container<CoreTokenCatalog>,
   {
     timeoutMs = READINESS_CHECK_TIMEOUT_MS,
