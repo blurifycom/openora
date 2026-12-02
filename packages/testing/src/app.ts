@@ -16,6 +16,7 @@ import {
 import {
   MESSAGE_BROKER,
   JOB_QUEUE,
+  SCHEDULED_JOB_OBSERVER,
   CACHE,
   RATE_LIMITER,
   REALTIME_TRANSPORT,
@@ -80,8 +81,8 @@ export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
           container.onDispose(() => broker.close());
           return broker;
         });
-        container.register(JOB_QUEUE, () => {
-          const queue = new BullMqJobQueue(redisUrl);
+        container.register(JOB_QUEUE, (c) => {
+          const queue = new BullMqJobQueue(redisUrl, () => c.get(SCHEDULED_JOB_OBSERVER));
           container.onDispose(() => queue.close());
           return queue;
         });

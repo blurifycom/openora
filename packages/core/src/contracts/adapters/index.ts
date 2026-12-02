@@ -246,6 +246,13 @@ export type {
 export { JOB_QUEUE, queue } from './job-queue.js';
 
 export type {
+  ScheduledJobHandle,
+  ScheduledJobObserver,
+  ScheduledJobSchedule,
+} from './scheduled-job-observer.js';
+export { SCHEDULED_JOB_OBSERVER } from './scheduled-job-observer.js';
+
+export type {
   RateLimiterAdapter,
   RateLimitOptions,
   RateLimitResult,
