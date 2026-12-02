@@ -12,6 +12,7 @@ import { serve, type ServerType } from '@hono/node-server';
 import {
   Container,
   BullMqJobQueue,
+  noopScheduledJobObserver,
   RedisCache,
   RedisRateLimiter,
   RedisStreamsBroker,
@@ -32,6 +33,7 @@ import { randomUUID } from 'node:crypto';
 import {
   MESSAGE_BROKER,
   JOB_QUEUE,
+  SCHEDULED_JOB_OBSERVER,
   OUTBOX,
   ADMIN_PERMISSION_RESOLVER,
   ADMIN_SECURITY_POLICY,
@@ -506,9 +508,10 @@ async function bootApp(
   const serviceName = resolveServiceName();
   const realtimeNamespace = resolveRealtimeNamespace(serviceName);
   const redisUrl = process.env['REDIS_URL'];
+  container.register(SCHEDULED_JOB_OBSERVER, () => noopScheduledJobObserver);
   if (redisUrl) {
-    container.register(JOB_QUEUE, () => {
-      const q = new BullMqJobQueue(redisUrl);
+    container.register(JOB_QUEUE, (c) => {
+      const q = new BullMqJobQueue(redisUrl, () => c.get(SCHEDULED_JOB_OBSERVER));
       container.onDispose(() => q.close());
       return q;
     });

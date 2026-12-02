@@ -6,9 +6,16 @@ import type {
   RepeatOptions,
   JobContext,
   WorkerRegistration,
+  ScheduledJobSchedule,
 } from '@openora/core/contracts';
 import { queue } from '@openora/core/contracts';
 import { createLogger } from './logger.js';
+import {
+  noopScheduledJobObserver,
+  notifyScheduled,
+  runObserved,
+  type ObserverResolver,
+} from './scheduled-job-observation.js';
 
 type AnyWorker = WorkerRegistration<unknown>;
 
@@ -22,7 +29,11 @@ const CLOSE_SETTLE_MS = 2_000;
 
 const PROBE_QUEUE = queue('readiness-probe');
 
-type JobEnvelope = { payload: unknown; meta: Record<string, string | undefined> };
+type JobEnvelope = {
+  payload: unknown;
+  meta: Record<string, string | undefined>;
+  schedule?: ScheduledJobSchedule;
+};
 
 function toJobId(idempotencyKey: string): string {
   const encoded = idempotencyKey.replaceAll('%', '%25').replaceAll(':', '%3A');
@@ -39,7 +50,10 @@ export class BullMqJobQueue implements JobQueueAdapter {
   private redisErrorLoggedAt = Number.NEGATIVE_INFINITY;
   private mutedRedisErrors = 0;
 
-  constructor(redisUrl: string) {
+  constructor(
+    redisUrl: string,
+    private readonly observer: ObserverResolver = () => noopScheduledJobObserver,
+  ) {
     this.connection = { url: redisUrl, maxRetriesPerRequest: null };
   }
 
@@ -79,17 +93,18 @@ export class BullMqJobQueue implements JobQueueAdapter {
 
     const worker = new Worker<JobEnvelope>(
       queueName,
-      async (job) => {
-        const ctx: JobContext<unknown> = {
-          id: job.id ?? '',
-          name: queueName,
-          payload: reg.schema.parse(job.data.payload),
-          attempt: job.attemptsMade + 1,
-          enqueuedAt: new Date(job.timestamp),
-          meta: job.data.meta,
-        };
-        await reg.handler(ctx);
-      },
+      (job) =>
+        runObserved(this.observer, job.data.schedule, async () => {
+          const ctx: JobContext<unknown> = {
+            id: job.id ?? '',
+            name: queueName,
+            payload: reg.schema.parse(job.data.payload),
+            attempt: job.attemptsMade + 1,
+            enqueuedAt: new Date(job.timestamp),
+            meta: job.data.meta,
+          };
+          await reg.handler(ctx);
+        }),
       { connection: this.connection, concurrency: registration.options?.concurrency ?? 1 },
     );
 
@@ -114,7 +129,8 @@ export class BullMqJobQueue implements JobQueueAdapter {
     payload: T,
     repeat: RepeatOptions,
   ): Promise<void> {
-    const envelope: JobEnvelope = { payload, meta: {} };
+    const schedule: ScheduledJobSchedule = { ...repeat, scheduleId, queue };
+    const envelope: JobEnvelope = { payload, meta: {}, schedule };
     return this.track(
       this.getQueue(queue)
         .upsertJobScheduler(
@@ -122,7 +138,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
           { pattern: repeat.cron, every: repeat.everyMs, tz: repeat.timezone },
           { name: queue, data: envelope, opts: RETENTION },
         )
-        .then(() => undefined),
+        .then(() => notifyScheduled(this.observer, schedule)),
     );
   }
 
