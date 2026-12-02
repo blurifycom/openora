@@ -75,7 +75,7 @@ const THREADS = `query($owner: String!, $name: String!, $number: Int!, $endCurso
       nodes { isResolved comments(last: 1) { nodes { id body author { login } reactions(first: 50) { nodes { content user { login } } } } } }
       pageInfo { hasNextPage endCursor }
     }
-    comments(last: 1) { nodes { id body author { login __typename } reactions(first: 50) { nodes { content user { login } } } } }
+    comments(last: 50) { nodes { id body author { login __typename } reactions(first: 50) { nodes { content user { login } } } } }
     latestReviews(first: 20) { nodes { id state body author { login } reactions(first: 50) { nodes { content user { login } } } } }
   } }
 }`;
@@ -109,10 +109,12 @@ function github() {
     .filter((thread) => !thread.isResolved)
     .flatMap((thread) => thread.comments.nodes)
     .concat(
-      pages[0].repository.pullRequest.comments.nodes.map((comment) => ({
-        ...comment,
-        general: true,
-      })),
+      pages[0].repository.pullRequest.comments.nodes
+        .filter(
+          (comment) =>
+            comment.author?.__typename !== 'Bot' && !BOT_NOTE.test(comment.author?.login ?? ''),
+        )
+        .slice(-1),
     )
     // a summary-only review has no thread: changes requested or a body is a request until answered
     .concat(

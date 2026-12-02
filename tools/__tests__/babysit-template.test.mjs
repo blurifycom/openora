@@ -176,6 +176,18 @@ test('a bot status note on the PR is no thread; a person note or a bot review th
   assert.equal(once(), 'threads C9');
 });
 
+test('a bot note after an unanswered person note leaves the person note open', () => {
+  pr({});
+  const bot = {
+    ...note('N6', 'github-actions'),
+    author: { login: 'github-actions', __typename: 'Bot' },
+  };
+  threads([], [], [], [note('N5', 'reviewer'), bot]);
+  assert.equal(once(), 'threads N5');
+  threads([], [], [], [note('N5', 'reviewer'), note('N7', 'me'), bot]);
+  assert.equal(once(), 'none');
+});
+
 test('a PR held by a live session reads watched, watching or not; a dead holder does not count', async () => {
   pr({ statusCheckRollup: [{ status: 'COMPLETED', conclusion: 'FAILURE' }] });
   threads([]);
