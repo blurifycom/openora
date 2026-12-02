@@ -379,6 +379,13 @@
       "when": 1795721001809,
       "tag": "0053_productive_nomad",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796116002397,
+      "tag": "0054_manual_adjustment_requested_by",
+      "breakpoints": true
     }
   ]
 }

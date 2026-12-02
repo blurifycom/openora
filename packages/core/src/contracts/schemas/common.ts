@@ -23,12 +23,23 @@ export const MONEY_SCALE = 18;
 export const MONEY_PRECISION = 38;
 const MONEY_INTEGER_DIGITS = MONEY_PRECISION - MONEY_SCALE;
 
+const MONEY_INTEGER_PART = /^0*(\d+)(?:\.\d+)?$/;
+
+export const MONEY_AMOUNT_MALFORMED_MESSAGE = `must be a non-negative decimal string below 10^${MONEY_INTEGER_DIGITS} with at most ${MONEY_SCALE} decimal places`;
+export const MONEY_AMOUNT_TOO_LARGE_MESSAGE = `amount is too large: must be below 10^${MONEY_INTEGER_DIGITS}`;
+
+function moneyAmountIssueMessage(input: unknown): string {
+  const integerPart = typeof input === 'string' ? MONEY_INTEGER_PART.exec(input)?.[1] : undefined;
+  return integerPart !== undefined && integerPart.length > MONEY_INTEGER_DIGITS
+    ? MONEY_AMOUNT_TOO_LARGE_MESSAGE
+    : MONEY_AMOUNT_MALFORMED_MESSAGE;
+}
+
 export const MoneyAmountSchema = z
   .string()
-  .regex(
-    new RegExp(`^0*\\d{1,${MONEY_INTEGER_DIGITS}}(\\.\\d{1,${MONEY_SCALE}})?$`),
-    `must be a non-negative decimal string below 10^${MONEY_INTEGER_DIGITS} with at most ${MONEY_SCALE} decimal places`,
-  );
+  .regex(new RegExp(`^0*\\d{1,${MONEY_INTEGER_DIGITS}}(\\.\\d{1,${MONEY_SCALE}})?$`), {
+    error: (issue) => moneyAmountIssueMessage(issue.input),
+  });
 export type MoneyAmount = z.infer<typeof MoneyAmountSchema>;
 
 export function formatMoneyAmount(amount: string): string {

@@ -1,0 +1,1 @@
+ALTER TABLE "wallet_transaction" ADD COLUMN "requested_by" uuid;

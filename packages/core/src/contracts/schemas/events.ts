@@ -501,6 +501,33 @@ export const domainEventSchemas = {
       reason: z.string(),
     })
     .extend(authContextBase.shape),
+  'wallet.manual_adjustment.requested': walletTxnBase
+    .extend({
+      playerId: UuidSchema.nullable(),
+      adminId: UuidSchema,
+      direction: z.enum(['credit', 'debit']),
+      reason: z.string(),
+      pivotAmount: MoneyAmountSchema,
+      pivotCurrency: CurrencyTickerSchema,
+    })
+    .extend(authContextBase.shape),
+  'wallet.manual_adjustment.approved': walletTxnBase
+    .extend({
+      playerId: UuidSchema.nullable(),
+      adminId: UuidSchema,
+      requestedBy: UuidSchema,
+      direction: z.enum(['credit', 'debit']),
+    })
+    .extend(authContextBase.shape),
+  'wallet.manual_adjustment.rejected': walletTxnBase
+    .extend({
+      playerId: UuidSchema.nullable(),
+      adminId: UuidSchema,
+      requestedBy: UuidSchema,
+      direction: z.enum(['credit', 'debit']),
+      reason: z.string(),
+    })
+    .extend(authContextBase.shape),
   'wallet.balance.changed': walletTxnBase.extend({
     playerId: UuidSchema.nullable(),
     type: WalletTransactionTypeSchema,
