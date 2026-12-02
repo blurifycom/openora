@@ -7,6 +7,7 @@ import type {
   JobContext,
   WorkerRegistration,
 } from '@openora/core/contracts';
+import { queue } from '@openora/core/contracts';
 import { createLogger } from './logger.js';
 
 type AnyWorker = WorkerRegistration<unknown>;
@@ -18,6 +19,8 @@ const RETENTION = { removeOnComplete: RETAIN_COMPLETED, removeOnFail: RETAIN_FAI
 const ERROR_LOG_INTERVAL_MS = 60_000;
 
 const CLOSE_SETTLE_MS = 2_000;
+
+const PROBE_QUEUE = queue('readiness-probe');
 
 type JobEnvelope = { payload: unknown; meta: Record<string, string | undefined> };
 
@@ -142,6 +145,15 @@ export class BullMqJobQueue implements JobQueueAdapter {
     clearTimeout(timer);
     await Promise.allSettled(this.workers.map((w) => w.close()));
     await Promise.allSettled([...this.queues.values()].map((q) => q.close()));
+  }
+
+  async ping(): Promise<void> {
+    const probeQueue = this.getQueue(PROBE_QUEUE);
+    const client = await probeQueue.client;
+    if (client.status !== 'ready') {
+      throw new Error('Redis is not ready');
+    }
+    await probeQueue.getJobCounts();
   }
 
   private track<T>(write: Promise<T>): Promise<T> {

@@ -75,6 +75,13 @@ The defaults in `.env.example` point at the containers from step 1 (`DATABASE_UR
 
 **You should see** the API listening on port 3001. Check it with `curl` on `http://localhost:3001/health`, which answers with an `ok` status and a timestamp.
 
+For an orchestrator, use the two probes instead of `/health`:
+
+- `GET /healthz` is liveness. It touches no dependency and answers `200 {"status":"ok"}` while the process serves.
+- `GET /readyz` is readiness. It checks Postgres (`database`), the cache (`cache`) and the job queue (`jobQueue`), each with a 2 second timeout. It answers `200` when all pass and `503` otherwise, with a body such as `{"status":"unavailable","checks":{"database":"ok","cache":"fail","jobQueue":"fail"}}`. The body never carries a connection string or an error message. A check is left out when its adapter does not implement `ping`.
+
+`disableHealthModule` turns off `/health`, `/healthz` and `/readyz` together.
+
 Open `http://localhost:3001/docs` for the API reference of every route, generated from the
 live contract, and `http://localhost:3001/openapi.json` for the raw spec.
 
