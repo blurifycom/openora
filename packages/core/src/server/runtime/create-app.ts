@@ -89,6 +89,7 @@ import type { McpHttpTransport } from '../mcp/http-transport.js';
 import { payloadTooLarge } from '../mcp/transport-gate.js';
 import { adminMutationAudit } from './admin-mutation-audit.js';
 import { assertDurableSeamsBound } from './assert-durable-seams.js';
+import { startMetrics } from '../observability/metrics-provider.js';
 import { startTelemetry } from './telemetry.js';
 import {
   applyClientAddress,
@@ -505,6 +506,10 @@ async function bootApp(
       logger: createLogger('event-bus'),
     }),
   );
+  const metricsRuntime = startMetrics();
+  if (metricsRuntime) {
+    container.onDispose(() => metricsRuntime.shutdown());
+  }
   const serviceName = resolveServiceName();
   const realtimeNamespace = resolveRealtimeNamespace(serviceName);
   const redisUrl = process.env['REDIS_URL'];

@@ -8,6 +8,8 @@ import type {
   WorkerRegistration,
   ScheduledJobSchedule,
 } from '@openora/core/contracts';
+import { createJobQueueMetrics } from '../observability/job-queue-metrics.js';
+import { isMetricsActive } from '../observability/metrics-provider.js';
 import { queue } from '@openora/core/contracts';
 import { createLogger } from './logger.js';
 import {
@@ -47,6 +49,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
   private readonly workers: Worker<JobEnvelope>[] = [];
   private readonly orderingWarned = new Set<string>();
   private readonly pending = new Set<Promise<unknown>>();
+  private readonly metrics = createJobQueueMetrics(() => this.queues);
   private redisErrorLoggedAt = Number.NEGATIVE_INFINITY;
   private mutedRedisErrors = 0;
 
@@ -108,11 +111,16 @@ export class BullMqJobQueue implements JobQueueAdapter {
       { connection: this.connection, concurrency: registration.options?.concurrency ?? 1 },
     );
 
+    if (isMetricsActive()) {
+      this.getQueue(queueName);
+    }
     worker.on('error', (error) => this.logRedisError(queueName, error));
+    worker.on('completed', (job) => this.recordExecution(queueName, job, 'completed'));
     worker.on('failed', (job, error) => {
       if (!job) {
         return;
       }
+      this.recordExecution(queueName, job, 'failed');
       const maxAttempts = job.opts.attempts ?? 1;
       if (job.attemptsMade < maxAttempts) {
         return;
@@ -151,6 +159,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
   }
 
   async close(): Promise<void> {
+    this.metrics.dispose();
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       Promise.allSettled([...this.workers.map((w) => w.waitUntilReady()), ...this.pending]),
@@ -161,6 +170,14 @@ export class BullMqJobQueue implements JobQueueAdapter {
     clearTimeout(timer);
     await Promise.allSettled(this.workers.map((w) => w.close()));
     await Promise.allSettled([...this.queues.values()].map((q) => q.close()));
+  }
+
+  private recordExecution(queue: string, job: Job<JobEnvelope>, outcome: 'completed' | 'failed') {
+    this.metrics.recordExecution({
+      queue,
+      outcome,
+      durationMs: job.processedOn !== undefined ? Date.now() - job.processedOn : null,
+    });
   }
 
   async ping(): Promise<void> {

@@ -1381,14 +1381,23 @@ export default {
     let dbRef: DrizzleDb | null = null;
 
     const split = splitAuditUrls();
-    const ownPool = (c: Pick<Container<CoreTokenCatalog>, 'onDispose'>, url: string) => {
-      const svc = new DrizzleService(url, { poolSize: AUDIT_POOL_SIZE_ENV });
+    const ownPool = (
+      c: Pick<Container<CoreTokenCatalog>, 'onDispose'>,
+      url: string,
+      poolName: string,
+    ) => {
+      const svc = new DrizzleService(url, {
+        poolSize: AUDIT_POOL_SIZE_ENV,
+        poolName,
+      });
       c.onDispose(() => svc.dispose());
       return svc;
     };
-    ctx.provideSealed(AUDIT_DRIZZLE, (c) => (split ? ownPool(c, split.audit) : c.get(DRIZZLE)));
+    ctx.provideSealed(AUDIT_DRIZZLE, (c) =>
+      split ? ownPool(c, split.audit, 'audit') : c.get(DRIZZLE),
+    );
     ctx.provideSealed(AUDIT_SHIPPER_DRIZZLE, (c) =>
-      split ? ownPool(c, split.shipper) : c.get(DRIZZLE),
+      split ? ownPool(c, split.shipper, 'audit-shipper') : c.get(DRIZZLE),
     );
     ctx.provide(AUDIT_READER, (c) => new AuditReaderService(c.get(DRIZZLE), c.get(AUDIT_DRIZZLE)));
 
