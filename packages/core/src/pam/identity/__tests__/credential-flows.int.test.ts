@@ -111,11 +111,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
   const playEligibility = new PlayEligibilityPublisher(drizzle, events, () => undefined);
   const sessions = new SessionService({ drizzle, events, identityReader });
   const resolver = new SessionResolver(drizzle, {
-    account,
-    session,
-    twoFactor,
-    user,
-    verification,
+    schema: { account, session, twoFactor, user, verification },
   });
   const platformConfig = definePlatformConfig(
     registration ? { registration: { termsVersion: '1', requireEmailVerification: true } } : {},
