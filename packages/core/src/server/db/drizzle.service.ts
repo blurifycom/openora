@@ -4,7 +4,7 @@ import {
   type SealedToken,
   type Token,
 } from '@openora/core/contracts';
-import type { Pool } from 'pg';
+import { Pool } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { createPool, type PoolSizeEnv } from './drizzle.js';
 import { withReplicas } from 'drizzle-orm/pg-core';
@@ -20,6 +20,9 @@ export const AUDIT_SHIPPER_DRIZZLE: SealedToken<DrizzleService> =
 
 export class DrizzleService {
   private readonly pools: Pool[];
+  private readonly primaryUrl: string;
+  private probePool: Pool | undefined;
+  private disposed = false;
   readonly db: NodePgDatabase;
   readonly replica: NodePgDatabase;
 
@@ -28,6 +31,7 @@ export class DrizzleService {
     if (!primaryUrl) {
       throw new Error('DATABASE_URL is required');
     }
+    this.primaryUrl = primaryUrl;
     const replicaUrls = url ? [] : parseReplicaUrls(process.env['DATABASE_REPLICA_URLS']);
 
     this.pools = [primaryUrl, ...replicaUrls].map((pooled) => openPool(pooled, poolSize));
@@ -38,8 +42,18 @@ export class DrizzleService {
     this.replica = isNonEmpty(replicas) ? withReplicas(primary, replicas) : primary;
   }
 
+  async ping(timeoutMs: number): Promise<void> {
+    if (this.disposed) {
+      throw new Error('database service is disposed');
+    }
+    this.probePool ??= openProbePool(this.primaryUrl, timeoutMs);
+    await this.probePool.query('select 1');
+  }
+
   async dispose(): Promise<void> {
-    await Promise.all(this.pools.map((pool) => pool.end()));
+    this.disposed = true;
+    const pools = this.probePool ? [...this.pools, this.probePool] : this.pools;
+    await Promise.all(pools.map((pool) => pool.end()));
   }
 }
 
@@ -47,6 +61,20 @@ function openPool(connectionString: string, poolSize?: PoolSizeEnv): Pool {
   const pool = createPool(connectionString, poolSize);
   pool.on('error', (err) => {
     createLogger('db').error({ err }, 'idle database pool connection error');
+  });
+  return pool;
+}
+
+function openProbePool(connectionString: string, timeoutMs: number): Pool {
+  const pool = new Pool({
+    connectionString,
+    max: 1,
+    connectionTimeoutMillis: timeoutMs,
+    query_timeout: timeoutMs,
+    allowExitOnIdle: true,
+  });
+  pool.on('error', (err) => {
+    createLogger('db').warn({ err }, 'idle readiness probe connection error');
   });
   return pool;
 }
