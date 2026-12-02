@@ -119,7 +119,7 @@ export function createPlayerRouter({
 
     playerSearch: os.playerSearch.handler(({ input, context }) => {
       const viewerId = getUserId(context);
-      return player.searchPlayers(input.q, input.limit, viewerId);
+      return player.searchPlayers({ ...input, viewerId });
     }),
 
     playerProfile: os.playerProfile.handler(({ input, context }) => {

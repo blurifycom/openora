@@ -19,7 +19,12 @@ const logger = createLogger('mail');
 
 export default {
   id: 'mail',
-  optionalPorts: [{ port: PLAY_ELIGIBILITY, without: 'welcome mails never offer promotions' }],
+  optionalPorts: [
+    {
+      port: PLAY_ELIGIBILITY,
+      without: 'welcome mails never offer promotions and RG lifted mails are never sent',
+    },
+  ],
   controlPorts: [
     {
       port: AUDIT_WRITER,

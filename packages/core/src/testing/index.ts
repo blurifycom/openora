@@ -24,6 +24,13 @@ export {
 export { seedCompletedDeposit } from './seed-wallet.js';
 export { mock, recordingAuditWriter, type RecordingAuditWriter } from './doubles.js';
 export {
+  mock,
+  makeEventBus,
+  makeAuditWriter,
+  makeKycStatusWriter,
+  type MockedEventBus,
+} from './doubles.js';
+export {
   createMcpKernel,
   type McpAuthorization,
   type McpAuthorizer,
