@@ -168,15 +168,18 @@ export class ChatCommandsService {
     }
 
     const onlineIds = new Set(onlineUserIds);
-    const excluded = new Set(await this.blockReader.getExcludedUserIds(viewerId));
+    const [excludedIds, canSeeStaff] = await Promise.all([
+      this.blockReader.getExcludedUserIds(viewerId),
+      this.canSeeStaff(viewerId),
+    ]);
+    const excluded = new Set(excludedIds);
     excluded.add(viewerId);
-    const canSeeStaff = await this.canSeeStaff(viewerId);
     const matchedIds =
       query.length === 0 ? [] : await this.matchingPlayerIds({ query, viewerId, excluded });
     const loaded = new Map<string, Account>();
     let ids = query.length === 0 ? onlineUserIds : matchedIds;
     if (canSeeStaff && query.length > 0) {
-      const onlineAccounts = await this.accounts.getAccounts(onlineUserIds, { fresh: true });
+      const onlineAccounts = await this.accounts.getAccounts(onlineUserIds);
       const queryLower = query.toLowerCase();
       const matchingStaffIds = [...onlineAccounts.values()]
         .filter(
@@ -199,23 +202,30 @@ export class ChatCommandsService {
       return [];
     }
     const missing = candidateIds.filter((id) => !loaded.has(id));
-    for (const [id, account] of await this.accounts.getAccounts(missing, { fresh: true })) {
+    for (const [id, account] of await this.accounts.getAccounts(missing)) {
       loaded.set(id, account);
     }
-    const visible = candidateIds.flatMap((userId) => {
-      const account = loaded.get(userId);
-      if (!account) {
-        return [];
-      }
-      if (isMentionablePlayer(account)) {
-        return [{ userId, username: account.username }];
-      }
-      if (!canSeeStaff || !onlineIds.has(userId) || !isStaffRole(account.role)) {
-        return [];
-      }
-      return [{ userId, username: account.name || account.username }];
-    });
-    return visible.slice(0, limit);
+    const visibleIn = (accounts: ReadonlyMap<string, Account>, userIds: readonly string[]) =>
+      userIds.flatMap((userId) => {
+        const account = accounts.get(userId);
+        if (!account) {
+          return [];
+        }
+        if (isMentionablePlayer(account)) {
+          return [{ userId, username: account.username }];
+        }
+        if (!canSeeStaff || !onlineIds.has(userId) || !isStaffRole(account.role)) {
+          return [];
+        }
+        return [{ userId, username: account.name || account.username }];
+      });
+    const shortlist = visibleIn(loaded, candidateIds)
+      .slice(0, limit)
+      .map((mention) => mention.userId);
+    if (shortlist.length === 0) {
+      return [];
+    }
+    return visibleIn(await this.accounts.getAccounts(shortlist, { fresh: true }), shortlist);
   }
 
   private async matchingPlayerIds({
