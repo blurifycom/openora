@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vitest/config';
 import integration from './vitest.integration.config';
 import e2e from '../testing/vitest.config';
+import unit from './vitest.config';
 
 const CORE_ROOT = fileURLToPath(new URL('.', import.meta.url));
 const TESTING_ROOT = fileURLToPath(new URL('../testing/', import.meta.url));
@@ -40,12 +41,17 @@ export default defineConfig({
   test: {
     projects: [
       {
+        ...unit,
+        root: CORE_ROOT,
+        test: { ...unit.test, name: 'unit', retry: RETRY },
+      },
+      {
         ...integration,
         root: CORE_ROOT,
         test: {
           ...coreTest,
-          name: 'core',
-          include: ['src/**/*.{unit,int}.test.ts'],
+          name: 'integration',
+          fileParallelism: false,
           retry: RETRY,
           setupFiles: [SLOW_WAIT_SETUP, ...[coreTest.setupFiles ?? []].flat()],
         },

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 import { getTableName, sql, type SQL } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { createClient } from 'redis';
@@ -10,12 +10,25 @@ const INFRA_HINT = 'real-infra tests need postgres+redis - run `docker compose u
 
 const REDIS_URL = process.env['TEST_REDIS_URL'] ?? 'redis://localhost:6380';
 
-const REDIS_LOGICAL_DATABASE_COUNT = 8;
-const POOL_SIZE = Number(process.env['OPENORA_TEST_POOL_SIZE'] ?? REDIS_LOGICAL_DATABASE_COUNT);
-const STRYKER_WORKER = Number(process.env['STRYKER_MUTATOR_WORKER'] ?? 0);
-const REDIS_DATABASE =
-  (STRYKER_WORKER * POOL_SIZE + Number(process.env['VITEST_POOL_ID'] ?? 1)) %
-  REDIS_LOGICAL_DATABASE_COUNT;
+const REDIS_LOGICAL_DATABASE_COUNT = 7;
+
+function redisDatabaseForWorker(): number {
+  const poolSize = Number(process.env['OPENORA_TEST_POOL_SIZE'] ?? REDIS_LOGICAL_DATABASE_COUNT);
+  const mutationWorker = Number(process.env['STRYKER_MUTATOR_WORKER'] ?? 0);
+  const poolId = Number(process.env['VITEST_POOL_ID'] ?? 1);
+  const database = mutationWorker * poolSize + poolId;
+  if (
+    ![poolSize, mutationWorker, poolId].every(Number.isSafeInteger) ||
+    poolSize < 1 ||
+    (mutationWorker + 1) * poolSize > REDIS_LOGICAL_DATABASE_COUNT ||
+    mutationWorker < 0 ||
+    poolId < 1 ||
+    poolId > poolSize
+  ) {
+    throw new Error('Integration workers exceed the seven Redis databases reserved for core tests');
+  }
+  return database;
+}
 
 function withRedisDatabase(baseUrl: string, database: number): string {
   const url = new URL(baseUrl);
@@ -24,7 +37,7 @@ function withRedisDatabase(baseUrl: string, database: number): string {
 }
 
 export function redisUrlForWorker(): string {
-  return withRedisDatabase(REDIS_URL, REDIS_DATABASE);
+  return withRedisDatabase(REDIS_URL, redisDatabaseForWorker());
 }
 
 export async function waitForConsumerGroup(
@@ -97,16 +110,16 @@ function isConnectionError(err: unknown): boolean {
   );
 }
 
-function withDatabase(adminUrl: string, database: string): string {
-  const url = new URL(adminUrl);
+export function testDatabaseUrl(database: string): string {
+  const url = new URL(ADMIN_DATABASE_URL);
   url.pathname = `/${database}`;
   return url.toString();
 }
 
 export function testDatabasePrefix(): string {
   const runId = process.env['OPENORA_TEST_RUN_ID'];
-  if (!runId) {
-    throw new Error('OPENORA_TEST_RUN_ID is not set - this tier requires its global setup');
+  if (!runId || !/^[a-z0-9]{1,24}$/.test(runId)) {
+    throw new Error('OPENORA_TEST_RUN_ID must be set by the integration global setup');
   }
   return `test_${runId}_`;
 }
@@ -121,11 +134,13 @@ export type TestDb = {
   drop: () => Promise<void>;
 };
 
-export async function createTestDb(migrations: Migration[]): Promise<TestDb> {
-  const database = `${testDatabasePrefix()}${randomUUID().replaceAll('-', '')}`;
+export async function createTestDb(migrations?: Migration[]): Promise<TestDb> {
+  const prefix = testDatabasePrefix();
+  const database = `${prefix}${randomUUID().replaceAll('-', '')}`;
+  const template = migrations ? '' : ` TEMPLATE "${prefix}tpl"`;
   const admin = new Pool({ connectionString: ADMIN_DATABASE_URL, connectionTimeoutMillis: 5000 });
   try {
-    await admin.query(`CREATE DATABASE "${database}"`);
+    await admin.query(`CREATE DATABASE "${database}"${template}`);
   } catch (err) {
     if (isConnectionError(err)) {
       throw new Error(INFRA_HINT, { cause: err });
@@ -135,13 +150,12 @@ export async function createTestDb(migrations: Migration[]): Promise<TestDb> {
     await admin.end();
   }
 
-  const url = withDatabase(ADMIN_DATABASE_URL, database);
-  for (const migrate of migrations) {
+  const url = testDatabaseUrl(database);
+  for (const migrate of migrations ?? []) {
     await migrate(url);
   }
 
-  process.env['DATABASE_URL'] = url;
-  const drizzle = new DrizzleService();
+  const drizzle = new DrizzleService(url);
 
   return {
     url,
@@ -159,15 +173,29 @@ export type TestRedis = {
 };
 
 export async function createTestRedis(): Promise<TestRedis> {
+  const url = new URL(redisUrlForWorker());
+  const lease = new Client({
+    connectionString: ADMIN_DATABASE_URL,
+    connectionTimeoutMillis: 5000,
+    statement_timeout: 540_000,
+  });
   const client = createClient({
-    url: REDIS_URL,
-    database: REDIS_DATABASE,
+    url: url.toString(),
     socket: { reconnectStrategy: false, connectTimeout: 3000 },
   });
   client.on('error', () => undefined);
   try {
+    await lease.connect();
+    await lease.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [
+      `integration-redis:${url.host}${url.pathname}`,
+    ]);
     await client.connect();
+    await client.flushDb();
   } catch (err) {
+    if (client.isOpen) {
+      client.destroy();
+    }
+    await lease.end();
     throw new Error(INFRA_HINT, { cause: err });
   }
   return {
@@ -176,7 +204,15 @@ export async function createTestRedis(): Promise<TestRedis> {
       await client.flushDb();
     },
     async quit(): Promise<void> {
-      await client.quit();
+      try {
+        await client.flushDb();
+      } finally {
+        try {
+          await client.quit();
+        } finally {
+          await lease.end();
+        }
+      }
     },
   };
 }

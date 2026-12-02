@@ -1,0 +1,45 @@
+import { migrate as migrateOutbox } from '@openora/core/server/migrate';
+import { migrate as migrateIdentity } from '@openora/core/pam/migrate/identity';
+import { migrate as migrateProfile } from '@openora/core/pam/migrate/profile';
+import { migrate as migrateTag } from '@openora/core/pam/migrate/tag';
+import { migrate as migratePlayerNote } from '@openora/core/pam/migrate/player-note';
+import { migrate as migrateAudit } from '@openora/core/audit/migrate';
+import { migrate as migrateIam } from '@openora/core/iam/migrate';
+import { migrate as migrateCms } from '@openora/core/cms/migrate';
+import { migrate as migrateCompliance } from '@openora/core/compliance/migrate';
+import { migrate as migrateWallet } from '@openora/core/wallet/migrate';
+import { migrate as migrateGaming } from '@openora/core/casino/migrate/gaming';
+import { migrate as migrateLobby } from '@openora/core/casino/migrate/lobby';
+import { migrate as migrateChat } from '@openora/core/engagement/migrate/chat';
+import { migrate as migrateChatCommands } from '@openora/core/engagement/migrate/chat-commands';
+import { migrate as migrateNotifications } from '@openora/core/engagement/migrate/notifications';
+import { migrate as migrateSocial } from '@openora/core/engagement/migrate/social';
+import { migrate as migrateSupportChat } from '@openora/core/engagement/migrate/support-chat';
+import { migrate as migrateExchangeRate } from '@openora/core/fx/migrate/exchange-rate';
+import { migrate as migratePromoBonus } from '@openora/core/promo/migrate/bonus';
+import { migrate as migratePromoGamification } from '@openora/core/promo/migrate/gamification';
+import { migrate as migrateSportsbookBetting } from '@openora/core/sportsbook/migrate/betting';
+
+export async function applyTestMigrations(url: string): Promise<void> {
+  await migrateOutbox(url);
+  await migrateIdentity(url);
+  await migrateProfile(url);
+  await migrateTag(url);
+  await migratePlayerNote(url);
+  await migrateAudit(url);
+  await migrateIam(url);
+  await migrateCms(url);
+  await migrateCompliance(url);
+  await migrateWallet(url);
+  await migrateGaming(url);
+  await migrateLobby(url);
+  await migrateChat(url);
+  await migrateChatCommands(url);
+  await migrateNotifications(url);
+  await migrateSocial(url);
+  await migrateSupportChat(url);
+  await migrateExchangeRate(url);
+  await migratePromoBonus(url);
+  await migratePromoGamification(url);
+  await migrateSportsbookBetting(url);
+}

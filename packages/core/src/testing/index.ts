@@ -22,6 +22,7 @@ export {
   type SeedPlayerOverrides,
 } from './seed-player.js';
 export { seedCompletedDeposit } from './seed-wallet.js';
+export { applyTestMigrations } from './migrate-test-db.js';
 export { recordingAuditWriter, type RecordingAuditWriter } from './doubles.js';
 export {
   mock,

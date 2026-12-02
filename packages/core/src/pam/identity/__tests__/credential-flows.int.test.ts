@@ -1,0 +1,569 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { hashPassword } from 'better-auth/crypto';
+import { eq } from 'drizzle-orm';
+import { call } from '@orpc/server';
+import { RPCHandler } from '@orpc/server/fetch';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import profilePlugin from '@openora/core/pam/plugins/profile';
+import { player as playerTable } from '@openora/core/pam/schema/profile';
+import { AuditService } from '@openora/core/audit/server';
+import {
+  AdminSecurityConfigSchema,
+  AUDIT_WRITER,
+  EXCHANGE_RATE_READER,
+  PLATFORM_CONFIG,
+  PLAYER_PROVISIONING,
+  RATE_LIMITER,
+  USER_COMMANDS,
+  WALLET_READER,
+  definePlatformConfig,
+  RegisterInputSchema,
+  type MailDispatchPort,
+  type MailTemplate,
+  type SmsAdapter,
+} from '@openora/core/contracts';
+import {
+  AdminGuard,
+  Container,
+  DRIZZLE,
+  ModuleRegistryImpl,
+  type CoreTokenCatalog,
+  createEventBus,
+  DrizzleOutboxWriter,
+  DrizzleProcessedEventLog,
+  RedisCache,
+  RedisPubSubRealtimeTransport,
+  RedisRateLimiter,
+  RedisStreamsBroker,
+  SessionResolver,
+} from '@openora/core/server';
+import {
+  createTestDb,
+  createTestRedis,
+  type TestDb,
+  type TestRedis,
+} from '../../../testing/real-infra.js';
+import { seedPlayerWithUser, seedUser, uniqueUsername } from '../../../testing/seed-player.js';
+import { IdentityReaderService } from '../adapters/identity-reader.service.js';
+import { createIdentityRouter } from '../router/index.js';
+import { AdminSecurityService } from '../service/admin-security.service.js';
+import { PhoneVerificationService } from '../service/phone-verification.service.js';
+import { TrustedDeviceService } from '../service/trusted-device.service.js';
+import { WithdrawalPinService } from '../service/withdrawal-pin.service.js';
+import { account, session, smsOtpSession, twoFactor, user, verification } from '../schema/index.js';
+import { DrizzleUserCommands } from '../service/user-commands.service.js';
+import { LoginEnforcementService } from '../service/login-enforcement.service.js';
+import { PhoneLoginService } from '../service/phone-login.service.js';
+import { SessionService } from '../service/session.service.js';
+import { IdentityService } from '../service/identity.service.js';
+import { PlayEligibilityPublisher } from '../service/play-eligibility.service.js';
+import { TwoFactorDeliveryService } from '../service/two-factor-delivery.service.js';
+import { TwoFactorLockoutService } from '../service/two-factor-lockout.service.js';
+
+const password = 'a-test-passphrase';
+let testDb: TestDb;
+let redis: TestRedis;
+
+beforeAll(async () => {
+  testDb = await createTestDb();
+  redis = await createTestRedis();
+});
+
+afterAll(async () => {
+  await Promise.all([testDb?.drop(), redis?.quit()]);
+});
+
+async function unexpectedRead(): Promise<never> {
+  throw new Error('Unexpected balance or rate read');
+}
+
+const uniqueIp = () =>
+  `2001:db8::${randomUUID().replaceAll('-', '').slice(0, 20).match(/.{4}/g)?.join(':')}`;
+
+async function credentialWorld(registration = false, loginIpLimit?: number) {
+  const { drizzle } = testDb;
+  const { db } = drizzle;
+  const { account: player } = await seedPlayerWithUser(testDb);
+  await db.insert(account).values({
+    userId: player.id,
+    accountId: player.id,
+    providerId: 'credential',
+    password: await hashPassword(password),
+  });
+  const events = createEventBus({
+    broker: new RedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
+    outbox: new DrizzleOutboxWriter(),
+    processedEvents: new DrizzleProcessedEventLog(db),
+  });
+  const identityReader = new IdentityReaderService(drizzle);
+  const mail: MailTemplate[] = [];
+  const mailDispatch: MailDispatchPort = {
+    async toUser({ template }) {
+      mail.push(template);
+    },
+    async toAddress({ template }) {
+      mail.push(template);
+    },
+  };
+  const audit = new AuditService(drizzle, events, identityReader);
+  const limiter = new RedisRateLimiter(redis.client);
+  const cache = new RedisCache(redis.client);
+  const playEligibility = new PlayEligibilityPublisher(drizzle, events, () => undefined);
+  const sessions = new SessionService({ drizzle, events, identityReader });
+  const resolver = new SessionResolver(drizzle, {
+    schema: { account, session, twoFactor, user, verification },
+  });
+  const platformConfig = definePlatformConfig(
+    registration ? { registration: { termsVersion: '1', requireEmailVerification: true } } : {},
+  );
+  const container = new Container<CoreTokenCatalog>();
+  container.register(DRIZZLE, () => drizzle);
+  container.registerSealed(AUDIT_WRITER, () => audit);
+  container.register(USER_COMMANDS, () => new DrizzleUserCommands(drizzle, playEligibility));
+  container.register(RATE_LIMITER, () => limiter);
+  container.register(PLATFORM_CONFIG, () => platformConfig);
+  container.register(WALLET_READER, () => ({
+    getLifetimeDeposit: unexpectedRead,
+    getBalances: unexpectedRead,
+    getWithdrawalCountInWindow: unexpectedRead,
+    getDepositsByCurrency: unexpectedRead,
+    getMoneyByWindow: unexpectedRead,
+    hasWallet: unexpectedRead,
+    sumProviderTransactions: unexpectedRead,
+  }));
+  container.register(EXCHANGE_RATE_READER, () => ({
+    getRate: unexpectedRead,
+    convert: unexpectedRead,
+  }));
+  profilePlugin.register(new ModuleRegistryImpl(container));
+  const registrationIp = uniqueIp();
+  const requestHeaders = { 'x-real-ip': uniqueIp() };
+  const smsCodes: string[] = [];
+  const sms: SmsAdapter = {
+    async sendOtp({ code }) {
+      smsCodes.push(code);
+    },
+  };
+  const config = AdminSecurityConfigSchema.parse({});
+  const auth = resolver.auth;
+  const twoFactorLockout = new TwoFactorLockoutService({
+    drizzle,
+    events,
+    identityReader,
+    config: config.twoFactorLockout,
+  });
+  const identity = new IdentityService({
+    drizzle,
+    events,
+    audit,
+    sessions,
+    playerProvisioning: container.get(PLAYER_PROVISIONING),
+    platformConfig,
+    ...(loginIpLimit === undefined
+      ? {}
+      : { options: { loginIpRateLimit: { limit: loginIpLimit } } }),
+    geoCheck: {
+      async checkAccess(ip) {
+        return { allowed: ip !== registrationIp, countryCode: 'PL', redirectUrl: null };
+      },
+    },
+    identityReader,
+    mailDispatch,
+    limiter,
+    cache,
+    playEligibility,
+    twoFactorDelivery: new TwoFactorDeliveryService({
+      drizzle,
+      mailDispatch,
+      sms,
+    }),
+    twoFactorLockout,
+  });
+  const phoneLogin = new PhoneLoginService({ drizzle, events, limiter, cache, auth, sms });
+  const serviceDeps = {
+    drizzle,
+    events,
+    identityReader,
+    limiter,
+    auth,
+    twoFactorLockout,
+    mailDispatch,
+    trustedDeviceDays: config.trustedDeviceDays,
+  };
+  return {
+    db,
+    events,
+    identity,
+    player,
+    mail,
+    phoneLogin,
+    smsCodes,
+    registrationIp,
+    requestHeaders,
+    resolver,
+    loginEnforcement: new LoginEnforcementService(sessions, playEligibility),
+    makeRouter: () => {
+      const trustedDevices = new TrustedDeviceService(serviceDeps);
+      const realtime = new RedisPubSubRealtimeTransport(redis.client, randomUUID());
+      return createIdentityRouter(
+        identity,
+        sessions,
+        phoneLogin,
+        new PhoneVerificationService({ ...serviceDeps, sms }),
+        new AdminGuard(drizzle, undefined),
+        realtime,
+        new AdminSecurityService({ ...serviceDeps, config, sessions, trustedDevices }),
+        new WithdrawalPinService({ ...serviceDeps, hmacSecret: randomUUID() }),
+      );
+    },
+  };
+}
+
+function cookie(headers: Headers) {
+  return headers
+    .getSetCookie()
+    .map((value) => value.split(';')[0])
+    .join('; ');
+}
+
+it('spends one backup code across two independent login challenges', async () => {
+  const { db, identity, player, mail, requestHeaders } = await credentialWorld();
+  const enrolled = new Headers();
+  await identity.login({ email: player.email, password }, requestHeaders, enrolled);
+  const signedIn = { cookie: cookie(enrolled) };
+  const { backupCodes } = await identity.enableTwoFactor(
+    { password, method: 'email' },
+    signedIn,
+    new Headers(),
+  );
+  const enrolment = mail.at(-1);
+  if (enrolment?.key !== 'twoFactorOtp') {
+    throw new Error('Missing enrolment code');
+  }
+  await identity.verifyTwoFactor(
+    { code: enrolment.data.otp, method: 'otp', trustDevice: false },
+    signedIn,
+    new Headers(),
+  );
+
+  const challenge = async () => {
+    const headers = new Headers();
+    await expect(
+      identity.login({ email: player.email, password }, requestHeaders, headers),
+    ).resolves.toMatchObject({
+      twoFactorRedirect: true,
+    });
+    return { cookie: cookie(headers) };
+  };
+  const [first, second] = await Promise.all([challenge(), challenge()]);
+  const before = await db.select().from(session).where(eq(session.userId, player.id));
+  const code = backupCodes[0];
+  if (!code) {
+    throw new Error('Missing backup code');
+  }
+  const useCode = (headers: typeof first) =>
+    identity.verifyTwoFactor(
+      { code, method: 'backup_code', trustDevice: false },
+      headers,
+      new Headers(),
+    );
+
+  const results = await Promise.allSettled([useCode(first), useCode(second)]);
+
+  expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+  expect(await db.select().from(session).where(eq(session.userId, player.id))).toHaveLength(
+    before.length + 1,
+  );
+  await expect(useCode(await challenge())).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+});
+
+it('consumes a password reset code and revokes every existing session', async () => {
+  const { db, identity, player, mail, requestHeaders } = await credentialWorld();
+  const { email, id } = player;
+  await Promise.all([
+    identity.login({ email, password }, requestHeaders, new Headers()),
+    identity.login({ email, password }, requestHeaders, new Headers()),
+  ]);
+  const sessions = () => db.select().from(session).where(eq(session.userId, id));
+  expect(await sessions()).toHaveLength(2);
+
+  await expect(identity.requestPasswordReset({ email })).resolves.toEqual({ success: true });
+  const reset = mail.at(-1);
+  if (reset?.key !== 'resetPasswordOtp') {
+    throw new Error('Missing password reset code');
+  }
+  const [codeRow] = await db
+    .select()
+    .from(verification)
+    .where(eq(verification.identifier, `forget-password-otp-${email}`));
+  expect(codeRow?.expiresAt.getTime()).toBeCloseTo(
+    (codeRow?.createdAt.getTime() ?? 0) + 60 * 60_000,
+    -3,
+  );
+  const input = { email, otp: reset.data.otp, newPassword: 'a-different-passphrase' };
+  await expect(identity.resetPassword(input)).resolves.toEqual({ success: true });
+  expect(await sessions()).toEqual([]);
+  await expect(identity.resetPassword(input)).rejects.toMatchObject({
+    message: 'Invalid or expired verification code',
+  });
+  await expect(
+    identity.login({ email, password: input.newPassword }, requestHeaders, new Headers()),
+  ).resolves.toMatchObject({
+    user: { id },
+  });
+});
+
+it.each([60_000, 300_000, 900_000])(
+  'persists a %i ms lockout on the fifth failure',
+  async (duration) => {
+    const { db, identity, player, requestHeaders } = await credentialWorld();
+    const email = player.email;
+    const tier = [60_000, 300_000, 900_000].indexOf(duration);
+    if (tier > 0) {
+      const previous = new Date(Date.now() - 60_000);
+      await db
+        .update(user)
+        .set({
+          lockoutCount: tier,
+          lastLockoutAt: previous,
+          lastFailedLoginAt: previous,
+          lockoutUntil: previous,
+          failedLoginAttempts: 5,
+        })
+        .where(eq(user.id, player.id));
+    }
+    const wrong = () =>
+      identity.login({ email, password: 'wrong-passphrase' }, requestHeaders, new Headers());
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await expect(wrong()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+    }
+    await expect(wrong()).rejects.toMatchObject({ data: { code: 'ACCOUNT_LOCKED' } });
+    const [row] = await db.select().from(user).where(eq(user.id, player.id));
+    expect(row?.failedLoginAttempts).toBe(5);
+    expect(row?.lockoutCount).toBe(tier + 1);
+    expect((row?.lockoutUntil?.getTime() ?? 0) - (row?.lastLockoutAt?.getTime() ?? 0)).toBe(
+      duration,
+    );
+    await expect(
+      identity.login({ email, password }, { 'x-real-ip': uniqueIp() }, new Headers()),
+    ).rejects.toMatchObject({
+      data: { code: 'ACCOUNT_LOCKED' },
+    });
+  },
+);
+
+it('replaces a five-minute phone login code and spends the replacement once', async () => {
+  const { db, player, phoneLogin, smsCodes } = await credentialWorld();
+  const phone = `+1202${randomInt(2_000_000, 10_000_000)}`;
+  const request = { phone, ip: null, userAgent: null };
+  await db
+    .update(user)
+    .set({ phoneNumber: phone, phoneVerified: true })
+    .where(eq(user.id, player.id));
+
+  await phoneLogin.requestOtp(request);
+  const readOtp = () => db.select().from(smsOtpSession).where(eq(smsOtpSession.userId, player.id));
+  const [first] = await readOtp();
+  expect((first?.expiresAt.getTime() ?? 0) - (first?.createdAt.getTime() ?? 0)).toBeCloseTo(
+    300_000,
+    -3,
+  );
+  await db
+    .update(smsOtpSession)
+    .set({ createdAt: new Date(Date.now() - 60_000) })
+    .where(eq(smsOtpSession.userId, player.id));
+  await phoneLogin.requestOtp(request);
+  const [previousCode, currentCode] = smsCodes;
+  if (!previousCode || !currentCode) {
+    throw new Error('Missing phone login codes');
+  }
+  const [replacement] = await readOtp();
+  expect(replacement?.createdAt.getTime()).toBeGreaterThan(first?.createdAt.getTime() ?? 0);
+  const verify = (code: string) => phoneLogin.verifyOtp({ ...request, code }, new Headers());
+  expect(replacement?.failedAttempts).toBe(0);
+  if (previousCode !== currentCode) {
+    await expect(verify(previousCode)).rejects.toMatchObject({ data: { reason: 'wrong_code' } });
+  }
+  await expect(verify(currentCode)).resolves.toMatchObject({ user: { id: player.id } });
+  expect(await readOtp()).toEqual([]);
+  await expect(verify(currentCode)).rejects.toMatchObject({ data: { reason: 'wrong_code' } });
+  expect(await db.select().from(session).where(eq(session.userId, player.id))).toHaveLength(1);
+});
+
+const registrationInput = () =>
+  RegisterInputSchema.parse({
+    email: `${randomUUID()}@test.dev`,
+    username: uniqueUsername(),
+    password,
+    acceptedTerms: true,
+    acceptedAge: true,
+  });
+
+it('returns the same neutral response to simultaneous registrations of one email', async () => {
+  const { db, identity, requestHeaders } = await credentialWorld(true);
+  const input = registrationInput();
+  const results = await Promise.all([
+    identity.register(input, requestHeaders),
+    identity.register({ ...input, username: uniqueUsername() }, requestHeaders),
+  ]);
+  expect(results).toEqual([{ status: 'check-email' }, { status: 'check-email' }]);
+  const rows = await db.select().from(user).where(eq(user.email, input.email));
+  expect(rows).toEqual([expect.objectContaining({ emailVerified: false })]);
+  const [registered] = rows;
+  if (!registered) {
+    throw new Error('Missing registered account');
+  }
+  expect(
+    await db.select().from(playerTable).where(eq(playerTable.userId, registered.id)),
+  ).toHaveLength(1);
+});
+
+it('allows only one registration for a username and refuses registration from a blocked country', async () => {
+  const { db, identity, registrationIp, requestHeaders, makeRouter } = await credentialWorld(true);
+  const first = registrationInput();
+  const second = { ...registrationInput(), username: first.username };
+  const blocked = registrationInput();
+  const { acceptedAge: _acceptedAge, ...ageUnconfirmed } = registrationInput();
+  const handler = new RPCHandler({ register: makeRouter().register });
+  for (const invalid of [ageUnconfirmed, { ...ageUnconfirmed, acceptedAge: false }]) {
+    const request = new Request('http://localhost/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ json: invalid }),
+    });
+    const result = await handler.handle(request, {
+      context: { request: { headers: requestHeaders }, clientMeta: { ip: null, userAgent: null } },
+    });
+    expect(result.response?.status).toBe(400);
+  }
+  expect(await db.select().from(user).where(eq(user.email, ageUnconfirmed.email))).toEqual([]);
+  await expect(identity.register(blocked, { 'x-real-ip': registrationIp })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  expect(await db.select().from(user).where(eq(user.email, blocked.email))).toEqual([]);
+
+  const results = await Promise.allSettled([
+    identity.register(first, requestHeaders),
+    identity.register(second, requestHeaders),
+  ]);
+  expect(results).toContainEqual({ status: 'fulfilled', value: { status: 'check-email' } });
+  expect(results).toContainEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({ message: 'Username is already in use' }),
+  });
+  expect(await db.select().from(user).where(eq(user.username, first.username))).toHaveLength(1);
+});
+
+it('commits an RG login block with session revocation and rolls back both with the caller transaction', async () => {
+  const { db, identity, player, resolver, loginEnforcement, requestHeaders } =
+    await credentialWorld();
+  const input = { email: player.email, password };
+  const headers = new Headers();
+  await identity.login(input, requestHeaders, headers);
+  const signedIn = new Headers({ cookie: cookie(headers) });
+  const resolve = () => resolver.resolveUserId(signedIn);
+  await expect(resolve()).resolves.toBe(player.id);
+  const block = () =>
+    db.transaction((tx) => loginEnforcement.block(player.id, { until: null }, tx));
+
+  await expect(
+    db.transaction(async (tx) => {
+      await loginEnforcement.block(player.id, { until: null }, tx);
+      throw new Error('Caller transaction failed');
+    }),
+  ).rejects.toThrow('Caller transaction failed');
+  await expect(resolve()).resolves.toBe(player.id);
+  const [rolledBack] = await db.select().from(user).where(eq(user.id, player.id));
+  expect(rolledBack?.rgBlocked).toBe(false);
+
+  await block();
+  await expect(resolve()).resolves.toBeUndefined();
+  await expect(identity.login(input, requestHeaders, new Headers())).rejects.toMatchObject({
+    data: { code: 'RG_BLOCKED' },
+  });
+});
+
+it('requires staff permission and a reason, and only resets an enrolled player once', async () => {
+  const { db, events, identity, player, mail, makeRouter, resolver, requestHeaders } =
+    await credentialWorld();
+  const [staff, otherPlayer] = await Promise.all([
+    seedUser(testDb, { role: 'admin' }),
+    seedUser(testDb),
+  ]);
+  const router = makeRouter();
+  const context = (userId: string) => ({
+    request: { headers: {} },
+    clientMeta: { ip: null, userAgent: null },
+    auth: { userId },
+  });
+  const headers = new Headers();
+  await identity.login({ email: player.email, password }, requestHeaders, headers);
+  const signedIn = { cookie: cookie(headers) };
+  await identity.enableTwoFactor({ password, method: 'email' }, signedIn, new Headers());
+  const enrolment = mail.at(-1);
+  if (enrolment?.key !== 'twoFactorOtp') {
+    throw new Error('Missing enrolment code');
+  }
+  const enrolled = new Headers();
+  await identity.verifyTwoFactor(
+    { code: enrolment.data.otp, method: 'otp', trustDevice: false },
+    signedIn,
+    enrolled,
+  );
+  const live = new Headers({ cookie: cookie(enrolled) });
+  await expect(resolver.resolveUserId(live)).resolves.toBe(player.id);
+  const input = { userId: player.id, reason: 'Player reported a lost device' };
+  const reset = router.adminSecurity.resetPlayerTwoFactor;
+  const emit = vi.spyOn(events, 'emit');
+
+  await expect(call(reset, input, { context: context(otherPlayer.id) })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  await expect(
+    call(reset, { ...input, reason: 'short' }, { context: context(staff.id) }),
+  ).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+
+  const results = await Promise.allSettled([
+    call(reset, input, { context: context(staff.id) }),
+    call(reset, input, { context: context(staff.id) }),
+  ]);
+  expect(results).toContainEqual({ status: 'fulfilled', value: { success: true } });
+  expect(results).toContainEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({ code: 'CONFLICT' }),
+  });
+  expect(mail.filter(({ key }) => key === 'twoFactorReset')).toHaveLength(1);
+  expect(emit.mock.calls.filter(([topic]) => topic === 'identity.2fa.reset')).toEqual([
+    [
+      'identity.2fa.reset',
+      expect.objectContaining({ userId: player.id, actorId: staff.id, reason: input.reason }),
+    ],
+  ]);
+  expect(await db.select().from(twoFactor).where(eq(twoFactor.userId, player.id))).toEqual([]);
+  await expect(resolver.resolveUserId(live)).resolves.toBeUndefined();
+});
+
+it('returns the same error for bad credentials and keeps IP throttling separate from account strikes', async () => {
+  const { db, identity, player, requestHeaders } = await credentialWorld(false, 2);
+  const login = (email: string, headers = requestHeaders) =>
+    identity.login({ email, password: 'wrong-passphrase' }, headers, new Headers());
+  const unknownEmail = `${randomUUID()}@test.dev`;
+
+  const results = await Promise.allSettled([login(player.email), login(unknownEmail)]);
+  const [known, unknown] = results;
+  expect(known).toMatchObject({ status: 'rejected', reason: { code: 'UNAUTHORIZED' } });
+  expect(unknown).toEqual(known);
+  await expect(login(player.email)).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+
+  const strikes = async () => {
+    const [row] = await db.select().from(user).where(eq(user.id, player.id));
+    return row?.failedLoginAttempts;
+  };
+  expect(await strikes()).toBe(1);
+  await expect(login(player.email, { 'x-real-ip': uniqueIp() })).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+  });
+  expect(await strikes()).toBe(2);
+});

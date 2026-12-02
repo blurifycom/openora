@@ -11,7 +11,7 @@ export default defineConfig({
     setupFiles: ['./vitest.setup.ts'],
     globalSetup: ['./src/testing/global-setup.ts'],
     testTimeout: 30_000,
-    hookTimeout: 60_000,
-    maxWorkers: Number(process.env['OPENORA_TEST_POOL_SIZE'] ?? 8),
+    hookTimeout: 600_000,
+    maxWorkers: Number(process.env['OPENORA_TEST_POOL_SIZE'] ?? 7),
   },
 });
