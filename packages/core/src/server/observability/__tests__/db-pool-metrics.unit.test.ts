@@ -10,7 +10,7 @@ afterEach(async () => {
 });
 
 describe('db pool metrics', () => {
-  it('observes active, idle and waiting clients per pool and stops after unregister', async () => {
+  it('observes active and idle connections and pending requests per pool and stops after unregister', async () => {
     harness = createHarness(AggregationTemporality.DELTA);
     const unregister = registerDbPoolMetrics(
       () => [['main', { totalCount: 7, idleCount: 2, waitingCount: 3, options: { max: 10 } }]],
@@ -19,7 +19,9 @@ describe('db pool metrics', () => {
     const states = Object.fromEntries(
       (await harness.collect('db_pool_connections')).map((p) => [p.attributes['state'], p.value]),
     );
-    expect(states).toEqual({ active: 5, idle: 2, waiting: 3 });
+    expect(states).toEqual({ active: 5, idle: 2 });
+    const [pending] = await harness.collect('db_pool_pending_requests');
+    expect(pending?.value).toBe(3);
     const [max] = await harness.collect('db_pool_max_connections');
     expect(max?.value).toBe(10);
     unregister();

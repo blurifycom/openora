@@ -8,6 +8,7 @@ import type {
   WorkerRegistration,
 } from '@openora/core/contracts';
 import { createJobQueueMetrics } from '../observability/job-queue-metrics.js';
+import { isMetricsEnabled } from '../observability/metrics-provider.js';
 import { createLogger } from './logger.js';
 
 type AnyWorker = WorkerRegistration<unknown>;
@@ -92,7 +93,9 @@ export class BullMqJobQueue implements JobQueueAdapter {
       { connection: this.connection, concurrency: registration.options?.concurrency ?? 1 },
     );
 
-    this.getQueue(queueName);
+    if (isMetricsEnabled()) {
+      this.getQueue(queueName);
+    }
     worker.on('error', (error) => this.logRedisError(queueName, error));
     worker.on('completed', (job) => this.recordExecution(queueName, job, 'completed'));
     worker.on('failed', (job, error) => {
@@ -137,6 +140,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
   }
 
   async close(): Promise<void> {
+    this.metrics.dispose();
     let timer: NodeJS.Timeout | undefined;
     await Promise.race([
       Promise.allSettled([...this.workers.map((w) => w.waitUntilReady()), ...this.pending]),
@@ -152,7 +156,6 @@ export class BullMqJobQueue implements JobQueueAdapter {
   private recordExecution(queue: string, job: Job<JobEnvelope>, outcome: 'completed' | 'failed') {
     this.metrics.recordExecution({
       queue,
-      job: job.name,
       outcome,
       durationMs: job.processedOn !== undefined ? Date.now() - job.processedOn : null,
     });

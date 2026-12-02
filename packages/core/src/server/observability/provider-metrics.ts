@@ -1,4 +1,13 @@
-import { metrics, type Attributes, type Meter } from '@opentelemetry/api';
+import {
+  metrics,
+  type Attributes,
+  type BatchObservableCallback,
+  type Counter,
+  type Histogram,
+  type Meter,
+  type ObservableGauge,
+} from '@opentelemetry/api';
+import { createLogger } from '../kernel/logger.js';
 import { boundedLabel } from './labels.js';
 
 export const PROVIDER_REQUEST_OUTCOMES = ['success', 'failure', 'timeout'] as const;
@@ -44,34 +53,62 @@ function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
 }
 
+const REQUEST_OUTCOMES: ReadonlySet<string> = new Set(PROVIDER_REQUEST_OUTCOMES);
+const CALLBACK_OUTCOMES: ReadonlySet<string> = new Set(PROVIDER_CALLBACK_OUTCOMES);
+const FAILURE_LOG_INTERVAL_MS = 60_000;
+
+const logger = createLogger('provider-metrics');
+const rebinders = new Set<() => void>();
+
+export function rebindProviderMetrics(): void {
+  for (const rebind of rebinders) {
+    safely(rebind);
+  }
+}
+let failureLoggedAt = Number.NEGATIVE_INFINITY;
+
+function safely(record: () => void): void {
+  try {
+    record();
+  } catch (err) {
+    const now = Date.now();
+    if (now - failureLoggedAt >= FAILURE_LOG_INTERVAL_MS) {
+      failureLoggedAt = now;
+      logger.warn({ err }, 'provider metric not recorded');
+    }
+  }
+}
+
 function defaultClassifyError(error: unknown): ProviderRequestOutcome {
   return isTimeoutError(error) ? 'timeout' : 'failure';
 }
 
-export function createProviderMetrics(meter: Meter = metrics.getMeter('openora')): ProviderMetrics {
-  const requests = meter.createCounter('provider_requests_total', {
-    description: 'Outbound calls to an external provider',
-  });
-  const duration = meter.createHistogram('provider_request_duration_seconds', {
-    description: 'Duration of outbound calls to an external provider',
-    unit: 's',
-    advice: { explicitBucketBoundaries: DURATION_BUCKETS_SECONDS },
-  });
-  const callbacks = meter.createCounter('provider_callbacks_total', {
-    description: 'Inbound callbacks and webhooks from an external provider',
-  });
-  const pendingItems = meter.createObservableGauge('provider_pending_items', {
-    description: 'Items waiting on an external provider',
-  });
-  const pendingOldest = meter.createObservableGauge('provider_pending_oldest_age_seconds', {
-    description: 'Age of the oldest item waiting on an external provider',
-    unit: 's',
-  });
+type Instruments = {
+  meter: Meter;
+  requests: Counter;
+  duration: Histogram;
+  callbacks: Counter;
+  pendingItems: ObservableGauge;
+  pendingOldest: ObservableGauge;
+  observePending: BatchObservableCallback;
+};
 
+export function createProviderMetrics(
+  resolveMeter: () => Meter = () => metrics.getMeter('openora'),
+): ProviderMetrics {
   const sources = new Set<PendingItemsSource>();
+  let bound: Instruments | undefined;
 
-  meter.addBatchObservableCallback(
-    async (result) => {
+  function bind(meter: Meter): Instruments {
+    const pendingItems = meter.createObservableGauge('provider_pending_items', {
+      description: 'Items waiting on an external provider',
+      unit: '{item}',
+    });
+    const pendingOldest = meter.createObservableGauge('provider_pending_oldest_age_seconds', {
+      description: 'Age of the oldest item waiting on an external provider',
+      unit: 's',
+    });
+    const observePending: BatchObservableCallback = async (result) => {
       const snapshots = await Promise.all(
         [...sources].map(async (source) => {
           const snapshot = await source.read().catch(() => null);
@@ -91,47 +128,98 @@ export function createProviderMetrics(meter: Meter = metrics.getMeter('openora')
           result.observe(pendingOldest, snapshot.oldestAgeSeconds, attributes);
         }
       }
-    },
-    [pendingItems, pendingOldest],
-  );
+    };
+    meter.addBatchObservableCallback(observePending, [pendingItems, pendingOldest]);
+    return {
+      meter,
+      requests: meter.createCounter('provider_requests_total', {
+        description: 'Outbound calls to an external provider',
+        unit: '{request}',
+      }),
+      duration: meter.createHistogram('provider_request_duration_seconds', {
+        description: 'Duration of outbound calls to an external provider',
+        unit: 's',
+        advice: { explicitBucketBoundaries: DURATION_BUCKETS_SECONDS },
+      }),
+      callbacks: meter.createCounter('provider_callbacks_total', {
+        description: 'Inbound callbacks and webhooks from an external provider',
+        unit: '{callback}',
+      }),
+      pendingItems,
+      pendingOldest,
+      observePending,
+    };
+  }
 
-  const recordRequest: ProviderMetrics['recordRequest'] = (labels, outcome, durationMs) => {
+  function instruments(): Instruments {
+    const meter = resolveMeter();
+    if (bound?.meter !== meter) {
+      bound?.meter.removeBatchObservableCallback(bound.observePending, [
+        bound.pendingItems,
+        bound.pendingOldest,
+      ]);
+      bound = bind(meter);
+    }
+    return bound;
+  }
+
+  function recordRequest(
+    labels: ProviderRequestLabels,
+    outcome: ProviderRequestOutcome,
+    durationMs: number,
+  ): void {
+    const { requests, duration } = instruments();
     const attributes: Attributes = {
       provider: boundedLabel(labels.provider),
       operation: boundedLabel(labels.operation),
-      outcome,
+      outcome: REQUEST_OUTCOMES.has(outcome) ? outcome : 'failure',
     };
     requests.add(1, attributes);
     duration.record(durationMs / 1000, attributes);
-  };
+  }
+
+  rebinders.add(() => {
+    instruments();
+  });
 
   return {
-    recordRequest,
-    async trackRequest(labels, call, options = {}) {
+    recordRequest(labels, outcome, durationMs) {
+      safely(() => recordRequest(labels, outcome, durationMs));
+    },
+    async trackRequest<T>(
+      labels: ProviderRequestLabels,
+      call: () => Promise<T>,
+      options: TrackRequestOptions<T> = {},
+    ): Promise<T> {
       const startedAt = performance.now();
+      let result: T;
       try {
-        const result = await call();
-        recordRequest(
-          labels,
-          options.outcomeOf?.(result) ?? 'success',
-          performance.now() - startedAt,
-        );
-        return result;
+        result = await call();
       } catch (error) {
-        const classify = options.classifyError ?? defaultClassifyError;
-        recordRequest(labels, classify(error), performance.now() - startedAt);
+        safely(() => {
+          const classify = options.classifyError ?? defaultClassifyError;
+          recordRequest(labels, classify(error), performance.now() - startedAt);
+        });
         throw error;
       }
+      safely(() => {
+        const outcome = options.outcomeOf?.(result) ?? 'success';
+        recordRequest(labels, outcome, performance.now() - startedAt);
+      });
+      return result;
     },
     recordCallback(labels, outcome) {
-      callbacks.add(1, {
-        provider: boundedLabel(labels.provider),
-        type: boundedLabel(labels.type),
-        outcome,
+      safely(() => {
+        instruments().callbacks.add(1, {
+          provider: boundedLabel(labels.provider),
+          type: boundedLabel(labels.type),
+          outcome: CALLBACK_OUTCOMES.has(outcome) ? outcome : 'error',
+        });
       });
     },
     registerPendingItems(source) {
       sources.add(source);
+      safely(() => instruments());
       return () => {
         sources.delete(source);
       };

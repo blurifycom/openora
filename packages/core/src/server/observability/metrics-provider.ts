@@ -14,6 +14,7 @@ import {
   type ResourceMetrics,
 } from '@opentelemetry/sdk-metrics';
 import { createLogger } from '../kernel/logger.js';
+import { rebindProviderMetrics } from './provider-metrics.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -71,7 +72,7 @@ export function buildMetricsResource(env: Env = process.env): Resource {
   const base = resourceFromAttributes({
     'service.name':
       nonEmpty(env['OTEL_SERVICE_NAME']) ?? nonEmpty(env['SERVICE_NAME']) ?? DEFAULT_SERVICE_NAME,
-    'deployment.environment':
+    'deployment.environment.name':
       nonEmpty(env['DEPLOYMENT_ENVIRONMENT']) ?? nonEmpty(env['NODE_ENV']) ?? 'development',
   });
   return base.merge(detectResources({ detectors: [envDetector] }));
@@ -134,8 +135,14 @@ export function startMetrics(
     exportTimeoutMillis: timeoutMs,
   });
   const provider = new MeterProvider({ resource: buildMetricsResource(env), readers: [reader] });
-  if (options.registerGlobal !== false) {
-    metrics.setGlobalMeterProvider(provider);
+  const ownsGlobal = options.registerGlobal !== false && metrics.setGlobalMeterProvider(provider);
+  if (options.registerGlobal !== false && !ownsGlobal) {
+    logger.warn(
+      'another meter provider is already registered globally; openora metrics go to that provider',
+    );
+  }
+  if (ownsGlobal) {
+    rebindProviderMetrics();
   }
   const settleTimeoutMs = options.settleTimeoutMs ?? SETTLE_TIMEOUT_MS;
   return {
@@ -145,13 +152,17 @@ export function startMetrics(
         provider.forceFlush().catch((err: unknown) => logger.warn({ err }, 'metrics flush failed')),
         settleTimeoutMs,
       ),
-    shutdown: () =>
-      settleWithin(
+    shutdown: async () => {
+      if (ownsGlobal) {
+        metrics.disable();
+      }
+      await settleWithin(
         provider
           .shutdown()
           .catch((err: unknown) => logger.warn({ err }, 'metrics shutdown failed')),
         settleTimeoutMs,
-      ),
+      );
+    },
   };
 }
 

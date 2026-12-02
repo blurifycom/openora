@@ -50,7 +50,7 @@ describe('buildMetricsResource', () => {
       DEPLOYMENT_ENVIRONMENT: 'stage',
     }).attributes;
     expect(attributes['service.name']).toBe('api');
-    expect(attributes['deployment.environment']).toBe('stage');
+    expect(attributes['deployment.environment.name']).toBe('stage');
   });
 });
 

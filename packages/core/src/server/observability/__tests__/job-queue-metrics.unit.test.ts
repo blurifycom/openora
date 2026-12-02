@@ -1,3 +1,4 @@
+import { AggregationTemporality } from '@opentelemetry/sdk-metrics';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createJobQueueMetrics, type QueueStatsSource } from '../job-queue-metrics.js';
 import { createHarness, type Harness } from './helpers.js';
@@ -31,7 +32,7 @@ describe('job queue metrics', () => {
         .filter((p) => p.attributes['queue'] === 'wallet-settle')
         .map((p) => [p.attributes['state'], p.value]),
     );
-    expect(wallet).toEqual({ waiting: 4, active: 1, failed: 2, delayed: 0 });
+    expect(wallet).toEqual({ waiting: 4, prioritized: 0, active: 1, failed: 2, delayed: 0 });
     const ages = Object.fromEntries(
       (await harness.collect('job_queue_oldest_waiting_age_seconds')).map((p) => [
         p.attributes['queue'],
@@ -67,23 +68,46 @@ describe('job queue metrics', () => {
     const queueMetrics = createJobQueueMetrics(() => [], harness.meter);
     queueMetrics.recordExecution({
       queue: 'wallet-settle',
-      job: 'wallet-settle',
       outcome: 'completed',
       durationMs: 250,
     });
     queueMetrics.recordExecution({
       queue: 'wallet-settle',
-      job: 'wallet-settle',
       outcome: 'failed',
       durationMs: null,
     });
     const points = await harness.collect('job_executions_total');
     expect(points.map((p) => p.attributes)).toEqual(
       expect.arrayContaining([
-        { queue: 'wallet-settle', job: 'wallet-settle', outcome: 'completed' },
-        { queue: 'wallet-settle', job: 'wallet-settle', outcome: 'failed' },
+        { queue: 'wallet-settle', outcome: 'completed' },
+        { queue: 'wallet-settle', outcome: 'failed' },
       ]),
     );
     expect(await harness.collect('job_execution_duration_seconds')).toHaveLength(1);
+  });
+
+  it('stops reading the queues after dispose', async () => {
+    harness = createHarness(AggregationTemporality.DELTA);
+    let reads = 0;
+    const queueMetrics = createJobQueueMetrics(
+      () => [
+        [
+          'wallet-settle',
+          {
+            getJobCounts: async () => {
+              reads += 1;
+              return { waiting: 1 };
+            },
+            getWaiting: async () => [],
+          },
+        ],
+      ],
+      harness.meter,
+    );
+    await harness.collect('job_queue_jobs');
+    queueMetrics.dispose();
+    const readsAtDispose = reads;
+    expect(await harness.collect('job_queue_jobs')).toEqual([]);
+    expect(reads).toBe(readsAtDispose);
   });
 });

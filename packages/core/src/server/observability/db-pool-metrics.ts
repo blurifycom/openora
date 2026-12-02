@@ -13,10 +13,16 @@ export function registerDbPoolMetrics(
   meter: Meter = metrics.getMeter('openora'),
 ): () => void {
   const connections = meter.createObservableGauge('db_pool_connections', {
-    description: 'Database pool clients by state: active, idle, waiting for a connection',
+    description: 'Database pool connections by state',
+    unit: '{connection}',
+  });
+  const pending = meter.createObservableGauge('db_pool_pending_requests', {
+    description: 'Queries waiting for a free database pool connection',
+    unit: '{request}',
   });
   const max = meter.createObservableGauge('db_pool_max_connections', {
     description: 'Configured maximum database pool size',
+    unit: '{connection}',
   });
   const callback: Parameters<Meter['addBatchObservableCallback']>[0] = (result) => {
     for (const [name, pool] of pools()) {
@@ -26,12 +32,12 @@ export function registerDbPoolMetrics(
         state: 'active',
       });
       result.observe(connections, pool.idleCount, { pool: label, state: 'idle' });
-      result.observe(connections, pool.waitingCount, { pool: label, state: 'waiting' });
+      result.observe(pending, pool.waitingCount, { pool: label });
       if (pool.options.max !== undefined) {
         result.observe(max, pool.options.max, { pool: label });
       }
     }
   };
-  meter.addBatchObservableCallback(callback, [connections, max]);
-  return () => meter.removeBatchObservableCallback(callback, [connections, max]);
+  meter.addBatchObservableCallback(callback, [connections, pending, max]);
+  return () => meter.removeBatchObservableCallback(callback, [connections, pending, max]);
 }

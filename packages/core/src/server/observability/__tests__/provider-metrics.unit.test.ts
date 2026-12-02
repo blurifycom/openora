@@ -11,7 +11,7 @@ afterEach(async () => {
 
 function setup(temporality = AggregationTemporality.CUMULATIVE) {
   harness = createHarness(temporality);
-  return createProviderMetrics(harness.meter);
+  return createProviderMetrics(() => harness.meter);
 }
 
 describe('provider metrics', () => {
@@ -112,5 +112,34 @@ describe('provider metrics', () => {
       },
     });
     expect(await harness.collect('provider_pending_items')).toEqual([]);
+  });
+
+  it('returns the call result when outcomeOf throws, so a completed call is never retried', async () => {
+    const provider = setup();
+    await expect(
+      provider.trackRequest({ provider: 'psp', operation: 'payout' }, async () => 'sent', {
+        outcomeOf: () => {
+          throw new Error('mapper bug');
+        },
+      }),
+    ).resolves.toBe('sent');
+  });
+
+  it('rethrows the call error when classifyError throws', async () => {
+    const provider = setup();
+    const callError = new Error('down');
+    await expect(
+      provider.trackRequest(
+        { provider: 'psp', operation: 'payout' },
+        async () => {
+          throw callError;
+        },
+        {
+          classifyError: () => {
+            throw new Error('classifier bug');
+          },
+        },
+      ),
+    ).rejects.toBe(callError);
   });
 });
