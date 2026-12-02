@@ -229,6 +229,36 @@ describe('async observer hooks', () => {
     expect(unhandled).toEqual([]);
   });
 
+  it('contains a rejection whose error throws while it is logged', async () => {
+    const hostile = new Error('check-in endpoint down');
+    Object.defineProperty(hostile, 'detail', {
+      enumerable: true,
+      get() {
+        throw new Error('getter exploded');
+      },
+    });
+    const { observer } = recordingObserver({
+      onSuccess: async () => {
+        throw hostile;
+      },
+      onFailure: () => {
+        throw hostile;
+      },
+    });
+
+    const unhandled = await collectUnhandled(async () => {
+      await expect(
+        runObserved(
+          () => observer,
+          schedule,
+          async () => 'done',
+        ),
+      ).resolves.toBe('done');
+    });
+
+    expect(unhandled).toEqual([]);
+  });
+
   it('closes the run with an undefined handle when onStart returns nothing', async () => {
     const { observer, calls } = recordingObserver();
     const silentStart: ScheduledJobObserver = { ...observer, onStart: () => undefined };

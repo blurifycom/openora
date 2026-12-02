@@ -25,10 +25,14 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 
 function guarded<T>(hook: string, schedule: ScheduledJobSchedule, call: () => T): Guarded<T> {
   const report = (err: unknown) => {
-    logger.error(
-      { hook, queue: schedule.queue, scheduleId: schedule.scheduleId, err },
-      '[scheduled-job-observer] observer hook failed; the job is unaffected',
-    );
+    try {
+      logger.error(
+        { hook, queue: schedule.queue, scheduleId: schedule.scheduleId, err },
+        '[scheduled-job-observer] observer hook failed; the job is unaffected',
+      );
+    } catch {
+      return;
+    }
   };
   try {
     const value = call();

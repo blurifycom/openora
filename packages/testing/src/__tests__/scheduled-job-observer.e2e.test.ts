@@ -49,9 +49,12 @@ describe('scheduled job observer bound by an overlay', () => {
       handler: () => undefined,
     });
 
-    await jobs.schedule(name, scheduleId, {}, { everyMs: 200 });
-    await eventually(() => observationsFor(scheduleId).some((o) => o.hook === 'onSuccess'));
-    await jobs.unschedule(name, scheduleId);
+    try {
+      await jobs.schedule(name, scheduleId, {}, { everyMs: 200 });
+      await eventually(() => observationsFor(scheduleId).some((o) => o.hook === 'onSuccess'));
+    } finally {
+      await jobs.unschedule(name, scheduleId);
+    }
 
     const hooks = observationsFor(scheduleId).map((o) => o.hook);
     expect(hooks[0]).toBe('onScheduled');

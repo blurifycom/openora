@@ -13,6 +13,8 @@ One hook watches every job registered through `JOB_QUEUE.schedule` (cron or `eve
 - `onSuccess(handle, durationMs)` or `onFailure(handle, error, durationMs)` closes that run with the handle `onStart` returned.
 - `ScheduledJobSchedule` is the registered `RepeatOptions` (`cron` or `everyMs`, `timezone`) plus `scheduleId` and `queue`.
 
+`unschedule` calls no hook; an observer that mirrors schedules elsewhere removes them on its own.
+
 Only scheduled runs are observed. A job added with `enqueue` never reaches the observer. The schedule travels in the job payload envelope, so a worker process that never called `schedule` still reports the run with its cron or interval.
 
 ## Runs that never close, and runs that start twice
@@ -25,7 +27,7 @@ Rely on the receiving service's own maximum runtime to time out an unclosed run,
 
 ## Failure isolation
 
-Every hook is wrapped: a throw is logged on `scheduled-job-observer` and never fails the job, changes its outcome or masks its own error. A hook may return a promise; it is not awaited, and a rejection is logged the same way, so a slow or failing endpoint never holds up or crashes the worker. If `onStart` throws, that run reports no `onSuccess` or `onFailure`. The synchronous part of a hook runs inline on the worker: keep it short, since a hook that blocks the event loop can push a run past its lock and get it started twice.
+Every hook is wrapped: a throw is logged on `scheduled-job-observer` and never fails the job, changes its outcome or masks its own error. A hook may return a promise; it is not awaited, and a rejection is logged the same way, so a slow or failing endpoint never holds up or crashes the worker. If `onStart` throws, that run reports no `onSuccess` or `onFailure`. An `onStart` that returns a promise hands that promise to the closing hook as the handle; its rejection is logged and does not suppress the close. The synchronous part of a hook runs inline on the worker: keep it short, since a hook that blocks the event loop can push a run past its lock and get it started twice.
 
 `onFailure` receives the job's error as thrown. Its message can carry player data, an amount or an address; scrub it before it leaves the process.
 
