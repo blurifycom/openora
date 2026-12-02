@@ -16,10 +16,10 @@ import { migrate as migrateIdentity } from '@openora/core/pam/migrate/identity';
 import { migrate as migrateProfile } from '@openora/core/pam/migrate/profile';
 import { player } from '@openora/core/pam/schema/profile';
 import {
-  PlayerKycStatusWriter,
   createTestDb,
   makeAuditWriter,
   makeEventBus,
+  makeKycStatusWriter,
   mock,
   seedPlayerWithUser,
   waitForAdvisoryLockWaiter,
@@ -59,7 +59,7 @@ function makeHarness(): Harness {
     events,
     audit: makeAuditWriter(),
     kycAdapter: mock<KycAdapter>(),
-    statusWriter: new PlayerKycStatusWriter(db.drizzle),
+    statusWriter: makeKycStatusWriter(db),
     identityReader: mock<IdentityReader>({ getPlayerIdByUserId: vi.fn(async () => null) }),
     platformConfig: mock<PlatformConfig>({
       kyc: { reverifyThresholds: { [PIVOT]: THRESHOLD } },
