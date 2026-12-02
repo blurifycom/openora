@@ -1,7 +1,7 @@
 import { DRIZZLE, ADMIN_GUARD, parseInternalCallers } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import {
-  ADMIN_USER_DIRECTORY,
+  ACCOUNT_READER,
   CHAT_BLOCK_READER,
   CHAT_CONTEXT_SEND_POLICY,
   CHAT_REALTIME_TRANSPORT,
@@ -38,7 +38,7 @@ export default {
     ctx.routers.add('chat-commands', (c) => {
       const svc = new ChatCommandsService(
         c.get(DRIZZLE),
-        c.get(ADMIN_USER_DIRECTORY),
+        c.get(ACCOUNT_READER),
         c.get(CHAT_BLOCK_READER),
         c.get(CHAT_REALTIME_TRANSPORT),
         c.get(AUDIT_WRITER),

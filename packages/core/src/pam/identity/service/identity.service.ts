@@ -14,13 +14,22 @@ import {
   makeNotFoundError,
   createDomainError,
   createLogger,
+  completeSocialSignIn,
+  enabledSocialProviders,
+  isTrustedSocialRedirect,
+  normalizeSocialRedirect,
+  startSocialSignIn,
   type DrizzleTx,
+  type SocialAuthConfig,
+  type SocialServerContext,
+  type SocialSessionVerdict,
 } from '@openora/core/server';
 import { parseCookies } from 'better-auth/cookies';
-import { and, eq, isNull, like, lte, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, lte, ne, sql } from 'drizzle-orm';
 import * as z from 'zod';
 import { user, session, account, verification, twoFactor, type Session } from '../schema/index.js';
 import { captureTimezone } from './capture-timezone.service.js';
+import { generateSocialUsername } from './social-username.service.js';
 import type { PlayEligibilityPublisher } from './play-eligibility.service.js';
 import type { SessionService } from './session.service.js';
 import type { TrustedDeviceService } from './trusted-device.service.js';
@@ -73,10 +82,17 @@ import type {
   SetAutoLogoutInput,
   SetLoginWithdrawalAlertsInput,
   SetRequireTwoFactorOnLoginInput,
+  SocialCallbackInput,
+  SocialProvider,
+  SocialSignInError,
+  StartSocialSignInInput,
   Uuid,
 } from '@openora/core/contracts';
 import {
   RATE_LIMIT_KEYS,
+  RegistrationAcquisitionSchema,
+  SocialProviderSchema,
+  TimezoneSchema,
   isAllowedHttpsUrl,
   isAllowedUrlPrefix,
   makeRateLimitKey,
@@ -458,7 +474,58 @@ export type IdentityServiceDeps = {
   twoFactorDelivery: TwoFactorDeliveryService;
   sessions?: SessionService;
   playEligibility: PlayEligibilityPublisher;
+  social?: SocialAuthConfig;
 };
+
+const SocialServerContextSchema = z.object({
+  provider: SocialProviderSchema,
+  termsVersion: z.string().min(1),
+  consentAt: z.iso.datetime(),
+  ip: z.string().nullable(),
+  userAgent: z.string().nullable(),
+  countryCode: z.string().nullable(),
+  acquisition: RegistrationAcquisitionSchema.optional(),
+  timezone: TimezoneSchema.optional(),
+});
+type SocialSignInContext = z.infer<typeof SocialServerContextSchema>;
+
+const SignInSocialResponseSchema = z.object({ url: z.url() });
+
+type Registrant = {
+  userId: User['id'];
+  termsVersion: string;
+  consentAt: Date;
+  meta: ClientMeta;
+  acquisition: RegistrationAcquisition | undefined;
+  timezone: string | undefined;
+  countryCode: string | null;
+  provider?: SocialProvider;
+};
+
+type StoredRegistrationConsent = {
+  playerId: string | null;
+  consentStored: boolean;
+  registeredEmitted: boolean;
+  playEligibilityPublished: boolean;
+};
+
+function registeredEvent(registrant: Registrant, playerId: string | null, consentStored: boolean) {
+  return {
+    userId: registrant.userId,
+    playerId,
+    countryCode: registrant.countryCode,
+    ...(consentStored
+      ? ({
+          termsVersion: registrant.termsVersion,
+          acceptedTerms: true,
+          acceptedAge: true,
+        } as const)
+      : {}),
+    ...(registrant.provider ? { provider: registrant.provider } : {}),
+    ip: registrant.meta.ip,
+    userAgent: registrant.meta.userAgent,
+  };
+}
 
 export class IdentityService {
   private readonly auth: ReturnType<typeof createAuth>;
@@ -479,6 +546,7 @@ export class IdentityService {
   private readonly twoFactorDelivery: TwoFactorDeliveryService;
   private readonly sessions?: SessionService;
   private readonly playEligibility: PlayEligibilityPublisher;
+  private readonly social?: SocialAuthConfig;
 
   constructor({
     drizzle,
@@ -497,6 +565,7 @@ export class IdentityService {
     twoFactorDelivery,
     sessions,
     playEligibility,
+    social,
   }: IdentityServiceDeps) {
     this.drizzle = drizzle;
     this.events = events;
@@ -514,9 +583,24 @@ export class IdentityService {
     this.twoFactorDelivery = twoFactorDelivery;
     this.sessions = sessions;
     this.playEligibility = playEligibility;
+    this.social = social;
     this.auth = createAuth({
       db: drizzle.db,
       schema: AUTH_SCHEMA,
+      ...(social
+        ? {
+            social: {
+              ...social,
+              hooks: {
+                prepareUser: (args) => this.prepareSocialUser(args),
+                onUserCreated: (args) => this.onSocialUserCreated(args),
+                reviewLink: (args) => this.reviewSocialLink(args),
+                onAccountLinked: (args) => this.onSocialAccountLinked(args),
+                reviewSession: (args) => this.reviewSocialSession(args),
+              },
+            },
+          }
+        : {}),
       ...(mailDispatch
         ? {
             dispatchOtpMail: async ({ to, template, recipientName, antiPhishingCode }) => {
@@ -756,59 +840,23 @@ export class IdentityService {
       .update(user)
       .set({ passwordMeetsPolicy: true })
       .where(eq(user.id, body.user.id));
-    const registered = (playerId: string | null, consentStored: boolean) => ({
+    const registrant: Registrant = {
       userId: body.user.id,
-      playerId,
+      termsVersion: registration.termsVersion,
+      consentAt: new Date(),
+      meta,
+      acquisition: input.acquisition,
+      timezone: input.timezone,
       countryCode: registrationGeo?.countryCode ?? null,
-      ...(consentStored
-        ? {
-            termsVersion: registration.termsVersion,
-            acceptedTerms: input.acceptedTerms,
-            acceptedAge: input.acceptedAge,
-          }
-        : {}),
-      ip,
-      userAgent,
-    });
-    let registeredEmitted = false;
-    let playEligibilityPublished = false;
-    let consent: Awaited<ReturnType<IdentityService['recordRegistrationConsent']>>;
+    };
+    let consent: StoredRegistrationConsent;
     try {
-      consent = await this.recordRegistrationConsent(
-        provisioning,
-        body.user.id,
-        registration.termsVersion,
-        { ip, userAgent },
-        input.acquisition,
-        async (tx, playerId) => {
-          await this.events.emitInTransaction(
-            tx,
-            'identity.user.registered',
-            registered(playerId, true),
-          );
-          registeredEmitted = true;
-          await this.playEligibility.publish(tx as DrizzleTx, body.user.id);
-          playEligibilityPublished = true;
-        },
-      );
+      consent = await this.storeRegistrationConsent(provisioning, registrant);
     } catch (err) {
       this.emitRegistrationFailed('error', input, meta);
       throw err;
     }
-    const { playerId, consentStored } = consent;
-    await captureTimezone(this.playerProvisioning, body.user.id, input.timezone);
-    if (!playEligibilityPublished) {
-      await this.playEligibility.sync(body.user.id);
-    }
-    if (!registeredEmitted) {
-      this.events.emit(
-        'identity.user.registered',
-        registered(
-          playerId ?? (await this.identityReader.getPlayerIdByUserIdSafe(body.user.id)),
-          consentStored,
-        ),
-      );
-    }
+    await this.finishRegistration(registrant, consent);
     const otpResponse = await this.api.sendVerificationOTP({
       body: { email: input.email, type: 'email-verification' },
       headers,
@@ -832,6 +880,19 @@ export class IdentityService {
     return row?.id ?? null;
   }
 
+  private async takenUsernames(candidates: readonly string[]) {
+    const rows = await this.drizzle.db
+      .select({ username: sql<string>`lower(${user.username})` })
+      .from(user)
+      .where(
+        inArray(
+          sql`lower(${user.username})`,
+          candidates.map((candidate) => candidate.toLowerCase()),
+        ),
+      );
+    return new Set(rows.map((row) => row.username));
+  }
+
   private async findUserIdByEmail(email: string) {
     const [row] = await this.drizzle.db
       .select({ id: user.id })
@@ -841,15 +902,60 @@ export class IdentityService {
     return row?.id ?? null;
   }
 
+  private async storeRegistrationConsent(
+    provisioning: PlayerProvisioning,
+    registrant: Registrant,
+  ): Promise<StoredRegistrationConsent> {
+    let registeredEmitted = false;
+    let playEligibilityPublished = false;
+    const { playerId, consentStored } = await this.recordRegistrationConsent(
+      provisioning,
+      registrant.userId,
+      registrant.termsVersion,
+      registrant.consentAt,
+      registrant.meta,
+      registrant.acquisition,
+      async (tx, createdPlayerId) => {
+        await this.events.emitInTransaction(
+          tx,
+          'identity.user.registered',
+          registeredEvent(registrant, createdPlayerId, true),
+        );
+        registeredEmitted = true;
+        await this.playEligibility.publish(tx as DrizzleTx, registrant.userId);
+        playEligibilityPublished = true;
+      },
+    );
+    return { playerId, consentStored, registeredEmitted, playEligibilityPublished };
+  }
+
+  private async finishRegistration(registrant: Registrant, consent: StoredRegistrationConsent) {
+    await captureTimezone(this.playerProvisioning, registrant.userId, registrant.timezone);
+    if (!consent.playEligibilityPublished) {
+      await this.playEligibility.sync(registrant.userId);
+    }
+    if (!consent.registeredEmitted) {
+      this.events.emit(
+        'identity.user.registered',
+        registeredEvent(
+          registrant,
+          consent.playerId ??
+            (await this.identityReader.getPlayerIdByUserIdSafe(registrant.userId)),
+          consent.consentStored,
+        ),
+      );
+    }
+  }
+
   private async recordRegistrationConsent(
     provisioning: PlayerProvisioning,
     userId: User['id'],
     termsVersion: string,
+    now: Date,
     { ip, userAgent }: ClientMeta,
     acquisition: RegistrationAcquisition | undefined,
     onCreated: (tx: unknown, playerId: string) => Promise<void>,
   ) {
-    const now = new Date();
     let outcome: Awaited<ReturnType<PlayerProvisioning['createForRegistration']>>;
     try {
       outcome = await provisioning.createForRegistration(
@@ -879,6 +985,318 @@ export class IdentityService {
       );
     }
     return { playerId: outcome.playerId ?? null, consentStored: outcome.created };
+  }
+
+  socialProviders() {
+    return { providers: enabledSocialProviders(this.social) };
+  }
+
+  async startSocialSignIn(
+    input: StartSocialSignInInput,
+    reqHeaders: NodeHeaders,
+    resHeaders: Headers,
+  ) {
+    const social = this.social;
+    if (!social?.providers[input.provider]) {
+      throw new ORPCError('BAD_REQUEST', { message: 'Sign-in provider is unavailable' });
+    }
+    const registration = this.platformConfig?.registration;
+    if (!registration || !this.playerProvisioning) {
+      throw new ORPCError('FORBIDDEN', { message: 'Registration is unavailable' });
+    }
+    const { ip, userAgent } = extractClientMeta(reqHeaders);
+    await assertRateLimit(
+      this.limiter,
+      makeRateLimitKey(RATE_LIMIT_KEYS.SOCIAL_SIGN_IN_IP, ip ?? 'unknown'),
+      REGISTER_RATE_LIMIT,
+    );
+    const geo = this.geoCheck ? await this.geoCheck.checkAccess(ip) : null;
+    if (geo && !geo.allowed) {
+      throw new ORPCError('FORBIDDEN', { message: 'Registration is unavailable' });
+    }
+    for (const url of [input.callbackURL, input.errorCallbackURL]) {
+      if (!(await isTrustedSocialRedirect(this.auth, url))) {
+        throw new ORPCError('BAD_REQUEST', { message: 'Redirect URL is not allowed' });
+      }
+    }
+    const serverContext: SocialSignInContext = {
+      provider: input.provider,
+      termsVersion: registration.termsVersion,
+      consentAt: new Date().toISOString(),
+      ip,
+      userAgent,
+      countryCode: geo?.countryCode ?? null,
+      ...(input.acquisition ? { acquisition: input.acquisition } : {}),
+      ...(input.timezone ? { timezone: input.timezone } : {}),
+    };
+    const response = await startSocialSignIn(this.auth, {
+      provider: input.provider,
+      callbackURL: input.callbackURL,
+      errorCallbackURL: input.errorCallbackURL,
+      serverContext,
+      headers: nodeHeadersToHeaders(reqHeaders),
+    });
+    await ensureOk(response, { genericMessage: 'Sign-in is unavailable' });
+    this.forwardCookies(response, resHeaders);
+    return SignInSocialResponseSchema.parse(await response.json());
+  }
+
+  async socialCallback(input: SocialCallbackInput, reqHeaders: NodeHeaders, resHeaders: Headers) {
+    const social = this.social;
+    if (!social) {
+      throw new ORPCError('NOT_FOUND', { message: 'Sign-in provider is unavailable' });
+    }
+    const { provider, ...query } = input;
+    const response = await completeSocialSignIn(this.auth, {
+      provider,
+      query: Object.fromEntries(
+        Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined),
+      ),
+      headers: nodeHeadersToHeaders(reqHeaders),
+    });
+    const location = response.headers.get('location');
+    this.forwardCookies(response, resHeaders);
+    const [fallbackOrigin = social.baseURL] = social.trustedOrigins;
+    const target = location
+      ? normalizeSocialRedirect(location, social)
+      : normalizeSocialRedirect(`${fallbackOrigin}?error=unknown`, social);
+    return { status: 302 as const, headers: { location: target } };
+  }
+
+  private parseSocialContext(serverContext: SocialServerContext): SocialSignInContext | null {
+    const parsed = SocialServerContextSchema.safeParse(serverContext);
+    if (!parsed.success) {
+      identityLogger.warn('social sign-in reached account creation without its consent context');
+      return null;
+    }
+    return parsed.data;
+  }
+
+  private async prepareSocialUser({
+    email,
+    name,
+    serverContext,
+  }: {
+    email: string;
+    name: string;
+    serverContext: SocialServerContext;
+  }): Promise<{ username: string } | { refused: SocialSignInError }> {
+    if (
+      !this.parseSocialContext(serverContext) ||
+      !this.platformConfig?.registration ||
+      !this.playerProvisioning
+    ) {
+      return { refused: 'registration_unavailable' };
+    }
+    const geo = this.geoCheck ? await this.geoCheck.checkAccess(getCurrentClientMeta().ip) : null;
+    if (geo && !geo.allowed) {
+      return { refused: 'registration_unavailable' };
+    }
+    const username = await generateSocialUsername(
+      { name, email },
+      {
+        operatorReserved: this.platformConfig.reservedUsernames ?? [],
+        takenAmong: (candidates) => this.takenUsernames(candidates),
+      },
+    );
+    return username ? { username } : { refused: 'unknown' };
+  }
+
+  private async onSocialUserCreated({
+    userId,
+    serverContext,
+  }: {
+    userId: User['id'];
+    serverContext: SocialServerContext;
+  }): Promise<SocialSignInError | null> {
+    const context = this.parseSocialContext(serverContext);
+    const provisioning = this.playerProvisioning;
+    if (!context || !provisioning) {
+      await this.drizzle.db.delete(user).where(eq(user.id, userId));
+      return 'registration_unavailable';
+    }
+    const registrant: Registrant = {
+      userId,
+      termsVersion: context.termsVersion,
+      consentAt: new Date(context.consentAt),
+      meta: { ip: context.ip, userAgent: context.userAgent },
+      acquisition: context.acquisition,
+      timezone: context.timezone,
+      countryCode: context.countryCode,
+      provider: context.provider,
+    };
+    let consent: StoredRegistrationConsent;
+    try {
+      consent = await this.storeRegistrationConsent(provisioning, registrant);
+    } catch (err) {
+      identityLogger.error({ err, userId }, 'social sign-up consent write failed');
+      return 'unknown';
+    }
+    await this.finishRegistration(registrant, consent).catch((err: unknown) => {
+      identityLogger.error({ err, userId }, 'social sign-up registered but its follow-up failed');
+    });
+    return null;
+  }
+
+  private async reviewSocialLink({ userId }: { userId: User['id'] }) {
+    const [linked] = await this.drizzle.db
+      .select({ email: user.email, role: user.role })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1);
+    if (!linked) {
+      return 'unknown' as const;
+    }
+    if (!matchesAudience(linked.role, 'player')) {
+      const { ip, userAgent } = getCurrentClientMeta();
+      this.events.emit('identity.user.login.failed', {
+        email: linked.email,
+        reason: 'audience_mismatch',
+        ip,
+        userAgent,
+      });
+      return 'account_restricted' as const;
+    }
+    return null;
+  }
+
+  private async onSocialAccountLinked({
+    userId,
+    provider,
+  }: {
+    userId: User['id'];
+    provider: SocialProvider;
+  }) {
+    const { ip, userAgent } = getCurrentClientMeta();
+    this.events.emit('identity.social_account.linked', {
+      userId,
+      playerId: await this.identityReader.getPlayerIdByUserIdSafe(userId),
+      provider,
+      ip,
+      userAgent,
+    });
+  }
+
+  private async reviewSocialSession({
+    userId,
+    sessionToken,
+    provider,
+    serverContext,
+  }: {
+    userId: User['id'];
+    sessionToken: string;
+    provider: string;
+    serverContext: SocialServerContext;
+  }): Promise<SocialSessionVerdict> {
+    const meta = getCurrentClientMeta();
+    const { ip, userAgent } = meta;
+    const [account] = await this.drizzle.db
+      .select({
+        id: user.id,
+        email: user.email,
+        emailVerified: user.emailVerified,
+        isActive: user.isActive,
+        rgBlocked: user.rgBlocked,
+        rgBlockedUntil: user.rgBlockedUntil,
+        lockoutUntil: user.lockoutUntil,
+        role: user.role,
+        twoFactorEnabled: user.twoFactorEnabled,
+      })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1);
+    if (!account) {
+      return { kind: 'refuse', error: 'unknown' };
+    }
+    if (!matchesAudience(account.role, 'player')) {
+      this.events.emit('identity.user.login.failed', {
+        email: account.email,
+        reason: 'audience_mismatch',
+        ip,
+        userAgent,
+      });
+      return { kind: 'refuse', error: 'account_restricted' };
+    }
+    if (
+      (this.options?.lockout?.enabled ?? true) &&
+      account.lockoutUntil &&
+      account.lockoutUntil > new Date()
+    ) {
+      return { kind: 'refuse', error: 'account_restricted' };
+    }
+    let playerId: string | null;
+    try {
+      playerId = await this.assertAccountNotBlocked(account, meta);
+    } catch (err) {
+      if (err instanceof ORPCError && err.code === 'FORBIDDEN') {
+        return { kind: 'refuse', error: 'account_restricted' };
+      }
+      throw err;
+    }
+    try {
+      await assertCountryAllowed(this.geoCheck, account, ip, (countryCode) => {
+        this.events.emit('identity.user.login.failed', {
+          email: account.email,
+          reason: 'geo_blocked',
+          countryCode,
+          ip,
+          userAgent,
+        });
+      });
+    } catch (err) {
+      if (err instanceof ORPCError && err.code === 'FORBIDDEN') {
+        return { kind: 'refuse', error: 'registration_unavailable' };
+      }
+      throw err;
+    }
+    if (!account.emailVerified) {
+      await this.sendSocialEmailVerification(account.email);
+      return { kind: 'refuse', error: 'email_verification_required' };
+    }
+    if (account.twoFactorEnabled) {
+      return { kind: 'two_factor', twoFactorMethod: await this.resolveTwoFactorMethod(account.id) };
+    }
+    const method = SocialProviderSchema.parse(provider);
+    await this.drizzle.db
+      .update(session)
+      .set({ ipAddress: ip, userAgent })
+      .where(eq(session.token, sessionToken));
+    const context = SocialServerContextSchema.safeParse(serverContext);
+    await captureTimezone(
+      this.playerProvisioning,
+      userId,
+      context.success ? context.data.timezone : undefined,
+    );
+    this.events.emit('identity.user.login', { userId, playerId, provider: method, ip, userAgent });
+    this.events.emit('identity.authentication.succeeded', {
+      userId,
+      playerId,
+      method,
+      ip,
+      userAgent,
+    });
+    return { kind: 'allow' };
+  }
+
+  private async sendSocialEmailVerification(email: string) {
+    const quota = await this.limiter?.consume(
+      makeRateLimitKey(RATE_LIMIT_KEYS.EMAIL_VERIFICATION, email),
+      EMAIL_VERIFICATION_RATE_LIMIT,
+    );
+    if (quota && !quota.allowed) {
+      return;
+    }
+    const response = await this.api.sendVerificationOTP({
+      body: { email, type: 'email-verification' },
+      headers: new Headers(),
+      asResponse: true,
+    });
+    if (!response.ok) {
+      identityLogger.error(
+        { status: response.status },
+        'verification code could not be sent - player must request a new one',
+      );
+    }
   }
 
   registrationPolicy(): RegistrationPolicy {

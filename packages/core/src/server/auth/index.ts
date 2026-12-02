@@ -30,3 +30,21 @@ export {
   actionsToLevel,
 } from './permission-levels.js';
 export type { PermissionLevel } from './permission-levels.js';
+export {
+  SOCIAL_CALLBACK_PATH,
+  completeSocialSignIn,
+  enabledSocialProviders,
+  isTrustedSocialRedirect,
+  normalizeSocialRedirect,
+  toSocialSignInError,
+  resolveSocialAuthConfig,
+  startSocialSignIn,
+} from './social.js';
+export type {
+  SocialAuthConfig,
+  SocialAuthOptions,
+  SocialProviderCredentials,
+  SocialServerContext,
+  SocialSessionVerdict,
+  SocialSignInHooks,
+} from './social.js';

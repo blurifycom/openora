@@ -811,7 +811,7 @@ export async function mapEventToRecord(
         ? {
             amount: p['previousAmount'] ?? null,
             minutes: p['previousMinutes'] ?? null,
-            ...(topic === 'rg.limit.set' ? { currency: p['previousCurrency'] ?? null } : {}),
+            currency: p['previousCurrency'] ?? null,
           }
         : topic === 'rg.self_exclusion.lifted' || topic === 'rg.cooling_off.lifted'
           ? { status: 'active' }
@@ -1290,6 +1290,17 @@ export async function mapEventToRecord(
       ...identitySubject(p),
       before: { antiPhishingCodeSet: p['wasAlreadySet'] ?? null },
       after: { antiPhishingCodeSet: true },
+    };
+  }
+
+  if (topic === 'identity.social_account.linked') {
+    const playerId = p['playerId'];
+    return {
+      ...base,
+      ...identitySubject(p),
+      actorId: str(playerId ?? p['userId']),
+      actorType: 'player',
+      after: { linkedProvider: p['provider'] ?? null },
     };
   }
 

@@ -2,6 +2,7 @@ import { DRIZZLE } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import {
   PLAYER_PROVISIONING,
+  PROFILE_UPDATE_POLICY,
   WALLET_READER,
   EXCHANGE_RATE_READER,
   AUDIT_WRITER,
@@ -25,12 +26,16 @@ const makeProfileService = (c: TypedContainer<CoreTokenCatalog>) =>
     supportedDisplayCurrencies: resolveDisplayCurrencies(c.get(PLATFORM_CONFIG).displayCurrencies),
     minPlayerAge: resolveMinPlayerAge(c.get(PLATFORM_CONFIG)),
     reservedUsernames: c.get(PLATFORM_CONFIG).reservedUsernames,
+    updatePolicy: c.has(PROFILE_UPDATE_POLICY) ? c.get(PROFILE_UPDATE_POLICY) : null,
   });
 
 export default {
   id: 'profile',
   dependsOn: ['audit', 'identity'],
   requiresPorts: [WALLET_READER, EXCHANGE_RATE_READER],
+  optionalPorts: [
+    { port: PROFILE_UPDATE_POLICY, without: 'every valid profile update is written' },
+  ],
   register(ctx) {
     ctx.provide(PLAYER_PROVISIONING, makeProfileService);
     ctx.routers.add('profile', (c) => createProfileRouter(makeProfileService(c)));

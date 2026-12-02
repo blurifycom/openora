@@ -57,10 +57,12 @@ const draftedIds = (branch) => {
     return new Set();
   }
 };
+const BOT_NOTE = /^(?:project|group)_\d+_bot_|\[bot\]$/;
 const unansweredIds = (lastComments, me, branch) => {
   const drafted = draftedIds(branch);
   return lastComments
     .filter((comment) => comment.author !== me && !comment.reactors.includes(me))
+    .filter((comment) => !(comment.general && BOT_NOTE.test(comment.author ?? '')))
     .map((comment) => String(comment.id))
     .filter((id) => !drafted.has(id))
     .sort();
@@ -73,7 +75,7 @@ const THREADS = `query($owner: String!, $name: String!, $number: Int!, $endCurso
       nodes { isResolved comments(last: 1) { nodes { id body author { login } reactions(first: 50) { nodes { content user { login } } } } } }
       pageInfo { hasNextPage endCursor }
     }
-    comments(last: 1) { nodes { id body author { login } reactions(first: 50) { nodes { content user { login } } } } }
+    comments(last: 50) { nodes { id body author { login __typename } reactions(first: 50) { nodes { content user { login } } } } }
     latestReviews(first: 20) { nodes { id state body author { login } reactions(first: 50) { nodes { content user { login } } } } }
   } }
 }`;
@@ -106,7 +108,14 @@ function github() {
     .flatMap(({ repository }) => repository.pullRequest.reviewThreads.nodes)
     .filter((thread) => !thread.isResolved)
     .flatMap((thread) => thread.comments.nodes)
-    .concat(pages[0].repository.pullRequest.comments.nodes)
+    .concat(
+      pages[0].repository.pullRequest.comments.nodes
+        .filter(
+          (comment) =>
+            comment.author?.__typename !== 'Bot' && !BOT_NOTE.test(comment.author?.login ?? ''),
+        )
+        .slice(-1),
+    )
     // a summary-only review has no thread: changes requested or a body is a request until answered
     .concat(
       (pages[0].repository.pullRequest.latestReviews?.nodes ?? []).filter(
@@ -115,7 +124,10 @@ function github() {
     )
     .map((comment) => ({
       ...comment,
-      author: comment.author?.login,
+      author:
+        comment.author?.__typename === 'Bot'
+          ? `${comment.author.login}[bot]`
+          : comment.author?.login,
       reactors: comment.reactions.nodes
         .filter((reaction) => reaction.content !== 'EYES')
         .map((reaction) => reaction.user?.login),
@@ -155,7 +167,11 @@ function gitlab() {
     .filter(Boolean)
     .map((line) => JSON.parse(line));
   const open = discussions
-    .map((discussion) => discussion.notes.filter((note) => !note.system))
+    .map((discussion) =>
+      discussion.notes
+        .filter((note) => !note.system)
+        .map((note) => ({ ...note, individual: discussion.individual_note === true })),
+    )
     .filter(
       (notes) =>
         notes.length &&
@@ -168,6 +184,7 @@ function gitlab() {
     .map((note) => ({
       ...note,
       author: note.author?.username,
+      general: note.individual,
       reactors: json('glab', [
         'api',
         `projects/${mr.project_id}/merge_requests/${mr.iid}/notes/${note.id}/award_emoji`,

@@ -48,9 +48,10 @@ const saveReview = (sha, verdict) => {
   mkdirSync(reviews, { recursive: true });
   writeFileSync(join(reviews, 'feat-x.json'), JSON.stringify({ sha, verdict }));
 };
-const exitCode = (command) =>
+const exitCode = (command, env = {}) =>
   spawnSync('node', [guard], {
     cwd: repo,
+    env: { ...process.env, AGENT_MAY_MERGE: '', ...env },
     input: JSON.stringify({ tool_input: { command }, cwd: repo }),
   }).status;
 const DENIED = 2;
@@ -145,6 +146,14 @@ test('a hand merge is denied, quoted prose about one is not', () => {
     exitCode("gh api graphql -f query='{ repository { mergeQueue { url } } }'"),
     ALLOWED,
   );
+});
+
+test('a hand merge is allowed once the person sets AGENT_MAY_MERGE=1', () => {
+  const allowed = { AGENT_MAY_MERGE: '1' };
+  assert.equal(exitCode('glab mr merge 5 --yes', allowed), ALLOWED);
+  assert.equal(exitCode('gh pr merge 12 --squash', allowed), ALLOWED);
+  assert.equal(exitCode('glab mr merge 5', { AGENT_MAY_MERGE: 'yes' }), DENIED);
+  assert.equal(exitCode('AGENT_MAY_MERGE=1 glab mr merge 5'), DENIED);
 });
 
 test('a push to a shared branch is denied even on an approved HEAD', () => {

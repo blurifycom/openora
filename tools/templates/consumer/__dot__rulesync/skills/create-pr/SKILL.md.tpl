@@ -29,7 +29,7 @@ The `pr-description` skill, when installed, prints the skeleton from the diff wi
 
 Mermaid is always horizontal (`flowchart LR`, an erDiagram or stateDiagram-v2 with `direction LR`; the request path stays one diagram however wide), with no theme or `style` lines: the only colour is a translucent fill and a border on what changed, `classDef added fill:#3fb95033,stroke:#3fb950,stroke-width:2px`, `classDef changed fill:#d2992233,stroke:#d29922,stroke-width:2px`, `classDef removed fill:#f8514933,stroke:#f85149,stroke-width:2px,stroke-dasharray:4`, with the template's legend line under it.
 
-A paired change links neither way: the shared branch name pairs the two requests. The OSS repo is public, so its PR never names this repo or the operator; this request may be read by people outside the team, so it never names or links the OSS repo.
+A paired change links one way: the shared branch name pairs the two requests, and this request's description carries the OSS PR url as its dependency, and nothing else about the OSS repo. The OSS repo is public, so its PR never names or links this repo or the operator.
 
 ## Rules
 

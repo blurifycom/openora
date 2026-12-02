@@ -144,8 +144,8 @@ export class SocialService {
 
   private async playersWithUsername(userIds: readonly Uuid[]) {
     const accounts = await this.accounts.getAccounts(userIds, { fresh: true });
-    return [...accounts.values()].flatMap(({ userId, username, player }) =>
-      player ? [{ ...player, userId, username }] : [],
+    return [...accounts.values()].flatMap(({ userId, username, avatarUrl, player }) =>
+      player ? [{ ...player, userId, username, avatarUrl }] : [],
     );
   }
 
@@ -665,6 +665,7 @@ export class SocialService {
             friendshipId: row.id,
             userId: counterpartId,
             username: counterpartPlayer.username,
+            avatarUrl: counterpartPlayer.avatarUrl,
             direction,
             createdAt: row.createdAt,
             mutualFriendsCount:

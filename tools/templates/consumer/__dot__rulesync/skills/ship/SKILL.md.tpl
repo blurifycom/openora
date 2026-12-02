@@ -18,7 +18,7 @@ The orchestrator: one ticket key in, a green MR in Code Review out. You own the 
 ## Coordinates
 
 - Jira: per `docs/agents/issue-tracker.md`, project `{{trackerKey}}`. Code forge: `{{gitRemotePath}}`, target `{{mrTarget}}`, commands in `docs/agents/forge.md`.
-- `{{ossDir}}` (the linked OSS checkout) is read-only. Core-only work goes through `handoff.md`.
+- `{{ossDir}}` (the linked OSS checkout) is read-only outside an OSS worktree. Core-only work goes through `handoff.md`: a small fix in the worktree, real core work through `pnpm oss:session`.
 
 ## Arguments
 
@@ -28,7 +28,7 @@ The orchestrator: one ticket key in, a green MR in Code Review out. You own the 
 ## What ship may write without asking
 
 - Jira, on this ticket and its sub-tasks only: the Plan comment (and its test cases where the repo's `test-plan` skill keeps them), a questions comment, a blocker comment, the MR link comment, and the transitions to In Progress and to Code Review. Nothing else: no field edits, no other transitions, no other tickets.
-- Git: commits on the ticket branch `<type>/{{trackerKey}}-XXX/<slug>` and pushing it. Never a push to `{{mrTarget}}`, `stage`, `prod` or any shared branch.
+- Git: commits on the ticket branch `<type>/{{trackerKey}}-XXX/<slug>` and pushing it, and for a Core-only part the OSS worktree and draft PR on the same branch name per `handoff.md` (its `oss:session` run pushes and opens it). Never a push to `{{mrTarget}}`, `stage`, `prod` or any shared branch.
 - Force-push: only `git push --force-with-lease` on the ticket branch, and only while every commit on the remote branch past `{{mrTarget}}` is your own (`git log --format=%ae origin/{{mrTarget}}..origin/<branch>` shows only your `git config user.email`). Someone else's commit there: merge, never push over it. Never a plain `--force`.
 - Merging: into a feature branch only (`{{mrTarget}}` merged into the ticket branch to clear conflicts). Never into `{{mrTarget}}`, `dev`, `develop`, `stage`, `staging`, `prod`, `production`, `main` or `master`.
 - The forge: opening the MR for that branch, reacting on its review threads (`eyes` picked up, `thumbsup` fixed, `question` needs an answer) and resolving a thread the fix addressed. Never a comment, reply, review or verdict note on the MR (a hook blocks them): the developer writes MR text by hand, so replies are drafts the user posts. Your `thumbsup` or `question` on a thread's last comment is what tells `babysit.mjs` it is handled; `eyes` alone stays pending.
@@ -85,7 +85,7 @@ Start `planner` with the ticket key. It returns `Asked:` with questions, or the 
 
 - `Asked:` -> post the questions as one comment on the ticket, report them, stop.
 - A plan -> post it, without its Core-only section, as one comment titled "Plan" (test cases where the repo's `test-plan` skill keeps them, if it has one), move the ticket to In Progress. `--ask`: show it and stop for approval.
-- A Core-only section -> write the work order per `handoff.md` and drop that part; ship the rest.
+- A Core-only section -> deliver that part per `handoff.md`: wait for the OSS PR, then build the dependent slices on the linked worktree and link the OSS PR in the MR. Ship the independent slices meanwhile.
 
 ### 2. Build
 
@@ -98,7 +98,7 @@ Add a worktree for the ticket branch off the freshly fetched `{{mrTarget}}`, per
 
 Run the **review** skill on the branch against `{{mrTarget}}` as soon as `builder` is done, before any tester pass: its precheck, risk tier, request trace and evidence gate run before any reviewer reads the diff. A design flaw takes a reviewer minutes to find and voids every tester pass run before it. Hand its reviewers the plan's test cases, and on a round after 4 the tester's AC table, mutation rows included, so they dig where testing could not reach. This is the self-review the MR is opened on: people reviewing the MR later read it by hand and do not run an AI review again, so nothing goes out that this step has not passed.
 
-Every finding with a fix gets fixed, whatever its severity, but only once it holds. Dedupe across reviewers, then check each yourself before anything changes: open its `file:line` and confirm the evidence on this branch. One that doesn't hold (wrong line, the code already handles it, a claim the code doesn't show) is dropped and goes to the MR description's "How it was checked" with why. A product call the ticket doesn't settle goes to `expert`, then is fixed or rides along as an open question. Send the rest to `builder` in one go, then 3 again. A later round of 3 reviews only the commits since the last one and whether each sent finding is fixed. Clean means the review skill says **APPROVED** and no finding is left that holds. Clean before any tester pass -> 4; clean on a round after 4 -> 4b, or 4 first for the cases that round's fixes touched.
+Every finding with a fix gets fixed, whatever its severity, but only once it holds and only within the review skill's convergence rule (§2a): a `LATER:` line or a WARN it drops after review round 3 goes to the MR description, not back to `builder`. Dedupe across reviewers, then check each yourself before anything changes: open its `file:line` and confirm the evidence on this branch. One that doesn't hold (wrong line, the code already handles it, a claim the code doesn't show) is dropped and goes to the MR description's "How it was checked" with why. A product call the ticket doesn't settle goes to `expert`, then is fixed or rides along as an open question. Send the rest to `builder` in one go, then 3 again. A later round of 3 reviews only the commits since the last one and whether each sent finding is fixed. Clean means the review skill says **APPROVED** and no finding is left that holds, other than those the convergence rule moved to the MR description. Clean before any tester pass -> 4; clean on a round after 4 -> 4b, or 4 first for the cases that round's fixes touched.
 
 ### 4. Test
 

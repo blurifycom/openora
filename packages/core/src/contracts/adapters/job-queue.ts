@@ -61,6 +61,7 @@ export type JobQueueAdapter = {
   unschedule(queue: QueueName, scheduleId: string): Promise<void>;
   registerWorker<T>(registration: WorkerRegistration<T>): void;
   close(): Promise<void>;
+  ping?(): Promise<void>;
 };
 
 export const JOB_QUEUE: Token<JobQueueAdapter> = createToken('JOB_QUEUE');

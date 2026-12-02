@@ -95,6 +95,7 @@ import {
   type TrustedProxies,
 } from './client-address.js';
 import { loadPlatformConfig, resolvePlatformConfigPath } from '../kernel/platform-config-loader.js';
+import { mountHealthProbes } from './health-probes.js';
 import { wireErrorBody } from '../kernel/wire-error-response.js';
 import type { CoreTokenCatalog } from './core-token-catalog.js';
 import { parseJobWorkers, selectJobWorkers } from './job-workers.js';
@@ -778,6 +779,10 @@ async function bootApp(
     );
     return c.json({ error: 'Internal Server Error' }, 500);
   });
+
+  if (!config.disableHealthModule) {
+    mountHealthProbes(app, container);
+  }
 
   mountInternalApi(app, {
     handler: internalHandler,

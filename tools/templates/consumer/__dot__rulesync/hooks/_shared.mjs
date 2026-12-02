@@ -49,3 +49,21 @@ export function deny(message) {
   process.stderr.write(message.endsWith('\n') ? message : message + '\n');
   process.exit(2);
 }
+
+const HEREDOC = /<<-?\s*(['"]?)([\w-]+)\1[^\n]*\n[\s\S]*?\n\s*\2[ \t]*(?=\n|$)/g;
+
+/** Shell words: glued quotes join (`-i''` is `-i`), an empty string stays, separators are words. */
+export const words = (command) =>
+  [
+    ...command
+      .replace(HEREDOC, '')
+      .matchAll(/(&&|\|\||[;|&\n])|((?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'";|&])+)/g),
+  ].map(([, separator, word]) =>
+    separator
+      ? separator === '\n'
+        ? ';'
+        : separator
+      : [...word.matchAll(/'([^']*)'|"((?:[^"\\]|\\.)*)"|([^'"]+)/g)]
+          .map(([, single, double, bare]) => single ?? double ?? bare)
+          .join(''),
+  );

@@ -142,6 +142,7 @@ import type {
   CreateWalletAssetInput,
   UpdateWalletAssetInput,
   ManualAdjustmentDirection,
+  PendingManualAdjustment,
   WithdrawalAddress,
   CreateWithdrawalAddressInput,
   WalletReferenceConversion,
@@ -193,6 +194,26 @@ export const UnsupportedAmountCurrencyError = createDomainError<[currency: strin
 export const WithdrawalNotPendingError = makeConflictError(
   'WithdrawalNotPendingError',
   'Withdrawal is not pending and cannot be reviewed',
+);
+
+export const ManualAdjustmentNotFoundError = makeNotFoundError('ManualAdjustment');
+
+export const ManualAdjustmentNotPendingError = makeConflictError(
+  'ManualAdjustmentNotPendingError',
+  'The adjustment is not awaiting approval',
+  { reason: 'manual_adjustment_not_pending' },
+);
+
+export const ManualAdjustmentRequesterMissingError = makeConflictError(
+  'ManualAdjustmentRequesterMissingError',
+  'The adjustment does not record who requested it and cannot be decided',
+  { reason: 'manual_adjustment_requester_missing' },
+);
+
+export const ManualAdjustmentSelfApprovalError = makeConflictError(
+  'ManualAdjustmentSelfApprovalError',
+  'An adjustment must be approved by a different admin than the one who requested it',
+  { reason: 'manual_adjustment_self_approval' },
 );
 
 export const KycRequiredError = makeConflictError(
@@ -835,7 +856,8 @@ const UNCREDITED_ON_RAMP_HOLD = '1 day';
 const heldReason = (deposit: Pick<WalletTransaction, 'status' | 'reviewReason'>) =>
   deposit.status === 'on_hold' ? (deposit.reviewReason ?? 'held for review') : null;
 
-const MANUAL_ADJUSTMENT_TYPES: ReadonlySet<string> = new Set(['manual_credit', 'manual_debit']);
+const MANUAL_ADJUSTMENT_TYPE_VALUES = ['manual_credit', 'manual_debit'] as const;
+const MANUAL_ADJUSTMENT_TYPES: ReadonlySet<string> = new Set(MANUAL_ADJUSTMENT_TYPE_VALUES);
 
 type TransactionHistoryRow = {
   id: string;
@@ -973,6 +995,12 @@ type AutoApprovalGates = Pick<
   | 'pivotAmount'
   | 'pivotCurrency'
 >;
+
+function manualAdjustmentDirection(
+  tx: Pick<WalletTransaction, 'type' | 'direction'>,
+): ManualAdjustmentDirection {
+  return tx.direction ?? (tx.type === 'manual_credit' ? 'credit' : 'debit');
+}
 
 type ReferenceSnapshot = Pick<
   WalletTransaction,
@@ -1367,10 +1395,33 @@ export class WalletService {
       : Promise.resolve();
   }
 
-  private async assertKycForWithdrawal(userId: User['id'], amount: string, currency: string) {
-    if (await this.kycBlocksWithdrawal(userId, amount, currency)) {
-      throw new KycRequiredError();
+  private async assertKycForWithdrawal(
+    userId: User['id'],
+    { amount, currency }: Pick<WalletTransaction, 'amount' | 'currency'>,
+    meta: ClientMeta,
+  ) {
+    if (!(await this.kycBlocksWithdrawal(userId, amount, currency))) {
+      return;
     }
+
+    // Best-effort on purpose: the refusal is already decided and moves no funds, so a failed
+    // audit write must not turn the player's 409 into a 5xx. The error log keeps the trail.
+    try {
+      const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
+      await this.audit.record({
+        actorType: 'player',
+        actorId: userId,
+        action: 'wallet.withdrawal.kyc_required',
+        resourceType: playerId ? 'player' : 'user',
+        resourceId: playerId ?? userId,
+        result: 'failure',
+        after: { amount, currency },
+        ...meta,
+      });
+    } catch (err) {
+      logger.error({ err, userId }, 'KYC withdrawal refusal audit write failed');
+    }
+    throw new KycRequiredError();
   }
 
   private async kycBlocksWithdrawal(
@@ -1867,17 +1918,13 @@ export class WalletService {
         walletRecord.id,
         namespacedIdempotencyKey(MANUAL_ADJUSTMENT_IDEMPOTENCY_NAMESPACE, idempotencyKey),
       );
+      const request = { adminId, direction, amount, currency, reason };
       if (existing) {
-        this.assertManualAdjustmentReplayMatches(existing, {
-          adminId,
-          direction,
-          amount,
-          currency,
-          reason,
-        });
+        this.assertManualAdjustmentReplayMatches(existing, request);
         return { transactionId: existing.id, status: existing.status };
       }
 
+      const hold = await this.manualAdjustmentHold(txn, amount, currency);
       const { row, replayed } = await this.insertIdempotentTransaction(txn, {
         namespace: MANUAL_ADJUSTMENT_IDEMPOTENCY_NAMESPACE,
         userId,
@@ -1890,64 +1937,230 @@ export class WalletService {
           type: direction === 'credit' ? 'manual_credit' : 'manual_debit',
           amount,
           currency,
-          status: 'completed',
+          status: hold ? 'pending' : 'completed',
           direction,
-          reviewedBy: adminId,
-          reviewedAt: new Date(),
+          requestedBy: adminId,
+          reviewedBy: hold ? null : adminId,
+          reviewedAt: hold ? null : new Date(),
           reviewReason: reason,
         },
       });
       if (replayed) {
-        this.assertManualAdjustmentReplayMatches(row, {
+        this.assertManualAdjustmentReplayMatches(row, request);
+        return { transactionId: row.id, status: row.status };
+      }
+
+      if (hold) {
+        await this.audit.recordInTransaction(txn, {
+          actorId: adminId,
+          actorType: 'admin',
+          action: 'wallet.manual_adjustment.requested',
+          resourceType: 'player',
+          resourceId: playerId,
+          before: null,
+          after: {
+            transactionId: row.id,
+            direction,
+            amount,
+            currency,
+            pivotAmount: hold.pivotAmount,
+            pivotCurrency: hold.pivotCurrency,
+            reason,
+            reference: toReferenceDto(row),
+          },
+          ip,
+          userAgent,
+        });
+        await this.events.emitInTransaction(txn, 'wallet.manual_adjustment.requested', {
+          userId,
+          playerId,
           adminId,
-          direction,
           amount,
           currency,
+          transactionId: row.id,
+          direction,
           reason,
+          pivotAmount: hold.pivotAmount,
+          pivotCurrency: hold.pivotCurrency,
+          ip,
+          userAgent,
         });
         return { transactionId: row.id, status: row.status };
       }
 
-      const [balance] =
-        direction === 'credit'
-          ? await creditWalletBalance(txn, walletRecord.id, currency, amount)
-          : await debitWalletBalance(txn, walletRecord.id, currency, amount);
-      if (!balance) {
-        throw new InsufficientBalanceError(
-          await readWalletBalance(txn, walletRecord.id, currency),
-          amount,
-        );
-      }
+      const balance = await this.applyManualAdjustmentBalance(txn, {
+        walletId: walletRecord.id,
+        currency,
+        amount,
+        direction,
+      });
       await stampBalanceAfter(txn, row.id, balance.amount);
-      const balanceBefore =
-        direction === 'credit'
-          ? moneySubtract(balance.amount, amount)
-          : moneyAdd(balance.amount, amount);
+      await this.recordAppliedManualAdjustment(txn, {
+        row,
+        amount,
+        currency,
+        balance: balance.amount,
+        direction,
+        actorId: adminId,
+        userId,
+        playerId,
+        reason,
+        ip,
+        userAgent,
+      });
+      return { transactionId: row.id, status: row.status };
+    });
+  }
+
+  async approveManualAdjustment({
+    adminId,
+    transactionId,
+    ip,
+    userAgent,
+  }: {
+    adminId: User['id'];
+    transactionId: WalletTransaction['id'];
+  } & ClientMeta): Promise<TransactionResult> {
+    return this.drizzle.db.transaction(async (txn) => {
+      const { held, userId } = await this.lockManualAdjustment(txn, transactionId);
+      if (
+        held.status === 'completed' &&
+        held.reviewedBy === adminId &&
+        held.requestedBy !== null &&
+        held.requestedBy !== adminId
+      ) {
+        return { transactionId: held.id, status: held.status };
+      }
+      const requestedBy = this.heldRequester(held);
+      if (requestedBy === adminId) {
+        throw new ManualAdjustmentSelfApprovalError();
+      }
+      const direction = manualAdjustmentDirection(held);
+      const playerId = await this.identityReader.getPlayerIdByUserId(userId, txn);
+      if (!playerId) {
+        throw new PlayerNotFoundError(userId);
+      }
+      await txn.select().from(wallet).where(eq(wallet.id, held.walletId)).for('update');
+
+      const balance = await this.applyManualAdjustmentBalance(txn, { ...held, direction });
+      const row = findOneOrThrow(
+        await txn
+          .update(walletTransaction)
+          .set({
+            status: 'completed',
+            reviewedBy: adminId,
+            reviewedAt: new Date(),
+            balanceAfter: balance.amount,
+          })
+          .where(and(eq(walletTransaction.id, held.id), eq(walletTransaction.status, 'pending')))
+          .returning(),
+        new ManualAdjustmentNotPendingError(),
+      );
       await this.audit.recordInTransaction(txn, {
         actorId: adminId,
         actorType: 'admin',
-        action: 'wallet.manual_adjustment.created',
+        action: 'wallet.manual_adjustment.approved',
         resourceType: 'player',
         resourceId: playerId,
-        before: { balance: balanceBefore, currency },
+        before: { status: 'pending' },
         after: {
-          balance: balance.amount,
-          currency,
+          status: 'completed',
           transactionId: row.id,
           direction,
-          amount,
-          reason,
-          reference: toReferenceDto(row),
+          amount: row.amount,
+          currency: row.currency,
+          requestedBy: row.requestedBy,
         },
         ip,
         userAgent,
       });
-      await this.events.emitInTransaction(txn, 'wallet.manual_adjustment.created', {
+      await this.events.emitInTransaction(txn, 'wallet.manual_adjustment.approved', {
         userId,
         playerId,
         adminId,
-        amount,
-        currency,
+        requestedBy,
+        amount: row.amount,
+        currency: row.currency,
+        transactionId: row.id,
+        direction,
+        ip,
+        userAgent,
+      });
+      await this.recordAppliedManualAdjustment(txn, {
+        row,
+        amount: row.amount,
+        currency: row.currency,
+        balance: balance.amount,
+        direction,
+        actorId: adminId,
+        userId,
+        playerId,
+        reason: row.reviewReason ?? '',
+        ip,
+        userAgent,
+      });
+      return { transactionId: row.id, status: row.status };
+    });
+  }
+
+  async rejectManualAdjustment({
+    adminId,
+    transactionId,
+    reason,
+    ip,
+    userAgent,
+  }: {
+    adminId: User['id'];
+    transactionId: WalletTransaction['id'];
+    reason: string;
+  } & ClientMeta): Promise<TransactionResult> {
+    return this.drizzle.db.transaction(async (txn) => {
+      const { held, userId } = await this.lockManualAdjustment(txn, transactionId);
+      if (held.status === 'rejected' && held.reviewedBy === adminId) {
+        return { transactionId: held.id, status: held.status };
+      }
+      const requestedBy = this.heldRequester(held);
+      const direction = manualAdjustmentDirection(held);
+      const playerId = await this.identityReader.getPlayerIdByUserId(userId, txn);
+      const row = findOneOrThrow(
+        await txn
+          .update(walletTransaction)
+          .set({
+            status: 'rejected',
+            reviewedBy: adminId,
+            reviewedAt: new Date(),
+            reviewReason: reason,
+          })
+          .where(and(eq(walletTransaction.id, held.id), eq(walletTransaction.status, 'pending')))
+          .returning(),
+        new ManualAdjustmentNotPendingError(),
+      );
+      await this.audit.recordInTransaction(txn, {
+        actorId: adminId,
+        actorType: 'admin',
+        action: 'wallet.manual_adjustment.rejected',
+        resourceType: 'player',
+        resourceId: playerId,
+        before: { status: 'pending', reason: held.reviewReason },
+        after: {
+          status: 'rejected',
+          transactionId: row.id,
+          direction,
+          amount: row.amount,
+          currency: row.currency,
+          requestedBy: row.requestedBy,
+          reason,
+        },
+        ip,
+        userAgent,
+      });
+      await this.events.emitInTransaction(txn, 'wallet.manual_adjustment.rejected', {
+        userId,
+        playerId,
+        adminId,
+        requestedBy,
+        amount: row.amount,
+        currency: row.currency,
         transactionId: row.id,
         direction,
         reason,
@@ -1955,6 +2168,174 @@ export class WalletService {
         userAgent,
       });
       return { transactionId: row.id, status: row.status };
+    });
+  }
+
+  async listPendingManualAdjustments({ page, limit }: { page: number; limit: number }): Promise<{
+    items: PendingManualAdjustment[];
+    total: number;
+    page: number;
+    limit: number;
+  }> {
+    const held = and(
+      inArray(walletTransaction.type, MANUAL_ADJUSTMENT_TYPE_VALUES),
+      eq(walletTransaction.status, 'pending'),
+    );
+    const [rows, [totals]] = await Promise.all([
+      this.drizzle.db
+        .select({ tx: walletTransaction, userId: wallet.userId })
+        .from(walletTransaction)
+        .innerJoin(wallet, eq(wallet.id, walletTransaction.walletId))
+        .where(held)
+        .orderBy(asc(walletTransaction.createdAt), asc(walletTransaction.id))
+        .limit(limit)
+        .offset(pageToOffset(page, limit)),
+      this.drizzle.db.select({ total: count() }).from(walletTransaction).where(held),
+    ]);
+    const playerIds = await this.identityReader.getPlayerIdsByUserIdsSafe(
+      rows.map(({ userId }) => userId),
+    );
+    const pivotCurrency = resolveExchangeRatePivot(this.platformConfig?.exchangeRate);
+    const items = await mapConcurrent(rows, 8, async ({ tx, userId }) => ({
+      transactionId: tx.id,
+      userId,
+      playerId: playerIds.get(userId) ?? null,
+      direction: manualAdjustmentDirection(tx),
+      amount: tx.amount,
+      currency: tx.currency,
+      pivotAmount: await this.toPivotAmount(tx.amount, tx.currency, pivotCurrency),
+      pivotCurrency,
+      reason: tx.reviewReason,
+      requestedBy: tx.requestedBy,
+      createdAt: tx.createdAt.toISOString(),
+    }));
+    return { items, total: totals?.total ?? 0, page, limit };
+  }
+
+  private async manualAdjustmentHold(
+    txn: DrizzleTx,
+    amount: string,
+    currency: string,
+  ): Promise<{ pivotAmount: string; pivotCurrency: string } | null> {
+    const threshold = this.platformConfig?.wallet?.manualAdjustmentApprovalThreshold;
+    if (threshold === undefined) {
+      return null;
+    }
+    const pivotCurrency = resolveExchangeRatePivot(this.platformConfig?.exchangeRate);
+    const pivotAmount = await this.toPivotAmount(amount, currency, pivotCurrency, txn);
+    if (pivotAmount === null) {
+      throw new WalletReferenceRateUnavailableError(currency, pivotCurrency);
+    }
+    return moneyCompare(pivotAmount, threshold) > 0 ? { pivotAmount, pivotCurrency } : null;
+  }
+
+  private async lockManualAdjustment(txn: DrizzleTx, transactionId: WalletTransaction['id']) {
+    const [found] = await txn
+      .select({ held: walletTransaction, userId: wallet.userId })
+      .from(walletTransaction)
+      .innerJoin(wallet, eq(wallet.id, walletTransaction.walletId))
+      .where(
+        and(
+          eq(walletTransaction.id, transactionId),
+          inArray(walletTransaction.type, MANUAL_ADJUSTMENT_TYPE_VALUES),
+        ),
+      )
+      .for('update', { of: walletTransaction });
+    if (!found) {
+      throw new ManualAdjustmentNotFoundError(transactionId);
+    }
+    return { held: found.held, userId: found.userId };
+  }
+
+  private heldRequester(held: WalletTransaction): string {
+    if (held.status !== 'pending') {
+      throw new ManualAdjustmentNotPendingError();
+    }
+    if (held.requestedBy === null) {
+      throw new ManualAdjustmentRequesterMissingError();
+    }
+    return held.requestedBy;
+  }
+
+  private async applyManualAdjustmentBalance(
+    txn: DrizzleTx,
+    {
+      walletId,
+      currency,
+      amount,
+      direction,
+    }: Pick<WalletTransaction, 'walletId' | 'currency' | 'amount'> & {
+      direction: ManualAdjustmentDirection;
+    },
+  ) {
+    const [balance] =
+      direction === 'credit'
+        ? await creditWalletBalance(txn, walletId, currency, amount)
+        : await debitWalletBalance(txn, walletId, currency, amount);
+    if (!balance) {
+      throw new InsufficientBalanceError(await readWalletBalance(txn, walletId, currency), amount);
+    }
+    return balance;
+  }
+
+  private async recordAppliedManualAdjustment(
+    txn: DrizzleTx,
+    {
+      row,
+      amount,
+      currency,
+      balance,
+      direction,
+      actorId,
+      userId,
+      playerId,
+      reason,
+      ip,
+      userAgent,
+    }: {
+      row: WalletTransaction;
+      amount: string;
+      currency: string;
+      balance: string;
+      direction: ManualAdjustmentDirection;
+      actorId: User['id'];
+      userId: User['id'];
+      playerId: Player['id'] | null;
+      reason: string;
+    } & ClientMeta,
+  ): Promise<void> {
+    const balanceBefore =
+      direction === 'credit' ? moneySubtract(balance, amount) : moneyAdd(balance, amount);
+    await this.audit.recordInTransaction(txn, {
+      actorId,
+      actorType: 'admin',
+      action: 'wallet.manual_adjustment.created',
+      resourceType: 'player',
+      resourceId: playerId,
+      before: { balance: balanceBefore, currency },
+      after: {
+        balance,
+        currency,
+        transactionId: row.id,
+        direction,
+        amount,
+        reason,
+        reference: toReferenceDto(row),
+      },
+      ip,
+      userAgent,
+    });
+    await this.events.emitInTransaction(txn, 'wallet.manual_adjustment.created', {
+      userId,
+      playerId,
+      adminId: actorId,
+      amount,
+      currency,
+      transactionId: row.id,
+      direction,
+      reason,
+      ip,
+      userAgent,
     });
   }
 
@@ -2028,8 +2409,8 @@ export class WalletService {
   ): void {
     if (
       existing.type !== (direction === 'credit' ? 'manual_credit' : 'manual_debit') ||
-      existing.reviewedBy !== adminId ||
-      existing.reviewReason !== reason
+      (existing.requestedBy ?? existing.reviewedBy) !== adminId ||
+      (existing.status !== 'rejected' && existing.reviewReason !== reason)
     ) {
       throw new IdempotencyKeyReuseError();
     }
@@ -2123,7 +2504,7 @@ export class WalletService {
     }
     await this.assertWithdrawalPin(userId, withdrawalPin, { ip, userAgent });
     await this.assertWithdrawalsNotLocked(userId);
-    await this.assertKycForWithdrawal(userId, amount, currency);
+    await this.assertKycForWithdrawal(userId, { amount, currency }, { ip, userAgent });
     if (this.resolveRail(currency) === 'crypto' && !destinationAddress) {
       throw new DestinationAddressRequiredError();
     }
@@ -3605,11 +3986,12 @@ export class WalletService {
     amount: string,
     currency: string,
     pivotCurrency: string,
+    tx?: DrizzleTx,
   ): Promise<string | null> {
     if (currency.toUpperCase() === pivotCurrency) {
       return amount;
     }
-    return this.rates ? this.rates.convert(amount, currency, pivotCurrency) : null;
+    return this.rates ? this.rates.convert(amount, currency, pivotCurrency, tx) : null;
   }
 
   async setAutoWithdrawalRule({
@@ -3802,7 +4184,8 @@ export class WalletService {
         ${t.txHash} as tx_hash, ${t.fee} as fee, ${t.providerName} as provider_name,
         ${t.balanceAfter} as balance_after, ${t.metadata} as metadata
       from ${t}
-      where ${t.walletId} in (select ${wallet.id} from ${wallet} where ${wallet.userId} = ${userId})`;
+      where ${t.walletId} in (select ${wallet.id} from ${wallet} where ${wallet.userId} = ${userId})
+      ${includeInternal ? sql`` : sql`and not (${t.type} in ('manual_credit', 'manual_debit') and ${t.status} <> 'completed')`}`;
     const grantQuery =
       includeGrants && this.grantLedger
         ? (this.grantLedger.ledgerRowsQuery(userId) as SQL)

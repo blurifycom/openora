@@ -29,6 +29,22 @@ export const AUDIT_COVERAGE_GAPS = {
     writer: 'WalletService manual adjustment via recordInTransaction',
     reason: 'joins the balance mutation, with the balance before and after',
   },
+  'wallet.manual_adjustment.requested': {
+    kind: 'atSource',
+    writer: 'WalletService.manualAdjust via recordInTransaction',
+    reason:
+      'joins the held ledger row, with the amount in the pivot currency the threshold compared',
+  },
+  'wallet.manual_adjustment.approved': {
+    kind: 'atSource',
+    writer: 'WalletService.approveManualAdjustment via recordInTransaction',
+    reason: 'joins the balance mutation the approval applies, beside its created row',
+  },
+  'wallet.manual_adjustment.rejected': {
+    kind: 'atSource',
+    writer: 'WalletService.rejectManualAdjustment via recordInTransaction',
+    reason: 'joins the status change that closes the held row, with the rejecting reason',
+  },
   'identity.play_eligibility.changed': {
     kind: 'exempt',
     reason:

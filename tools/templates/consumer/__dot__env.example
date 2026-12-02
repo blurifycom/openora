@@ -66,6 +66,14 @@ REDIS_URL=redis://localhost:6379
 PORT=3001
 CORS_ORIGINS=http://localhost:3000,http://localhost:3002
 
+# Social sign-in: a provider is offered once both its id and secret are set. AUTH_BASE_URL is the
+# API's public origin; register <AUTH_BASE_URL>/api/auth/callback/<google|twitter> with each provider.
+AUTH_BASE_URL=http://localhost:3001
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+X_CLIENT_ID=
+X_CLIENT_SECRET=
+
 # Player web app -> API (Next variant reads NEXT_PUBLIC_*, Vite/TanStack reads VITE_PUBLIC_*)
 NEXT_PUBLIC_API_URL=http://localhost:3001
 VITE_PUBLIC_API_URL=http://localhost:3001

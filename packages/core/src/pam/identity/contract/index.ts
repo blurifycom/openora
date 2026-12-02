@@ -8,6 +8,11 @@ import {
   UsernameAvailabilityInputSchema,
   UsernameAvailabilityOutputSchema,
   RegistrationPolicySchema,
+  SocialProvidersOutputSchema,
+  StartSocialSignInInputSchema,
+  StartSocialSignInOutputSchema,
+  SocialCallbackInputSchema,
+  SocialCallbackOutputSchema,
   Enable2faInputSchema,
   Enable2faResultSchema,
   Verify2faInputSchema,
@@ -115,6 +120,25 @@ export const identityContract = {
   registrationPolicy: oc
     .route({ method: 'GET', path: '/identity/registration-policy' })
     .output(RegistrationPolicySchema),
+
+  socialProviders: oc
+    .route({ method: 'GET', path: '/identity/social/providers' })
+    .output(SocialProvidersOutputSchema),
+
+  startSocialSignIn: oc
+    .route({ method: 'POST', path: '/identity/social/sign-in' })
+    .input(StartSocialSignInInputSchema)
+    .output(StartSocialSignInOutputSchema),
+
+  socialCallback: oc
+    .route({
+      method: 'GET',
+      path: '/api/auth/callback/{provider}',
+      successStatus: 302,
+      outputStructure: 'detailed',
+    })
+    .input(SocialCallbackInputSchema)
+    .output(SocialCallbackOutputSchema),
 
   login: oc
     .route({ method: 'POST', path: '/identity/login' })

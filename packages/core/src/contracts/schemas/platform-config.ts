@@ -98,6 +98,7 @@ export const WalletConfigSchema = z
         'a currency appears twice, ignoring case',
       )
       .optional(),
+    manualAdjustmentApprovalThreshold: MoneyAmountSchema.optional(),
     treasuryRefs: z.record(z.string().min(1), z.string().min(1)).optional(),
     withdrawalAddressWaitHours: z.number().int().nonnegative().optional(),
     sweep: z

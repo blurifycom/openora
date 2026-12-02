@@ -24,8 +24,15 @@ Read this before a commit, PR, or branch operation.
   open as drafts; never `--open`), then `gh pr ready <n>` per layer as its pipeline goes green.
 - The merge bot merges. `guard-review` denies an agent's `gh pr merge`, `gh stack merge`,
   `glab mr merge` and any push to a shared branch; a person who has to do one runs it from their
-  own terminal.
+  own terminal. A person who wants agents to merge sets `AGENT_MAY_MERGE=1` in the `env` of their
+  `.claude/settings.local.json`; the push rule stays.
 - Branch off `dev`; never commit directly to a shared branch; never push without an explicit
   per-action "yes push", except the ticket branch `/ship` opens its MR from.
+- A forge that rejects branch names on push gets its rule as `branchPattern` (a regex) in
+  `.rulesync/sync.json`; `guard-branch` then denies creating a branch with any other name
+  (`branch`, `branch -m`, `checkout -b`, `switch -c`, `--orphan`, `worktree add`, which names a
+  new branch after the folder when `-b` is left out), so a bad name fails before the branch
+  exists, not at push. After `git worktree add` it copies the untracked files `.worktreeinclude`
+  matches (gitignore syntax) from the main checkout into the new worktree when they are missing.
 - PR description is a review pack: the ticket key, then the same 14 slots in order (at most three text bullets per slot, only the critical ones a reviewer needs to approve; diagrams, the slot 12 table and an N/A line do not count), `N/A: <reason>` where one does not apply (the `create-pr` skill lists them). No secrets,
   internal hostnames, or PII - it is the public record.
