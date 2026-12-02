@@ -245,6 +245,27 @@ export const ManualWalletAdjustmentInputSchema = z.object({
 });
 export type ManualWalletAdjustmentInput = z.infer<typeof ManualWalletAdjustmentInputSchema>;
 
+export const ManualAdjustmentDecisionInputSchema = z.object({ transactionId: UuidSchema });
+
+export const ManualAdjustmentRejectionInputSchema = ManualAdjustmentDecisionInputSchema.extend({
+  reason: z.string().trim().min(1),
+});
+
+export const PendingManualAdjustmentSchema = z.object({
+  transactionId: UuidSchema,
+  userId: UuidSchema,
+  playerId: UuidSchema.nullable(),
+  direction: ManualAdjustmentDirectionSchema,
+  amount: MoneyAmountSchema,
+  currency: WalletCurrencyCodeSchema,
+  pivotAmount: MoneyAmountSchema.nullable(),
+  pivotCurrency: WalletCurrencyCodeSchema,
+  reason: z.string().nullable(),
+  requestedBy: UuidSchema.nullable(),
+  createdAt: TimestampSchema,
+});
+export type PendingManualAdjustment = z.infer<typeof PendingManualAdjustmentSchema>;
+
 export const TransactionResultSchema = z.object({
   transactionId: UuidSchema,
   status: WalletTransactionStatusSchema,
@@ -748,6 +769,23 @@ export const walletContract = {
     .route({ method: 'POST', path: '/wallet/manual-adjustments' })
     .input(ManualWalletAdjustmentInputSchema)
     .output(TransactionResultSchema),
+
+  manualAdjustments: {
+    listPending: oc
+      .route({ method: 'GET', path: '/wallet/manual-adjustments/pending' })
+      .input(PageQuerySchema)
+      .output(paginated(PendingManualAdjustmentSchema)),
+
+    approve: oc
+      .route({ method: 'POST', path: '/wallet/manual-adjustments/{transactionId}/approve' })
+      .input(ManualAdjustmentDecisionInputSchema)
+      .output(TransactionResultSchema),
+
+    reject: oc
+      .route({ method: 'POST', path: '/wallet/manual-adjustments/{transactionId}/reject' })
+      .input(ManualAdjustmentRejectionInputSchema)
+      .output(TransactionResultSchema),
+  },
 
   listTransactions: oc
     .route({ method: 'GET', path: '/wallet/transactions' })

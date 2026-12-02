@@ -34,7 +34,7 @@ import {
   type DomainEventPayload,
   type ExchangeRateReader,
   type IdentityReader,
-  type PlayEligibilityPort,
+  type LedgerPlayEligibilityPort,
   type SportsbookBetLeg,
   type SportsbookBetResult,
   type SportsbookBetStatus,
@@ -77,7 +77,7 @@ import type { SportsbookConfigService } from './config.service.js';
 import type { DebtChange, SportsbookDebtService } from './debt.service.js';
 import { fileFinding, type SportsbookFindingArgs } from './finding.service.js';
 import { lockBet, lockConfig, lockPlayer } from './locks.service.js';
-import { isPlayerRestricted, playRefusal } from './restriction-check.service.js';
+import { isPlayerRestricted } from './restriction-check.service.js';
 import { isLiveSession, type SportsbookSessionService } from './session.service.js';
 
 const logger = createLogger('sportsbook');
@@ -668,7 +668,7 @@ export type SportsbookLedgerDeps = {
   config: SportsbookConfigService;
   sessions: SportsbookSessionService;
   debts: SportsbookDebtService;
-  playEligibility: PlayEligibilityPort;
+  playEligibility: LedgerPlayEligibilityPort;
   identity: IdentityReader;
   wallet: WalletCommands;
   walletReader: WalletReader;
@@ -683,7 +683,7 @@ export class SportsbookLedgerService {
   private readonly config: SportsbookConfigService;
   private readonly sessions: SportsbookSessionService;
   private readonly debts: SportsbookDebtService;
-  private readonly playEligibility: PlayEligibilityPort;
+  private readonly playEligibility: LedgerPlayEligibilityPort;
   private readonly identity: IdentityReader;
   private readonly wallet: WalletCommands;
   private readonly walletReader: WalletReader;
@@ -949,7 +949,7 @@ export class SportsbookLedgerService {
       ) {
         throw new LedgerRefusal('promotion_not_allowed');
       }
-      const refusal = await playRefusal(this.playEligibility, userId, tx);
+      const refusal = await this.playEligibility.checkPlay(userId, tx);
       if (refusal) {
         throw new LedgerRefusal(refusal);
       }

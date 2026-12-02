@@ -46,7 +46,9 @@ Auth and account: `verifyEmail`, `twoFactorOtp`, `resetPasswordOtp`, `adminReset
 `twoFactorReset`.
 
 Responsible gambling: `rgLimitUpdated`, `rgCoolingOffActivated`, `rgCoolingOffLifted`,
-`rgSelfExclusionActivated`, `rgSelfExclusionLifted`.
+`rgSelfExclusionActivated`, `rgSelfExclusionLifted`. The two lifted mails tell the player they
+can play again, so `MailService` skips them while `PLAY_ELIGIBILITY` still refuses play (another
+exclusion, a suspension, a closure or a ban) and never sends them without that port.
 
 Wallet: `depositCompleted`, `withdrawalApproved`, `withdrawalRejected`, `withdrawalCompleted`,
 `withdrawalFailed`.

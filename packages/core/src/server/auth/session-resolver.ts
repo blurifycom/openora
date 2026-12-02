@@ -7,8 +7,15 @@ export const AUTH_SESSION: Token<SessionResolver> = createToken('AUTH_SESSION');
 export class SessionResolver {
   readonly auth: Auth;
 
-  constructor(drizzle: DrizzleService, schema?: Record<string, unknown>) {
-    this.auth = createAuth({ db: drizzle.db, ...(schema ? { schema } : {}) });
+  constructor(
+    drizzle: DrizzleService,
+    { schema, readOnly = false }: { schema?: Record<string, unknown>; readOnly?: boolean } = {},
+  ) {
+    this.auth = createAuth({
+      db: drizzle.db,
+      ...(schema ? { schema } : {}),
+      readOnlySessions: readOnly,
+    });
   }
 
   async resolveUserId(headers: Headers): Promise<string | undefined> {

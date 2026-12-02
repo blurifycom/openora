@@ -9,7 +9,7 @@
 //   pnpm oss:worktree <branch> --remove   remove it; relinks the main checkout if it was linked
 //
 // Use the same branch name as this repo's branch: that is how skills pair the two requests.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 // oxlint-disable no-console
@@ -39,6 +39,14 @@ const [branch, flag] = process.argv.slice(2);
 if (!branch || branch.startsWith('--') || (flag && !['--link', '--remove'].includes(flag))) {
   die(USAGE);
 }
+if (
+  branch.includes('+') ||
+  spawnSync('git', ['check-ref-format', '--branch', branch], { stdio: 'ignore' }).status !== 0
+) {
+  die(
+    `${branch} is not a usable branch name: it must pass git check-ref-format --branch and hold no +.`,
+  );
+}
 if (!existsSync(join(OSS, '.git'))) {
   die(`no OSS checkout at ${OSS} - clone it next to this repo first.`);
 }
@@ -49,7 +57,10 @@ const worktreeFromHere = relative(process.cwd(), worktree);
 // against tools it cannot resolve and fail the command. The install below does that setup.
 const GIT = ['-C', OSS, '-c', 'core.hooksPath=/dev/null'];
 const git = (...args) =>
-  execFileSync('git', [...GIT, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
+  execFileSync('git', [...GIT, ...args], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }).trim();
 const gitOrEmpty = (...args) => {
   try {
     return execFileSync('git', [...GIT, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim();

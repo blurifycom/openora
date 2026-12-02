@@ -16,6 +16,7 @@ import {
   MCP_TOKEN_REVOCATION,
   FRESH_REAUTHENTICATION,
   GEO_CHECK_COMMANDS,
+  PLAYER_ACTIVITY_TRACKER,
   PLAYER_PROVISIONING,
   IDENTITY_OPTIONS,
   RATE_LIMITER,
@@ -44,6 +45,7 @@ import {
   projectionHeartbeatArmed,
   projectionHeartbeatEveryMs,
   parseInternalCallers,
+  resolveSocialAuthConfig,
 } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
@@ -72,7 +74,7 @@ import { IdentityService } from './service/identity.service.js';
 import { SessionService } from './service/session.service.js';
 import { AdminSecurityService } from './service/admin-security.service.js';
 import { TrustedDeviceService } from './service/trusted-device.service.js';
-import { SessionIdleService } from './service/session-idle.service.js';
+import { SessionIdleService, stampSessionSeen } from './service/session-idle.service.js';
 import { TwoFactorLockoutService } from './service/two-factor-lockout.service.js';
 import { FreshReauthenticationService } from './service/fresh-reauthentication.service.js';
 import { LoginEnforcementService } from './service/login-enforcement.service.js';
@@ -82,6 +84,8 @@ import {
   playEligibilityPage,
   PlayEligibilityPublisher,
   PlayEligibilityService,
+  republishPlayEligibility,
+  requestPlayEligibilityRepair,
 } from './service/play-eligibility.service.js';
 import { TwoFactorSetupPolicyService } from './service/two-factor-setup-policy.service.js';
 
@@ -224,6 +228,10 @@ export default {
 
     let realtimeTransport: RealtimeTransport | null = null;
     let playEligibilityHeartbeatRef: (() => Promise<void>) | null = null;
+    let playEligibilityOwner: ((userIds: readonly string[]) => Promise<string[]>) | null = null;
+    let sessionSeenOwner:
+      | ((seen: { userId: string; sessionId: string; seenAt: string }) => Promise<void>)
+      | null = null;
     ctx.jobs.worker({
       queue: PLAY_ELIGIBILITY_HEARTBEAT_QUEUE,
       schema: z.object({}),
@@ -233,6 +241,35 @@ export default {
         }
         await playEligibilityHeartbeatRef();
       },
+    });
+
+    ctx.events.on('identity.play_eligibility.repair_requested', async (raw) => {
+      const parsed =
+        domainEventSchemas['identity.play_eligibility.repair_requested'].safeParse(raw);
+      if (!parsed.success) {
+        return;
+      }
+      if (!playEligibilityOwner) {
+        throw new Error('identity: a play eligibility repair arrived before its router was built');
+      }
+      const failed = await playEligibilityOwner(parsed.data.userIds);
+      if (failed.length > 0) {
+        logger.error(
+          { failed: failed.length, requested: parsed.data.userIds.length },
+          'identity: play eligibility repair left players unpublished until reconciliation requests it again',
+        );
+      }
+    });
+
+    ctx.events.on('identity.session.seen', async (raw) => {
+      const parsed = domainEventSchemas['identity.session.seen'].safeParse(raw);
+      if (!parsed.success) {
+        return;
+      }
+      if (!sessionSeenOwner) {
+        throw new Error('identity: a session presence arrived before its router was built');
+      }
+      await sessionSeenOwner(parsed.data);
     });
 
     ctx.events.on('identity.sessions.revoked_all', (raw) => {
@@ -331,19 +368,10 @@ export default {
     ctx.provideSealed(PLAY_ELIGIBILITY_SOURCE, (c) => ({
       page: (after, limit) => playEligibilityPage(c.get(DRIZZLE).db, after, limit),
       snapshots: (userIds) => playEligibilityOf(c.get(DRIZZLE).db, userIds),
-      repair: async (userIds) => {
-        const publisher = makePlayEligibilityPublisher(c);
-        const failed: string[] = [];
-        for (const userId of userIds) {
-          try {
-            await publisher.sync(userId);
-          } catch (err) {
-            logger.error({ err, userId }, 'identity: re-publishing play eligibility failed');
-            failed.push(userId);
-          }
-        }
-        return failed;
-      },
+      repair: (userIds) =>
+        playEligibilityOwner
+          ? playEligibilityOwner(userIds)
+          : requestPlayEligibilityRepair(c.get(DRIZZLE).db, c.get(EVENT_BUS), userIds),
     }));
     ctx.provide(
       FRESH_REAUTHENTICATION,
@@ -370,6 +398,15 @@ export default {
     ctx.routers.add('identity', (c, options) => {
       if (options?.mounted !== false) {
         assertAuthSurfaceGuards(c);
+        playEligibilityOwner = (userIds) =>
+          republishPlayEligibility(makePlayEligibilityPublisher(c), userIds);
+        sessionSeenOwner = async (seen) => {
+          await stampSessionSeen(c.get(DRIZZLE).db, seen);
+          if (c.has(PLAYER_ACTIVITY_TRACKER)) {
+            await c.get(PLAYER_ACTIVITY_TRACKER).touchLastSeen(seen.userId);
+          }
+        };
+        backfillPlayEligibilityAtBoot(c);
         const projection = c.has(PLAY_ELIGIBILITY_PROJECTION)
           ? c.get(PLAY_ELIGIBILITY_PROJECTION)
           : null;
@@ -394,7 +431,6 @@ export default {
         }
       }
       realtimeTransport = c.get(REALTIME_TRANSPORT);
-      backfillPlayEligibilityAtBoot(c);
       const sessions = makeSessionService(c);
       return createIdentityRouter(
         new IdentityService({
@@ -418,6 +454,7 @@ export default {
           }),
           sessions,
           playEligibility: makePlayEligibilityPublisher(c),
+          social: resolveSocialAuthConfig(),
         }),
         sessions,
         new PhoneLoginService({

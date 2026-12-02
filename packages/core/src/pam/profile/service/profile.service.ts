@@ -15,10 +15,12 @@ import type {
   ExchangeRateReader,
   AuditWritePort,
   UserCommands,
+  ProfileUpdatePolicy,
   RateLimiterAdapter,
   RateLimitKey,
 } from '@openora/core/contracts';
 import {
+  ProfileUpdateDecisionSchema,
   RATE_LIMIT_KEYS,
   isAdultDateOfBirth,
   makeRateLimitKey,
@@ -67,6 +69,16 @@ export const DateOfBirthLockedError = createDomainError<[]>(
   { reason: 'date_of_birth_locked', field: 'dateOfBirth' },
 );
 
+export class ProfileUpdateRefusedError extends Error {
+  readonly data: { reason: string };
+
+  constructor(reason: string) {
+    super(`Profile update refused: ${reason}`);
+    this.name = 'ProfileUpdateRefusedError';
+    this.data = { reason };
+  }
+}
+
 const VALUE_COMPARISON_CURRENCY = 'USD';
 
 const USERNAME_CHANGE_RATE_LIMIT = {
@@ -111,6 +123,7 @@ export type ProfileServiceDeps = {
   supportedDisplayCurrencies: readonly string[];
   minPlayerAge: number;
   reservedUsernames?: readonly string[];
+  updatePolicy?: ProfileUpdatePolicy | null;
 };
 
 export class ProfileService implements PlayerProvisioning {
@@ -123,6 +136,7 @@ export class ProfileService implements PlayerProvisioning {
   private readonly supportedDisplayCurrencies: readonly string[];
   private readonly minPlayerAge: number;
   private readonly reservedUsernames?: readonly string[];
+  private readonly updatePolicy: ProfileUpdatePolicy | null;
 
   constructor({
     drizzle,
@@ -134,6 +148,7 @@ export class ProfileService implements PlayerProvisioning {
     supportedDisplayCurrencies,
     minPlayerAge,
     reservedUsernames,
+    updatePolicy = null,
   }: ProfileServiceDeps) {
     this.drizzle = drizzle;
     this.walletReader = walletReader;
@@ -144,6 +159,7 @@ export class ProfileService implements PlayerProvisioning {
     this.supportedDisplayCurrencies = supportedDisplayCurrencies;
     this.minPlayerAge = minPlayerAge;
     this.reservedUsernames = reservedUsernames;
+    this.updatePolicy = updatePolicy;
   }
 
   async createForRegistration(
@@ -301,6 +317,18 @@ export class ProfileService implements PlayerProvisioning {
       const changedKeys = Object.keys(updates) as (keyof typeof updates)[];
       if (!changedKeys.length && !newUsername) {
         return toPlayer(row, current.email, current.username);
+      }
+
+      if (changedKeys.length && this.updatePolicy) {
+        const decision = ProfileUpdateDecisionSchema.parse(
+          await this.updatePolicy.checkUpdate(tx, {
+            userId,
+            changes: Object.freeze({ ...updates }),
+          }),
+        );
+        if (!decision.allowed) {
+          throw new ProfileUpdateRefusedError(decision.reason);
+        }
       }
 
       if (newUsername) {

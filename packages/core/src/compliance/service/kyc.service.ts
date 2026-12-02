@@ -678,12 +678,24 @@ export class KycVerificationService {
     return checked.filter((row) => !row.priced).map((row) => row.currency);
   }
 
+  private async isReverifyCandidate(
+    userId: User['id'],
+    current: { kycStatus: KycStatus } | undefined,
+    tx: DrizzleTx,
+  ) {
+    if (!current || normalizeKycStatus(current.kycStatus) !== 'approved') {
+      return false;
+    }
+    const latest = await this.latestVerification(userId, 'basic', tx);
+    return latest?.triggeredBy !== 'exemption';
+  }
+
   async handleDeposit(userId: User['id']) {
-    const [current] = await this.drizzle.db
-      .select({ id: player.id, currency: player.currency, kycStatus: player.kycStatus })
+    const [standing] = await this.drizzle.db
+      .select({ kycStatus: player.kycStatus })
       .from(player)
       .where(eq(player.userId, userId));
-    if (!current || normalizeKycStatus(current.kycStatus) !== 'approved') {
+    if (!(await this.isReverifyCandidate(userId, standing, this.drizzle.db))) {
       return;
     }
 
@@ -707,69 +719,80 @@ export class KycVerificationService {
       return;
     }
 
-    const [lastFire] = await this.drizzle.db
-      .select({ triggerDeposits: kycVerification.triggerDeposits })
-      .from(kycVerification)
-      .where(
-        and(
-          eq(kycVerification.userId, userId),
-          eq(kycVerification.tier, 'basic'),
-          eq(kycVerification.triggeredBy, 'reverify_threshold'),
-        ),
-      )
-      .orderBy(desc(kycVerification.createdAt))
-      .limit(1);
+    await this.drizzle.db.transaction((trx) =>
+      withAdvisoryXactLock(trx, `kyc-submit:${userId}:basic`, async () => {
+        const [current] = await trx
+          .select({ id: player.id, kycStatus: player.kycStatus })
+          .from(player)
+          .where(eq(player.userId, userId))
+          .for('update');
+        if (!current || !(await this.isReverifyCandidate(userId, current, trx))) {
+          return;
+        }
 
-    const snapshot = {
-      totalDeposits,
-      currency: pivotCurrency,
-      lastTriggeredDeposits: lastFire?.triggerDeposits ?? '0',
-    };
-    const thresholds = this.platformConfig?.kyc?.reverifyThresholds;
-    if (!this.reKycTrigger.requiresReverify(snapshot, thresholds)) {
-      return;
-    }
+        const [lastFire] = await trx
+          .select({ triggerDeposits: kycVerification.triggerDeposits })
+          .from(kycVerification)
+          .where(
+            and(
+              eq(kycVerification.userId, userId),
+              eq(kycVerification.tier, 'basic'),
+              eq(kycVerification.triggeredBy, 'reverify_threshold'),
+            ),
+          )
+          .orderBy(desc(kycVerification.createdAt))
+          .limit(1);
 
-    const reason = `Cumulative deposits ${totalDeposits} ${snapshot.currency} crossed the re-KYC threshold`;
-    await this.drizzle.db.transaction(async (trx) => {
-      await trx.insert(kycVerification).values({
-        userId,
-        provider: this.provider,
-        referenceId: `reverify-${randomUUID()}`,
-        tier: 'basic',
-        status: 'resubmission_requested',
-        documentTypes: [],
-        triggeredBy: 'reverify_threshold',
-        triggerDeposits: totalDeposits,
-        decisionReason: reason,
-      });
-      const playerTransition = await this.statusWriter.setStatus(
-        userId,
-        'resubmission_requested',
-        {
+        const snapshot = {
+          totalDeposits,
+          currency: pivotCurrency,
+          lastTriggeredDeposits: lastFire?.triggerDeposits ?? '0',
+        };
+        const thresholds = this.platformConfig?.kyc?.reverifyThresholds;
+        if (!this.reKycTrigger.requiresReverify(snapshot, thresholds)) {
+          return;
+        }
+
+        const reason = `Cumulative deposits ${totalDeposits} ${snapshot.currency} crossed the re-KYC threshold`;
+        await trx.insert(kycVerification).values({
+          userId,
+          provider: this.provider,
+          referenceId: `reverify-${randomUUID()}`,
+          tier: 'basic',
+          status: 'resubmission_requested',
+          documentTypes: [],
+          triggeredBy: 'reverify_threshold',
+          triggerDeposits: totalDeposits,
+          decisionReason: reason,
+        });
+        const playerTransition = await this.statusWriter.setStatus(
+          userId,
+          'resubmission_requested',
+          {
+            actorId: null,
+            source: 'reverify',
+            reason,
+          },
+          trx,
+        );
+        await this.emitUpdated(trx, {
+          userId,
+          tier: 'basic',
+          status: 'resubmission_requested',
+          previousStatus: current.kycStatus,
+          playerTransition,
           actorId: null,
-          source: 'reverify',
           reason,
-        },
-        trx,
-      );
-      await this.emitUpdated(trx, {
-        userId,
-        tier: 'basic',
-        status: 'resubmission_requested',
-        previousStatus: current.kycStatus,
-        playerTransition,
-        actorId: null,
-        reason,
-        source: 'reverify',
-      });
-      await this.events.emitInTransaction(trx, 'compliance.kyc.reverify_required', {
-        userId,
-        playerId: current.id,
-        reason,
-        tier: 'basic',
-      });
-    });
+          source: 'reverify',
+        });
+        await this.events.emitInTransaction(trx, 'compliance.kyc.reverify_required', {
+          userId,
+          playerId: current.id,
+          reason,
+          tier: 'basic',
+        });
+      }),
+    );
   }
 
   private async applyManualDecision(

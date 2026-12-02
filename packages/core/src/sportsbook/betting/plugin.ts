@@ -7,7 +7,6 @@ import {
   IDENTITY_READER,
   JOB_QUEUE,
   LEDGER_PLAY_ELIGIBILITY,
-  PLAY_ELIGIBILITY,
   SPORTSBOOK_LEDGER,
   SPORTSBOOK_PROVIDER,
   SportsbookProviderNameSchema,
@@ -62,13 +61,7 @@ type SportsbookServices = {
 
 export default {
   id: 'betting',
-  requiresPorts: [
-    PLAY_ELIGIBILITY,
-    LEDGER_PLAY_ELIGIBILITY,
-    IDENTITY_READER,
-    WALLET_COMMANDS,
-    WALLET_READER,
-  ],
+  requiresPorts: [LEDGER_PLAY_ELIGIBILITY, IDENTITY_READER, WALLET_COMMANDS, WALLET_READER],
   dependsOn: ['wallet', 'audit', 'identity'],
   register(ctx) {
     let ref: SportsbookServices | null = null;
@@ -79,7 +72,6 @@ export default {
         const events = c.get(EVENT_BUS);
         const audit = c.get(AUDIT_WRITER);
         const identity = c.get(IDENTITY_READER);
-        const playEligibility = c.get(PLAY_ELIGIBILITY);
         const walletReader = c.get(WALLET_READER);
         const provider = c.has(SPORTSBOOK_PROVIDER) ? c.get(SPORTSBOOK_PROVIDER) : undefined;
         if (provider) {
@@ -99,7 +91,7 @@ export default {
           drizzle,
           audit,
           config,
-          playEligibility,
+          playEligibility: c.get(LEDGER_PLAY_ELIGIBILITY),
           walletReader,
           geoCheck: c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : undefined,
           provider,

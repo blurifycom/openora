@@ -152,6 +152,7 @@ export type ReconciliationRefusalReason =
   | 'ledger_deposit_not_completed'
   | 'not_a_ledger_pair'
   | 'unpriced_rows_after_cut'
+  | 'credit_not_completed'
   | 'credit_already_used'
   | 'baseline_moved'
   | 'drift_changed'
@@ -673,6 +674,13 @@ export class ReconciliationService {
             !moneyEquals(tx.amount, finding.amount)
           ) {
             throw new ReconciliationCreditMismatchError();
+          }
+          if (tx.status !== 'completed') {
+            throw new ReconciliationOutcomeNotAllowedError(
+              finding.kind,
+              'credited',
+              'credit_not_completed',
+            );
           }
           const [claimed] = await txn
             .select({ id: walletReconciliationFinding.id })

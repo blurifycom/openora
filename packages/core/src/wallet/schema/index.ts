@@ -163,6 +163,7 @@ export const walletTransaction = pgTable(
       .default('pending'),
     rail: walletRailEnum().$type<WalletRail>(),
     direction: walletTransactionDirectionEnum().$type<ManualAdjustmentDirection>(),
+    requestedBy: uuid(),
     reviewedBy: uuid(),
     reviewedAt: timestamp({ withTimezone: true }),
     reviewReason: text(),

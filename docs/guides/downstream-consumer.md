@@ -52,6 +52,14 @@ Then it awaits the `listen` function `createApp` returns.
 
 `createApp` sends anonymous usage telemetry unless `telemetry: false` is passed or `OPENORA_TELEMETRY_DISABLED=1` is set. [Usage telemetry](../platform/telemetry.md) lists what a report carries.
 
+### Social sign-in
+
+Google and X sign-in turn on per provider when both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or `X_CLIENT_ID` and `X_CLIENT_SECRET`, are set (`resolveSocialAuthConfig` in `packages/core/src/server/auth/social.ts`). Either pair also needs `AUTH_BASE_URL`, the public origin of the API, and a non-wildcard `CORS_ORIGINS`, the web origins a sign-in may return to; the identity plugin refuses to boot without them. Register `<AUTH_BASE_URL>/api/auth/callback/google` and `<AUTH_BASE_URL>/api/auth/callback/twitter` with the providers.
+
+The frontend reads `identity.socialProviders`, then calls `identity.startSocialSignIn` with both consents and two URLs on a trusted origin, and sends the browser to the returned provider URL. Starting counts as accepting the terms and confirming the minimum age; it is refused like `register` when registration is off, the IP is over the registration limit or the country is blocked. The provider returns to the API callback, which sends the browser to `callbackURL` with a session, or to `errorCallbackURL` with an `error` from `SOCIAL_SIGN_IN_ERRORS` in `@openora/core/contracts`. No redirect carries the email. `email_verification_required` means a verification code has been sent to the account's address, and `provider_email_unverified` means the provider did not confirm the email, so nothing was created; `two_factor_required` leaves the same challenge cookie as a password login, so the frontend continues with the two-factor routes.
+
+A new player gets a generated username and goes through the same consent, provisioning, `identity.user.registered` and play-eligibility path as `register`. An existing account is linked only when the provider and the account both have the email verified, and only to a player account; each link emits `identity.social_account.linked`.
+
 Downstream consumers create their own thin entrypoint that calls `createApp` and bring
 their own `extensions.config.ts`. See `tools/templates/consumer/apps/api/src/main.ts.tpl` for the reference.
 
@@ -287,7 +295,8 @@ The scaffold's `.rulesync/` (skills, subagents, commands, hooks, shared rules) a
 When a consumer change needs a core change, agents in the consumer repo make both, from any agent tool:
 
 - `pnpm oss:worktree <branch>` in the consumer creates a git worktree of this repo under `.worktrees/` (gitignored here). The consumer's `guard-core` hook allows writes there and nowhere else in the checkout.
-- Both repos use the same branch name, which is what pairs them. Neither request links to the other.
+- This repo's hooks, the `oss-dev` MCP server and the agents load only in a session whose working directory is a checkout of this repo, never in a consumer session granted access to it. A small fix (an export, a field, a few lines) is made in the worktree from the consumer session, with `pnpm -C <worktree> verify` run by hand. Real core work goes through `pnpm oss:session <branch> "<brief>"`, which runs a full session of this repo in the worktree and ends on a PR here; `--iterm2` opens it in a new iTerm2 pane (a zsh or bash profile) to watch.
+- Both repos use the same branch name, which is what pairs them. The consumer's request links the PR here; a PR here never links back or names the operator.
 - The consumer's `review` skill reviews the diff here by this repo's own rules and cross-checks the contract between the two.
 
 The consumer's `docs/agents/cross-repo.md` has the full conventions and how each agent tool is granted access to the checkout.

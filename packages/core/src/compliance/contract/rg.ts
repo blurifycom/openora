@@ -10,6 +10,7 @@ import {
   RgFlagTypeSchema,
   RgFlagStatusSchema,
   MoneyAmountSchema,
+  CurrencyTickerSchema,
   CurrencyTickerInputSchema,
 } from '@openora/core/contracts';
 import { PageQuerySchema, SortOrderSchema, paginated } from '@openora/core/contracts/kit';
@@ -115,6 +116,7 @@ export const LimitThresholdDetailSchema = z.object({
   limit: MoneyAmountSchema,
   period: LimitPeriodSchema,
   pct: z.number(),
+  currency: CurrencyTickerSchema.optional(),
 });
 export const SessionTimeDetailSchema = z.object({
   sessionMinutes: z.number(),

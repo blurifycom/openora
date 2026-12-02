@@ -43,7 +43,7 @@ const pr = (fields) =>
       ...fields,
     }),
   );
-const threads = (lastCommentIds, reactions = [], reviews = []) =>
+const threads = (lastCommentIds, reactions = [], reviews = [], general = []) =>
   writeFileSync(
     join(repo, 'threads.json'),
     JSON.stringify([
@@ -67,7 +67,7 @@ const threads = (lastCommentIds, reactions = [], reviews = []) =>
                   },
                 })),
               },
-              comments: { nodes: [] },
+              comments: { nodes: general },
               latestReviews: { nodes: reviews },
             },
           },
@@ -142,6 +142,49 @@ test('a summary-only review is unanswered until the account reacts; an empty app
   threads([], [], [review({ body: 'x', reactions: { nodes: [mine('THUMBS_UP')] } })]);
   assert.equal(once(), 'none');
   threads([], [], [review({ body: 'mine', author: { login: 'me' } })]);
+  assert.equal(once(), 'none');
+});
+
+const note = (id, login) => ({ id, body: 'status', author: { login }, reactions: { nodes: [] } });
+
+test('a bot status note on the PR is no thread; a person note or a bot review thread is', () => {
+  pr({});
+  threads(
+    [],
+    [],
+    [],
+    [{ ...note('N1', 'github-actions'), author: { login: 'github-actions', __typename: 'Bot' } }],
+  );
+  assert.equal(once(), 'none');
+  threads([], [], [], [note('N2', 'someone-bot')]);
+  assert.equal(once(), 'threads N2');
+  threads(
+    [],
+    [],
+    [],
+    [{ ...note('N4', 'coderabbitai'), author: { login: 'coderabbitai', __typename: 'Bot' } }],
+  );
+  assert.equal(once(), 'none');
+  threads([], [], [], [note('N3', 'reviewer')]);
+  assert.equal(once(), 'threads N3');
+  threads(
+    ['C9'],
+    [],
+    [],
+    [{ ...note('N1', 'github-actions'), author: { login: 'github-actions', __typename: 'Bot' } }],
+  );
+  assert.equal(once(), 'threads C9');
+});
+
+test('a bot note after an unanswered person note leaves the person note open', () => {
+  pr({});
+  const bot = {
+    ...note('N6', 'github-actions'),
+    author: { login: 'github-actions', __typename: 'Bot' },
+  };
+  threads([], [], [], [note('N5', 'reviewer'), bot]);
+  assert.equal(once(), 'threads N5');
+  threads([], [], [], [note('N5', 'reviewer'), note('N7', 'me'), bot]);
   assert.equal(once(), 'none');
 });
 

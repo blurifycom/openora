@@ -1,5 +1,5 @@
 {
-  "id": "79938438-dcb2-4ed8-99fe-c968309156a1",
+  "id": "5721b7f0-f0eb-4a08-a2ae-dcf2d4844eda",
   "prevId": "86219799-c241-47b2-883f-e8935b3b9dea",
   "version": "7",
   "dialect": "postgresql",
@@ -2225,6 +2225,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "reviewed_by": {
           "name": "reviewed_by",
           "type": "uuid",
@@ -2406,33 +2412,6 @@
           "columns": [
             {
               "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "wallet_transaction_wallet_id_created_at_id_idx": {
-          "name": "wallet_transaction_wallet_id_created_at_id_idx",
-          "columns": [
-            {
-              "expression": "wallet_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -3399,8 +3378,7 @@
         "cashback",
         "win_reversal",
         "donation",
-        "referral_reward",
-        "hold_refund"
+        "referral_reward"
       ]
     },
     "public.wallet_turnover_entry_source": {

@@ -94,6 +94,7 @@ import {
   type TrustedProxies,
 } from './client-address.js';
 import { loadPlatformConfig, resolvePlatformConfigPath } from '../kernel/platform-config-loader.js';
+import { mountHealthProbes } from './health-probes.js';
 import { wireErrorBody } from '../kernel/wire-error-response.js';
 import type { CoreTokenCatalog } from './core-token-catalog.js';
 import { parseJobWorkers, selectJobWorkers } from './job-workers.js';
@@ -533,7 +534,15 @@ async function bootApp(
     });
     container.register(REALTIME_CLIENT_AUTHORIZER, () => new SseClientAuthorizer());
   }
-  container.register(AUTH_SESSION, (c) => new SessionResolver(c.get(DRIZZLE), config.authSchema));
+  const identityIsRouteless = manifest?.some((m) => m.id === 'identity' && m.noRoutes) ?? false;
+  container.register(
+    AUTH_SESSION,
+    (c) =>
+      new SessionResolver(c.get(DRIZZLE), {
+        ...(config.authSchema ? { schema: config.authSchema } : {}),
+        readOnly: identityIsRouteless,
+      }),
+  );
   container.register(
     LOCAL_SESSION_RESOLVER,
     (c): RequestSessionResolver => ({
@@ -546,6 +555,7 @@ async function bootApp(
               ? c.get(TWO_FACTOR_SETUP_POLICY)
               : undefined,
             activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
+            recordsActivity: !identityIsRouteless,
           }),
           headers,
         ),
@@ -764,6 +774,10 @@ async function bootApp(
     );
     return c.json({ error: 'Internal Server Error' }, 500);
   });
+
+  if (!config.disableHealthModule) {
+    mountHealthProbes(app, container);
+  }
 
   mountInternalApi(app, {
     handler: internalHandler,

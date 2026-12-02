@@ -16,9 +16,12 @@ fields. This file does not repeat it.
   through the session it issued, never through a player id the provider echoes back. A refused
   issue answers with `data.reason`: `unavailable`, `geo_restricted`, `currency_not_offered`,
   `provider_unavailable`, or why the account may not play (`self_excluded`, `cooling_off`,
-  `account_suspended`, `account_closed`, `account_inactive`, `player_blocked` when it cannot be
-  named). `GET /sportsbook/availability` answers a visitor without a session by the same region
-  rules as issue. `DELETE /sportsbook/session` is the player's logout: it revokes their live
+  `account_suspended`, `account_closed`, `account_inactive`), read from the ledger's play
+  eligibility projection. A stale projection answers 503 and issues nothing; the provider's session
+  lookup then answers `session_invalid`, and the ineligible sweep still revokes every player whose
+  projection row refuses play, skips one without a row, and fails the pass after the last page.
+  `GET /sportsbook/availability` answers a visitor without a session by the same region rules as
+  issue. `DELETE /sportsbook/session` is the player's logout: it revokes their live
   sessions, or the one named, and audits it; a repeat revokes nothing. The provider is told
   through its revoke call when the bridge has one; without it the revoke is local, and every later
   callback with that session is refused as `session_invalid`.

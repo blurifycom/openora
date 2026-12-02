@@ -11,7 +11,7 @@ import {
 import type {
   AuditWritePort,
   GeoCheckCommands,
-  PlayEligibilityPort,
+  LedgerPlayEligibilityPort,
   PlayRefusal,
   SportsbookProvider,
   SportsbookSessionArgs,
@@ -20,6 +20,7 @@ import type {
   WalletReader,
 } from '@openora/core/contracts';
 import {
+  LedgerProjectionStaleError,
   SportsbookProviderSessionSchema,
   SportsbookSessionArgsSchema,
   UuidSchema,
@@ -35,7 +36,7 @@ import {
 import { sportsbookSession, type SportsbookSessionRow } from '../schema/index.js';
 import type { SportsbookConfigService } from './config.service.js';
 import { lockConfig, lockPlayer } from './locks.service.js';
-import { isPlayerRestricted, playRefusal } from './restriction-check.service.js';
+import { isPlayerRestricted } from './restriction-check.service.js';
 
 const logger = createLogger('sportsbook');
 
@@ -55,8 +56,8 @@ export const SportsbookGeoRestrictedError = createDomainError<[]>(
   { reason: 'geo_restricted' },
 );
 export class SportsbookPlayerBlockedError extends Error {
-  readonly data: { reason: PlayRefusal | 'player_blocked' };
-  constructor(reason: PlayRefusal | 'player_blocked') {
+  readonly data: { reason: PlayRefusal };
+  constructor(reason: PlayRefusal) {
     super(`Sportsbook play is blocked for this account: ${reason}`);
     this.name = 'SportsbookPlayerBlockedError';
     this.data = { reason };
@@ -93,7 +94,7 @@ export type SportsbookSessionDeps = {
   drizzle: DrizzleService;
   audit: AuditWritePort;
   config: SportsbookConfigService;
-  playEligibility: PlayEligibilityPort;
+  playEligibility: LedgerPlayEligibilityPort;
   walletReader: WalletReader;
   geoCheck?: GeoCheckCommands;
   provider?: SportsbookProvider;
@@ -103,7 +104,7 @@ export class SportsbookSessionService {
   private readonly drizzle: DrizzleService;
   private readonly audit: AuditWritePort;
   private readonly config: SportsbookConfigService;
-  private readonly playEligibility: PlayEligibilityPort;
+  private readonly playEligibility: LedgerPlayEligibilityPort;
   private readonly walletReader: WalletReader;
   private readonly geoCheck: GeoCheckCommands | undefined;
   private readonly provider: SportsbookProvider | undefined;
@@ -146,7 +147,7 @@ export class SportsbookSessionService {
       if (config.blockedCountries.includes(countryCode)) {
         throw new SportsbookGeoRestrictedError();
       }
-      const refusal = await playRefusal(this.playEligibility, userId, tx);
+      const refusal = await this.playEligibility.checkPlay(userId, tx);
       if (refusal) {
         throw new SportsbookPlayerBlockedError(refusal);
       }
@@ -252,12 +253,14 @@ export class SportsbookSessionService {
     if (!isLiveSession(session, provider)) {
       return { status: 'refused', reason: 'session_invalid' };
     }
-    const refusal = await playRefusal(this.playEligibility, session.userId);
+    const refusal = await this.playEligibility.checkPlay(session.userId).catch((err: unknown) => {
+      if (err instanceof LedgerProjectionStaleError) {
+        return 'session_invalid' as const;
+      }
+      throw err;
+    });
     if (refusal) {
-      return {
-        status: 'refused',
-        reason: refusal === 'player_blocked' ? 'session_invalid' : refusal,
-      };
+      return { status: 'refused', reason: refusal };
     }
     const browseOnly = await isPlayerRestricted(this.drizzle.db, session.userId);
     const { balances } = await this.walletReader.getBalances(session.userId);
@@ -373,6 +376,7 @@ export class SportsbookSessionService {
 
   async revokeIneligible(now = new Date()): Promise<number> {
     let revoked = 0;
+    let stale: LedgerProjectionStaleError | undefined;
     let after: User['id'] | undefined;
     for (;;) {
       const page = await this.drizzle.db
@@ -388,7 +392,14 @@ export class SportsbookSessionService {
         .orderBy(asc(sportsbookSession.userId))
         .limit(SPORTSBOOK_RECONCILE_BATCH);
       await mapConcurrent(page, PROVIDER_REVOKE_CONCURRENCY, async ({ userId }) => {
-        if ((await playRefusal(this.playEligibility, userId)) === null) {
+        const refusal = await this.playEligibility.checkPlay(userId).catch((err: unknown) => {
+          if (err instanceof LedgerProjectionStaleError) {
+            stale = err;
+            return null;
+          }
+          throw err;
+        });
+        if (refusal === null) {
           return;
         }
         revoked += 1;
@@ -397,6 +408,13 @@ export class SportsbookSessionService {
         );
       });
       if (page.length < SPORTSBOOK_RECONCILE_BATCH) {
+        if (stale) {
+          logger.warn(
+            { revoked },
+            'sportsbook: ineligible sweep finished on a stale play eligibility projection',
+          );
+          throw stale;
+        }
         return revoked;
       }
       after = page.at(-1)?.userId;

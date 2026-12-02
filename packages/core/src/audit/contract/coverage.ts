@@ -29,10 +29,41 @@ export const AUDIT_COVERAGE_GAPS = {
     writer: 'WalletService manual adjustment via recordInTransaction',
     reason: 'joins the balance mutation, with the balance before and after',
   },
+  'wallet.manual_adjustment.requested': {
+    kind: 'atSource',
+    writer: 'WalletService.manualAdjust via recordInTransaction',
+    reason:
+      'joins the held ledger row, with the amount in the pivot currency the threshold compared',
+  },
+  'wallet.manual_adjustment.approved': {
+    kind: 'atSource',
+    writer: 'WalletService.approveManualAdjustment via recordInTransaction',
+    reason: 'joins the balance mutation the approval applies, beside its created row',
+  },
+  'wallet.manual_adjustment.rejected': {
+    kind: 'atSource',
+    writer: 'WalletService.rejectManualAdjustment via recordInTransaction',
+    reason: 'joins the status change that closes the held row, with the rejecting reason',
+  },
   'identity.play_eligibility.changed': {
     kind: 'exempt',
     reason:
       'a projection feed for the ledger; the change behind it is audited as the RG exclusion, the player status change or the account (de)activation that wrote it',
+  },
+  'identity.session.seen': {
+    kind: 'exempt',
+    reason:
+      'presence forwarded by a process that may not write the session table; it records that a live session was used, not a change to it',
+  },
+  'identity.play_eligibility.repair_requested': {
+    kind: 'exempt',
+    reason:
+      'a request from the ledger that identity re-publish its play eligibility; the re-publish it causes is the projection feed, and the change behind that is audited where it was made',
+  },
+  'compliance.rg_limits.repair_requested': {
+    kind: 'exempt',
+    reason:
+      'a request from the ledger that compliance re-publish its limits; the re-publish it causes is the projection feed, and the change behind that is audited as the rg.limit.* event that wrote it',
   },
   'compliance.rg_limits.changed': {
     kind: 'exempt',

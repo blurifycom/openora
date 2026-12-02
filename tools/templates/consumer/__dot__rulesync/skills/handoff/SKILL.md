@@ -5,8 +5,7 @@ description: >
   teammate, or a fresh Claude session in another repo) can execute without this
   conversation. Gathers context from the chat so far plus live repo/environment
   state, then emits a copy-pasteable handoff. Use on "hand this off", "prompt for
-  another agent", "write a handoff", when routing an OSS-core change into the
-  platform repo, or /handoff [what to hand off | target agent/repo]. Produces a
+  another agent", "write a handoff", or /handoff [what to hand off | target agent/repo]. Produces a
   copy-pasteable prompt and may use any tool to gather context; the one hard line
   is never force-push.
 allowed-tools:
@@ -29,10 +28,10 @@ disallowed-tools:
 Turn "what we're doing" into a prompt a _stranger_ agent can act on with zero access to this
 chat. The receiver has none of our context, so the prompt must carry all of it.
 
-Common use here: an OSS-core change that should run in a separate session. Any paired change can
-be made here, in an OSS worktree - see "Changing OSS core" in the `oss-boundaries` rule. When it
-runs elsewhere, the receiver is a teammate or a new agent session rooted in the platform
-checkout, and either way it needs a standalone brief.
+An OSS-core change an agent can run itself does not need a handoff: a small fix goes in an OSS
+worktree, real core work through `pnpm oss:session <branch> "<brief>"` - see "Changing OSS core"
+in the `oss-boundaries` rule. Hand off only when a person picks the work up in their own session
+or another repo, and then the receiver needs a standalone brief.
 
 Optional argument = what to hand off / who to (e.g. `the OSS core publish fix`, `to a teammate in
 the platform repo`, a repo path, an issue/MR#). No argument -> hand off the current in-flight task.

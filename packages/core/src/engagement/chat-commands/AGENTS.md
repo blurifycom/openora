@@ -36,7 +36,20 @@ audit entry via `AUDIT_WRITER`.
 
 `mention` does not go through a dedicated post route. The `@username` pattern is typed inline in a
 message; `GET /chat-command/mention-search` powers the type-ahead, excluding any player the caller
-has blocked or ignored via `CHAT_BLOCK_READER.getExcludedUserIds(viewerId)`.
+has blocked or ignored via `CHAT_BLOCK_READER.getExcludedUserIds(viewerId)`. A player viewer sees
+players only; a staff viewer (`admin`, `super-admin`) also sees online staff that match the query.
+A player is listed only while the account is active, not self-excluded or in a cooling-off block,
+not banned, and not suspended or closed, on the typed search and on the empty-query online list
+alike; a hidden player is not shown to a staff viewer either. This is core account state only: an
+overlay's `playEligibility` port is not consulted. The search applies it in SQL (`playableOnly`)
+before the window, so hidden players never use up the result, and the service filters the loaded
+accounts again for an identity service that predates the flag.
+The route accepts `limit` up to 100, but a typed search returns at most `PLAYER_SEARCH_MAX_LIMIT`
+(50) players: the account reader's search cap. The exclusion set travels with the search
+(`excludeUserIds`, filtered in SQL, at most `PLAYER_SEARCH_EXCLUDE_MAX` (500) ids; a viewer with more
+exclusions has the rest filtered on the result only), so blocked players do not use up the window; the service
+filters it again on the result, so an identity service that predates the field still never lists an
+excluded player.
 
 ## Transfer check
 
@@ -58,7 +71,10 @@ never bind it to a remote one.
 
 ## Ports consumed
 
-- `ADMIN_USER_DIRECTORY` - `findPlayerIds`/`lookupPlayers` for `@mention` autocomplete.
+- `ACCOUNT_READER` - `searchPlayers`/`getAccounts` for `@mention` autocomplete and the viewer's role. A
+  chat service on a database of its own gets the identity service's reader here, so the search never
+  reads a platform table; it matches usernames, and a staff viewer also sees online staff whose name
+  or username matches.
 - `CHAT_BLOCK_READER` - `getExcludedUserIds(viewerId)` to filter blocked and ignored players out of
   mention search; `getBlockedUserIds(viewerId)` for blocks alone, so a probe outside chat never
   reveals an ignore; `getBlockerIds(userId)` for the users who block `userId`, in one read.

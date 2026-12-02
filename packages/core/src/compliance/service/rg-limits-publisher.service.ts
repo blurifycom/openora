@@ -1,6 +1,7 @@
 import { sql, and, asc, count, gt, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { createLogger, type DrizzleDb, type DrizzleTx, type EventBus } from '@openora/core/server';
 import {
+  PROJECTION_REPAIR_REQUEST_MAX_USERS,
   GATED_LIMIT_PERIODS,
   GATED_LIMIT_TYPES,
   RgLimitsSnapshotSchema,
@@ -207,4 +208,41 @@ export async function backfillRgLimits(
     }
   }
   return repaired;
+}
+
+export async function republishRgLimits(
+  db: Pick<DrizzleDb, 'transaction'>,
+  publisher: Pick<RgLimitsPublisher, 'publish'>,
+  userIds: readonly User['id'][],
+): Promise<User['id'][]> {
+  const failed: User['id'][] = [];
+  for (const userId of userIds) {
+    try {
+      await db.transaction((tx) => publisher.publish(tx, userId));
+    } catch (err) {
+      log.error({ err, userId }, 'compliance: re-publishing limits failed');
+      failed.push(userId);
+    }
+  }
+  return failed;
+}
+
+export async function requestRgLimitsRepair(
+  db: Pick<DrizzleDb, 'transaction'>,
+  events: Pick<EventBus, 'emitInTransaction'>,
+  userIds: readonly User['id'][],
+): Promise<User['id'][]> {
+  const failed: User['id'][] = [];
+  for (let from = 0; from < userIds.length; from += PROJECTION_REPAIR_REQUEST_MAX_USERS) {
+    const batch = userIds.slice(from, from + PROJECTION_REPAIR_REQUEST_MAX_USERS);
+    try {
+      await db.transaction((tx) =>
+        events.emitInTransaction(tx, 'compliance.rg_limits.repair_requested', { userIds: batch }),
+      );
+    } catch (err) {
+      log.error({ err, players: batch.length }, 'compliance: requesting a limits repair failed');
+      failed.push(...batch);
+    }
+  }
+  return failed;
 }
