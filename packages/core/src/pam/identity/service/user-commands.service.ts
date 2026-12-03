@@ -30,8 +30,15 @@ export class DrizzleUserCommands implements UserCommands {
     return this.playEligibility.publish(tx as DrizzleTx, userId);
   }
 
-  async setUsername(userId: User['id'], username: string, tx?: unknown) {
-    const db = tx === undefined ? this.drizzle.db : (tx as DrizzleTx);
+  async setUsername(
+    userId: User['id'],
+    username: string,
+    tx?: unknown,
+  ): Promise<{ success: boolean }> {
+    if (tx === undefined) {
+      return this.drizzle.db.transaction((trx) => this.setUsername(userId, username, trx));
+    }
+    const db = tx as DrizzleTx;
     const [current] = await db
       .select({ username: user.username })
       .from(user)
