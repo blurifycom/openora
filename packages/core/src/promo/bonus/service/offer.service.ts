@@ -683,9 +683,7 @@ export function assertCoherentTerms(terms: PromoOffer['terms']) {
   }
 }
 
-export function assertDenomination(
-  offer: Pick<PromoOffer, 'currency' | 'allCurrencies' | 'terms'>,
-) {
+function assertDenomination(offer: Pick<PromoOffer, 'currency' | 'allCurrencies' | 'terms'>) {
   if (!offer.allCurrencies) {
     return;
   }
