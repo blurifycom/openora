@@ -11,6 +11,7 @@ import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
 import { seedPlayerWithUser } from '../../../testing/seed-player.js';
 import {
   promoRankConfig,
+  promoRankPeriodPayout,
   promoRankPeriodWager,
   promoRankRoundWager,
   promoRankTier,
@@ -93,6 +94,7 @@ afterAll(async () => testDb?.drop());
 
 beforeEach(async () => {
   await testDb.drizzle.db.update(promoRankConfig).set({ paidThrough: {} });
+  await testDb.drizzle.db.delete(promoRankPeriodPayout);
 });
 
 const closeOfOpenPeriod = (kind: RankPeriodKind) => {
@@ -146,6 +148,24 @@ const openRoundYesterday = (externalRoundId: string) =>
     .update(promoRankRoundWager)
     .set({ createdAt: sql`${promoRankRoundWager.createdAt} - interval '1 day'` })
     .where(eq(promoRankRoundWager.externalRoundId, externalRoundId));
+
+const stakeYesterday = async (round: Awaited<ReturnType<typeof seedCasinoRound>>['base']) => {
+  await play(round, '100');
+  await openRoundYesterday(round.externalRoundId);
+  await testDb.drizzle.db
+    .update(promoRankPeriodWager)
+    .set({ periodKey: openPeriodKey('daily', new Date(Date.now() - DAY_MS), anchors) })
+    .where(
+      and(eq(promoRankPeriodWager.userId, round.userId), eq(promoRankPeriodWager.kind, 'daily')),
+    );
+};
+
+const paidDaily = (events: Awaited<ReturnType<RankPayoutService['payPeriodic']>>, userId: string) =>
+  Object.fromEntries(
+    events.flatMap((event) =>
+      event.userId === userId && 'grantedAmount' in event ? [['daily', event.grantedAmount]] : [],
+    ),
+  );
 
 const expectAmounts = (
   actual: Partial<Record<string, string>>,
@@ -310,16 +330,8 @@ describe('rank periodic bonus on the net loss', () => {
 
   it('books a late win into the period its stake opened in until that period is paid', async () => {
     const { base } = await seedCasinoRound(testDb, '300');
-    const { db } = testDb.drizzle;
     const yesterday = new Date(Date.now() - DAY_MS);
-    await play(base, '100');
-    await openRoundYesterday(base.externalRoundId);
-    await db
-      .update(promoRankPeriodWager)
-      .set({ periodKey: openPeriodKey('daily', yesterday, anchors) })
-      .where(
-        and(eq(promoRankPeriodWager.userId, base.userId), eq(promoRankPeriodWager.kind, 'daily')),
-      );
+    await stakeYesterday(base);
 
     await ledger.api.win({ ...base, amount: '150', providerRefId: randomUUID() });
     const staked = await dailyPeriod(base.userId, yesterday);
@@ -329,17 +341,9 @@ describe('rank periodic bonus on the net loss', () => {
     );
     await expect(openPeriod(base.userId)).rejects.toThrow('Missing daily period');
 
-    const paid = await payout.payPeriodic('daily', new Date());
-    expectAmounts(
-      Object.fromEntries(
-        paid.flatMap((event) =>
-          event.userId === base.userId && 'grantedAmount' in event
-            ? [['daily', event.grantedAmount]]
-            : [],
-        ),
-      ),
-      { daily: '0.14' },
-    );
+    expectAmounts(paidDaily(await payout.payPeriodic('daily', new Date()), base.userId), {
+      daily: '0.14',
+    });
 
     const late = { ...base, externalRoundId: randomUUID() };
     await play(late, '100');
@@ -347,6 +351,44 @@ describe('rank periodic bonus on the net loss', () => {
     await ledger.api.win({ ...late, amount: '30', providerRefId: randomUUID() });
     await expectNetLoss(base.userId, '4', '70');
     expect(moneyEquals((await dailyPeriod(base.userId, yesterday)).netLoss, '-50')).toBe(true);
+  });
+
+  it('holds the payout of a period until a win booked into it commits', async () => {
+    const { base } = await seedCasinoRound(testDb, '300');
+    await stakeYesterday(base);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let booked = () => {};
+    const locked = new Promise<void>((resolve) => {
+      booked = resolve;
+    });
+    const win = testDb.drizzle.db.transaction(async (tx) => {
+      await rank.recordWin(tx, {
+        userId: base.userId,
+        currency: 'USD',
+        round: { providerName: base.providerName, externalRoundId: base.externalRoundId },
+        realAmount: '150',
+      });
+      booked();
+      await gate;
+    });
+    await locked;
+
+    let paidEarly = false;
+    const paying = payout.payPeriodic('daily', new Date()).then((events) => {
+      paidEarly = true;
+      return events;
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(paidEarly).toBe(false);
+    } finally {
+      release();
+      await win;
+    }
+    expectAmounts(paidDaily(await paying, base.userId), { daily: '0.14' });
   });
 
   it('tracks no net loss under the flat basis', async () => {

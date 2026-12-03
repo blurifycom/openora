@@ -15,6 +15,7 @@ import {
   moneyMin,
   moneyDivide,
   moneyScaleBy,
+  withAdvisoryXactLocks,
   type DrizzleService,
   type DrizzleTx,
   type EventBus,
@@ -34,6 +35,7 @@ import {
 import type { RankPeriodicRewardTerms } from '../contract/index.js';
 import {
   lastCompletePeriod,
+  periodLockKey,
   RANK_PERIOD_KINDS,
   type RankPeriod,
   type RankPeriodKind,
@@ -322,10 +324,14 @@ export class RankPayoutService {
     current: RankPeriodicRewardTerms,
   ): Promise<RankPeriodicRewardTerms> {
     const db = this.drizzle.db;
-    await db
-      .insert(promoRankPeriodPayout)
-      .values({ kind, periodKey: period.sourceRef, terms: current })
-      .onConflictDoNothing();
+    await db.transaction((tx) =>
+      withAdvisoryXactLocks(tx, [periodLockKey(kind, period.sourceRef)], () =>
+        tx
+          .insert(promoRankPeriodPayout)
+          .values({ kind, periodKey: period.sourceRef, terms: current })
+          .onConflictDoNothing(),
+      ),
+    );
     const [pinned] = await db
       .select({ terms: promoRankPeriodPayout.terms })
       .from(promoRankPeriodPayout)

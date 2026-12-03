@@ -171,8 +171,12 @@ the stake; a win already paid stays counted, since the player keeps it. All thre
 round's row, so a round with no row (bonus-only, a missing rate, pruned) adds nothing. Every
 change to a round's net loss lands in the period the round opened in, so a stake left open at the
 period close is not paid as a loss when its win lands minutes later; once that period's payout has
-started (its terms are pinned), the change lands in the open period instead. The flat basis tracks
-no net loss at all. When activity is required, only a placed bet counts: a counter that a win or a
+started (its terms are pinned), the change lands in the open period instead. Pinning waits for a
+change already booking into the period to commit, so the payout never reads a period mid-change.
+The grace a round gets is the offset of `periodicCron` past the period boundary (17 minutes by
+default): a round still open when the payout starts has its stake paid as a loss in its own period,
+and the later win only lowers the open period, which a negative net loss never takes below zero.
+The flat basis tracks no net loss at all. When activity is required, only a placed bet counts: a counter that a win or a
 settlement opened alone does not qualify a player under either basis.
 
 A tier's `rakebackPercent` and its three bonus percents may total at most 100, under either basis,

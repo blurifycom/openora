@@ -18,6 +18,7 @@ import {
   moneyCompare,
   moneyMultiplyDivide,
   moneySubtract,
+  withAdvisoryXactLocks,
   type DrizzleService,
   type DrizzleTx,
 } from '@openora/core/server';
@@ -27,7 +28,12 @@ import type {
   RankLookupEntry,
   RankPlayersEntry,
 } from '../contract/index.js';
-import { openPeriodKey, RANK_PERIOD_KINDS, type RankPeriodKind } from '../shared/rank-period.js';
+import {
+  openPeriodKey,
+  periodLockKey,
+  RANK_PERIOD_KINDS,
+  type RankPeriodKind,
+} from '../shared/rank-period.js';
 import { TIER_COLUMNS, readPeriodicPayout, toLadder } from '../shared/rank-ladder.js';
 import {
   promoPlayerRank,
@@ -211,6 +217,7 @@ export class RankService implements WagerTrackingCommands {
       currency: lowest.currency,
       delta: ladderStake,
       periods: netLossPeriods.filter(({ kind }) => !bookedOpen(kind)),
+      staked: true,
     });
 
     const [rank] = await tx
@@ -461,22 +468,28 @@ export class RankService implements WagerTrackingCommands {
     const pinned =
       closed.length === 0
         ? []
-        : await tx
-            .select({
-              kind: promoRankPeriodPayout.kind,
-              periodKey: promoRankPeriodPayout.periodKey,
-            })
-            .from(promoRankPeriodPayout)
-            .where(
-              or(
-                ...closed.map(({ kind, periodKey }) =>
-                  and(
-                    eq(promoRankPeriodPayout.kind, kind),
-                    eq(promoRankPeriodPayout.periodKey, periodKey),
+        : await withAdvisoryXactLocks(
+            tx,
+            closed.map(({ kind, periodKey }) => periodLockKey(kind, periodKey)),
+            () =>
+              tx
+                .select({
+                  kind: promoRankPeriodPayout.kind,
+                  periodKey: promoRankPeriodPayout.periodKey,
+                })
+                .from(promoRankPeriodPayout)
+                .where(
+                  or(
+                    ...closed.map(({ kind, periodKey }) =>
+                      and(
+                        eq(promoRankPeriodPayout.kind, kind),
+                        eq(promoRankPeriodPayout.periodKey, periodKey),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            );
+            'shared',
+          );
     return periods.map(({ kind, periodKey, open }) => ({
       kind,
       periodKey: pinned.some((paid) => paid.kind === kind && paid.periodKey === periodKey)
@@ -492,6 +505,7 @@ export class RankService implements WagerTrackingCommands {
       currency: string;
       delta: string;
       periods: readonly NetLossPeriod[];
+      staked?: boolean;
     },
   ): Promise<void> {
     if (moneyCompare(shift.delta, '0') === 0 || shift.periods.length === 0) {
@@ -506,7 +520,7 @@ export class RankService implements WagerTrackingCommands {
           periodKey,
           currency: shift.currency,
           netLoss: shift.delta,
-          staked: false,
+          staked: shift.staked === true,
         })),
       )
       .onConflictDoUpdate({
@@ -517,6 +531,7 @@ export class RankService implements WagerTrackingCommands {
         ],
         set: {
           netLoss: sql`${promoRankPeriodWager.netLoss} + ${shift.delta}::numeric`,
+          staked: sql`${promoRankPeriodWager.staked} OR excluded.staked`,
           updatedAt: sql`now()`,
         },
       });
