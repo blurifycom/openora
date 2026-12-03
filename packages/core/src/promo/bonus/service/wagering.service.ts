@@ -263,7 +263,13 @@ export class WageringService implements BonusWageringCommands {
   }
 
   async settle(tx: DrizzleTx, args: BonusSettleArgs): Promise<BonusSettleOutcome> {
-    return withAdvisoryXactLock(tx, roundLockKey(args), () => this.settleLocked(tx, args));
+    return withAdvisoryXactLock(tx, roundLockKey(args), async () => {
+      const outcome = await this.settleLocked(tx, args);
+      if (args.final) {
+        await this.closeTracking(tx, args);
+      }
+      return outcome;
+    });
   }
 
   async closeRound(
@@ -272,6 +278,7 @@ export class WageringService implements BonusWageringCommands {
   ): Promise<{ completed: BonusCompletion[] }> {
     return withAdvisoryXactLock(tx, roundLockKey(args), async () => {
       const grantIds = await this.settleRound(tx, args);
+      await this.closeTracking(tx, args);
       return { completed: await this.resolveAll(tx, grantIds, args.realBalance) };
     });
   }
@@ -401,6 +408,14 @@ export class WageringService implements BonusWageringCommands {
       currency: args.currency,
       round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
       realAmount,
+    });
+  }
+
+  private async closeTracking(tx: DrizzleTx, args: BonusCloseRoundArgs) {
+    await this.wagerTracking?.closeRound?.(tx, {
+      userId: args.userId,
+      currency: args.currency,
+      round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
     });
   }
 

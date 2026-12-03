@@ -196,11 +196,16 @@ const play = async (
   return { bet, credit };
 };
 
+const close = async (round: Awaited<ReturnType<typeof seedCasinoRound>>['base']) =>
+  expect(await ledger.api.closeRound(round)).toMatchObject({ status: 'closed' });
+
 describe('rank periodic bonus on the net loss', () => {
   it('pays the house edge share plus the net loss share, counts a replayed win once and pays a period once', async () => {
     const { base } = await seedCasinoRound(testDb, '200');
     const { credit } = await play(base, '100', '40');
     expect(credit && (await ledger.api.win(credit))).toMatchObject({ status: 'replayed' });
+    await expectNetLoss(base.userId, '4', '0');
+    await close(base);
 
     expect(await openPeriod(base.userId)).toMatchObject({ staked: true });
     await expectNetLoss(base.userId, '4', '60');
@@ -213,6 +218,7 @@ describe('rank periodic bonus on the net loss', () => {
   it('pays only the house edge share when the player ends the period net up', async () => {
     const { base } = await seedCasinoRound(testDb, '200');
     await play(base, '100', '150');
+    await close(base);
 
     await expectNetLoss(base.userId, '4', '-50');
     expectAmounts(await settle(base.userId), { daily: '0.14', monthly: '0.14' });
@@ -231,6 +237,9 @@ describe('rank periodic bonus on the net loss', () => {
           providerRefId: randomUUID(),
         }),
       ).toMatchObject({ status: 'applied' });
+    }
+    for (const round of [base, reversed.bet, rolledBackAfterWin.bet]) {
+      await close(round);
     }
 
     await expectNetLoss(base.userId, '4', '85');
@@ -264,6 +273,7 @@ describe('rank periodic bonus on the net loss', () => {
     expect(granted).toMatchObject({ ok: true });
 
     await play(base, '20', '10');
+    await close(base);
 
     expect(moneyEquals((await balance()) ?? '', '5')).toBe(true);
     await expectNetLoss(base.userId, '0.4', '5');
@@ -319,21 +329,21 @@ describe('rank periodic bonus on the net loss', () => {
       .delete(promoRankPeriodWager)
       .where(eq(promoRankPeriodWager.userId, base.userId));
     expect(
-      await ledger.api.win({ ...base, amount: '15', providerRefId: randomUUID() }),
+      await ledger.api.win({ ...base, amount: '15', providerRefId: randomUUID(), isFinal: true }),
     ).toMatchObject({ status: 'applied' });
 
     expect(await openPeriod(base.userId)).toMatchObject({ staked: false });
-    await expectNetLoss(base.userId, '0', '-15');
+    await expectNetLoss(base.userId, '0', '-5');
     const paid = await flatPayout.payPeriodic('monthly', closeOfOpenPeriod('monthly'));
     expect(paid.filter(({ userId }) => userId === base.userId)).toEqual([]);
   });
 
-  it('books a late win into the period its stake opened in until that period is paid', async () => {
+  it('books a late closing round into the period its stake opened in until that period is paid', async () => {
     const { base } = await seedCasinoRound(testDb, '300');
     const yesterday = new Date(Date.now() - DAY_MS);
     await stakeYesterday(base);
 
-    await ledger.api.win({ ...base, amount: '150', providerRefId: randomUUID() });
+    await ledger.api.win({ ...base, amount: '150', providerRefId: randomUUID(), isFinal: true });
     const staked = await dailyPeriod(base.userId, yesterday);
     expectAmounts(
       { margin: staked.margin, netLoss: staked.netLoss },
@@ -348,12 +358,30 @@ describe('rank periodic bonus on the net loss', () => {
     const late = { ...base, externalRoundId: randomUUID() };
     await play(late, '100');
     await openRoundYesterday(late.externalRoundId);
-    await ledger.api.win({ ...late, amount: '30', providerRefId: randomUUID() });
+    await ledger.api.win({ ...late, amount: '30', providerRefId: randomUUID(), isFinal: true });
     await expectNetLoss(base.userId, '4', '70');
     expect(moneyEquals((await dailyPeriod(base.userId, yesterday)).netLoss, '-50')).toBe(true);
   });
 
-  it('holds the payout of a period until a win booked into it commits', async () => {
+  it('pays no net loss share on a round still open at the payout and books it once the round closes', async () => {
+    const { base } = await seedCasinoRound(testDb, '300');
+    await stakeYesterday(base);
+
+    expectAmounts(paidDaily(await payout.payPeriodic('daily', new Date()), base.userId), {
+      daily: '0.14',
+    });
+
+    await ledger.api.win({ ...base, amount: '100', providerRefId: randomUUID(), isFinal: true });
+    await expect(openPeriod(base.userId)).rejects.toThrow('Missing daily period');
+
+    const lost = { ...base, externalRoundId: randomUUID() };
+    await play(lost, '100');
+    await openRoundYesterday(lost.externalRoundId);
+    await close(lost);
+    await expectNetLoss(base.userId, '4', '100');
+  });
+
+  it('holds the payout of a period until a closing round booked into it commits', async () => {
     const { base } = await seedCasinoRound(testDb, '300');
     await stakeYesterday(base);
     let release = () => {};
@@ -364,13 +392,14 @@ describe('rank periodic bonus on the net loss', () => {
     const locked = new Promise<void>((resolve) => {
       booked = resolve;
     });
+    const key = {
+      userId: base.userId,
+      currency: 'USD',
+      round: { providerName: base.providerName, externalRoundId: base.externalRoundId },
+    };
     const win = testDb.drizzle.db.transaction(async (tx) => {
-      await rank.recordWin(tx, {
-        userId: base.userId,
-        currency: 'USD',
-        round: { providerName: base.providerName, externalRoundId: base.externalRoundId },
-        realAmount: '150',
-      });
+      await rank.recordWin(tx, { ...key, realAmount: '150' });
+      await rank.closeRound(tx, key);
       booked();
       await gate;
     });

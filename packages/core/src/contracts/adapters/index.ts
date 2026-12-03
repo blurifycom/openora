@@ -151,6 +151,7 @@ export type {
   WagerTrackingArgs,
   WagerTrackingWalletCredit,
   WagerReversalArgs,
+  WagerCloseArgs,
   WagerWinArgs,
   WagerRound,
   SettledWagerArgs,

@@ -163,19 +163,16 @@ bet's edge can fund.
 
 The win reaches the rank through `recordWin` on `WAGER_TRACKING`, called by the bonus engine's
 settle with the own-money part of the win, so a win paid on a bonus-funded stake adds nothing, and
-neither does a win the wallet replays. A casino stake counts toward the net loss when it is placed
-and its win when it is credited. A sportsbook stake counts only when the bet settles other than
-void, through `recordSettledWager`, so an open bet is not a loss at the period close; a reopen takes
-the settled stake and win back out until the bet settles again. A rollback takes back its share of
-the stake; a win already paid stays counted, since the player keeps it. All three follow the
-round's row, so a round with no row (bonus-only, a missing rate, pruned) adds nothing. Every
-change to a round's net loss lands in the period the round opened in, so a stake left open at the
-period close is not paid as a loss when its win lands minutes later; once that period's payout has
-started (its terms are pinned), the change lands in the open period instead. Pinning waits for a
-change already booking into the period to commit, so the payout never reads a period mid-change.
-The grace a round gets is the offset of `periodicCron` past the period boundary (17 minutes by
-default): a round still open when the payout starts has its stake paid as a loss in its own period,
-and the later win only lowers the open period, which a negative net loss never takes below zero.
+neither does a win the wallet replays. A round's stake and wins count toward the net loss only once
+the round closes, so a round still open at the period close is not a loss. A casino round closes on
+a final win, a loss or the ledger's close, which the bonus engine passes on as `closeRound`; a
+round the provider never closes adds nothing. A sportsbook bet closes when it settles other than
+void, through `recordSettledWager`; a reopen takes the settled stake and win back out until the bet
+settles again. A rollback takes back its share of the stake; a win already paid stays counted,
+since the player keeps it. All of these follow the round's row, so a round with no row (bonus-only,
+a missing rate, pruned) adds nothing. A closing round books into the period it opened in until that
+period's payout has started (its terms are pinned), then into the open period. Pinning waits for a
+close already booking into the period to commit, so the payout never reads a period mid-change.
 The flat basis tracks no net loss at all. When activity is required, only a placed bet counts: a counter that a win or a
 settlement opened alone does not qualify a player under either basis.
 

@@ -5,6 +5,7 @@ import type {
   RankPeriodicBasis,
   RankProgressBasis,
   SettledWagerArgs,
+  WagerCloseArgs,
   WagerReversalArgs,
   WagerTrackingArgs,
   WagerTrackingCommands,
@@ -57,8 +58,6 @@ const tierFor = <T extends LadderRung>(ladder: readonly T[], lifetime: string) =
 
 const countsToward = (eligibleProducts: readonly string[], product: string) =>
   eligibleProducts.length === 0 || eligibleProducts.includes(product);
-
-const SETTLED_PRODUCT = 'sportsbook';
 
 const isPositive = (amount: string) => moneyCompare(amount, '0') > 0;
 
@@ -130,18 +129,15 @@ export class RankService implements WagerTrackingCommands {
       args.currency === lowest.currency
         ? nativeMargin
         : moneyMultiplyDivide(amount, nativeMargin, args.amount);
-    const tracksNetLoss = eligible && this.periodicBasis === 'margin';
-    const ladderStake = !tracksNetLoss
-      ? '0'
-      : args.currency === lowest.currency
-        ? args.realAmount
-        : moneyMultiplyDivide(amount, args.realAmount, args.amount);
-    const countedAtStake = tracksNetLoss && args.context.product !== SETTLED_PRODUCT;
-    const now = new Date();
-    let netLossPeriods: NetLossPeriod[] = [];
+    const ladderStake =
+      !eligible || this.periodicBasis !== 'margin'
+        ? '0'
+        : args.currency === lowest.currency
+          ? args.realAmount
+          : moneyMultiplyDivide(amount, args.realAmount, args.amount);
 
     if (args.round && isPositive(args.realAmount)) {
-      const [round] = await tx
+      await tx
         .insert(promoRankRoundWager)
         .values({
           userId: args.userId,
@@ -151,7 +147,6 @@ export class RankService implements WagerTrackingCommands {
           stake: args.realAmount,
           margin,
           ladderStake,
-          netLossCounted: countedAtStake,
         })
         .onConflictDoUpdate({
           target: [
@@ -165,24 +160,12 @@ export class RankService implements WagerTrackingCommands {
             stake: sql`${promoRankRoundWager.stake} + ${args.realAmount}::numeric`,
             margin: sql`${promoRankRoundWager.margin} + ${margin}::numeric`,
             ladderStake: sql`${promoRankRoundWager.ladderStake} + ${ladderStake}::numeric`,
-            netLossCounted: sql`${promoRankRoundWager.netLossCounted} OR ${countedAtStake}`,
           },
-        })
-        .returning({ createdAt: promoRankRoundWager.createdAt });
-      if (round && countedAtStake && isPositive(ladderStake)) {
-        netLossPeriods = await this.netLossPeriods(tx, round.createdAt, config.payoutAnchors, now);
-      }
+        });
     }
     if (!eligible) {
       return [];
     }
-    const openKeys = new Map(
-      RANK_PERIOD_KINDS.map((kind) => [kind, openPeriodKey(kind, now, config.payoutAnchors)]),
-    );
-    const bookedOpen = (kind: RankPeriodKind) =>
-      netLossPeriods.some(
-        (period) => period.kind === kind && period.periodKey === openKeys.get(kind),
-      );
 
     await tx
       .insert(promoRankPeriodWager)
@@ -190,11 +173,10 @@ export class RankService implements WagerTrackingCommands {
         RANK_PERIOD_KINDS.map((kind) => ({
           userId: args.userId,
           kind,
-          periodKey: openKeys.get(kind) ?? openPeriodKey(kind, now, config.payoutAnchors),
+          periodKey: openPeriodKey(kind, new Date(), config.payoutAnchors),
           currency: lowest.currency,
           wagered,
           margin,
-          netLoss: bookedOpen(kind) ? ladderStake : '0',
           staked: true,
         })),
       )
@@ -207,18 +189,10 @@ export class RankService implements WagerTrackingCommands {
         set: {
           wagered: sql`${promoRankPeriodWager.wagered} + ${wagered}::numeric`,
           margin: sql`${promoRankPeriodWager.margin} + ${margin}::numeric`,
-          netLoss: sql`${promoRankPeriodWager.netLoss} + excluded.net_loss`,
           staked: true,
           updatedAt: sql`now()`,
         },
       });
-    await this.shiftNetLoss(tx, {
-      userId: args.userId,
-      currency: lowest.currency,
-      delta: ladderStake,
-      periods: netLossPeriods.filter(({ kind }) => !bookedOpen(kind)),
-      staked: true,
-    });
 
     const [rank] = await tx
       .insert(promoPlayerRank)
@@ -298,7 +272,7 @@ export class RankService implements WagerTrackingCommands {
       const margin = moneyMultiplyDivide(round.margin, stake, round.stake);
       const ladderStake = moneyMultiplyDivide(round.ladderStake, stake, round.stake);
       remaining = moneySubtract(remaining, stake);
-      if (moneyCompare(stake, round.stake) === 0) {
+      if (moneyCompare(stake, round.stake) === 0 && !isPositive(round.ladderWin)) {
         await tx.delete(promoRankRoundWager).where(eq(promoRankRoundWager.id, round.id));
       } else {
         await tx
@@ -378,16 +352,24 @@ export class RankService implements WagerTrackingCommands {
     tx: DrizzleTx,
     args: SettledWagerArgs,
   ): Promise<WagerTrackingWalletCredit[]> {
+    await this.closeRound(tx, args);
+    return [];
+  }
+
+  async closeRound(tx: DrizzleTx, args: WagerCloseArgs): Promise<void> {
     if (this.periodicBasis !== 'margin') {
-      return [];
+      return;
     }
     const anchors = await this.payoutAnchors(tx);
     if (!anchors) {
-      return [];
+      return;
     }
     const now = new Date();
     for (const round of await this.lockRounds(tx, args)) {
-      if (round.netLossCounted || !isPositive(round.ladderStake)) {
+      if (
+        round.netLossCounted ||
+        (!isPositive(round.ladderStake) && !isPositive(round.ladderWin))
+      ) {
         continue;
       }
       await tx
@@ -401,7 +383,6 @@ export class RankService implements WagerTrackingCommands {
         periods: await this.netLossPeriods(tx, round.createdAt, anchors, now),
       });
     }
-    return [];
   }
 
   async reopenSettledWager(tx: DrizzleTx, args: WagerReversalArgs): Promise<void> {
@@ -505,7 +486,6 @@ export class RankService implements WagerTrackingCommands {
       currency: string;
       delta: string;
       periods: readonly NetLossPeriod[];
-      staked?: boolean;
     },
   ): Promise<void> {
     if (moneyCompare(shift.delta, '0') === 0 || shift.periods.length === 0) {
@@ -520,7 +500,7 @@ export class RankService implements WagerTrackingCommands {
           periodKey,
           currency: shift.currency,
           netLoss: shift.delta,
-          staked: shift.staked === true,
+          staked: false,
         })),
       )
       .onConflictDoUpdate({
@@ -531,7 +511,6 @@ export class RankService implements WagerTrackingCommands {
         ],
         set: {
           netLoss: sql`${promoRankPeriodWager.netLoss} + ${shift.delta}::numeric`,
-          staked: sql`${promoRankPeriodWager.staked} OR excluded.staked`,
           updatedAt: sql`now()`,
         },
       });
