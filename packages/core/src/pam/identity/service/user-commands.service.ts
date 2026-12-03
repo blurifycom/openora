@@ -36,7 +36,7 @@ export class DrizzleUserCommands implements UserCommands {
       .select({ username: user.username })
       .from(user)
       .where(eq(user.id, userId))
-      .for('update');
+      .for('no key update');
     if (!current || !isSameUsername(current.username, username)) {
       assertUsernameAllowed(username, this.reservedUsernames);
     }
