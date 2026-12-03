@@ -49,7 +49,7 @@ import { maxBetTermsIssues } from '../shared/max-bet.js';
 import { BonusSlotTakenError, isSlotTaken } from '../shared/grant-slot.js';
 import { DEFAULT_FUND_SETTINGS, depositBuckets, wageringBase } from '../shared/fund-buckets.js';
 import { offerIneligibility } from '../shared/offer-eligibility.js';
-import { convertOfferAmounts } from '../shared/offer-denomination.js';
+import { convertOfferAmounts, hasRepresentableMaxBet } from '../shared/offer-denomination.js';
 
 export const OfferNotFoundError = makeNotFoundError('Offer');
 export const OfferKeyTakenError = makeConflictError(
@@ -88,6 +88,10 @@ type DenominatedOffer = {
 };
 
 type Unpriced = { unpricedCurrency: string };
+
+type GrantRefusal =
+  | { reason: 'no_exchange_rate'; unpricedCurrency: string }
+  | { reason: 'unrepresentable_terms' };
 
 type Quote = (currency: string) => Promise<{ rate: string; asOf: string } | null>;
 
@@ -487,10 +491,21 @@ export class OfferService {
         continue;
       }
       if (priced === null || isUnpriced(first)) {
-        await this.refuseUnpriced(tx, {
+        await this.refuseGrant(tx, {
           deposit,
           offer,
-          unpricedCurrency: isUnpriced(first) ? first.unpricedCurrency : deposit.currency,
+          grantRefusal: {
+            reason: 'no_exchange_rate',
+            unpricedCurrency: isUnpriced(first) ? first.unpricedCurrency : deposit.currency,
+          },
+        });
+        continue;
+      }
+      if (!hasRepresentableMaxBet(priced.terms)) {
+        await this.refuseGrant(tx, {
+          deposit,
+          offer,
+          grantRefusal: { reason: 'unrepresentable_terms' },
         });
         continue;
       }
@@ -567,13 +582,13 @@ export class OfferService {
     return granted;
   }
 
-  private async refuseUnpriced(
+  private async refuseGrant(
     tx: DrizzleTx,
     {
       deposit,
       offer,
-      unpricedCurrency,
-    }: { deposit: Deposit; offer: PromoOfferRow; unpricedCurrency: string },
+      grantRefusal,
+    }: { deposit: Deposit; offer: PromoOfferRow; grantRefusal: GrantRefusal },
   ) {
     const refusal = {
       userId: deposit.userId,
@@ -581,8 +596,7 @@ export class OfferService {
       depositTransactionId: deposit.transactionId,
       depositCurrency: deposit.currency,
       offerCurrency: offer.currency,
-      unpricedCurrency,
-      reason: 'no_exchange_rate',
+      ...grantRefusal,
     };
     this.logger.warn({ ...refusal, offerId: offer.id }, 'promo offer grant refused');
     await this.audit.recordInTransaction(tx, {

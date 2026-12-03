@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertOfferAmounts } from '../offer-denomination.js';
+import { convertOfferAmounts, hasRepresentableMaxBet } from '../offer-denomination.js';
 
 const offer = {
   minDeposit: '10',
@@ -60,5 +60,40 @@ describe('convertOfferAmounts', () => {
     expect(
       convertOfferAmounts({ ...offer, minDeposit: '0.000000000000000001' }, '0.5').minDeposit,
     ).toBe('0.000000000000000000');
+  });
+});
+
+describe('hasRepresentableMaxBet', () => {
+  it('rejects a max bet that converts to zero', () => {
+    const { terms } = convertOfferAmounts(
+      { ...offer, terms: { ...offer.terms, maxBet: '0.000000000000000001' } },
+      '0.5',
+    );
+    expect(hasRepresentableMaxBet(terms)).toBe(false);
+  });
+
+  it('rejects a max-bet floor that converts to zero', () => {
+    const { terms } = convertOfferAmounts(
+      {
+        ...offer,
+        terms: {
+          ...offer.terms,
+          maxBetRate: '0.1',
+          maxBetFloor: '0.000000000000000001',
+          maxBetCeiling: '5',
+        },
+      },
+      '0.5',
+    );
+    expect(hasRepresentableMaxBet(terms)).toBe(false);
+  });
+
+  it('accepts terms with no max bet and terms that stay positive', () => {
+    expect(hasRepresentableMaxBet(offer.terms)).toBe(true);
+    const { terms } = convertOfferAmounts(
+      { ...offer, terms: { ...offer.terms, maxBet: '5' } },
+      '0.5',
+    );
+    expect(hasRepresentableMaxBet(terms)).toBe(true);
   });
 });
