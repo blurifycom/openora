@@ -16,6 +16,7 @@ import {
   LEDGER_PLAY_ELIGIBILITY,
   PLAY_ELIGIBILITY,
   AUDIT_WRITER,
+  WITHDRAWAL_SCREENER,
   McpToolError,
   queue,
   runActorAdminId,
@@ -89,6 +90,12 @@ export default {
   id: 'tag',
   dependsOn: ['identity', 'audit'],
   requiresPorts: [WALLET_READER],
+  optionalPorts: [
+    {
+      port: WITHDRAWAL_SCREENER,
+      without: 'a withdrawal is screened on the review amount threshold only',
+    },
+  ],
   register(ctx) {
     let svc: TagService | null = null;
     const tagService = (c: TypedContainer<CoreTokenCatalog>) =>
@@ -111,6 +118,7 @@ export default {
         walletReader: c.get(WALLET_READER),
         identityReader: c.get(IDENTITY_READER),
         adminUserDirectory: c.get(ADMIN_USER_DIRECTORY),
+        withdrawalScreener: c.has(WITHDRAWAL_SCREENER) ? c.get(WITHDRAWAL_SCREENER) : undefined,
       }));
 
     ctx.provide(PLAYER_TAGS, tagService);
@@ -143,6 +151,9 @@ export default {
     );
     ctx.events.on('compliance.kyc.high_risk_signal_detected', (p) =>
       requireEvaluation().onKycHighRiskSignalDetected(p),
+    );
+    ctx.events.on('compliance.aml.high_risk_detected', (p) =>
+      requireEvaluation().onAmlHighRiskDetected(p),
     );
     ctx.events.on('compliance.kyc.underage_detected', (p) =>
       requireEvaluation().onKycUnderageDetected(p),

@@ -129,6 +129,22 @@ export async function mapEventToRecord(
     };
   }
 
+  if (topic === 'compliance.aml.high_risk_detected') {
+    return {
+      ...base,
+      actorType: 'system',
+      resourceType: 'user',
+      resourceId: str(p['userId']),
+      after: {
+        playerId: p['playerId'] ?? null,
+        referenceId: p['referenceId'] ?? null,
+        source: p['source'] ?? null,
+        riskScore: p['riskScore'] ?? null,
+        category: p['category'] ?? null,
+      },
+    };
+  }
+
   if (
     topic === 'compliance.kyc.underage_detected' ||
     topic === 'compliance.kyc.dob_mismatch_detected'

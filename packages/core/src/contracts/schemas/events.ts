@@ -56,7 +56,7 @@ import {
   KycTierSchema,
   PlayerStatusSchema,
 } from './player.js';
-import { WalletTransactionTypeSchema } from './wallet-tx.js';
+import { WalletRailSchema, WalletTransactionTypeSchema } from './wallet-tx.js';
 import {
   SportsbookBetLegSchema,
   SportsbookBetResultSchema,
@@ -477,7 +477,13 @@ export const domainEventSchemas = {
   'wallet.deposit.held': walletTxnBase.extend({ playerId: UuidSchema.nullable() }),
   'wallet.withdrawal.completed': walletTxnBase.extend({ playerId: UuidSchema.nullable() }),
   'wallet.withdrawal.requested': walletTxnBase
-    .extend({ playerId: UuidSchema.nullable() })
+    .extend({
+      playerId: UuidSchema.nullable(),
+      rail: WalletRailSchema.optional(),
+      network: z.string().nullable().optional(),
+      destinationAddress: z.string().nullable().optional(),
+      destinationTag: z.string().nullable().optional(),
+    })
     .extend(authContextBase.shape),
   'wallet.withdrawal.approved': walletTxnBase
     .extend({ playerId: UuidSchema.nullable(), adminId: UuidSchema })
@@ -1275,6 +1281,18 @@ export const domainEventSchemas = {
     tier: KycTierSchema,
   }),
 
+  'compliance.aml.high_risk_detected': z.object({
+    userId: UuidSchema,
+    playerId: UuidSchema.nullable(),
+    referenceId: z.string().min(1).max(200),
+    source: z.string().min(1).max(100),
+    riskScore: z
+      .string()
+      .regex(/^\d{1,10}(\.\d{1,8})?$/)
+      .nullable(),
+    category: z.string().min(1).max(200).nullable(),
+  }),
+
   'notifications.created': z.object({ notificationId: UuidSchema, userId: UuidSchema }),
 
   'cms.page.published': authContextBase.extend({ pageId: UuidSchema, slug: z.string() }),
@@ -1338,6 +1356,7 @@ export const domainEventSchemas = {
     userId: UuidSchema,
     transactionId: UuidSchema,
     reviewRequired: z.boolean().optional(),
+    screenerReviewRequired: z.boolean().optional(),
   }),
   'tag.rule.upserted': authContextBase.extend({
     tagKey: TagKeySchema,
@@ -1438,7 +1457,7 @@ export const domainEventVersions: Partial<Record<DomainEventName, number>> = {
   'identity.2fa.backup_codes_regenerated': 2,
   'wallet.deposit.completed': 2,
   'wallet.withdrawal.completed': 2,
-  'wallet.withdrawal.requested': 2,
+  'wallet.withdrawal.requested': 3,
   'wallet.withdrawal.approved': 2,
   'wallet.withdrawal.rejected': 2,
   'wallet.withdrawal.failed': 3,
@@ -1455,6 +1474,7 @@ export const domainEventVersions: Partial<Record<DomainEventName, number>> = {
   'compliance.game-geo-rule.upserted': 2,
   'compliance.game-geo-rule.deleted': 2,
   'player.status.changed': 2,
+  'tag.withdrawal.screened': 2,
 };
 
 export function getEventVersion(event: string): number {

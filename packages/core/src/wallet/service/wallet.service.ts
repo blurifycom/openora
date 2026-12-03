@@ -972,6 +972,7 @@ const hoursIn = (ms: number) => Math.round((Math.max(0, ms) / HOUR_MS) * 10) / 1
 const DAILY_CAP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const AUTO_APPROVED_REASON = 'auto-approved';
+const SCREENER_HOLD_REASON = 'withdrawal screener asked for a review';
 
 function assertWithdrawalIn(
   row: WalletTransaction,
@@ -2526,7 +2527,8 @@ export class WalletService {
     await this.assertWithdrawalPin(userId, withdrawalPin, { ip, userAgent });
     await this.assertWithdrawalsNotLocked(userId);
     await this.assertKycForWithdrawal(userId, { amount, currency }, { ip, userAgent });
-    if (this.resolveRail(currency) === 'crypto' && !destinationAddress) {
+    const rail = this.resolveRail(currency);
+    if (rail === 'crypto' && !destinationAddress) {
       throw new DestinationAddressRequiredError();
     }
     const assets = await this.assetsForCurrency(currency);
@@ -2594,7 +2596,7 @@ export class WalletService {
           currency,
           status: 'pending',
           direction: 'debit',
-          rail: this.resolveRail(currency),
+          rail,
           network: settlementNetwork,
           destinationAddress: destinationAddress ?? null,
           destinationTag: destinationTag ?? null,
@@ -2642,6 +2644,10 @@ export class WalletService {
         amount,
         currency,
         transactionId: row.id,
+        rail,
+        network: settlementNetwork,
+        destinationAddress: destinationAddress ?? null,
+        destinationTag: destinationTag ?? null,
         ip: ip ?? null,
         userAgent: userAgent ?? null,
       });
@@ -2654,10 +2660,12 @@ export class WalletService {
     userId,
     transactionId,
     reviewRequired,
+    screenerReviewRequired,
   }: {
     userId: User['id'];
     transactionId: WalletTransaction['id'];
     reviewRequired?: boolean;
+    screenerReviewRequired?: boolean;
   }): Promise<TransactionResult | undefined> {
     const [row] = await this.drizzle.db
       .select({
@@ -2677,9 +2685,65 @@ export class WalletService {
         ),
       );
     if (!row?.rail) {
+      if (screenerReviewRequired === true) {
+        this.warnScreenerHoldUnapplied(userId, transactionId);
+      }
+      return undefined;
+    }
+    if (screenerReviewRequired === true) {
+      await this.holdScreenedWithdrawal(userId, transactionId, row.walletId);
+      return undefined;
+    }
+    if (screenerReviewRequired === undefined) {
+      logger.info({ userId, transactionId, gate: 'screener_unknown' }, 'auto-withdrawal skipped');
       return undefined;
     }
     return this.maybeAutoApprove({ userId, transactionId, reviewRequired, ...row, rail: row.rail });
+  }
+
+  private async holdScreenedWithdrawal(
+    userId: User['id'],
+    transactionId: WalletTransaction['id'],
+    walletId: Wallet['id'],
+  ) {
+    const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
+    await this.drizzle.db.transaction(async (txn) => {
+      const [held] = await txn
+        .update(walletTransaction)
+        .set({
+          status: 'on_hold',
+          reviewedBy: null,
+          reviewedAt: new Date(),
+          reviewReason: SCREENER_HOLD_REASON,
+        })
+        .where(
+          and(
+            eq(walletTransaction.id, transactionId),
+            eq(walletTransaction.walletId, walletId),
+            eq(walletTransaction.type, 'withdrawal'),
+            eq(walletTransaction.status, 'pending'),
+          ),
+        )
+        .returning({ id: walletTransaction.id });
+      if (!held) {
+        this.warnScreenerHoldUnapplied(userId, transactionId);
+        return;
+      }
+      await this.audit.recordInTransaction(txn, {
+        actorType: 'system',
+        action: 'wallet.withdrawal.held',
+        ...withdrawalAuditSubject(playerId, transactionId),
+        before: { status: 'pending' },
+        after: { userId, transactionId, status: 'on_hold', reason: SCREENER_HOLD_REASON },
+      });
+    });
+  }
+
+  private warnScreenerHoldUnapplied(userId: User['id'], transactionId: WalletTransaction['id']) {
+    logger.warn(
+      { userId, transactionId },
+      'withdrawal screener asked for a review of a withdrawal no longer pending',
+    );
   }
 
   private async withdrawalSearchCondition(search: string): Promise<SQL> {
