@@ -7,6 +7,7 @@ import { findOneOrThrow } from '@openora/core/server';
 import type { DrizzleService, DrizzleTx } from '@openora/core/server';
 import type { User, UserCommands } from '@openora/core/contracts';
 import { account, user } from '../schema/index.js';
+import { assertUsernameAllowed } from '../../shared/username.js';
 import type { PlayEligibilityPublisher } from './play-eligibility.service.js';
 
 export function isUniqueViolation(error: unknown, constraint: string): boolean {
@@ -22,6 +23,7 @@ export class DrizzleUserCommands implements UserCommands {
   constructor(
     private readonly drizzle: DrizzleService,
     private readonly playEligibility: PlayEligibilityPublisher,
+    private readonly reservedUsernames?: readonly string[],
   ) {}
 
   publishPlayEligibility(userId: User['id'], tx: unknown) {
@@ -30,6 +32,13 @@ export class DrizzleUserCommands implements UserCommands {
 
   async setUsername(userId: User['id'], username: string, tx?: unknown) {
     const db = tx === undefined ? this.drizzle.db : (tx as DrizzleTx);
+    const [current] = await db
+      .select({ username: user.username })
+      .from(user)
+      .where(eq(user.id, userId));
+    if (current?.username.toLowerCase() !== username.toLowerCase()) {
+      assertUsernameAllowed(username, this.reservedUsernames);
+    }
     try {
       await db.update(user).set({ username, name: username }).where(eq(user.id, userId));
     } catch (error) {
