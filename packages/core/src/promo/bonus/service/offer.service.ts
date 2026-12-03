@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
 import {
   type AuditWritePort,
+  MONEY_SCALE,
   type BonusGrantCommands,
   type BonusGrantConversion,
   type BonusGrantTerms,
@@ -19,6 +20,7 @@ import {
   makeNotFoundError,
   moneyScaleBy,
   moneyCompare,
+  moneyDivide,
   moneySubtract,
   pageToOffset,
   serializeRow,
@@ -87,6 +89,8 @@ type DenominatedOffer = {
 
 type Unpriced = { unpricedCurrency: string };
 
+type Quote = (currency: string) => Promise<{ rate: string; asOf: string } | null>;
+
 type FirstDepositFact = boolean | Unpriced | undefined;
 
 const isUnpriced = (fact: FirstDepositFact): fact is Unpriced => typeof fact === 'object';
@@ -97,7 +101,10 @@ type OfferServiceDeps = {
   grants: BonusGrantCommands;
   wallet: WalletReader;
   playEligibility: PlayEligibilityPort;
-  logger: { error: (context: object, message: string) => void };
+  logger: {
+    error: (context: object, message: string) => void;
+    warn: (context: object, message: string) => void;
+  };
   concurrency?: GrantConcurrencyMode;
   rates?: ExchangeRateReader;
 };
@@ -197,6 +204,7 @@ export class OfferService {
       assertDenomination({
         currency: patch.currency ?? before.currency,
         allCurrencies: patch.allCurrencies ?? before.allCurrencies,
+        terms: patch.terms ?? before.terms,
       });
       if (
         (patch.currency !== undefined && patch.currency !== before.currency) ||
@@ -247,7 +255,7 @@ export class OfferService {
     userId: Uuid,
     offer: PromoOfferRow,
     context: OfferContext,
-    scope: { tx?: DrizzleTx; before?: Uuid } = {},
+    scope: { tx?: DrizzleTx; before?: Uuid; quote: Quote },
   ): Promise<FirstDepositFact> {
     if (
       !offer.rules.firstDepositOnly ||
@@ -261,7 +269,7 @@ export class OfferService {
       : [offer.currency];
     let unpriced: Unpriced | undefined;
     for (const currency of currencies) {
-      const priced = await this.denominate(offer, currency, scope.tx);
+      const priced = await this.denominate(offer, currency, scope.quote);
       if (priced === null) {
         unpriced ??= { unpricedCurrency: currency };
         continue;
@@ -278,10 +286,25 @@ export class OfferService {
     return unpriced ?? true;
   }
 
+  private quotes(tx?: DrizzleTx): Quote {
+    const seen = new Map<string, ReturnType<Quote>>();
+    return (currency) => {
+      const known = seen.get(currency);
+      if (known !== undefined) {
+        return known;
+      }
+      const pending = this.rates
+        ? this.rates.getRate(ALL_CURRENCIES_DENOMINATION, currency, tx)
+        : Promise.resolve(null);
+      seen.set(currency, pending);
+      return pending;
+    };
+  }
+
   private async denominate(
     offer: PromoOfferRow,
     currency: string,
-    tx?: DrizzleTx,
+    quote: Quote,
   ): Promise<DenominatedOffer | null> {
     const own = {
       currency,
@@ -292,14 +315,20 @@ export class OfferService {
     if (!offer.allCurrencies || currency === offer.currency) {
       return own;
     }
-    const quote = (await this.rates?.getRate(offer.currency, currency, tx)) ?? null;
-    if (quote === null || !isPositiveMoney(quote.rate)) {
+    const priced = await quote(currency);
+    if (priced === null || !isPositiveMoney(priced.rate)) {
       return null;
     }
     return {
       ...own,
-      ...convertOfferAmounts(own, quote.rate),
-      convertedFrom: { currency: offer.currency, rate: quote.rate, asOf: quote.asOf },
+      ...convertOfferAmounts(own, priced.rate),
+      convertedFrom: {
+        currency: offer.currency,
+        rate: priced.rate,
+        asOf: priced.asOf,
+        minDeposit: offer.minDeposit,
+        maxGrantAmount: offer.maxGrantAmount,
+      },
     };
   }
 
@@ -316,10 +345,11 @@ export class OfferService {
 
     const at = new Date();
     const facts = await this.offerFacts(userId, context);
+    const quote = this.quotes();
     const open: PlayerOffer[] = [];
     for (const { offer, optIn } of rows) {
       const isFirstDeposit = firstDepositOf(
-        await this.firstQualifying(userId, offer, context),
+        await this.firstQualifying(userId, offer, context, { quote }),
         facts.isFirstDeposit,
       );
       if (offerIneligibility({ offer: toOffer(offer), at, ...facts, isFirstDeposit }) === null) {
@@ -351,7 +381,7 @@ export class OfferService {
     return this.drizzle.db.transaction(async (tx) => {
       const offer = await this.requireOffer(tx, offerId);
       const isFirstDeposit = firstDepositOf(
-        await this.firstQualifying(userId, offer, context, { tx }),
+        await this.firstQualifying(userId, offer, context, { tx, quote: this.quotes(tx) }),
         facts.isFirstDeposit,
       );
       const refusal = offerIneligibility({
@@ -407,6 +437,7 @@ export class OfferService {
       : await this.isFirstDepositByLifetimeTotal(deposit.userId, deposit.amount, tx);
     const isRestricted = await this.playEligibility.isRestricted(deposit.userId, tx);
     const at = new Date();
+    const quote = this.quotes(tx);
     const granted: GrantedBonus[] = [];
     let realBalance: string | null = null;
     const currentRealBalance = async () => {
@@ -437,8 +468,9 @@ export class OfferService {
       const first = await this.firstQualifying(deposit.userId, offer, context, {
         tx,
         before: deposit.transactionId,
+        quote,
       });
-      const priced = await this.denominate(offer, deposit.currency, tx);
+      const priced = await this.denominate(offer, deposit.currency, quote);
       const refusal = offerIneligibility({
         offer:
           priced === null
@@ -509,7 +541,12 @@ export class OfferService {
       }
       await tx
         .update(promoOptIn)
-        .set({ accumulatedDeposit: deposit.amount, grantId: created.grantId })
+        .set({
+          accumulatedDeposit: priced.convertedFrom
+            ? moneyDivide(deposit.amount, priced.convertedFrom.rate)
+            : deposit.amount,
+          grantId: created.grantId,
+        })
         .where(eq(promoOptIn.id, optIn.id));
       granted.push({
         userId: deposit.userId,
@@ -547,7 +584,7 @@ export class OfferService {
       unpricedCurrency,
       reason: 'no_exchange_rate',
     };
-    this.logger.error({ ...refusal, offerId: offer.id }, 'promo offer grant refused');
+    this.logger.warn({ ...refusal, offerId: offer.id }, 'promo offer grant refused');
     await this.audit.recordInTransaction(tx, {
       actorType: 'system',
       action: 'promo.bonus.grant_refused',
@@ -646,10 +683,20 @@ export function assertCoherentTerms(terms: PromoOffer['terms']) {
   }
 }
 
-export function assertDenomination(offer: Pick<PromoOffer, 'currency' | 'allCurrencies'>) {
-  if (offer.allCurrencies && offer.currency.toUpperCase() !== ALL_CURRENCIES_DENOMINATION) {
+export function assertDenomination(
+  offer: Pick<PromoOffer, 'currency' | 'allCurrencies' | 'terms'>,
+) {
+  if (!offer.allCurrencies) {
+    return;
+  }
+  if (offer.currency !== ALL_CURRENCIES_DENOMINATION) {
     throw new InvalidOfferTermsError(
       `an all-currencies offer states its amounts in ${ALL_CURRENCIES_DENOMINATION}; set currency to ${ALL_CURRENCIES_DENOMINATION}`,
+    );
+  }
+  if ((offer.terms.funds?.decimals ?? DEFAULT_FUND_SETTINGS.decimals) < MONEY_SCALE) {
+    throw new InvalidOfferTermsError(
+      `an all-currencies offer grants in every currency; leave funds.decimals at ${MONEY_SCALE}`,
     );
   }
 }

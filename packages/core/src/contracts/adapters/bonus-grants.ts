@@ -40,6 +40,8 @@ export type BonusGrantConversion = {
   currency: string;
   rate: string;
   asOf: string;
+  minDeposit: string;
+  maxGrantAmount: string;
 };
 
 export type BonusGrantActor = { type: 'admin'; id: string } | { type: 'system' };

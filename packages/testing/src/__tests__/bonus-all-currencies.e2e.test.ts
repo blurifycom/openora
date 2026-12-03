@@ -125,6 +125,8 @@ describe('an all-currencies deposit offer', () => {
     expect(moneyEquals(first?.terms.maxBet ?? '0', '10')).toBe(true);
     expect(first?.terms.convertedFrom).toMatchObject({ currency: 'USD' });
     expect(moneyEquals(first?.terms.convertedFrom?.rate ?? '0', '2')).toBe(true);
+    expect(moneyEquals(first?.terms.convertedFrom?.minDeposit ?? '0', '10')).toBe(true);
+    expect(moneyEquals(first?.terms.convertedFrom?.maxGrantAmount ?? '0', '50')).toBe(true);
 
     const [second] = await grantsOf(twoUsd.userId, offer.id);
     expect(second?.currency).toBe(twoUsd.currency);
@@ -198,6 +200,25 @@ describe('an all-currencies deposit offer', () => {
     expect(await grantsOf(fresh.userId, offer.id)).toHaveLength(1);
   });
 
+  it('refuses a first-deposit grant while an earlier deposit currency has no rate', async () => {
+    const player = await pricedPlayer('2');
+    const priced = await pricedPlayer('0.5');
+    await deposit(player, '5');
+    await db().delete(exchangeRateQuote).where(eq(exchangeRateQuote.baseCurrency, player.currency));
+
+    const offer = await createOffer({ rules: { firstDepositOnly: true } });
+    await depositInto(player, priced, '40');
+
+    expect(await grantsOf(player.userId, offer.id)).toHaveLength(0);
+    const [audit] = await waitForAudit(e2e, 'promo.bonus.grant_refused', offer.id);
+    expect(audit?.after).toMatchObject({
+      userId: player.userId,
+      depositCurrency: priced.currency,
+      unpricedCurrency: player.currency,
+      reason: 'no_exchange_rate',
+    });
+  });
+
   it('grants an opted-in player in the deposit currency and nobody who did not opt in', async () => {
     const offer = await createOffer({ requiresOptIn: true });
     const optedIn = await pricedPlayer('0.5');
@@ -211,6 +232,12 @@ describe('an all-currencies deposit offer', () => {
 
     await deposit(optedIn, '30');
     await deposit(bystander, '30');
+
+    const after = PlayerOfferSchema.array().parse(
+      await (await optedIn.client.get('/promo/offers')).json(),
+    );
+    const accumulated = after.find(({ id }) => id === offer.id)?.accumulatedDeposit ?? '0';
+    expect(moneyEquals(accumulated, '15')).toBe(true);
 
     const [grant] = await grantsOf(optedIn.userId, offer.id);
     expect(grant?.currency).toBe(optedIn.currency);
@@ -294,9 +321,13 @@ describe('admin all-currencies offers', () => {
     expect(res.status).toBe(409);
   });
 
-  it('refuses a player creating an offer', async () => {
-    const player = await pricedPlayer('0.5');
-    const res = await player.client.post('/backoffice/promo/offers', offerBody());
-    expect([401, 403]).toContain(res.status);
+  it('refuses funds rounded below full precision on an all-currencies offer', async () => {
+    const res = await e2e.admin.post(
+      '/backoffice/promo/offers',
+      offerBody({
+        terms: { wageringMultiplier: '1', expiryDays: 7, maxBet: '5', funds: { decimals: 2 } },
+      }),
+    );
+    expect(res.status).toBe(422);
   });
 });

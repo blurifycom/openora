@@ -4,6 +4,7 @@ import {
   BonusGrantSourceSchema,
   CurrencyTickerInputSchema,
   MoneyAmountSchema,
+  TimestampSchema,
   UuidSchema,
   GrantSlotTakenPolicySchema,
   WagerProductSchema,
@@ -106,7 +107,9 @@ const grantArgsSchema = z
       .object({
         currency: CurrencyTickerInputSchema,
         rate: MoneyAmountSchema.refine(isPositiveMoney, 'must be greater than zero'),
-        asOf: z.string().min(1),
+        asOf: TimestampSchema,
+        minDeposit: MoneyAmountSchema,
+        maxGrantAmount: MoneyAmountSchema,
       })
       .optional(),
     onSlotTaken: GrantSlotTakenPolicySchema.default('pending'),
