@@ -210,6 +210,8 @@ export const DepositInputSchema = z.object({
 
 export const DestinationTagInputSchema = z.string().trim().min(1).max(64);
 
+const MAX_ACKNOWLEDGED_BONUS_GRANTS = 500;
+
 export const WithdrawInputSchema = z
   .object({
     amount: PositiveMoneyAmountSchema,
@@ -220,6 +222,7 @@ export const WithdrawInputSchema = z
     destinationAddress: WalletAddressInputSchema.optional(),
     destinationTag: DestinationTagInputSchema.optional(),
     withdrawalPin: WithdrawalPinSchema.optional(),
+    acknowledgedBonusGrantIds: z.array(UuidSchema).max(MAX_ACKNOWLEDGED_BONUS_GRANTS).optional(),
   })
   .superRefine((data, ctx) => {
     if (

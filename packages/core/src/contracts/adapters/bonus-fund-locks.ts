@@ -25,6 +25,7 @@ export type BonusOutflowArgs =
       actor: { id: string; isAdmin: boolean };
       note: string;
       meta?: ClientMeta | undefined;
+      acknowledgedGrantIds?: readonly string[] | undefined;
     })
   | (OutflowAmount & { outflow: Exclude<FundOutflow, 'withdrawal'> });
 

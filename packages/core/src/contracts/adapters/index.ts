@@ -132,8 +132,9 @@ export type {
   BonusForfeitOutcome,
   BonusForfeitHeldArgs,
   BonusForfeitedGrant,
+  BonusForfeitNotAcknowledgedData,
 } from './bonus-lifecycle.js';
-export { BONUS_LIFECYCLE } from './bonus-lifecycle.js';
+export { BONUS_LIFECYCLE, BonusForfeitNotAcknowledgedError } from './bonus-lifecycle.js';
 
 export type {
   BonusWageringCommands,

@@ -321,6 +321,11 @@ is `SPORTSBOOK_LEDGER` unchanged.
   the operator's `promo.bonus.lockedFundsMessage`) and rolls back. A withdrawal does this only
   when `promo.bonus.withdrawalWhileActive` is `block`; under the default `forfeit` it forfeits
   every live grant instead, through `BONUS_LIFECYCLE.forfeitHeld` when no module binds the lock.
+  A withdrawal request may carry `acknowledgedBonusGrantIds`, the grants the player was warned
+  about: a live grant missing from it refuses the whole withdrawal with
+  `BonusForfeitNotAcknowledgedError` (CONFLICT, `data.reason` `bonus_forfeit_not_acknowledged`,
+  `data.grantIds` the grants nobody acknowledged) before any grant closes, so a grant created
+  after the warning is never forfeited unseen. Without the field every live grant is forfeited.
   The optional `WALLET_COMMANDS.movableFunds` reports the same figure under the same locks, for a
   transfer's own transaction (ADR-0064), and the whole balance as locked while a turnover
   requirement is unmet. For display, `GET /wallet/balance`, `GET /wallet/balances` and the
