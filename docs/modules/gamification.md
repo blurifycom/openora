@@ -152,6 +152,26 @@ the bonus engine refuses outright, count as settled and do not hold the watermar
   becomes a cap, and a null amount leaves the bonus uncapped. A tier with no percent for a kind
   pays nothing of that kind. A bet whose rtp is missing, zero or malformed adds nothing.
 
+Under `margin` a tier can also pay `dailyNetLossPercent`, `weeklyNetLossPercent` or
+`monthlyNetLossPercent` of the player's net loss in the period, on top of the house-edge share:
+`min(cap, margin × bonus percent / 100 + max(0, net loss) × net loss percent / 100)`, paying nothing
+at zero or below. Net loss is the own-money stakes minus the own-money wins, kept on the period
+counter in the ladder currency at the round's own conversion. A player who ends the period net up
+gets only the house-edge share, and a tier with only a net loss percent is still paid. The flat
+basis ignores the net loss percents, and they stay out of the 100 limit below, which bounds what a
+bet's edge can fund.
+
+The win reaches the rank through `recordWin` on `WAGER_TRACKING`, called by the bonus engine's
+settle with the own-money part of the win, so a win paid on a bonus-funded stake adds nothing, and
+neither does a win the wallet replays. A casino stake counts toward the net loss when it is placed
+and its win when it is credited. A sportsbook stake counts only when the bet settles other than
+void, through `recordSettledWager`, so an open bet is not a loss at the period close; a reopen takes
+the settled stake and win back out until the bet settles again. A rollback takes back its share of
+the stake; a win already paid stays counted, since the player keeps it. All three follow the
+round's row, so a round with no row (bonus-only, a missing rate, pruned) adds nothing. When
+activity is required, only a placed bet counts: a counter that a win or a settlement opened alone
+does not qualify a player under either basis.
+
 A tier's `rakebackPercent` and its three bonus percents may total at most 100, under either basis,
 since one bet can fund all four. On the `margin` rakeback basis a streak uplift is trimmed so
 `rakebackPercent × (1 + uplift / 100)` plus the `margin` bonus percents is at most 100, and they pay

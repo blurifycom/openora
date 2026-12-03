@@ -151,6 +151,7 @@ export type {
   WagerTrackingArgs,
   WagerTrackingWalletCredit,
   WagerReversalArgs,
+  WagerWinArgs,
   WagerRound,
   SettledWagerArgs,
 } from './wager-tracking.js';

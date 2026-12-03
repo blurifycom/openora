@@ -288,9 +288,9 @@ export class WageringService implements BonusWageringCommands {
     const reversal = args.kind === 'bet_reversal';
 
     if (stakes.length === 0) {
-      if (reversal) {
-        await this.reverseTracking(tx, args, args.amount);
-      }
+      await (reversal
+        ? this.reverseTracking(tx, args, args.amount)
+        : this.winTracking(tx, args, args.amount));
       return { bonusShare: ZERO, realShare: args.amount, completed: [] };
     }
 
@@ -330,9 +330,9 @@ export class WageringService implements BonusWageringCommands {
         moneyAdd(sum, moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked))),
       ZERO,
     );
-    if (reversal) {
-      await this.reverseTracking(tx, args, realReturned);
-    }
+    await (reversal
+      ? this.reverseTracking(tx, args, realReturned)
+      : this.winTracking(tx, args, realReturned));
 
     let settled = ZERO;
     let forfeited = ZERO;
@@ -397,6 +397,18 @@ export class WageringService implements BonusWageringCommands {
       return;
     }
     await this.wagerTracking?.reverseWager?.(tx, {
+      userId: args.userId,
+      currency: args.currency,
+      round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
+      realAmount,
+    });
+  }
+
+  private async winTracking(tx: DrizzleTx, args: BonusSettleArgs, realAmount: string) {
+    if (!isPositive(realAmount)) {
+      return;
+    }
+    await this.wagerTracking?.recordWin?.(tx, {
       userId: args.userId,
       currency: args.currency,
       round: { providerName: args.providerName, externalRoundId: args.externalRoundId },

@@ -30,6 +30,9 @@ export const RankTierSchema = z.object({
   dailyBonusPercent: ContributionPercentSchema.nullable(),
   weeklyBonusPercent: ContributionPercentSchema.nullable(),
   monthlyBonusPercent: ContributionPercentSchema.nullable(),
+  dailyNetLossPercent: ContributionPercentSchema.nullable(),
+  weeklyNetLossPercent: ContributionPercentSchema.nullable(),
+  monthlyNetLossPercent: ContributionPercentSchema.nullable(),
 });
 
 export type RankTier = z.infer<typeof RankTierSchema>;
@@ -74,6 +77,9 @@ const SubmittedTierSchema = RankTierSchema.omit({ id: true, position: true }).ex
   dailyBonusPercent: ContributionPercentSchema.nullable().optional(),
   weeklyBonusPercent: ContributionPercentSchema.nullable().optional(),
   monthlyBonusPercent: ContributionPercentSchema.nullable().optional(),
+  dailyNetLossPercent: ContributionPercentSchema.nullable().optional(),
+  weeklyNetLossPercent: ContributionPercentSchema.nullable().optional(),
+  monthlyNetLossPercent: ContributionPercentSchema.nullable().optional(),
 });
 
 export type SubmittedRankTier = z.infer<typeof SubmittedTierSchema>;
@@ -105,6 +111,13 @@ export const SetRankLadderInputSchema = z.object({
       'a bonus percent is either absent or above zero',
     )
     .refine(
+      (tiers) =>
+        tiers.every((tier) =>
+          NET_LOSS_PERCENT_FIELDS.every((field) => isAbsentOrPositive(tier[field] ?? null)),
+        ),
+      'a net loss percent is either absent or above zero',
+    )
+    .refine(
       (tiers) => !tiers.some(paysOverHouseEdge),
       'rakeback and the bonus percents of a tier add up to at most 100',
     ),
@@ -114,6 +127,11 @@ export type SetRankLadderInput = z.infer<typeof SetRankLadderInputSchema>;
 
 const BONUS_FIELDS = ['dailyBonus', 'weeklyBonus', 'monthlyBonus', 'levelUpBonus'] as const;
 const PERCENT_FIELDS = ['dailyBonusPercent', 'weeklyBonusPercent', 'monthlyBonusPercent'] as const;
+const NET_LOSS_PERCENT_FIELDS = [
+  'dailyNetLossPercent',
+  'weeklyNetLossPercent',
+  'monthlyNetLossPercent',
+] as const;
 
 const isAbsentOrPositive = (amount: string | null) => amount === null || /[1-9]/.test(amount);
 

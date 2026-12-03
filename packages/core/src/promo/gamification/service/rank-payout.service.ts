@@ -10,6 +10,7 @@ import type {
   WalletReader,
 } from '@openora/core/contracts';
 import {
+  moneyAdd,
   moneyCompare,
   moneyMin,
   moneyDivide,
@@ -56,17 +57,45 @@ const BATCH = 500;
 const SETTLED_COUNTER_AGE_MS = 35 * 24 * 60 * 60 * 1000;
 
 const PERIOD_BONUS = {
-  daily: { amount: promoRankTier.dailyBonus, percent: promoRankTier.dailyBonusPercent },
-  weekly: { amount: promoRankTier.weeklyBonus, percent: promoRankTier.weeklyBonusPercent },
-  monthly: { amount: promoRankTier.monthlyBonus, percent: promoRankTier.monthlyBonusPercent },
+  daily: {
+    amount: promoRankTier.dailyBonus,
+    percent: promoRankTier.dailyBonusPercent,
+    netLossPercent: promoRankTier.dailyNetLossPercent,
+  },
+  weekly: {
+    amount: promoRankTier.weeklyBonus,
+    percent: promoRankTier.weeklyBonusPercent,
+    netLossPercent: promoRankTier.weeklyNetLossPercent,
+  },
+  monthly: {
+    amount: promoRankTier.monthlyBonus,
+    percent: promoRankTier.monthlyBonusPercent,
+    netLossPercent: promoRankTier.monthlyNetLossPercent,
+  },
 } as const;
 
-export function marginBonus(margin: string, percent: string, cap: string | null): string | null {
-  const earned = moneyDivide(moneyScaleBy(margin, percent), '100');
+export type PeriodEarnings = {
+  margin: string;
+  edgePercent: string | null;
+  netLoss: string;
+  netLossPercent: string | null;
+  cap: string | null;
+};
+
+const percentOf = (base: string, percent: string | null) =>
+  percent === null || moneyCompare(base, '0') <= 0
+    ? '0'
+    : moneyDivide(moneyScaleBy(base, percent), '100');
+
+export function periodicBonus(earnings: PeriodEarnings): string | null {
+  const earned = moneyAdd(
+    percentOf(earnings.margin, earnings.edgePercent),
+    percentOf(earnings.netLoss, earnings.netLossPercent),
+  );
   if (moneyCompare(earned, '0') <= 0) {
     return null;
   }
-  return cap === null ? earned : moneyMin(earned, cap);
+  return earnings.cap === null ? earned : moneyMin(earned, earnings.cap);
 }
 
 const isClaimMode = (terms: RankPeriodicRewardTerms): terms is { payout: 'claim' } =>
@@ -140,6 +169,9 @@ export class RankPayoutService {
           dailyBonusPercent: promoRankTier.dailyBonusPercent,
           weeklyBonusPercent: promoRankTier.weeklyBonusPercent,
           monthlyBonusPercent: promoRankTier.monthlyBonusPercent,
+          dailyNetLossPercent: promoRankTier.dailyNetLossPercent,
+          weeklyNetLossPercent: promoRankTier.weeklyNetLossPercent,
+          monthlyNetLossPercent: promoRankTier.monthlyNetLossPercent,
         })
         .from(promoPlayerRank)
         .innerJoin(promoRankTier, eq(promoRankTier.id, promoPlayerRank.tierId))
@@ -230,9 +262,13 @@ export class RankPayoutService {
         const amount =
           this.periodicBasis === 'flat'
             ? player.amount
-            : player.percent === null || player.margin === null
-              ? null
-              : marginBonus(player.margin, player.percent, player.amount);
+            : periodicBonus({
+                margin: player.margin ?? '0',
+                edgePercent: player.percent,
+                netLoss: player.netLoss ?? '0',
+                netLossPercent: player.netLossPercent,
+                cap: player.amount,
+              });
         if (amount === null || (!claimMode && (await this.isBlocked(player.userId)))) {
           continue;
         }
@@ -323,16 +359,23 @@ export class RankPayoutService {
       tierId: promoRankTier.id,
       amount: bonus.amount,
       percent: bonus.percent,
+      netLossPercent: bonus.netLossPercent,
       currency: promoRankTier.currency,
     };
     const holdsAnAmount = [
       gt(promoPlayerRank.userId, after),
-      isNotNull(this.periodicBasis === 'flat' ? bonus.amount : bonus.percent),
+      this.periodicBasis === 'flat'
+        ? isNotNull(bonus.amount)
+        : or(isNotNull(bonus.percent), isNotNull(bonus.netLossPercent)),
     ];
 
     if (this.periodicBasis === 'flat' && !activity.requiresActivity) {
       return this.drizzle.db
-        .select({ ...columns, margin: sql<string | null>`null` })
+        .select({
+          ...columns,
+          margin: sql<string | null>`null`,
+          netLoss: sql<string | null>`null`,
+        })
         .from(promoPlayerRank)
         .innerJoin(promoRankTier, eq(promoRankTier.id, promoPlayerRank.tierId))
         .where(and(...holdsAnAmount))
@@ -341,7 +384,11 @@ export class RankPayoutService {
     }
 
     return this.drizzle.db
-      .select({ ...columns, margin: promoRankPeriodWager.margin })
+      .select({
+        ...columns,
+        margin: promoRankPeriodWager.margin,
+        netLoss: promoRankPeriodWager.netLoss,
+      })
       .from(promoPlayerRank)
       .innerJoin(promoRankTier, eq(promoRankTier.id, promoPlayerRank.tierId))
       .innerJoin(
@@ -355,6 +402,7 @@ export class RankPayoutService {
       .where(
         and(
           ...holdsAnAmount,
+          ...(activity.requiresActivity ? [eq(promoRankPeriodWager.staked, true)] : []),
           ...(activity.minimumWager === null
             ? []
             : [gte(promoRankPeriodWager.wagered, activity.minimumWager)]),

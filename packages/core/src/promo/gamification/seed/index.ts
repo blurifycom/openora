@@ -18,6 +18,9 @@ export type RankTierSeed = {
   dailyBonusPercent?: string | null;
   weeklyBonusPercent?: string | null;
   monthlyBonusPercent?: string | null;
+  dailyNetLossPercent?: string | null;
+  weeklyNetLossPercent?: string | null;
+  monthlyNetLossPercent?: string | null;
   levelUpBonus?: string | null;
 };
 

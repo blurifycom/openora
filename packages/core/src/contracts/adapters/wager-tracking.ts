@@ -23,6 +23,13 @@ export type WagerReversalArgs = {
   realAmount: string;
 };
 
+export type WagerWinArgs = {
+  userId: string;
+  currency: string;
+  round: WagerRound;
+  realAmount: string;
+};
+
 export type SettledWagerArgs = {
   userId: string;
   currency: string;
@@ -41,6 +48,7 @@ export type WagerTrackingWalletCredit = {
 export type WagerTrackingCommands = {
   recordWager(tx: unknown, args: WagerTrackingArgs): Promise<WagerTrackingWalletCredit[]>;
   reverseWager?(tx: unknown, args: WagerReversalArgs): Promise<void>;
+  recordWin?(tx: unknown, args: WagerWinArgs): Promise<void>;
   recordSettledWager?(tx: unknown, args: SettledWagerArgs): Promise<WagerTrackingWalletCredit[]>;
   reverseSettledWager?(tx: unknown, args: WagerReversalArgs): Promise<void>;
   reopenSettledWager?(tx: unknown, args: WagerReversalArgs): Promise<void>;
