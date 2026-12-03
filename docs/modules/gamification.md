@@ -168,9 +168,12 @@ and its win when it is credited. A sportsbook stake counts only when the bet set
 void, through `recordSettledWager`, so an open bet is not a loss at the period close; a reopen takes
 the settled stake and win back out until the bet settles again. A rollback takes back its share of
 the stake; a win already paid stays counted, since the player keeps it. All three follow the
-round's row, so a round with no row (bonus-only, a missing rate, pruned) adds nothing. When
-activity is required, only a placed bet counts: a counter that a win or a settlement opened alone
-does not qualify a player under either basis.
+round's row, so a round with no row (bonus-only, a missing rate, pruned) adds nothing. Every
+change to a round's net loss lands in the period the round opened in, so a stake left open at the
+period close is not paid as a loss when its win lands minutes later; once that period's payout has
+started (its terms are pinned), the change lands in the open period instead. The flat basis tracks
+no net loss at all. When activity is required, only a placed bet counts: a counter that a win or a
+settlement opened alone does not qualify a player under either basis.
 
 A tier's `rakebackPercent` and its three bonus percents may total at most 100, under either basis,
 since one bet can fund all four. On the `margin` rakeback basis a streak uplift is trimmed so

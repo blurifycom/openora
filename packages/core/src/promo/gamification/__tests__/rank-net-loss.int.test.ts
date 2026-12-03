@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { WagerTrackingArgs } from '@openora/core/contracts';
 import { findOneOrThrow, moneyEquals } from '@openora/core/server';
@@ -12,6 +12,7 @@ import { seedPlayerWithUser } from '../../../testing/seed-player.js';
 import {
   promoRankConfig,
   promoRankPeriodWager,
+  promoRankRoundWager,
   promoRankTier,
   type PromoRankConfig,
 } from '../schema/index.js';
@@ -123,7 +124,7 @@ const rankGrants = (userId: string) =>
     .from(promoGrant)
     .where(and(eq(promoGrant.userId, userId), eq(promoGrant.source, 'rank')));
 
-const openPeriod = async (userId: string) =>
+const dailyPeriod = async (userId: string, at: Date) =>
   findOneOrThrow(
     await testDb.drizzle.db
       .select()
@@ -132,11 +133,19 @@ const openPeriod = async (userId: string) =>
         and(
           eq(promoRankPeriodWager.userId, userId),
           eq(promoRankPeriodWager.kind, 'daily'),
-          eq(promoRankPeriodWager.periodKey, openPeriodKey('daily', new Date(), anchors)),
+          eq(promoRankPeriodWager.periodKey, openPeriodKey('daily', at, anchors)),
         ),
       ),
-    new Error('Missing open period'),
+    new Error('Missing daily period'),
   );
+
+const openPeriod = (userId: string) => dailyPeriod(userId, new Date());
+
+const openRoundYesterday = (externalRoundId: string) =>
+  testDb.drizzle.db
+    .update(promoRankRoundWager)
+    .set({ createdAt: sql`${promoRankRoundWager.createdAt} - interval '1 day'` })
+    .where(eq(promoRankRoundWager.externalRoundId, externalRoundId));
 
 const expectAmounts = (
   actual: Partial<Record<string, string>>,
@@ -297,5 +306,72 @@ describe('rank periodic bonus on the net loss', () => {
     await expectNetLoss(base.userId, '0', '-15');
     const paid = await flatPayout.payPeriodic('monthly', closeOfOpenPeriod('monthly'));
     expect(paid.filter(({ userId }) => userId === base.userId)).toEqual([]);
+  });
+
+  it('books a late win into the period its stake opened in until that period is paid', async () => {
+    const { base } = await seedCasinoRound(testDb, '300');
+    const { db } = testDb.drizzle;
+    const yesterday = new Date(Date.now() - DAY_MS);
+    await play(base, '100');
+    await openRoundYesterday(base.externalRoundId);
+    await db
+      .update(promoRankPeriodWager)
+      .set({ periodKey: openPeriodKey('daily', yesterday, anchors) })
+      .where(
+        and(eq(promoRankPeriodWager.userId, base.userId), eq(promoRankPeriodWager.kind, 'daily')),
+      );
+
+    await ledger.api.win({ ...base, amount: '150', providerRefId: randomUUID() });
+    const staked = await dailyPeriod(base.userId, yesterday);
+    expectAmounts(
+      { margin: staked.margin, netLoss: staked.netLoss },
+      { margin: '4', netLoss: '-50' },
+    );
+    await expect(openPeriod(base.userId)).rejects.toThrow('Missing daily period');
+
+    const paid = await payout.payPeriodic('daily', new Date());
+    expectAmounts(
+      Object.fromEntries(
+        paid.flatMap((event) =>
+          event.userId === base.userId && 'grantedAmount' in event
+            ? [['daily', event.grantedAmount]]
+            : [],
+        ),
+      ),
+      { daily: '0.14' },
+    );
+
+    const late = { ...base, externalRoundId: randomUUID() };
+    await play(late, '100');
+    await openRoundYesterday(late.externalRoundId);
+    await ledger.api.win({ ...late, amount: '30', providerRefId: randomUUID() });
+    await expectNetLoss(base.userId, '4', '70');
+    expect(moneyEquals((await dailyPeriod(base.userId, yesterday)).netLoss, '-50')).toBe(true);
+  });
+
+  it('tracks no net loss under the flat basis', async () => {
+    const { account } = await seedPlayerWithUser(testDb);
+    const { drizzle, rates, audit, logger } = rewardDependencies(testDb);
+    const flatRank = new RankService(drizzle, rates, audit, logger, 'flat');
+    const round = { providerName: 'flat:test', externalRoundId: randomUUID() };
+    const key = { userId: account.id, currency: 'USD', round };
+    await drizzle.db.transaction((tx) =>
+      flatRank.recordWager(tx, {
+        ...key,
+        amount: '100',
+        weightedAmount: '100',
+        realAmount: '100',
+        context: { product: 'casino', provider: 'test', rtp: '0.96' },
+      }),
+    );
+    await drizzle.db.transaction((tx) => flatRank.recordWin(tx, { ...key, realAmount: '40' }));
+
+    const [tracked] = await drizzle.db
+      .select()
+      .from(promoRankRoundWager)
+      .where(eq(promoRankRoundWager.externalRoundId, round.externalRoundId));
+    expect(tracked).toMatchObject({ netLossCounted: false });
+    expect(moneyEquals(tracked?.ladderStake ?? '', '0')).toBe(true);
+    await expectNetLoss(account.id, '4', '0');
   });
 });

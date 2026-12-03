@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, or, sql } from 'drizzle-orm';
 import type {
   AuditWritePort,
   ExchangeRateReader,
@@ -27,12 +27,13 @@ import type {
   RankLookupEntry,
   RankPlayersEntry,
 } from '../contract/index.js';
-import { openPeriodKey, RANK_PERIOD_KINDS } from '../shared/rank-period.js';
+import { openPeriodKey, RANK_PERIOD_KINDS, type RankPeriodKind } from '../shared/rank-period.js';
 import { TIER_COLUMNS, readPeriodicPayout, toLadder } from '../shared/rank-ladder.js';
 import {
   promoPlayerRank,
   promoRankConfig,
   promoRankLevelUp,
+  promoRankPeriodPayout,
   promoRankPeriodWager,
   promoRankRoundWager,
   promoRankTier,
@@ -54,6 +55,8 @@ const countsToward = (eligibleProducts: readonly string[], product: string) =>
 const SETTLED_PRODUCT = 'sportsbook';
 
 const isPositive = (amount: string) => moneyCompare(amount, '0') > 0;
+
+type NetLossPeriod = { kind: RankPeriodKind; periodKey: string };
 
 export class RankService implements WagerTrackingCommands {
   constructor(
@@ -121,17 +124,18 @@ export class RankService implements WagerTrackingCommands {
       args.currency === lowest.currency
         ? nativeMargin
         : moneyMultiplyDivide(amount, nativeMargin, args.amount);
-    const ladderStake = !eligible
+    const tracksNetLoss = eligible && this.periodicBasis === 'margin';
+    const ladderStake = !tracksNetLoss
       ? '0'
       : args.currency === lowest.currency
         ? args.realAmount
         : moneyMultiplyDivide(amount, args.realAmount, args.amount);
-    const countedAtStake = args.context.product !== SETTLED_PRODUCT;
-    const tracksRound = args.round !== undefined && isPositive(args.realAmount);
-    const netLoss = tracksRound && countedAtStake ? ladderStake : '0';
+    const countedAtStake = tracksNetLoss && args.context.product !== SETTLED_PRODUCT;
+    const now = new Date();
+    let netLossPeriods: NetLossPeriod[] = [];
 
-    if (args.round && tracksRound) {
-      await tx
+    if (args.round && isPositive(args.realAmount)) {
+      const [round] = await tx
         .insert(promoRankRoundWager)
         .values({
           userId: args.userId,
@@ -155,12 +159,24 @@ export class RankService implements WagerTrackingCommands {
             stake: sql`${promoRankRoundWager.stake} + ${args.realAmount}::numeric`,
             margin: sql`${promoRankRoundWager.margin} + ${margin}::numeric`,
             ladderStake: sql`${promoRankRoundWager.ladderStake} + ${ladderStake}::numeric`,
+            netLossCounted: sql`${promoRankRoundWager.netLossCounted} OR ${countedAtStake}`,
           },
-        });
+        })
+        .returning({ createdAt: promoRankRoundWager.createdAt });
+      if (round && countedAtStake && isPositive(ladderStake)) {
+        netLossPeriods = await this.netLossPeriods(tx, round.createdAt, config.payoutAnchors, now);
+      }
     }
     if (!eligible) {
       return [];
     }
+    const openKeys = new Map(
+      RANK_PERIOD_KINDS.map((kind) => [kind, openPeriodKey(kind, now, config.payoutAnchors)]),
+    );
+    const bookedOpen = (kind: RankPeriodKind) =>
+      netLossPeriods.some(
+        (period) => period.kind === kind && period.periodKey === openKeys.get(kind),
+      );
 
     await tx
       .insert(promoRankPeriodWager)
@@ -168,11 +184,11 @@ export class RankService implements WagerTrackingCommands {
         RANK_PERIOD_KINDS.map((kind) => ({
           userId: args.userId,
           kind,
-          periodKey: openPeriodKey(kind, new Date(), config.payoutAnchors),
+          periodKey: openKeys.get(kind) ?? openPeriodKey(kind, now, config.payoutAnchors),
           currency: lowest.currency,
           wagered,
           margin,
-          netLoss,
+          netLoss: bookedOpen(kind) ? ladderStake : '0',
           staked: true,
         })),
       )
@@ -185,11 +201,17 @@ export class RankService implements WagerTrackingCommands {
         set: {
           wagered: sql`${promoRankPeriodWager.wagered} + ${wagered}::numeric`,
           margin: sql`${promoRankPeriodWager.margin} + ${margin}::numeric`,
-          netLoss: sql`${promoRankPeriodWager.netLoss} + ${netLoss}::numeric`,
+          netLoss: sql`${promoRankPeriodWager.netLoss} + excluded.net_loss`,
           staked: true,
           updatedAt: sql`now()`,
         },
       });
+    await this.shiftNetLoss(tx, {
+      userId: args.userId,
+      currency: lowest.currency,
+      delta: ladderStake,
+      periods: netLossPeriods.filter(({ kind }) => !bookedOpen(kind)),
+    });
 
     const [rank] = await tx
       .insert(promoPlayerRank)
@@ -286,8 +308,7 @@ export class RankService implements WagerTrackingCommands {
           userId: args.userId,
           currency: round.ladderCurrency,
           delta: moneySubtract('0', ladderStake),
-          anchors,
-          now,
+          periods: await this.netLossPeriods(tx, round.createdAt, anchors, now),
         });
       }
       if (!isPositive(margin)) {
@@ -313,7 +334,7 @@ export class RankService implements WagerTrackingCommands {
   }
 
   async recordWin(tx: DrizzleTx, args: WagerWinArgs): Promise<void> {
-    if (!isPositive(args.realAmount)) {
+    if (this.periodicBasis !== 'margin' || !isPositive(args.realAmount)) {
       return;
     }
     const anchors = await this.payoutAnchors(tx);
@@ -340,8 +361,7 @@ export class RankService implements WagerTrackingCommands {
           userId: args.userId,
           currency: round.ladderCurrency,
           delta: moneySubtract('0', win),
-          anchors,
-          now,
+          periods: await this.netLossPeriods(tx, round.createdAt, anchors, now),
         });
       }
     }
@@ -351,6 +371,9 @@ export class RankService implements WagerTrackingCommands {
     tx: DrizzleTx,
     args: SettledWagerArgs,
   ): Promise<WagerTrackingWalletCredit[]> {
+    if (this.periodicBasis !== 'margin') {
+      return [];
+    }
     const anchors = await this.payoutAnchors(tx);
     if (!anchors) {
       return [];
@@ -368,14 +391,16 @@ export class RankService implements WagerTrackingCommands {
         userId: args.userId,
         currency: round.ladderCurrency,
         delta: moneySubtract(round.ladderStake, round.ladderWin),
-        anchors,
-        now,
+        periods: await this.netLossPeriods(tx, round.createdAt, anchors, now),
       });
     }
     return [];
   }
 
   async reopenSettledWager(tx: DrizzleTx, args: WagerReversalArgs): Promise<void> {
+    if (this.periodicBasis !== 'margin') {
+      return;
+    }
     const anchors = await this.payoutAnchors(tx);
     if (!anchors) {
       return;
@@ -393,8 +418,7 @@ export class RankService implements WagerTrackingCommands {
         userId: args.userId,
         currency: round.ladderCurrency,
         delta: moneySubtract(round.ladderWin, round.ladderStake),
-        anchors,
-        now,
+        periods: await this.netLossPeriods(tx, round.createdAt, anchors, now),
       });
     }
   }
@@ -422,26 +446,64 @@ export class RankService implements WagerTrackingCommands {
       .for('update');
   }
 
+  private async netLossPeriods(
+    tx: DrizzleTx,
+    opened: Date,
+    anchors: PromoRankConfig['payoutAnchors'],
+    now: Date,
+  ): Promise<NetLossPeriod[]> {
+    const periods = RANK_PERIOD_KINDS.map((kind) => ({
+      kind,
+      periodKey: openPeriodKey(kind, opened, anchors),
+      open: openPeriodKey(kind, now, anchors),
+    }));
+    const closed = periods.filter(({ periodKey, open }) => periodKey !== open);
+    const pinned =
+      closed.length === 0
+        ? []
+        : await tx
+            .select({
+              kind: promoRankPeriodPayout.kind,
+              periodKey: promoRankPeriodPayout.periodKey,
+            })
+            .from(promoRankPeriodPayout)
+            .where(
+              or(
+                ...closed.map(({ kind, periodKey }) =>
+                  and(
+                    eq(promoRankPeriodPayout.kind, kind),
+                    eq(promoRankPeriodPayout.periodKey, periodKey),
+                  ),
+                ),
+              ),
+            );
+    return periods.map(({ kind, periodKey, open }) => ({
+      kind,
+      periodKey: pinned.some((paid) => paid.kind === kind && paid.periodKey === periodKey)
+        ? open
+        : periodKey,
+    }));
+  }
+
   private async shiftNetLoss(
     tx: DrizzleTx,
     shift: {
       userId: PromoPlayerRank['userId'];
       currency: string;
       delta: string;
-      anchors: PromoRankConfig['payoutAnchors'];
-      now: Date;
+      periods: readonly NetLossPeriod[];
     },
   ): Promise<void> {
-    if (moneyCompare(shift.delta, '0') === 0) {
+    if (moneyCompare(shift.delta, '0') === 0 || shift.periods.length === 0) {
       return;
     }
     await tx
       .insert(promoRankPeriodWager)
       .values(
-        RANK_PERIOD_KINDS.map((kind) => ({
+        shift.periods.map(({ kind, periodKey }) => ({
           userId: shift.userId,
           kind,
-          periodKey: openPeriodKey(kind, shift.now, shift.anchors),
+          periodKey,
           currency: shift.currency,
           netLoss: shift.delta,
           staked: false,
@@ -457,7 +519,6 @@ export class RankService implements WagerTrackingCommands {
           netLoss: sql`${promoRankPeriodWager.netLoss} + ${shift.delta}::numeric`,
           updatedAt: sql`now()`,
         },
-        setWhere: eq(promoRankPeriodWager.currency, shift.currency),
       });
   }
 
