@@ -74,6 +74,7 @@ export type DirectAuditAction =
   | 'promo.bonus.converted_to_cash'
   | 'promo.bonus.forfeited'
   | 'promo.bonus.forfeit_refused'
+  | 'promo.bonus.grant_refused'
   | 'promo.bonus.expired'
   | 'promo.bonus.depleted'
   | 'promo.race.payout.settled'
