@@ -34,6 +34,7 @@ import {
 import {
   SWAP_VENDOR_RATE,
   SWAP_VENDOR_ASYNC_AMOUNT,
+  SWAP_VENDOR_ONE_PER_DAY_AMOUNT,
   SWAP_VENDOR_REJECTED_AMOUNT,
   SWAP_VENDOR_SIGNATURE_HEADER,
   SWAP_VENDOR_UNSUPPORTED_CURRENCY,
@@ -273,6 +274,47 @@ describe('player swap', () => {
     ]);
     expect(await balanceOf(e2e, from.userId, from.currency)).toBe(money('10'));
     expect(await balanceOf(e2e, from.userId, to)).toBe('0');
+  });
+
+  it('concurrent swaps past the daily limit fill exactly one and refund the rest with linked credits', async () => {
+    const from = await fundedScenario('20');
+    const to = await targetCurrency();
+    const concurrent = 8;
+
+    const responses = await Promise.all(
+      Array.from({ length: concurrent }, () =>
+        from.client.post('/wallet/swap', swapBody(from, to, SWAP_VENDOR_ONE_PER_DAY_AMOUNT)),
+      ),
+    );
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      200,
+      ...Array.from({ length: concurrent - 1 }, () => 400),
+    ]);
+    const refusals = await Promise.all(
+      responses.filter((response) => response.status === 400).map((response) => response.json()),
+    );
+    expect(refusals).toEqual(
+      refusals.map(() => expect.objectContaining({ data: { reason: 'over_daily_limit' } })),
+    );
+    expect(await balanceOf(e2e, from.userId, from.currency)).toBe(money('18'));
+    expect(await balanceOf(e2e, from.userId, to)).toBe(money('4'));
+    const rows = await swapLegs(from.userId, from.currency);
+    const swapOuts = rows.filter((row) => row.type === 'swap_out');
+    expect(swapOuts.map((row) => row.status).sort()).toEqual([
+      'completed',
+      ...Array.from({ length: concurrent - 1 }, () => 'failed'),
+    ]);
+    const refunded = rows
+      .filter((row) => row.type === 'hold_refund')
+      .map((row) => row.reversedTransactionId)
+      .sort();
+    expect(refunded).toEqual(
+      swapOuts
+        .filter((row) => row.status === 'failed')
+        .map((row) => row.id)
+        .sort(),
+    );
   });
 
   it('a failed swap webhook returns the original currency in one linked credit even when retried', async () => {
