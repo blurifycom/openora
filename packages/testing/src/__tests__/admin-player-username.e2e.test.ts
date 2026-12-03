@@ -43,6 +43,12 @@ const usernameOf = async (userId: string) => {
   return row?.username;
 };
 
+const seedLegacyBlockedName = async (userId: string) => {
+  const legacy = uniqueUsername('Support');
+  await db().update(user).set({ username: legacy }).where(eq(user.id, userId));
+  return legacy;
+};
+
 const statusOf = async (playerId: string) => {
   const [row] = await db()
     .select({ status: player.status })
@@ -51,13 +57,17 @@ const statusOf = async (playerId: string) => {
   return row?.status;
 };
 
-const updateAudits = async (playerId: string) => {
+const auditRows = async (playerId: string, action: string) => {
   await flushAudit(e2e.app);
   return db()
     .select()
     .from(auditLog)
-    .where(and(eq(auditLog.resourceId, playerId), eq(auditLog.action, 'admin.player.updated')));
+    .where(and(eq(auditLog.resourceId, playerId), eq(auditLog.action, action)));
 };
+
+const updateAudits = (playerId: string) => auditRows(playerId, 'admin.player.updated');
+
+const refusedUpdateAudits = (playerId: string) => auditRows(playerId, 'admin.player.update');
 
 const rename = (playerId: string, body: Record<string, unknown>, client = admin) =>
   client.patch(`/players/${playerId}`, body);
@@ -89,6 +99,12 @@ describe('a staff rename of a player', () => {
     expect(await readJson(res)).toMatchObject({ code: 'BAD_REQUEST', data: BLOCKED });
     expect(await usernameOf(userId)).toBe(before);
     expect(await updateAudits(playerId)).toHaveLength(0);
+    expect(await refusedUpdateAudits(playerId)).toEqual([
+      expect.objectContaining({
+        result: 'failure',
+        after: expect.objectContaining({ errorCode: 'BAD_REQUEST' }),
+      }),
+    ]);
   });
 
   it('saves an allowed name and audits the change once', async () => {
@@ -107,9 +123,9 @@ describe('a staff rename of a player', () => {
 
   it('lets staff act on a player who already holds a blocked name', async () => {
     const { userId, playerId } = await newPlayer();
-    await db().update(user).set({ username: 'Support' }).where(eq(user.id, userId));
+    const legacy = await seedLegacyBlockedName(userId);
 
-    const res = await rename(playerId, { username: 'support', status: 'suspended' });
+    const res = await rename(playerId, { username: legacy.toLowerCase(), status: 'suspended' });
 
     expect(res.status).toBe(200);
     expect(await statusOf(playerId)).toBe('suspended');
@@ -170,8 +186,27 @@ describe('a staff rename of a player', () => {
   });
 });
 
-describe('a player rename to a blocked name', () => {
-  it('is refused before the rename rate limit counts it', async () => {
+describe('a player profile save', () => {
+  it('treats a case-only difference from a legacy name as no rename', async () => {
+    const { client, userId } = await newPlayer();
+    const legacy = await seedLegacyBlockedName(userId);
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const res = await client.patch('/profile', {
+        username: legacy.toLowerCase(),
+        bio: `bio ${attempt}`,
+      });
+      expect(res.status).toBe(200);
+    }
+    const [row] = await db()
+      .select({ bio: player.bio })
+      .from(player)
+      .where(eq(player.userId, userId));
+    expect(row?.bio).toBe('bio 5');
+    expect(await usernameOf(userId)).toBe(legacy);
+  });
+
+  it('refuses a blocked new name before the rename rate limit counts it', async () => {
     const { client, userId } = await newPlayer();
 
     for (let attempt = 0; attempt < 6; attempt += 1) {

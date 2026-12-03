@@ -7,7 +7,7 @@ import { findOneOrThrow } from '@openora/core/server';
 import type { DrizzleService, DrizzleTx } from '@openora/core/server';
 import type { User, UserCommands } from '@openora/core/contracts';
 import { account, user } from '../schema/index.js';
-import { assertUsernameAllowed } from '../../shared/username.js';
+import { assertUsernameAllowed, isSameUsername } from '../../shared/username.js';
 import type { PlayEligibilityPublisher } from './play-eligibility.service.js';
 
 export function isUniqueViolation(error: unknown, constraint: string): boolean {
@@ -35,8 +35,9 @@ export class DrizzleUserCommands implements UserCommands {
     const [current] = await db
       .select({ username: user.username })
       .from(user)
-      .where(eq(user.id, userId));
-    if (current?.username.toLowerCase() !== username.toLowerCase()) {
+      .where(eq(user.id, userId))
+      .for('update');
+    if (!current || !isSameUsername(current.username, username)) {
       assertUsernameAllowed(username, this.reservedUsernames);
     }
     try {

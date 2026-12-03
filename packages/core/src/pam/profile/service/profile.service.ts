@@ -35,7 +35,7 @@ import type {
   DisplayCurrencyInfo,
 } from '../contract/index.js';
 import { toPlayer, fetchIdentityByUserId } from '../../shared/player-mapper.js';
-import { assertUsernameAllowed } from '../../shared/username.js';
+import { assertUsernameAllowed, isSameUsername } from '../../shared/username.js';
 import { phoneMatchesCountryCallingCode } from './phone-country.js';
 
 const ProfileUserNotFoundError = makeNotFoundError('User');
@@ -254,7 +254,7 @@ export class ProfileService implements PlayerProvisioning {
     if (!identity) {
       throw new ProfileUserNotFoundError(userId);
     }
-    if (username !== undefined && username !== identity.username) {
+    if (username !== undefined && !isSameUsername(username, identity.username)) {
       assertUsernameAllowed(username, this.reservedUsernames);
       await assertRateLimit(
         this.limiter,
@@ -286,7 +286,8 @@ export class ProfileService implements PlayerProvisioning {
       if (!current) {
         throw new ProfileUserNotFoundError(userId);
       }
-      const newUsername = username !== undefined && username !== current.username ? username : null;
+      const newUsername =
+        username !== undefined && !isSameUsername(username, current.username) ? username : null;
 
       if (
         fields.dateOfBirth !== undefined &&
