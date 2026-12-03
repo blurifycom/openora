@@ -1,9 +1,10 @@
 import { DatabaseError } from 'pg';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { tagKeys } from '@openora/core/contracts';
+import { tagKeys, WITHDRAWAL_SCREENER } from '@openora/core/contracts';
+import type { ControlPort, CoreTokenCatalog } from '@openora/core/server';
 import { PlayerTagAssignMetadataSchema, SYSTEM_ACTOR_ID } from '../contract/index.js';
-import { manualReviewRefusal } from '../plugin.js';
+import tagPlugin, { manualReviewRefusal } from '../plugin.js';
 import { tagKeysOf } from '../adapters/player-segment-reader.service.js';
 import {
   amlHighRiskReason,
@@ -362,5 +363,18 @@ describe('tagKeysOf', () => {
 
   it('accepts every catalog key', () => {
     expect(tagKeysOf([...tagKeys])).toEqual([...tagKeys]);
+  });
+});
+
+describe('tag plugin ports', () => {
+  it('declares the withdrawal screener a control, so a split boot cannot skip it', () => {
+    const controls: readonly ControlPort<CoreTokenCatalog>[] = tagPlugin.controlPorts;
+    expect(
+      controls.map(({ port, boundBy, routesOnly }) => ({
+        port,
+        boundBy,
+        routesOnly,
+      })),
+    ).toContainEqual({ port: WITHDRAWAL_SCREENER, boundBy: undefined, routesOnly: true });
   });
 });

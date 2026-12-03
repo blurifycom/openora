@@ -127,7 +127,7 @@ export type OptionalPort<C extends TokenCatalog> = {
 };
 
 export type ControlPort<C extends TokenCatalog> = OptionalPort<C> & {
-  boundBy: string;
+  boundBy?: string;
   routesOnly?: boolean;
 };
 

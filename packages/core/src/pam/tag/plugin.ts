@@ -90,10 +90,11 @@ export default {
   id: 'tag',
   dependsOn: ['identity', 'audit'],
   requiresPorts: [WALLET_READER],
-  optionalPorts: [
+  controlPorts: [
     {
       port: WITHDRAWAL_SCREENER,
       without: 'a withdrawal is screened on the review amount threshold only',
+      routesOnly: true,
     },
   ],
   register(ctx) {
