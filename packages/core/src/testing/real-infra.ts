@@ -91,6 +91,10 @@ export function waitForRowLockWaiter(db: LockWaiterDb, timeoutMs = 3000): Promis
   return waitForLockWaiter(db, sql`l.locktype = 'transactionid'`, timeoutMs);
 }
 
+export function waitForTupleLockWaiter(db: LockWaiterDb, timeoutMs = 3000): Promise<void> {
+  return waitForLockWaiter(db, sql`l.locktype = 'tuple'`, timeoutMs);
+}
+
 export function waitForTableLockWaiter(
   db: LockWaiterDb,
   table: PgTable,
