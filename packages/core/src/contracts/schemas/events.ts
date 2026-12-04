@@ -1299,6 +1299,11 @@ export const domainEventSchemas = {
   'cms.banner.image.deleted': cmsBannerImageEventBase.extend({
     droppedImageUrls: droppedImageUrlsSchema,
   }),
+  'cms.banner.slots.reordered': cmsBannerConfigurationEventBase.extend({
+    changes: z.array(
+      z.object({ previous: z.number().int().min(0), next: z.number().int().min(0) }),
+    ),
+  }),
   'cms.banner.schedule.created': cmsBannerScheduleEventBase,
   'cms.banner.schedule.updated': cmsBannerScheduleUpdatedEvent,
 

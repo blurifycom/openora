@@ -70,6 +70,7 @@ export const BannerConfigurationSummarySchema = BannerConfigurationSchema.omit({
   images: true,
 }).extend({
   imageCount: z.number().int().min(0),
+  slotCount: z.number().int().min(0).optional(),
 });
 export type BannerConfigurationSummary = z.infer<typeof BannerConfigurationSummarySchema>;
 
@@ -77,6 +78,14 @@ export const BannerPlacementSummarySchema = z.object({
   placement: z.string(),
   defaultConfigurationId: UuidSchema.nullable(),
   defaultConfiguration: BannerConfigurationSchema.nullable(),
+  scheduledConfiguration: z
+    .object({
+      id: UuidSchema,
+      layout: BannerLayoutSchema,
+      slotCount: z.number().int().min(0),
+    })
+    .nullable()
+    .optional(),
   updatedAt: TimestampSchema,
 });
 export type BannerPlacementSummary = z.infer<typeof BannerPlacementSummarySchema>;
@@ -133,6 +142,11 @@ export const SetBannerImageInputSchema = z.object({
   mobileImageSizeBytes: BannerImageSizeBytesSchema.nullable().optional(),
 });
 export type SetBannerImageInput = z.infer<typeof SetBannerImageInputSchema>;
+
+export const ReorderBannerSlotsInputSchema = IdInputSchema.extend({
+  slotImageIds: z.array(UuidSchema).min(2).max(100),
+});
+export type ReorderBannerSlotsInput = z.infer<typeof ReorderBannerSlotsInputSchema>;
 
 export const DeleteBannerImageInputSchema = IdInputSchema;
 
@@ -256,6 +270,10 @@ export const cmsContract = {
     .input(SetBannerImageInputSchema)
     .output(BannerImageSchema),
 
+  reorderBannerSlots: oc
+    .route({ method: 'PUT', path: '/cms/banner-configurations/{id}/slot-order' })
+    .input(ReorderBannerSlotsInputSchema)
+    .output(z.object({ success: z.literal(true) })),
   deleteBannerImage: oc
     .route({ method: 'DELETE', path: '/cms/banner-images/{id}' })
     .input(DeleteBannerImageInputSchema)

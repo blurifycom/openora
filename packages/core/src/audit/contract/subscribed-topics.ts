@@ -129,6 +129,7 @@ export const SUBSCRIBED_TOPICS = [
   'cms.banner.configuration.unset_default',
   'cms.banner.image.set',
   'cms.banner.image.deleted',
+  'cms.banner.slots.reordered',
   'cms.banner.schedule.created',
   'cms.banner.schedule.updated',
   'notifications.created',
