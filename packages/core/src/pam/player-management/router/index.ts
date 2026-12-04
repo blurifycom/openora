@@ -2,6 +2,7 @@ import { implement } from '@orpc/server';
 import { AdminGuard, mapErrors, getUserId, type OssContext } from '@openora/core/server';
 import type { AuditWritePort } from '@openora/core/contracts';
 import { playerContract } from '../contract/index.js';
+import { UsernameBlockedError } from '../../shared/username.js';
 import { PlayerService, PlayerNotFoundError } from '../service/player.service.js';
 import {
   AccountManagerIneligibleError,
@@ -39,36 +40,39 @@ export function createPlayerRouter({
 
     update: os.update.handler(async ({ input, context }) => {
       const { userId: adminId } = await adminGuard.assert(context, 'player', 'update');
-      return mapErrors({ NOT_FOUND: PlayerNotFoundError }, async () => {
-        const before = await player.get(input.playerId);
-        const updated = await player.update(
-          input.playerId,
-          {
-            username: input.username,
-            status: input.status,
-            level: input.level,
-          },
-          adminId,
-        );
-        await audit.record({
-          actorId: adminId,
-          actorType: 'admin',
-          action: 'admin.player.updated',
-          resourceType: 'player',
-          resourceId: input.playerId,
-          before: {
-            username: before.username,
-            status: before.status,
-            level: before.level,
-          },
-          after: {
-            username: updated.username,
-            status: updated.status,
-            level: updated.level,
-          },
-        });
-        return updated;
-      });
+      return mapErrors(
+        { NOT_FOUND: PlayerNotFoundError, BAD_REQUEST: UsernameBlockedError },
+        async () => {
+          const before = await player.get(input.playerId);
+          const updated = await player.update(
+            input.playerId,
+            {
+              username: input.username,
+              status: input.status,
+              level: input.level,
+            },
+            adminId,
+          );
+          await audit.record({
+            actorId: adminId,
+            actorType: 'admin',
+            action: 'admin.player.updated',
+            resourceType: 'player',
+            resourceId: input.playerId,
+            before: {
+              username: before.username,
+              status: before.status,
+              level: before.level,
+            },
+            after: {
+              username: updated.username,
+              status: updated.status,
+              level: updated.level,
+            },
+          });
+          return updated;
+        },
+      );
     }),
 
     remove: os.remove.handler(async ({ input, context }) => {

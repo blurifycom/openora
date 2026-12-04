@@ -58,6 +58,8 @@ export function isUsernameAllowed(username: string, operatorReserved: readonly s
   return !hasProfanity(words) && !isReserved(words, operatorReserved);
 }
 
+export const isSameUsername = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 export function assertUsernameAllowed(username: string, operatorReserved?: readonly string[]) {
   if (!isUsernameAllowed(username, operatorReserved)) {
     throw new UsernameBlockedError();

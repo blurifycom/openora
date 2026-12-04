@@ -68,6 +68,9 @@ export const promoRankTier = pgTable(
     dailyBonusPercent: percent(),
     weeklyBonusPercent: percent(),
     monthlyBonusPercent: percent(),
+    dailyNetLossPercent: percent(),
+    weeklyNetLossPercent: percent(),
+    monthlyNetLossPercent: percent(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
@@ -89,6 +92,12 @@ export const promoRankTier = pgTable(
       sql`(${t.dailyBonusPercent} is null OR (${t.dailyBonusPercent} > 0 AND ${t.dailyBonusPercent} <= 100))
         AND (${t.weeklyBonusPercent} is null OR (${t.weeklyBonusPercent} > 0 AND ${t.weeklyBonusPercent} <= 100))
         AND (${t.monthlyBonusPercent} is null OR (${t.monthlyBonusPercent} > 0 AND ${t.monthlyBonusPercent} <= 100))`,
+    ),
+    check(
+      'promo_rank_tier_net_loss_percent_bounds',
+      sql`(${t.dailyNetLossPercent} is null OR (${t.dailyNetLossPercent} > 0 AND ${t.dailyNetLossPercent} <= 100))
+        AND (${t.weeklyNetLossPercent} is null OR (${t.weeklyNetLossPercent} > 0 AND ${t.weeklyNetLossPercent} <= 100))
+        AND (${t.monthlyNetLossPercent} is null OR (${t.monthlyNetLossPercent} > 0 AND ${t.monthlyNetLossPercent} <= 100))`,
     ),
     check(
       'promo_rank_tier_total_percent',
@@ -180,6 +189,8 @@ export const promoRankPeriodWager = pgTable(
     currency: text().notNull(),
     wagered: money().notNull().default('0'),
     margin: money().notNull().default('0'),
+    netLoss: money().notNull().default('0'),
+    staked: boolean().notNull().default(true),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
       .defaultNow()
@@ -211,6 +222,9 @@ export const promoRankRoundWager = pgTable(
     ladderCurrency: text().notNull(),
     stake: money().notNull(),
     margin: money().notNull(),
+    ladderStake: money().notNull().default('0'),
+    ladderWin: money().notNull().default('0'),
+    netLossCounted: boolean().notNull().default(false),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -222,7 +236,10 @@ export const promoRankRoundWager = pgTable(
       t.ladderCurrency,
     ),
     index('promo_rank_round_wager_created_idx').on(t.createdAt),
-    check('promo_rank_round_wager_non_negative', sql`${t.stake} >= 0 AND ${t.margin} >= 0`),
+    check(
+      'promo_rank_round_wager_non_negative',
+      sql`${t.stake} >= 0 AND ${t.margin} >= 0 AND ${t.ladderStake} >= 0 AND ${t.ladderWin} >= 0`,
+    ),
   ],
 );
 

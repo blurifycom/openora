@@ -864,6 +864,9 @@ export const domainEventSchemas = {
     dailyBonusPercent: ContributionPercentSchema.nullable().optional(),
     weeklyBonusPercent: ContributionPercentSchema.nullable().optional(),
     monthlyBonusPercent: ContributionPercentSchema.nullable().optional(),
+    dailyNetLossPercent: ContributionPercentSchema.nullable().optional(),
+    weeklyNetLossPercent: ContributionPercentSchema.nullable().optional(),
+    monthlyNetLossPercent: ContributionPercentSchema.nullable().optional(),
     periodicBasis: z.enum(RANK_PERIODIC_BASES).optional(),
   }),
   'promo.race.settled': z.object({

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   AUDIT_WRITER,
@@ -9,6 +9,7 @@ import {
   LOGIN_ENFORCEMENT,
   RG_LIMIT_LEDGER,
   PlatformConfigSchema,
+  type User,
 } from '@openora/core/contracts';
 import { auditOutbox } from '@openora/core/server';
 import auditPlugin from '@openora/core/audit/plugin';
@@ -22,8 +23,9 @@ import {
   type TestDb,
   type TestRedis,
 } from '../../../testing/real-infra.js';
+import { makeRgSpendLedger } from '../../../testing/doubles.js';
 import { ledgerUserLimit } from '@openora/core/wallet/schema';
-import { countryRule, rgExclusion, userLimit } from '../../schema/index.js';
+import { countryRule, rgExclusion, rgFlag, userLimit, type UserLimit } from '../../schema/index.js';
 import { ComplianceService, CountryRuleConfirmationRequiredError } from '../compliance.service.js';
 import { readExclusionFacts } from '../rg-standing.service.js';
 import { RgMonitoringService } from '../rg-monitoring.service.js';
@@ -47,7 +49,10 @@ afterAll(async () => {
   await Promise.all([testDb?.drop(), redis?.quit()]);
 });
 
-function rgServices(walletCurrencies: readonly string[] = []) {
+function rgServices(
+  walletCurrencies: readonly string[] = [],
+  spendByPeriodCurrency?: Record<string, string>,
+) {
   const { drizzle } = testDb;
   const { events, container } = complianceServices(testDb, redis, [
     identityPlugin,
@@ -65,17 +70,20 @@ function rgServices(walletCurrencies: readonly string[] = []) {
     walletCurrencies,
     limitsLedger: container.get(RG_LIMIT_LEDGER),
   });
-  const ledger = container.get(RG_LIMIT_LEDGER);
+  const ledger = spendByPeriodCurrency
+    ? makeRgSpendLedger(spendByPeriodCurrency)
+    : container.get(RG_LIMIT_LEDGER);
+  const monitoring = new RgMonitoringService({ drizzle, ledger });
   const selfService = new RgSelfServiceService({
     drizzle,
     events,
     rg,
-    monitoring: new RgMonitoringService({ drizzle, ledger }),
+    monitoring,
     identityReader: container.get(IDENTITY_READER),
     config: PlatformConfigSchema.parse({}).responsibleGambling,
     rates: container.get(EXCHANGE_RATE_READER),
   });
-  return { rg, selfService, eligibility: container.get(LEDGER_PLAY_ELIGIBILITY) };
+  return { rg, selfService, monitoring, eligibility: container.get(LEDGER_PLAY_ELIGIBILITY) };
 }
 
 it('cooling off revokes all sessions and blocks play until its recorded expiry', async () => {
@@ -307,4 +315,51 @@ it('accepts a limit in a wallet currency without a rate and refuses any other', 
 
   expect(await setLimit('PLN')).toMatchObject({ currency: 'PLN' });
   await expect(setLimit('SEK')).rejects.toBeInstanceOf(UnpriceableLimitCurrencyError);
+});
+
+it('re-decides the limit threshold flag from the limits left after one of a type is removed', async () => {
+  const { db } = testDb.drizzle;
+  const { selfService, monitoring } = rgServices([], { 'daily:USD': '90', 'weekly:USD': '90' });
+  const removeAfterCooldown = async (limitId: UserLimit['id'], userId: User['id']) => {
+    await selfService.requestLimitRemoval(limitId, userId);
+    await db
+      .update(userLimit)
+      .set({ pendingEffectiveAt: new Date(Date.now() - 1000) })
+      .where(eq(userLimit.id, limitId));
+    await selfService.confirmPendingChange(limitId, userId);
+  };
+  const activeFlags = (userId: User['id']) =>
+    db
+      .select()
+      .from(rgFlag)
+      .where(and(eq(rgFlag.userId, userId), eq(rgFlag.status, 'active')));
+  const depositLimit = { type: 'deposit' as const, currency: 'USD', minutes: null };
+  const withLimits = async () => {
+    const userId = randomUUID();
+    const daily = await selfService.upsertLimit(userId, {
+      ...depositLimit,
+      period: 'daily',
+      amount: '100',
+    });
+    const weekly = await selfService.upsertLimit(userId, {
+      ...depositLimit,
+      period: 'weekly',
+      amount: '1000',
+    });
+    await monitoring.evaluateUser(userId, 'wallet.deposit.completed');
+    return { userId, daily, weekly };
+  };
+
+  const keeps = await withLimits();
+  await removeAfterCooldown(keeps.weekly.id, keeps.userId);
+  const kept = await activeFlags(keeps.userId);
+  expect(kept).toHaveLength(1);
+  expect(kept[0]?.detail).toMatchObject({ period: 'daily', actual: '90' });
+  await removeAfterCooldown(keeps.daily.id, keeps.userId);
+  expect(await activeFlags(keeps.userId)).toHaveLength(0);
+
+  const clears = await withLimits();
+  expect(await activeFlags(clears.userId)).toHaveLength(1);
+  await removeAfterCooldown(clears.daily.id, clears.userId);
+  expect(await activeFlags(clears.userId)).toHaveLength(0);
 });

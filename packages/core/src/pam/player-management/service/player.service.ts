@@ -248,21 +248,14 @@ export class PlayerService implements PlayerActivityTracker {
       patch.level = data.level;
     }
 
-    if (data.username !== undefined) {
-      const { userId } = findOneOrThrow(
-        await this.drizzle.db
-          .select({ userId: player.userId })
-          .from(player)
-          .where(eq(player.id, playerId)),
-        new PlayerNotFoundError(playerId),
-      );
-      await this.userCommands.setUsername(userId, data.username);
-    }
     const before = await this.drizzle.db.transaction(async (trx) => {
       const locked = findOneOrThrow(
         await trx.select().from(player).where(eq(player.id, playerId)).for('update'),
         new PlayerNotFoundError(playerId),
       );
+      if (data.username !== undefined) {
+        await this.userCommands.setUsername(locked.userId, data.username, trx);
+      }
       if (Object.keys(patch).length > 0) {
         await trx.update(player).set(patch).where(eq(player.id, playerId));
       }

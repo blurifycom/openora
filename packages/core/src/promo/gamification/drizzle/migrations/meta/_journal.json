@@ -197,6 +197,13 @@
       "when": 1795375138428,
       "tag": "0027_rank_periodic_reward_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796295219798,
+      "tag": "0028_rank_net_loss_share",
+      "breakpoints": true
     }
   ]
 }

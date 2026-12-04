@@ -18,6 +18,9 @@ export const TIER_COLUMNS = {
   dailyBonusPercent: promoRankTier.dailyBonusPercent,
   weeklyBonusPercent: promoRankTier.weeklyBonusPercent,
   monthlyBonusPercent: promoRankTier.monthlyBonusPercent,
+  dailyNetLossPercent: promoRankTier.dailyNetLossPercent,
+  weeklyNetLossPercent: promoRankTier.weeklyNetLossPercent,
+  monthlyNetLossPercent: promoRankTier.monthlyNetLossPercent,
 };
 
 type LadderRow = Pick<PromoRankTier, keyof typeof TIER_COLUMNS | 'currency'>;

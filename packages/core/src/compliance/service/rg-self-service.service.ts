@@ -317,7 +317,6 @@ export class RgSelfServiceService {
     }
 
     if (outcome.kind === 'removed') {
-      await this.monitoring.clearLimitThresholdFlag(userId, outcome.existing.type);
       await this.monitoring.evaluateUser(userId, 'rg.limit.set');
       return null;
     }

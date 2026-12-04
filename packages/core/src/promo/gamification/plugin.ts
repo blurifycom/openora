@@ -23,6 +23,8 @@ import {
   type JobQueueAdapter,
   type SettledWagerArgs,
   type WagerReversalArgs,
+  type WagerCloseArgs,
+  type WagerWinArgs,
   type WagerTrackingArgs,
   type WagerTrackingCommands,
   type WagerTrackingWalletCredit,
@@ -119,6 +121,18 @@ class CompositeWagerTracking implements WagerTrackingCommands {
   async reverseWager(tx: DrizzleTx, args: WagerReversalArgs): Promise<void> {
     for (const consumer of this.consumers) {
       await consumer.reverseWager?.(tx, args);
+    }
+  }
+
+  async recordWin(tx: DrizzleTx, args: WagerWinArgs): Promise<void> {
+    for (const consumer of this.consumers) {
+      await consumer.recordWin?.(tx, args);
+    }
+  }
+
+  async closeRound(tx: DrizzleTx, args: WagerCloseArgs): Promise<void> {
+    for (const consumer of this.consumers) {
+      await consumer.closeRound?.(tx, args);
     }
   }
 

@@ -7,6 +7,7 @@ import {
   makeNotFoundError,
   moneyCompare,
   uniqueConstraintName,
+  withAdvisoryXactLocks,
   type DrizzleService,
   type DrizzleTx,
 } from '@openora/core/server';
@@ -23,7 +24,7 @@ import type {
   SubmittedRankTier,
 } from '../contract/index.js';
 import { TIER_COLUMNS, readPeriodicPayout, toLadder } from '../shared/rank-ladder.js';
-import { RANK_PERIOD_KINDS, lastCompletePeriod } from '../shared/rank-period.js';
+import { RANK_PERIOD_KINDS, lastCompletePeriod, periodLockKey } from '../shared/rank-period.js';
 import { RankLadderNotConfiguredError } from './rank.service.js';
 
 export const RankLadderMismatchError = createDomainError<[detail: string]>(
@@ -256,10 +257,12 @@ async function pinSwitchedPeriods(
     if (settled !== undefined && new Date(settled) >= period.end) {
       continue;
     }
-    await tx
-      .insert(promoRankPeriodPayout)
-      .values({ kind, periodKey: period.sourceRef, terms: was })
-      .onConflictDoNothing();
+    await withAdvisoryXactLocks(tx, [periodLockKey(kind, period.sourceRef)], () =>
+      tx
+        .insert(promoRankPeriodPayout)
+        .values({ kind, periodKey: period.sourceRef, terms: was })
+        .onConflictDoNothing(),
+    );
   }
 }
 

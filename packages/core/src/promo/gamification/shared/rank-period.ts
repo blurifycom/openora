@@ -16,6 +16,9 @@ export type RankPeriod = {
 
 const DAY_MS = 86_400_000;
 
+export const periodLockKey = (kind: RankPeriodKind, periodKey: string) =>
+  `promo_rank_period:${kind}:${periodKey}`;
+
 const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
 const hourKey = (date: Date) => String(date.getUTCHours()).padStart(2, '0');
