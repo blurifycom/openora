@@ -1,0 +1,21 @@
+packages/testing/src/__tests__/bonus-all-currencies.e2e.test.ts
+  s_d97aa9ccd774c3::t_133b778f004203 185-201
+packages/core/src/fx/exchange-rate/adapters/exchange-rate-reader.service.ts
+  s_d97aa9ccd774c3::t_32685332f44e04 3,106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "52ca059f8b7861499e27ed90742df4b049ad0cf8",
+  "prompts": {},
+  "sessions": {
+    "s_d97aa9ccd774c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a3ba606c-cf21-493b-b14e-82851d3d9a39",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Oleksandr Kapituła <oleksandr@dev-effectivity.pl>"
+    }
+  }
+}
