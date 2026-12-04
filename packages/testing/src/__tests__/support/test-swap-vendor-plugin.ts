@@ -8,6 +8,7 @@ import {
 import {
   SWAP_ADAPTER,
   SWAP_WEBHOOK_VERIFIER,
+  SwapLimitExceededError,
   type SwapAdapter,
   type SwapWebhookEvent,
 } from '@openora/core/contracts';
@@ -15,10 +16,13 @@ import {
 export const SWAP_VENDOR_RATE = '2';
 export const SWAP_VENDOR_ASYNC_AMOUNT = '3';
 export const SWAP_VENDOR_REJECTED_AMOUNT = '7';
+export const SWAP_VENDOR_ONE_PER_DAY_AMOUNT = '2';
 export const SWAP_VENDOR_UNSUPPORTED_CURRENCY = 'NOPAIR';
 export const SWAP_VENDOR_SIGNATURE_HEADER = 'x-test-swap-signature';
 
 const SECRET = 'swap-vendor-secret';
+
+const filledToday = new Set<string>();
 
 export const signSwapWebhook = (rawBody: string) =>
   createHmac('sha256', SECRET).update(rawBody).digest('hex');
@@ -73,7 +77,13 @@ export default {
               expiresAt: new Date(now + 30_000).toISOString(),
             };
           },
-          async execute({ fromAmount, idempotencyKey }) {
+          async execute({ userId, fromAmount, idempotencyKey }) {
+            if (moneyCompare(fromAmount, SWAP_VENDOR_ONE_PER_DAY_AMOUNT) === 0) {
+              if (filledToday.has(userId)) {
+                throw new SwapLimitExceededError('over_daily_limit', 'daily swap limit reached');
+              }
+              filledToday.add(userId);
+            }
             if (moneyCompare(fromAmount, SWAP_VENDOR_REJECTED_AMOUNT) === 0) {
               return { externalId: idempotencyKey, status: 'failed' };
             }
