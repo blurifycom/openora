@@ -12,6 +12,7 @@ import {
 import { promoGrant } from '@openora/core/promo/schema/bonus';
 import { ledgerUserLimit } from '@openora/core/wallet/schema';
 import {
+  balanceOf,
   bootWalletE2e,
   closeWalletE2e,
   deliverWebhook,
@@ -189,6 +190,9 @@ describe('an all-currencies deposit offer', () => {
 
     await deposit(zeroRated, '1000');
 
+    expect(moneyEquals(await balanceOf(e2e, zeroRated.userId, zeroRated.currency), '1000')).toBe(
+      true,
+    );
     expect(await grantsOf(zeroRated.userId, offer.id)).toHaveLength(0);
     const [audit] = await waitForAudit(e2e, 'promo.bonus.grant_refused', offer.id);
     expect(audit?.after).toMatchObject({
@@ -197,6 +201,15 @@ describe('an all-currencies deposit offer', () => {
       unpricedCurrency: zeroRated.currency,
       reason: 'no_exchange_rate',
     });
+  });
+
+  it('refuses a deposit it would have to price at a zero stored rate, crediting nothing', async () => {
+    const zeroRated = await pricedPlayer('0');
+
+    const res = await deliverWebhook(e2e, zeroRated.deposit({ amount: '1000' }));
+
+    expect(res.ok).toBe(false);
+    expect(moneyEquals(await balanceOf(e2e, zeroRated.userId, zeroRated.currency), '0')).toBe(true);
   });
 
   it('credits the deposit and refuses the grant when a converted max bet rounds to zero', async () => {

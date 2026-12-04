@@ -100,10 +100,10 @@ export class ExchangeRateReaderService implements ExchangeRateReader {
     }
 
     const [fromLeg, toLeg] = await Promise.all([
-      this.resolveLeg(fromCode, tx),
-      this.resolveLeg(toCode, tx),
+      this.resolveUsableLeg(fromCode, tx),
+      this.resolveUsableLeg(toCode, tx),
     ]);
-    if (!fromLeg || !toLeg || !isPositiveMoney(fromLeg.rate) || !isPositiveMoney(toLeg.rate)) {
+    if (!fromLeg || !toLeg) {
       return null;
     }
 
@@ -118,6 +118,18 @@ export class ExchangeRateReaderService implements ExchangeRateReader {
       return null;
     }
     return moneyScaleBy(amount, quote.rate);
+  }
+
+  private async resolveUsableLeg(currency: string, tx: unknown): Promise<ExchangeRateQuote | null> {
+    const leg = await this.resolveLeg(currency, tx);
+    if (!leg || isPositiveMoney(leg.rate)) {
+      return leg;
+    }
+    logger.error(
+      { currency, rate: leg.rate, pivot: this.pivot },
+      'exchange rate is not a positive amount; failing closed',
+    );
+    return null;
   }
 
   private resolveLeg(currency: string, tx: unknown): Promise<ExchangeRateQuote | null> {
