@@ -28,7 +28,11 @@ import { ComplianceService, CountryRuleConfirmationRequiredError } from '../comp
 import { readExclusionFacts } from '../rg-standing.service.js';
 import { RgMonitoringService } from '../rg-monitoring.service.js';
 import { CooldownNotElapsedError, RgSelfServiceService } from '../rg-self-service.service.js';
-import { LimitRaiseNotAllowedError, RgService } from '../rg.service.js';
+import {
+  LimitRaiseNotAllowedError,
+  RgService,
+  UnpriceableLimitCurrencyError,
+} from '../rg.service.js';
 import { complianceServices, userEvents } from './compliance-fixture.js';
 
 let testDb: TestDb;
@@ -43,7 +47,7 @@ afterAll(async () => {
   await Promise.all([testDb?.drop(), redis?.quit()]);
 });
 
-function rgServices() {
+function rgServices(walletCurrencies: readonly string[] = []) {
   const { drizzle } = testDb;
   const { events, container } = complianceServices(testDb, redis, [
     identityPlugin,
@@ -57,6 +61,8 @@ function rgServices() {
     identityReader: container.get(IDENTITY_READER),
     loginEnforcement: container.get(LOGIN_ENFORCEMENT),
     rates: container.get(EXCHANGE_RATE_READER),
+    pivotCurrency: 'USD',
+    walletCurrencies,
     limitsLedger: container.get(RG_LIMIT_LEDGER),
   });
   const ledger = container.get(RG_LIMIT_LEDGER);
@@ -286,4 +292,19 @@ it('keeps a player limit in force until an increase and removal are confirmed af
   expect(await db.select().from(userLimit).where(eq(userLimit.id, initial.id))).toEqual([]);
   expect(await userEvents(db, userId, 'rg.limit.change_requested')).toHaveLength(2);
   expect(await userEvents(db, userId, 'rg.limit.change_confirmed')).toHaveLength(2);
+});
+
+it('accepts a limit in a wallet currency without a rate and refuses any other', async () => {
+  const { selfService } = rgServices(['PLN']);
+  const setLimit = (currency: string) =>
+    selfService.upsertLimit(randomUUID(), {
+      type: 'wager',
+      period: 'daily',
+      currency,
+      amount: '10',
+      minutes: null,
+    });
+
+  expect(await setLimit('PLN')).toMatchObject({ currency: 'PLN' });
+  await expect(setLimit('SEK')).rejects.toBeInstanceOf(UnpriceableLimitCurrencyError);
 });

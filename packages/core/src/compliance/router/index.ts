@@ -53,6 +53,7 @@ import {
   LimitOrderingViolationError,
   RgLimitCurrencyUnresolvedError,
   LimitTwinCurrencyError,
+  UnpriceableLimitCurrencyError,
 } from '../service/rg.service.js';
 import { RgMonitoringService } from '../service/rg-monitoring.service.js';
 import {
@@ -121,7 +122,10 @@ export function createComplianceRouter({
 
     upsertLimit: os.upsertLimit.handler(({ input, context }) => {
       return mapErrors(
-        { CONFLICT: [LimitOrderingViolationError, RgLimitCurrencyUnresolvedError] },
+        {
+          BAD_REQUEST: UnpriceableLimitCurrencyError,
+          CONFLICT: [LimitOrderingViolationError, RgLimitCurrencyUnresolvedError],
+        },
         () =>
           rgSelfService.upsertLimit(
             getUserId(context, RG_SELF_PROTECTION),
@@ -381,6 +385,7 @@ export function createComplianceRouter({
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'compliance', 'manage-rg');
       return mapErrors(
         {
+          BAD_REQUEST: UnpriceableLimitCurrencyError,
           CONFLICT: [
             LimitRaiseNotAllowedError,
             LimitOrderingViolationError,
@@ -440,6 +445,7 @@ export function createComplianceRouter({
     confirmPendingLimitChange: os.confirmPendingLimitChange.handler(({ input, context }) =>
       mapErrors(
         {
+          BAD_REQUEST: UnpriceableLimitCurrencyError,
           NOT_FOUND: [LimitNotFoundError, NoPendingLimitChangeError],
           FORBIDDEN: LimitOwnershipError,
           CONFLICT: [

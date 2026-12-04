@@ -1,6 +1,7 @@
+import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DRIZZLE } from '@openora/core/server';
+import { DRIZZLE, loadExtensions } from '@openora/core/server';
 import { userLimit } from '@openora/core/compliance/schema';
 import type { MyRgHistoryEntry } from '@openora/core/audit/contract';
 import {
@@ -16,7 +17,15 @@ import {
 let e2e: E2e;
 
 beforeAll(async () => {
-  e2e = await bootE2e();
+  e2e = await bootE2e({
+    plugins: [
+      ...(await loadExtensions()),
+      {
+        id: 'testing-exchange-rate-provider',
+        path: fileURLToPath(new URL('../test-exchange-rate-provider-plugin.ts', import.meta.url)),
+      },
+    ],
+  });
 });
 
 afterAll(async () => {

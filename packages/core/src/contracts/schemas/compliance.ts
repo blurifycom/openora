@@ -47,6 +47,7 @@ export const RG_FLAG_THRESHOLD_PCT = 80;
 export const RG_LIMIT_ERROR_REASONS = [
   'cooldown_not_elapsed',
   'limit_change_expired',
+  'currency_not_priceable',
   'deposit_limit_exceeded',
   'wager_limit_exceeded',
 ] as const;

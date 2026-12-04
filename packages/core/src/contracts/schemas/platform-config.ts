@@ -8,6 +8,7 @@ import {
 import { CurrencyTickerInputSchema, MoneyAmountSchema } from './common.js';
 import { AgentsConfigSchema } from './agents.js';
 import { HostAllowlistEntrySchema, UrlPrefixAllowlistEntrySchema } from './host-allowlist.js';
+import { DEFAULT_CRYPTO_CURRENCIES } from './wallet-tx.js';
 import { createToken } from '../adapters/token.js';
 import { BannerImageCountBoundsOverridesSchema } from './cms-banner.js';
 import { MIN_PLAYER_AGE_YEARS } from './player.js';
@@ -376,6 +377,14 @@ export const PlatformConfigSchema = z
 
 export type PlatformConfig = z.infer<typeof PlatformConfigSchema>;
 export type PlatformConfigInput = z.input<typeof PlatformConfigSchema>;
+
+export function resolveWalletCurrencies(config: WalletConfig | undefined): string[] {
+  const codes = [
+    resolveWalletDefaultCurrency(config),
+    ...(config?.cryptoCurrencies ?? DEFAULT_CRYPTO_CURRENCIES),
+  ];
+  return [...new Set(codes.map((code) => code.toUpperCase()))];
+}
 
 export function resolvePromoConfig(config: Pick<PlatformConfig, 'promo'> | undefined): PromoConfig {
   return PromoConfigSchema.parse(config?.promo ?? {});

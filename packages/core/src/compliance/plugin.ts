@@ -45,6 +45,7 @@ import {
   domainEventSchemas,
   queue,
   resolveExchangeRatePivot,
+  resolveWalletCurrencies,
   runActorAdminId,
   userIdOfPlayer,
   type JobQueueAdapter,
@@ -214,6 +215,12 @@ export default {
         mailDispatch: c.has(MAIL_DISPATCH) ? c.get(MAIL_DISPATCH) : null,
         audit: c.has(AUDIT_WRITER) ? c.get(AUDIT_WRITER) : null,
         rates: c.get(EXCHANGE_RATE_READER),
+        pivotCurrency: resolveExchangeRatePivot(
+          c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).exchangeRate : undefined,
+        ),
+        walletCurrencies: resolveWalletCurrencies(
+          c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).wallet : undefined,
+        ),
         limitsLedger: c.get(RG_LIMIT_LEDGER),
       }));
     ctx.provideSealed(RG_LIMITS_SOURCE, (c) => ({
