@@ -6,7 +6,9 @@ import {
   IDENTITY_READER,
   LEDGER_API_V1,
   PLAY_ELIGIBILITY,
+  WAGER_TRACKING,
   type MessageBrokerAdapter,
+  type WagerTrackingCommands,
 } from '@openora/core/contracts';
 import {
   Container,
@@ -38,7 +40,13 @@ const inertBroker: MessageBrokerAdapter = {
   close: () => Promise.resolve(),
 };
 
-export function createCasinoLedger(db: TestDb, broker = inertBroker) {
+export function createCasinoLedger(
+  db: TestDb,
+  {
+    broker = inertBroker,
+    wagerTracking,
+  }: { broker?: MessageBrokerAdapter; wagerTracking?: WagerTrackingCommands } = {},
+) {
   const events = createEventBus({
     broker,
     outbox: new DrizzleOutboxWriter(),
@@ -52,6 +60,9 @@ export function createCasinoLedger(db: TestDb, broker = inertBroker) {
   container.register(AUDIT_WRITER, () => audit);
   container.register(IDENTITY_READER, () => identity);
   container.register(PLAY_ELIGIBILITY, () => new PlayEligibilityService(db.drizzle));
+  if (wagerTracking) {
+    container.register(WAGER_TRACKING, () => wagerTracking);
+  }
   const registry = new ModuleRegistryImpl<CoreTokenCatalog>(container);
   walletPlugin.register(registry);
   gamingPlugin.register(registry);

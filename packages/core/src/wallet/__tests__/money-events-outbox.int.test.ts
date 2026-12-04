@@ -31,7 +31,7 @@ it('publishes a committed balance change exactly once and leaves no trace of a r
   const { base, balance, moves } = await seedCasinoRound(db, '100');
   const broker = new RedisStreamsBroker(redis.client, { serviceName: 'test-wallet-relay' });
   const relay = new OutboxRelay(db.drizzle.db, broker);
-  const { api, events } = createCasinoLedger(db, broker);
+  const { api, events } = createCasinoLedger(db, { broker });
   const bet = { ...base, amount: '10', providerRefId: randomUUID() };
   const balanceEvents = () =>
     db.drizzle.db

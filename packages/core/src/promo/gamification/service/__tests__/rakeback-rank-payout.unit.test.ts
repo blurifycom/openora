@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyAdd, moneyCompare, moneyEquals } from '@openora/core/server';
-import { marginBonus } from '../rank-payout.service.js';
+import { periodicBonus } from '../rank-payout.service.js';
 import { rankedRakeback } from '../rakeback.service.js';
 
 const amount = fc
@@ -66,7 +66,10 @@ describe('rankedRakeback', () => {
   });
 });
 
-describe('marginBonus', () => {
+const marginBonus = (margin: string, edgePercent: string, cap: string | null) =>
+  periodicBonus({ margin, edgePercent, netLoss: '0', netLossPercent: null, cap });
+
+describe('periodicBonus on the house edge alone', () => {
   it.each([
     ['percent of the margin', '200', '10', null, '20'],
     ['capped when earned exceeds the cap', '200', '10', '5', '5'],
@@ -127,6 +130,71 @@ describe('marginBonus', () => {
           expect(moneyCompare(paid, margin)).toBeLessThanOrEqual(0);
         },
       ),
+    );
+  });
+});
+
+describe('periodicBonus with a net loss share', () => {
+  it.each([
+    ['a net loss period adds both parts', '1000', '3.5', '400', '1.5', null, '41'],
+    ['a net up period pays only the edge part', '1000', '3.5', '-250', '1.5', null, '35'],
+    ['a level period pays only the edge part', '1000', '3.5', '0', '1.5', null, '35'],
+    ['the cap limits the combined total', '1000', '3.5', '400', '1.5', '40', '40'],
+    ['a cap above the combined total is not reached', '1000', '3.5', '400', '1.5', '50', '41'],
+    ['a net loss only tier pays on the net loss', '1000', null, '400', '1.5', null, '6'],
+    ['a net loss only tier pays on a period with no margin', '0', null, '400', '1.5', null, '6'],
+  ])('%s', (_name, margin, edgePercent, netLoss, netLossPercent, cap, expected) => {
+    const result = periodicBonus({ margin, edgePercent, netLoss, netLossPercent, cap });
+    expect(result).not.toBeNull();
+    expect(moneyEquals(result ?? '', expected)).toBe(true);
+  });
+
+  it.each([
+    ['a net loss only tier on a net up period', '1000', null, '-250', '1.5'],
+    ['a net loss only tier on a level period', '1000', null, '0', '1.5'],
+    ['no margin and a net up period', '0', '3.5', '-250', '1.5'],
+    ['neither percent set', '1000', null, '400', null],
+  ])('is null for %s', (_name, margin, edgePercent, netLoss, netLossPercent) => {
+    expect(periodicBonus({ margin, edgePercent, netLoss, netLossPercent, cap: null })).toBeNull();
+  });
+
+  it('never pays below the edge part alone and never exceeds the cap', () => {
+    fc.assert(
+      fc.property(
+        amount,
+        percent,
+        amount,
+        fc.boolean(),
+        percent,
+        amount,
+        (margin, edgePercent, loss, netUp, netLossPercent, cap) => {
+          const netLoss = netUp ? `-${loss}` : loss;
+          const combined = periodicBonus({ margin, edgePercent, netLoss, netLossPercent, cap });
+          const edgeOnly = marginBonus(margin, edgePercent, cap);
+          if (combined !== null) {
+            expect(moneyCompare(combined, cap)).toBeLessThanOrEqual(0);
+          }
+          if (edgeOnly !== null) {
+            expect(moneyCompare(combined ?? '0', edgeOnly)).toBeGreaterThanOrEqual(0);
+          }
+        },
+      ),
+    );
+  });
+
+  it('pays exactly the edge part when the period ends net up', () => {
+    fc.assert(
+      fc.property(amount, percent, amount, percent, (margin, edgePercent, gain, netLossPercent) => {
+        expect(
+          periodicBonus({
+            margin,
+            edgePercent,
+            netLoss: `-${gain}`,
+            netLossPercent,
+            cap: null,
+          }),
+        ).toEqual(marginBonus(margin, edgePercent, null));
+      }),
     );
   });
 });

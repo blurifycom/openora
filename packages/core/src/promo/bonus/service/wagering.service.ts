@@ -263,7 +263,13 @@ export class WageringService implements BonusWageringCommands {
   }
 
   async settle(tx: DrizzleTx, args: BonusSettleArgs): Promise<BonusSettleOutcome> {
-    return withAdvisoryXactLock(tx, roundLockKey(args), () => this.settleLocked(tx, args));
+    return withAdvisoryXactLock(tx, roundLockKey(args), async () => {
+      const outcome = await this.settleLocked(tx, args);
+      if (args.final) {
+        await this.closeTracking(tx, args);
+      }
+      return outcome;
+    });
   }
 
   async closeRound(
@@ -272,6 +278,7 @@ export class WageringService implements BonusWageringCommands {
   ): Promise<{ completed: BonusCompletion[] }> {
     return withAdvisoryXactLock(tx, roundLockKey(args), async () => {
       const grantIds = await this.settleRound(tx, args);
+      await this.closeTracking(tx, args);
       return { completed: await this.resolveAll(tx, grantIds, args.realBalance) };
     });
   }
@@ -288,9 +295,9 @@ export class WageringService implements BonusWageringCommands {
     const reversal = args.kind === 'bet_reversal';
 
     if (stakes.length === 0) {
-      if (reversal) {
-        await this.reverseTracking(tx, args, args.amount);
-      }
+      await (reversal
+        ? this.reverseTracking(tx, args, args.amount)
+        : this.winTracking(tx, args, args.amount));
       return { bonusShare: ZERO, realShare: args.amount, completed: [] };
     }
 
@@ -330,9 +337,9 @@ export class WageringService implements BonusWageringCommands {
         moneyAdd(sum, moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked))),
       ZERO,
     );
-    if (reversal) {
-      await this.reverseTracking(tx, args, realReturned);
-    }
+    await (reversal
+      ? this.reverseTracking(tx, args, realReturned)
+      : this.winTracking(tx, args, realReturned));
 
     let settled = ZERO;
     let forfeited = ZERO;
@@ -397,6 +404,26 @@ export class WageringService implements BonusWageringCommands {
       return;
     }
     await this.wagerTracking?.reverseWager?.(tx, {
+      userId: args.userId,
+      currency: args.currency,
+      round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
+      realAmount,
+    });
+  }
+
+  private async closeTracking(tx: DrizzleTx, args: BonusCloseRoundArgs) {
+    await this.wagerTracking?.closeRound?.(tx, {
+      userId: args.userId,
+      currency: args.currency,
+      round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
+    });
+  }
+
+  private async winTracking(tx: DrizzleTx, args: BonusSettleArgs, realAmount: string) {
+    if (!isPositive(realAmount)) {
+      return;
+    }
+    await this.wagerTracking?.recordWin?.(tx, {
       userId: args.userId,
       currency: args.currency,
       round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
