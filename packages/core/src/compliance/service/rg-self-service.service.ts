@@ -41,6 +41,7 @@ import {
   writeLimitRow,
   assertLimitOrdering,
   RgLimitCurrencyUnresolvedError,
+  UnpriceableLimitCurrencyError,
   type LimitRow,
 } from './rg.service.js';
 import { RgMonitoringService } from './rg-monitoring.service.js';
@@ -131,17 +132,22 @@ export class RgSelfServiceService {
     input: UpsertLimitInput,
     meta?: ClientMeta,
   ): Promise<LimitView> {
+    const isPriceable = await this.rg.isPriceable(input.currency);
     const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
     const outcome = await this.drizzle.db.transaction((tx) =>
       withAdvisoryXactLock(tx, limitSlotKey(userId, input.type, input.period), async () => {
         const existing = await readLimitSlot(tx, userId, input.type, input.period);
 
         const resolvedExisting = existing && requireLimitCurrency(existing);
-        if (
-          existing &&
-          resolvedExisting &&
-          (await isWeakening(resolvedExisting, input, this.rates, tx))
-        ) {
+        const weakens =
+          resolvedExisting !== undefined &&
+          (await isWeakening(resolvedExisting, input, this.rates, tx));
+        const keepsCurrency =
+          resolvedExisting?.currency === toDbCurrency(input.type, input.currency);
+        if (!isPriceable && (weakens || !keepsCurrency)) {
+          throw new UnpriceableLimitCurrencyError(input.currency);
+        }
+        if (existing && weakens) {
           await this.assertOrdering(tx, userId, input);
           const parked = await this.park(tx, existing, 'increase', input);
           await this.emitRequested(tx, userId, playerId, existing, parked, meta);
@@ -216,6 +222,9 @@ export class RgSelfServiceService {
     meta?: ClientMeta,
   ): Promise<LimitView | null> {
     const target = await this.ownedLimit(limitId, userId);
+    const isPriceable = await this.rg.isPriceable(
+      toWireCurrency(target.type, target.pendingCurrency ?? target.currency),
+    );
     const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
 
     const outcome = await this.drizzle.db.transaction((tx) =>
@@ -244,6 +253,9 @@ export class RgSelfServiceService {
           );
           await this.publish(tx, userId);
           return { kind: 'expired' as const, existing: current };
+        }
+        if (current.pendingKind === 'increase' && !isPriceable) {
+          throw new UnpriceableLimitCurrencyError(current.pendingCurrency ?? current.currency);
         }
 
         await this.events.emitInTransaction(

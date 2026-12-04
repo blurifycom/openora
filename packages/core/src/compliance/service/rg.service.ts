@@ -1,5 +1,6 @@
 import {
   DrizzleService,
+  createDomainError,
   createLogger,
   findOneOrThrow,
   makeNotFoundError,
@@ -23,6 +24,7 @@ import type {
   User,
   ClientMeta,
   LimitType,
+  RgLimitErrorReason,
   ExchangeRateReader,
   RgLimitLedgerPort,
 } from '@openora/core/contracts';
@@ -58,6 +60,13 @@ export const PermanentExclusionLiftError = makeConflictError(
 export const ExclusionPeriodNotElapsedError = makeConflictError(
   'ExclusionPeriodNotElapsedError',
   'The self-exclusion minimum period has not elapsed yet',
+);
+
+export const UnpriceableLimitCurrencyError = createDomainError<[currency: string | null]>(
+  'UnpriceableLimitCurrencyError',
+  (currency) =>
+    `A limit cannot be set in ${currency}: no exchange rate is available for it right now`,
+  { reason: 'currency_not_priceable' satisfies RgLimitErrorReason },
 );
 
 export type LimitRow = typeof userLimit.$inferSelect;
@@ -388,6 +397,8 @@ export type RgServiceDeps = {
   mailDispatch?: MailDispatchPort | null;
   audit?: AuditWritePort | null;
   rates: ExchangeRateReader;
+  pivotCurrency: string;
+  walletCurrencies: readonly string[];
   limitsLedger: Pick<RgLimitLedgerPort, 'write' | 'remote'>;
 };
 
@@ -399,6 +410,8 @@ export class RgService {
   private readonly mailDispatch: MailDispatchPort | null;
   private readonly audit: AuditWritePort | null;
   private readonly rates: ExchangeRateReader;
+  private readonly pivotCurrency: string;
+  private readonly walletCurrencies: ReadonlySet<string>;
   readonly limitsPublisher: RgLimitsPublisher;
 
   constructor(deps: RgServiceDeps) {
@@ -409,7 +422,16 @@ export class RgService {
     this.mailDispatch = deps.mailDispatch ?? null;
     this.audit = deps.audit ?? null;
     this.rates = deps.rates;
+    this.pivotCurrency = deps.pivotCurrency;
+    this.walletCurrencies = new Set(deps.walletCurrencies);
     this.limitsPublisher = new RgLimitsPublisher(deps.limitsLedger, deps.events);
+  }
+
+  async isPriceable(currency: string | null): Promise<boolean> {
+    if (currency === null || this.walletCurrencies.has(currency)) {
+      return true;
+    }
+    return (await this.rates.getRate(currency, this.pivotCurrency)) !== null;
   }
 
   async setPlayerLimit(
@@ -419,6 +441,7 @@ export class RgService {
     initiatedBy: RgInitiator,
     meta?: ClientMeta,
   ): Promise<Limit> {
+    const isPriceable = await this.isPriceable(input.currency);
     const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
     const row = await this.drizzle.db.transaction((tx) =>
       withAdvisoryXactLock(tx, limitSlotKey(userId, input.type, input.period), async () => {
@@ -427,6 +450,9 @@ export class RgService {
           await assertNoTwinIn(tx, existing, toDbCurrency(input.type, input.currency));
         }
         const resolvedExisting = existing && (await comparableLimit(tx, existing));
+        if (!isPriceable && existing?.currency !== toDbCurrency(input.type, input.currency)) {
+          throw new UnpriceableLimitCurrencyError(input.currency);
+        }
         if (existing && resolvedExisting === null) {
           if (input.amount === null || moneyCompare(input.amount, '0') !== 0) {
             throw new LimitRaiseNotAllowedError(existing, input);
