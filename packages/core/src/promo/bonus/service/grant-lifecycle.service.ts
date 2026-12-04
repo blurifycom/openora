@@ -210,13 +210,11 @@ export class GrantLifecycleService {
         ),
       )
       .orderBy(asc(promoGrant.createdAt));
-    if (acknowledgedGrantIds !== undefined) {
-      const unacknowledged = held
-        .map(({ id }) => id)
-        .filter((id) => !acknowledgedGrantIds.includes(id));
-      if (unacknowledged.length > 0) {
-        throw new BonusForfeitNotAcknowledgedError(unacknowledged);
-      }
+    const unacknowledged = held
+      .map(({ id }) => id)
+      .filter((id) => !acknowledgedGrantIds.includes(id));
+    if (unacknowledged.length > 0) {
+      throw new BonusForfeitNotAcknowledgedError(unacknowledged);
     }
 
     const closed: ClosedGrant[] = [];

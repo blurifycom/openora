@@ -2621,9 +2621,7 @@ export class WalletService {
         actor: { id: userId, isAdmin: false },
         note: `withdrawal ${row.id}`,
         meta: { ip: ip ?? null, userAgent: userAgent ?? null },
-        ...(acknowledgedBonusGrantIds === undefined
-          ? {}
-          : { acknowledgedGrantIds: acknowledgedBonusGrantIds }),
+        acknowledgedGrantIds: acknowledgedBonusGrantIds ?? [],
       };
       await (this.bonusFundLocks
         ? this.bonusFundLocks.onOutflow(txn, {

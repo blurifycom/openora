@@ -18,7 +18,7 @@ export type BonusForfeitHeldArgs = Pick<ForfeitedEvent, 'userId' | 'reason'> & {
   actor: { id: ForfeitedEvent['userId']; isAdmin: boolean };
   note: string;
   meta?: ClientMeta | undefined;
-  acknowledgedGrantIds?: readonly string[] | undefined;
+  acknowledgedGrantIds: readonly string[];
 };
 
 export type BonusForfeitNotAcknowledgedData = {

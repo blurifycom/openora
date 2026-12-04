@@ -104,13 +104,19 @@ describe('a withdrawal forfeits only the bonuses the player acknowledged', () =>
     expect(await withdrawalsOf(player.userId)).toHaveLength(1);
   });
 
-  it('forfeits every live grant when the request carries no list', async () => {
+  it('refuses a request without a list while a live grant exists', async () => {
     const player = await newFundedPlayer(e2e);
     const grantId = await grantBonus(player.userId, player.currency);
 
-    const accepted = await postWithdrawal(player.client, player);
+    const refused = await postWithdrawal(player.client, player);
 
-    expect(accepted.status).toBe(200);
-    expect(await statusesOf([grantId])).toEqual({ [grantId]: 'forfeited' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toEqual(
+      expect.objectContaining({
+        data: { reason: 'bonus_forfeit_not_acknowledged', grantIds: [grantId] },
+      }),
+    );
+    expect(await statusesOf([grantId])).toEqual({ [grantId]: 'active' });
+    expect(await withdrawalsOf(player.userId)).toEqual([]);
   });
 });
