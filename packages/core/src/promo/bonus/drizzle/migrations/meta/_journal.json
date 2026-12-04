@@ -120,6 +120,13 @@
       "when": 1795085074470,
       "tag": "0016_bonus_wager_contribution",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796295048966,
+      "tag": "0017_bonus_all_currencies",
+      "breakpoints": true
     }
   ]
 }

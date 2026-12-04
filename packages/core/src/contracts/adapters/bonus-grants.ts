@@ -36,6 +36,14 @@ export type BonusGrantTerms = {
   allowPlayerForfeit?: boolean;
 };
 
+export type BonusGrantConversion = {
+  currency: string;
+  rate: string;
+  asOf: string;
+  minDeposit: string;
+  maxGrantAmount: string;
+};
+
 export type BonusGrantActor = { type: 'admin'; id: string } | { type: 'system' };
 
 export type BonusGrantArgs = {
@@ -47,6 +55,7 @@ export type BonusGrantArgs = {
   actor: BonusGrantActor;
   offerId?: string;
   terms?: BonusGrantTerms;
+  convertedFrom?: BonusGrantConversion;
   onSlotTaken?: GrantSlotTakenPolicy;
   buckets?: { linked: string; unlinked: string };
   wageringRequired?: string;

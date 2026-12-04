@@ -108,6 +108,7 @@ export type {
   BonusGrantArgs,
   BonusGrantOutcome,
   BonusGrantTerms,
+  BonusGrantConversion,
   BonusFundSettings,
 } from './bonus-grants.js';
 export { BONUS_GRANTS } from './bonus-grants.js';
