@@ -1,6 +1,6 @@
 import { vi, type Mock } from 'vitest';
 import { eq } from 'drizzle-orm';
-import type { AuditWritePort, KycStatusWriter } from '@openora/core/contracts';
+import type { AuditWritePort, KycStatusWriter, RgLimitLedgerPort } from '@openora/core/contracts';
 import type { DrizzleDb, EventBus } from '@openora/core/server';
 import { player } from '../pam/profile/schema/index.js';
 import type { TestDb } from './real-infra.js';
@@ -21,6 +21,13 @@ export const makeAuditWriter = (): AuditWritePort & {
   record: vi.fn(async () => undefined),
   recordInTransaction: vi.fn(async () => undefined),
   recordManyInTransaction: vi.fn(async () => undefined),
+});
+
+export const makeRgSpendLedger = (
+  spendByPeriodCurrency: Readonly<Record<string, string>>,
+): Pick<RgLimitLedgerPort, 'spendFor'> => ({
+  spendFor: async (_db, _userId, _type, period, _from, currency) =>
+    spendByPeriodCurrency[`${period}:${currency}`] ?? '0',
 });
 
 export const makeKycStatusWriter = (db: TestDb): KycStatusWriter => ({

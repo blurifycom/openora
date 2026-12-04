@@ -2,6 +2,7 @@ import {
   ACCOUNT_READER,
   ADMIN_SECURITY_POLICY,
   AUDIT_WRITER,
+  AVATAR_POLICY,
   ADMIN_USER_DIRECTORY,
   CACHE,
   GEO_IP_ADAPTER,
@@ -203,7 +204,10 @@ export default {
   id: 'identity',
   dependsOn: ['audit'],
   requiresPorts: [MAIL_DISPATCH],
-  optionalPorts: [{ port: PLAYER_PROVISIONING, without: 'registration is refused' }],
+  optionalPorts: [
+    { port: PLAYER_PROVISIONING, without: 'registration is refused' },
+    { port: AVATAR_POLICY, without: 'any avatar on an allowed host or prefix is saved' },
+  ],
   controlPorts: [
     {
       port: GEO_CHECK_COMMANDS,
@@ -387,7 +391,12 @@ export default {
     ctx.provide(ADMIN_SECURITY_POLICY, (c) => resolveAdminSecurity(c));
     ctx.provide(
       USER_COMMANDS,
-      (c) => new DrizzleUserCommands(c.get(DRIZZLE), makePlayEligibilityPublisher(c)),
+      (c) =>
+        new DrizzleUserCommands(
+          c.get(DRIZZLE),
+          makePlayEligibilityPublisher(c),
+          c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).reservedUsernames : undefined,
+        ),
     );
     ctx.provide(SESSION_COMMANDS, (c) => {
       const sessionSvc = makeSessionService(c);
@@ -442,6 +451,7 @@ export default {
           options: c.has(IDENTITY_OPTIONS) ? c.get(IDENTITY_OPTIONS) : undefined,
           limiter: c.get(RATE_LIMITER),
           platformConfig: c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined,
+          avatarPolicy: c.has(AVATAR_POLICY) ? c.get(AVATAR_POLICY) : undefined,
           geoCheck: c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : undefined,
           playerProvisioning: c.has(PLAYER_PROVISIONING) ? c.get(PLAYER_PROVISIONING) : undefined,
           cache: c.get(CACHE),
