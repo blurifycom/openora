@@ -41,6 +41,7 @@ import {
 } from './two-factor-delivery.service.js';
 import type {
   AuditWritePort,
+  AvatarPolicy,
   CacheAdapter,
   RateLimiterAdapter,
   RateLimitKey,
@@ -89,6 +90,7 @@ import type {
   Uuid,
 } from '@openora/core/contracts';
 import {
+  AvatarRefusedError,
   RATE_LIMIT_KEYS,
   RegistrationAcquisitionSchema,
   SocialProviderSchema,
@@ -466,6 +468,7 @@ export type IdentityServiceDeps = {
   options?: IdentityServiceOptions;
   limiter?: RateLimiterAdapter<RateLimitKey>;
   platformConfig?: PlatformConfig;
+  avatarPolicy?: AvatarPolicy;
   geoCheck?: GeoCheckCommands;
   playerProvisioning?: PlayerProvisioning;
   cache?: CacheAdapter;
@@ -537,6 +540,7 @@ export class IdentityService {
   private readonly options?: IdentityServiceOptions;
   private readonly limiter?: RateLimiterAdapter<RateLimitKey>;
   private readonly platformConfig?: PlatformConfig;
+  private readonly avatarPolicy?: AvatarPolicy;
   private readonly playerProvisioning?: PlayerProvisioning;
   private readonly geoCheck?: GeoCheckCommands;
   private readonly cache?: CacheAdapter;
@@ -557,6 +561,7 @@ export class IdentityService {
     options,
     limiter,
     platformConfig,
+    avatarPolicy,
     geoCheck,
     playerProvisioning,
     cache,
@@ -575,6 +580,7 @@ export class IdentityService {
     this.options = options;
     this.limiter = limiter;
     this.platformConfig = platformConfig;
+    this.avatarPolicy = avatarPolicy;
     this.geoCheck = geoCheck;
     this.playerProvisioning = playerProvisioning;
     this.cache = cache;
@@ -3007,6 +3013,18 @@ export class IdentityService {
     }
     const { ip, userAgent } = extractClientMeta(reqHeaders);
     const headers = nodeHeadersToHeaders(reqHeaders);
+    if (typeof input.image === 'string' && this.avatarPolicy) {
+      const caller = await this.auth.api.getSession({ headers });
+      if (caller) {
+        const reason = await this.avatarPolicy.refusalReason({
+          userId: caller.user.id,
+          image: input.image,
+        });
+        if (reason !== null) {
+          throw new AvatarRefusedError(reason);
+        }
+      }
+    }
     const { name, image, theme, language } = input;
     const res = await this.api.updateUser({
       body: { name, image, theme, language },
