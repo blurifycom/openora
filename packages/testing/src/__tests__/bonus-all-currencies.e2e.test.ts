@@ -182,6 +182,23 @@ describe('an all-currencies deposit offer', () => {
     });
   });
 
+  it('credits the deposit and refuses the grant when the stored rate is zero', async () => {
+    const offer = await createOffer();
+    const zeroRated = await pricedPlayer('0');
+    await limitDepositsIn(zeroRated);
+
+    await deposit(zeroRated, '1000');
+
+    expect(await grantsOf(zeroRated.userId, offer.id)).toHaveLength(0);
+    const [audit] = await waitForAudit(e2e, 'promo.bonus.grant_refused', offer.id);
+    expect(audit?.after).toMatchObject({
+      userId: zeroRated.userId,
+      depositCurrency: zeroRated.currency,
+      unpricedCurrency: zeroRated.currency,
+      reason: 'no_exchange_rate',
+    });
+  });
+
   it('credits the deposit and refuses the grant when a converted max bet rounds to zero', async () => {
     const offer = await createOffer({
       terms: { wageringMultiplier: '1', expiryDays: 7, maxBet: '0.000000000000000001' },

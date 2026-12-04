@@ -1,5 +1,6 @@
 import {
   DrizzleService,
+  isPositiveMoney,
   moneyDivide,
   moneyScaleBy,
   createLogger,
@@ -102,7 +103,7 @@ export class ExchangeRateReaderService implements ExchangeRateReader {
       this.resolveLeg(fromCode, tx),
       this.resolveLeg(toCode, tx),
     ]);
-    if (!fromLeg || !toLeg) {
+    if (!fromLeg || !toLeg || !isPositiveMoney(fromLeg.rate) || !isPositiveMoney(toLeg.rate)) {
       return null;
     }
 
