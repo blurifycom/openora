@@ -18,11 +18,12 @@ import {
   type SupportHistoryEmailWindow,
   type SupportHistoryItem,
   type SupportHistoryReader,
+  type SupportHistoryUnavailableReason,
 } from '@openora/core/contracts';
 import { user, type User } from '@openora/core/pam/schema/identity';
 import { player } from '@openora/core/pam/schema/profile';
 import { supportChatCustomer } from '../schema/index.js';
-import { reasonOf, type ProviderFailureReason } from './provider-reason.service.js';
+import { reasonOf, unavailableReasonOf, type UnavailableCause } from './provider-reason.service.js';
 import { SupportChatPlayerNotFoundError } from './support-chat.service.js';
 
 const logger = createLogger('support-chat');
@@ -173,7 +174,46 @@ const toEmailChange = ({ before, after, at }: AuditEmailChange): EmailChange => 
   };
 };
 
-type Section = { state: 'ok' | 'unavailable'; items: SupportHistoryItem[] };
+type Section = {
+  state: 'ok' | 'unavailable';
+  items: SupportHistoryItem[];
+  reason: SupportHistoryUnavailableReason | null;
+};
+
+export async function readSection(
+  kind: SupportHistoryItem['kind'],
+  read: () => Promise<unknown>,
+  onUnavailable: (cause: UnavailableCause) => void,
+): Promise<Section> {
+  const unavailable = (cause: UnavailableCause): Section => {
+    onUnavailable(cause);
+    return { state: 'unavailable', items: [], reason: unavailableReasonOf(cause) };
+  };
+  let answer: unknown;
+  try {
+    answer = await read();
+  } catch (err) {
+    return unavailable(reasonOf(err));
+  }
+  let parsed: ReturnType<typeof SupportHistoryItemsSchema.safeParse>;
+  try {
+    parsed = SupportHistoryItemsSchema.safeParse(answer);
+  } catch {
+    return unavailable('malformed answer');
+  }
+  if (!parsed.success) {
+    return unavailable('malformed answer');
+  }
+  const statuses = STATUSES_OF[kind];
+  if (parsed.data.some((item) => item.kind !== kind || !statuses.has(item.status))) {
+    return unavailable(`answered an item that is not a ${kind}`);
+  }
+  return {
+    state: 'ok',
+    reason: null,
+    items: parsed.data.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
+  };
+}
 
 type SupportHistoryDeps = {
   drizzle: DrizzleService;
@@ -190,7 +230,7 @@ export class SupportHistoryService {
     let lagging = false;
     return cached(
       this.deps.cache,
-      `support-chat-history:v2:${id}:${includeResolved}`,
+      `support-chat-history:v3:${id}:${includeResolved}`,
       HISTORY_CACHE_TTL_MS,
       async () => {
         const { lagging: lags, ...history } = await this.load(id, includeResolved);
@@ -216,12 +256,13 @@ export class SupportHistoryService {
             state: broken ? ('email_gap' as const) : ('no_email' as const),
             items: [],
             complete: !broken,
+            reason: null,
           }
         : this.section(userId, 'ticket', () =>
             this.deps.reader.listTickets({ windows, includeResolved }),
           ).then((section) => ({ ...section, complete: section.state === 'ok' && complete })),
       customerId === null
-        ? { state: 'not_linked' as const, items: [] }
+        ? { state: 'not_linked' as const, items: [], reason: null }
         : this.section(userId, 'chat', () => this.deps.reader.listChats({ customerId })),
     ]);
     return {
@@ -266,42 +307,13 @@ export class SupportHistoryService {
     return { customerId: row.customerId, queued, ...bounded };
   }
 
-  private async section(
+  private section(
     userId: User['id'],
     kind: SupportHistoryItem['kind'],
     read: () => Promise<unknown>,
   ): Promise<Section> {
-    const unavailable = (
-      reason:
-        | ProviderFailureReason
-        | 'malformed answer'
-        | `answered an item that is not a ${SupportHistoryItem['kind']}`,
-    ): Section => {
-      logger.warn({ userId, section: kind, reason }, 'support history section unavailable');
-      return { state: 'unavailable', items: [] };
-    };
-    let answer: unknown;
-    try {
-      answer = await read();
-    } catch (err) {
-      return unavailable(reasonOf(err));
-    }
-    let parsed: ReturnType<typeof SupportHistoryItemsSchema.safeParse>;
-    try {
-      parsed = SupportHistoryItemsSchema.safeParse(answer);
-    } catch {
-      return unavailable('malformed answer');
-    }
-    if (!parsed.success) {
-      return unavailable('malformed answer');
-    }
-    const statuses = STATUSES_OF[kind];
-    if (parsed.data.some((item) => item.kind !== kind || !statuses.has(item.status))) {
-      return unavailable(`answered an item that is not a ${kind}`);
-    }
-    return {
-      state: 'ok',
-      items: parsed.data.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
-    };
+    return readSection(kind, read, (cause) =>
+      logger.warn({ userId, section: kind, reason: cause }, 'support history section unavailable'),
+    );
   }
 }
