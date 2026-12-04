@@ -387,7 +387,12 @@ export default {
     ctx.provide(ADMIN_SECURITY_POLICY, (c) => resolveAdminSecurity(c));
     ctx.provide(
       USER_COMMANDS,
-      (c) => new DrizzleUserCommands(c.get(DRIZZLE), makePlayEligibilityPublisher(c)),
+      (c) =>
+        new DrizzleUserCommands(
+          c.get(DRIZZLE),
+          makePlayEligibilityPublisher(c),
+          c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).reservedUsernames : undefined,
+        ),
     );
     ctx.provide(SESSION_COMMANDS, (c) => {
       const sessionSvc = makeSessionService(c);
