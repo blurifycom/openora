@@ -196,7 +196,7 @@ export const AUDIT_COVERAGE_GAPS = {
   'tag.withdrawal.screened': {
     kind: 'exempt',
     reason:
-      'a verdict that screening ran; the withdrawal_review tag it may follow is audited in the same transaction, and an auto-approval it leads to writes wallet.withdrawal.auto_approved',
+      'a verdict that screening ran; the withdrawal_review tag it may follow is audited in the same transaction, a screener hold it carries writes wallet.withdrawal.held, and an auto-approval it leads to writes wallet.withdrawal.auto_approved',
   },
   'wallet.withdrawal.requeued': {
     kind: 'atSource',

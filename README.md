@@ -158,7 +158,7 @@ Planned work and progress live on the public board: **[openora roadmap](https://
 - **[docs/platform/](./docs/platform/)** - what the platform is: [introduction](./docs/platform/introduction.md), [core concepts](./docs/platform/core-concepts.md), [architecture](./docs/platform/architecture.md), [system design](./docs/platform/system-design.md), [usage telemetry](./docs/platform/telemetry.md), [application metrics](./docs/platform/metrics.md), [glossary](./docs/platform/glossary.md).
 - **[docs/guides/](./docs/guides/)** - how to do a job: [quickstart](./docs/guides/quickstart.md), [agent quickstart](./docs/guides/agent-quickstart.md), [agentic workflow](./docs/guides/agentic-workflow.md), [consuming downstream](./docs/guides/downstream-consumer.md), [split deployment](./docs/guides/split-deployment.md), [MCP setup](./docs/guides/mcp-setup.md).
 - **[docs/standards/](./docs/standards/)** - the rules a change must follow (money, custody, database, types, testing...).
-- **[docs/adapters/](./docs/adapters/)** - binding a vendor behind a port (payment, custody, KYC, notification, error tracking).
+- **[docs/adapters/](./docs/adapters/)** - binding a vendor behind a port (payment, custody, KYC, notification, error tracking, withdrawal screening).
 - **[docs/modules/](./docs/modules/)** - a module's own surface and invariants ([wallet](./docs/modules/wallet.md)).
 - **[docs/adr/](./docs/adr/)** - why each decision was made.
 - `docs/catalog.json` - the generated module/route/table/event surface. Never hand-edited.

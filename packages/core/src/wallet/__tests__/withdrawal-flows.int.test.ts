@@ -295,6 +295,7 @@ it('routes screened withdrawals by their USD value and leaves review-required re
       userId: account.userId,
       transactionId: queued.transactionId,
       reviewRequired,
+      screenerReviewRequired: false,
     });
     return (await ledgerOf(db, account.walletId)).find(({ id }) => id === queued.transactionId);
   };

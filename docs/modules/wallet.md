@@ -245,8 +245,15 @@ is `SPORTSBOOK_LEDGER` unchanged.
   assigns `withdrawal_review` when it is due, and emits `tag.withdrawal.screened` in the same
   transaction. The verdict carries `reviewRequired` for this withdrawal's own amount. A
   withdrawal whose verdict never arrives stays in the manual queue, and so does one whose verdict
-  asks for a review or lacks the field while `withdrawal_review` is in the effective
-  `excludeRiskFlags` (the default). A redelivered verdict changes nothing.
+  asks for a review while `withdrawal_review` is in the effective `excludeRiskFlags` (the default).
+  A verdict without `screenerReviewRequired` waits for a person whatever `excludeRiskFlags` says.
+  A redelivered verdict changes nothing.
+- **A consumer's withdrawal screener can hold a withdrawal (ADR-0068).** The requested event
+  carries the rail, network and destination, which the tag module hands to the optional
+  `WITHDRAWAL_SCREENER` before it emits the verdict. A hold moves the withdrawal to `on_hold` with a
+  system `wallet.withdrawal.held` audit row before any config gate, so no later verdict pays it. A
+  screener that throws emits no verdict, so the withdrawal waits for a human. See
+  `docs/adapters/withdrawal-screener.md`.
 - **A withdrawal stuck in one state is reported, never refunded (ADR-0059).** Reconciliation
   files `stuck_withdrawal_requested` for one still `pending` or `on_hold` after 24 hours,
   `stuck_withdrawal_approved` for one approved past `reconciliation.stuckAfterMinutes` with no

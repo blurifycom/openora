@@ -1,7 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { TokenCatalog } from '@openora/core/contracts';
+import type { Plugin } from '../define-plugin.js';
 import type { PluginEntry } from '../load-plugins.js';
-import { applyServiceManifest, parseServiceManifest } from '../service-manifest.js';
+import {
+  applyServiceManifest,
+  assertServiceComplete,
+  parseServiceManifest,
+} from '../service-manifest.js';
 
 const entry = (id: string, over: Partial<PluginEntry> = {}): PluginEntry => ({
   id,
@@ -118,5 +124,60 @@ describe('applyServiceManifest', () => {
         );
       }),
     );
+  });
+});
+
+describe('assertServiceComplete with a control that names no binder', () => {
+  const SCREENER = Symbol('SCREENER');
+  type Catalog = TokenCatalog & { SCREENER: typeof SCREENER };
+  const consumer: Plugin<Catalog> = {
+    id: 'consumer',
+    controlPorts: [{ port: SCREENER, without: 'nothing is screened' }],
+    register: () => undefined,
+  };
+  const binder: Plugin<Catalog> = {
+    id: 'binder',
+    register: (ctx) => ctx.provide(SCREENER, () => ({})),
+  };
+  const bystander: Plugin<Catalog> = { id: 'bystander', register: () => undefined };
+  const check = (plugins: Plugin<Catalog>[], boundPorts: symbol[] = [], noRoutes = false) => {
+    const byId = new Map(plugins.map((p) => [p.id, p]));
+    return {
+      entries: plugins.map((p) => entry(p.id)),
+      manifest: [{ id: 'consumer', noRoutes }],
+      readPlugin: async ({ id }: PluginEntry) => byId.get(id) ?? bystander,
+      hostControls: [],
+      isBound: (port: symbol) => boundPorts.includes(port),
+      registered: new Set(['consumer']),
+    };
+  };
+
+  it('refuses to boot when a plugin left out of the manifest binds the port', async () => {
+    await expect(assertServiceComplete(check([consumer, binder]))).rejects.toThrow(
+      /consumer runs without SCREENER \(bound by binder\): nothing is screened[\s\S]*consumer,binder:no-routes/,
+    );
+  });
+
+  it('boots when no plugin in the list binds the port', async () => {
+    await expect(assertServiceComplete(check([consumer, bystander]))).resolves.toBeUndefined();
+  });
+
+  it('boots a routes-only control where its module is loaded without routes', async () => {
+    const routesOnly: Plugin<Catalog> = {
+      ...consumer,
+      controlPorts: [{ port: SCREENER, without: 'nothing is screened', routesOnly: true }],
+    };
+    await expect(
+      assertServiceComplete(check([routesOnly, binder], [], true)),
+    ).resolves.toBeUndefined();
+    await expect(assertServiceComplete(check([routesOnly, binder]))).rejects.toThrow(
+      /consumer runs without SCREENER/,
+    );
+  });
+
+  it('boots when the port is bound in the process', async () => {
+    await expect(
+      assertServiceComplete(check([consumer, binder], [SCREENER])),
+    ).resolves.toBeUndefined();
   });
 });
