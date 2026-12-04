@@ -275,4 +275,34 @@ describe('chat moderation', () => {
       .where(eq(chatMute.id, permanent?.id ?? ''));
     expect(permanentRow?.expiryRecordedAt).toBeNull();
   });
+
+  it('records a penalty once when a second sweep selected it before the first claimed it', async () => {
+    const [player, admin] = await Promise.all([seedUser(db), seedUser(db)]);
+    const [row] = await db.drizzle.db
+      .insert(chatMute)
+      .values({
+        userId: player.id,
+        mutedBy: admin.id,
+        reason: 'Moderation',
+        expiresAt: new Date(Date.now() - 60_000),
+      })
+      .returning();
+    if (!row) {
+      throw new Error('mute not inserted');
+    }
+    const expiry = new ChatModerationExpiryService(db.drizzle, harness.audit);
+
+    await expiry.sweep();
+    const claimedByOverlappingSweep = await expiry['recordOne'](
+      chatMute,
+      'chat.mute.expired',
+      'chat_mute',
+      row,
+    );
+    await drainAuditOutbox(db.drizzle.db);
+
+    expect(claimedByOverlappingSweep).toBe(false);
+    const { items } = await harness.audit.list({ q: player.id, page: 1, limit: 50 });
+    expect(items.filter(({ action }) => action === 'chat.mute.expired')).toHaveLength(1);
+  });
 });
