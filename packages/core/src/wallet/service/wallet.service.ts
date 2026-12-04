@@ -2506,6 +2506,7 @@ export class WalletService {
     destinationAddress,
     destinationTag,
     withdrawalPin,
+    acknowledgedBonusGrantIds,
     ip,
     userAgent,
   }: {
@@ -2517,6 +2518,7 @@ export class WalletService {
     destinationAddress?: string;
     destinationTag?: string;
     withdrawalPin?: string;
+    acknowledgedBonusGrantIds?: readonly string[] | undefined;
   } & ClientMeta): Promise<TransactionResult> {
     await this.rateLimit(userId);
     const committed = await this.findCommittedWithdrawal({
@@ -2625,6 +2627,7 @@ export class WalletService {
         actor: { id: userId, isAdmin: false },
         note: `withdrawal ${row.id}`,
         meta: { ip: ip ?? null, userAgent: userAgent ?? null },
+        acknowledgedGrantIds: acknowledgedBonusGrantIds ?? [],
       };
       await (this.bonusFundLocks
         ? this.bonusFundLocks.onOutflow(txn, {
