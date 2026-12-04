@@ -10,7 +10,7 @@ export default {
     ctx.provide(PLATFORM_CONFIG, () =>
       definePlatformConfig({
         registration: { termsVersion: 'test-v1' },
-        identity: { allowedAvatarHosts: [TEST_AVATAR_HOST], allowedAvatarUrlPrefixes: [] },
+        identity: { allowedAvatarHosts: [TEST_AVATAR_HOST] },
       }),
     );
   },
