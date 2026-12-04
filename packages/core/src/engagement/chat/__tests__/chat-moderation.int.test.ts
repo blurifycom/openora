@@ -3,6 +3,7 @@ import { createRouterClient } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AdminGuard, RedisRateLimiter, SseClientAuthorizer } from '@openora/core/server';
+import { drainAuditOutbox } from '@openora/core/audit/server';
 import { user } from '@openora/core/pam/schema/identity';
 import { engagementFlowHarness } from '../../../testing/engagement-flow-harness.js';
 import {
@@ -13,7 +14,15 @@ import {
 } from '../../../testing/real-infra.js';
 import { seedPlayerWithUser, seedUser } from '../../../testing/seed-player.js';
 import { createChatRouter } from '../router/index.js';
-import { chatMessage, chatPlatformBan, chatRoom, chatRoomMember } from '../schema/index.js';
+import {
+  chatMessage,
+  chatMute,
+  chatPlatformBan,
+  chatPlayerCooldown,
+  chatRoom,
+  chatRoomMember,
+} from '../schema/index.js';
+import { ChatModerationExpiryService } from '../service/chat-moderation-expiry.service.js';
 import { ChatModerationService } from '../service/chat-moderation.service.js';
 import { ChatRoomBanService } from '../service/chat-room-ban.service.js';
 import { ChatRoomInviteService } from '../service/chat-room-invite.service.js';
@@ -207,5 +216,59 @@ describe('chat moderation', () => {
       .where(eq(chatMessage.userId, account.id));
     expect(messages).toHaveLength(10);
     expect(messages.every((message) => message.roomId === first)).toBe(true);
+  });
+
+  it('finds the expiry entries of a lapsed mute, cooldown and ban by the player id, once per penalty', async () => {
+    const [a, b, admin] = await Promise.all([seedUser(db), seedUser(db), seedUser(db)]);
+    const lapsed = new Date(Date.now() - 60_000);
+    const penalty = (userId: string, expiresAt: Date | null = lapsed) => ({
+      userId,
+      reason: 'Moderation',
+      expiresAt,
+    });
+    const [[mute], [cooldown], [ban], [bBan], [permanent]] = await Promise.all([
+      db.drizzle.db
+        .insert(chatMute)
+        .values({ ...penalty(a.id), mutedBy: admin.id })
+        .returning({ id: chatMute.id }),
+      db.drizzle.db
+        .insert(chatPlayerCooldown)
+        .values({ ...penalty(a.id), scope: '__global', cooldownSeconds: 30, createdBy: admin.id })
+        .returning({ id: chatPlayerCooldown.id }),
+      db.drizzle.db
+        .insert(chatPlatformBan)
+        .values({ ...penalty(a.id), bannedBy: admin.id })
+        .returning({ id: chatPlatformBan.id }),
+      db.drizzle.db
+        .insert(chatPlatformBan)
+        .values({ ...penalty(b.id), bannedBy: admin.id })
+        .returning({ id: chatPlatformBan.id }),
+      db.drizzle.db
+        .insert(chatMute)
+        .values({ ...penalty(b.id, null), scope: '__all', mutedBy: admin.id })
+        .returning({ id: chatMute.id }),
+    ]);
+    const expiry = new ChatModerationExpiryService(db.drizzle, harness.audit);
+
+    await expiry.sweep();
+    await expiry.sweep();
+    await drainAuditOutbox(db.drizzle.db);
+
+    const search = async (q: string) =>
+      (await harness.audit.list({ q, page: 1, limit: 50 })).items.filter(({ action }) =>
+        action.endsWith('.expired'),
+      );
+    const forA = await search(a.id);
+    expect(forA.map(({ action, resourceId }) => ({ action, resourceId }))).toEqual(
+      expect.arrayContaining([
+        { action: 'chat.mute.expired', resourceId: mute?.id },
+        { action: 'chat.cooldown.expired', resourceId: cooldown?.id },
+        { action: 'chat.platform_ban.expired', resourceId: ban?.id },
+      ]),
+    );
+    expect(forA).toHaveLength(3);
+    const forB = await search(b.id);
+    expect(forB.map(({ resourceId }) => resourceId)).toEqual([bBan?.id]);
+    expect(forB.map(({ resourceId }) => resourceId)).not.toContain(permanent?.id);
   });
 });

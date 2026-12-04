@@ -125,6 +125,12 @@ export class ChatModerationExpiryService {
         resourceType,
         resourceId: id,
         before: { ...before, expiresAt: expiresAt?.toISOString() ?? null },
+        after: {
+          userId: before.userId,
+          scope: before.scope,
+          roomId: before.roomId,
+          liftedAt: expiresAt?.toISOString() ?? null,
+        },
       });
       return true;
     });
