@@ -269,6 +269,10 @@ describe('chat moderation', () => {
     expect(forA).toHaveLength(3);
     const forB = await search(b.id);
     expect(forB.map(({ resourceId }) => resourceId)).toEqual([bBan?.id]);
-    expect(forB.map(({ resourceId }) => resourceId)).not.toContain(permanent?.id);
+    const [permanentRow] = await db.drizzle.db
+      .select({ expiryRecordedAt: chatMute.expiryRecordedAt })
+      .from(chatMute)
+      .where(eq(chatMute.id, permanent?.id ?? ''));
+    expect(permanentRow?.expiryRecordedAt).toBeNull();
   });
 });
