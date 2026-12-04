@@ -14,6 +14,10 @@ import {
   BannerPlacementHasScheduleError,
   BannerScheduleInvalidRangeError,
   BannerScheduleExpiredError,
+  DefaultBannerCannotBeScheduledError,
+  BannerScheduleExtensionError,
+  BannerSlotLimitError,
+  BannerSlotOrderConflictError,
   BannerScheduleOverlapError,
 } from '../service/cms.service.js';
 
@@ -112,9 +116,17 @@ export function createCmsRouter(cms: CmsService, adminGuard: AdminGuard) {
       return mapErrors(
         {
           NOT_FOUND: BannerConfigurationNotFoundError,
-          BAD_REQUEST: BannerImageHostNotAllowedError,
+          BAD_REQUEST: [BannerImageHostNotAllowedError, BannerSlotLimitError],
         },
         () => cms.setBannerImage(input, userId, { ip, userAgent }),
+      );
+    }),
+
+    reorderBannerSlots: os.reorderBannerSlots.handler(async ({ input, context }) => {
+      const { userId, ip, userAgent } = await adminGuard.assert(context, 'content', 'update');
+      return mapErrors(
+        { NOT_FOUND: BannerConfigurationNotFoundError, CONFLICT: BannerSlotOrderConflictError },
+        () => cms.reorderBannerSlots(input, userId, { ip, userAgent }),
       );
     }),
 
@@ -136,7 +148,7 @@ export function createCmsRouter(cms: CmsService, adminGuard: AdminGuard) {
         {
           NOT_FOUND: BannerConfigurationNotFoundError,
           CONFLICT: [
-            BannerConfigurationIsDefaultError,
+            DefaultBannerCannotBeScheduledError,
             BannerConfigurationHasScheduleError,
             BannerScheduleOverlapError,
             BannerConfigurationImageCountError,
@@ -159,7 +171,7 @@ export function createCmsRouter(cms: CmsService, adminGuard: AdminGuard) {
         {
           NOT_FOUND: [BannerConfigurationNotFoundError, BannerScheduleNotFoundError],
           CONFLICT: [BannerScheduleOverlapError, BannerScheduleExpiredError],
-          BAD_REQUEST: BannerScheduleInvalidRangeError,
+          BAD_REQUEST: [BannerScheduleInvalidRangeError, BannerScheduleExtensionError],
         },
         () =>
           cms.updateBannerScheduleEnd(input.id, { endsAt: input.endsAt }, userId, {

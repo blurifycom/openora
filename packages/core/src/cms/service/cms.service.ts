@@ -18,7 +18,7 @@ import type {
   User,
   Uuid,
 } from '@openora/core/contracts';
-import { eq, ne, and, or, asc, desc, isNotNull, inArray, sql, gt, lt, gte, lte } from 'drizzle-orm';
+import { eq, ne, and, or, asc, desc, isNotNull, inArray, sql, gt, lt, lte } from 'drizzle-orm';
 import {
   page as pageTable,
   bannerConfiguration as bannerConfigurationTable,
@@ -26,7 +26,12 @@ import {
   bannerSchedule as bannerScheduleTable,
   type BannerImage as BannerImageRow,
 } from '../schema/index.js';
-import { BANNER_IMAGE_COUNT_BOUNDS, DEFAULT_LOCALE, type BannerLayout } from '../contract/index.js';
+import {
+  BANNER_IMAGE_COUNT_BOUNDS,
+  DEFAULT_LOCALE,
+  type BannerLayout,
+  type ReorderBannerSlotsInput,
+} from '../contract/index.js';
 import { validateBannerImageUrl } from '../moderation/validate-banner-image-url.js';
 
 export const PageNotFoundError = makeNotFoundError('Page');
@@ -36,12 +41,37 @@ export const BannerConfigurationIsDefaultError = makeConflictError(
   'BannerConfigurationIsDefaultError',
   'This configuration is currently the placement default - set a different default or unset it before deleting',
 );
-export const BannerConfigurationImageCountError = createDomainError<
-  [layout: string, min: number, max: number, actual: number]
->('BannerConfigurationImageCountError', (layout, min, max, actual) =>
-  min === max
-    ? `A ${layout} banner configuration needs exactly ${min} image(s) to be set as default (has ${actual})`
-    : `A ${layout} banner configuration needs ${min}-${max} images to be set as default (has ${actual})`,
+export class BannerConfigurationImageCountError extends Error {
+  readonly data: { min: number; max: number; actual: number };
+
+  constructor(layout: BannerLayout, { min, max }: ImageCountBounds, actual: number) {
+    super(
+      min === max
+        ? `A ${layout} banner configuration needs exactly ${min} slot(s) (has ${actual})`
+        : `A ${layout} banner configuration needs ${min}-${max} slots (has ${actual})`,
+    );
+    this.name = 'BannerConfigurationImageCountError';
+    this.data = { min, max, actual };
+  }
+}
+export const BannerSlotLimitError = createDomainError<[max: number]>(
+  'BannerSlotLimitError',
+  (max) => `This banner configuration allows at most ${max} slots`,
+  { reason: 'slotLimit' },
+);
+export const BannerSlotOrderConflictError = makeConflictError(
+  'BannerSlotOrderConflictError',
+  'The banner slots have changed. Reload the configuration and try again.',
+);
+export const DefaultBannerCannotBeScheduledError = makeConflictError(
+  'DefaultBannerCannotBeScheduledError',
+  'Set a different placement default before scheduling this configuration',
+  { reason: 'defaultConfiguration' },
+);
+export const BannerScheduleExtensionError = createDomainError<[]>(
+  'BannerScheduleExtensionError',
+  () => 'The new end must not be later than the current schedule end',
+  { reason: 'scheduleExtension' },
 );
 export const BannerImageHostNotAllowedError = createDomainError<[reason: string]>(
   'BannerImageHostNotAllowedError',
@@ -81,8 +111,12 @@ const CMS_CACHE_TTL_MS = 60_000;
 
 const pageCacheKey = (slug: string) => `cms:page:${slug}`;
 const publicBannerCacheEpochKey = (placement: string) => `cms:banner-placement:${placement}:epoch`;
-const publicBannerCacheKey = (placement: string, epoch: string, locale: string) =>
-  `cms:banner-placement:${placement}:${epoch}:${locale}:v2`;
+const publicBannerCacheKey = (
+  placement: string,
+  epoch: string,
+  activeId: Uuid | 'default',
+  locale: string,
+) => `cms:banner-placement:${placement}:${epoch}:${activeId}:${locale}:v3`;
 const bannerConfigurationCreateLockKey = (placement: string) =>
   `cms:banner-configuration-create:${placement}`;
 const bannerScheduleLockKey = (placement: string) => `cms:banner-schedule:${placement}`;
@@ -90,18 +124,10 @@ const bannerConfigurationMutationLockKey = (bannerConfigurationId: Uuid) =>
   `cms:banner-configuration:${bannerConfigurationId}`;
 const bannerImageUrlLockKey = (url: string) => `cms:banner-image-url:${url}`;
 
-async function currentPublicBannerCacheKey(
-  cache: CacheAdapter | undefined,
-  placement: string,
-  locale: string,
-) {
-  const epoch = await cached(
-    cache,
-    publicBannerCacheEpochKey(placement),
-    CMS_CACHE_TTL_MS,
-    async () => randomUUID(),
+function currentPublicBannerCacheEpoch(cache: CacheAdapter | undefined, placement: string) {
+  return cached(cache, publicBannerCacheEpochKey(placement), CMS_CACHE_TTL_MS, async () =>
+    randomUUID(),
   );
-  return publicBannerCacheKey(placement, epoch, locale);
 }
 
 async function withBannerImageUrlLocks<T>(
@@ -197,7 +223,7 @@ function toBannerConfigurationSummary(
     createdBy: string;
     createdAt: Date;
   },
-  imageCount: number,
+  counts: { imageCount: number; slotCount: number },
   imageCountBounds: ImageCountBounds,
 ) {
   return {
@@ -208,7 +234,7 @@ function toBannerConfigurationSummary(
     createdBy: record.createdBy,
     createdAt: record.createdAt.toISOString(),
     imageCountBounds,
-    imageCount,
+    ...counts,
   };
 }
 
@@ -392,7 +418,8 @@ export class CmsService {
   }
 
   async listPlacements() {
-    const [placementRows, defaultRows] = await Promise.all([
+    const now = new Date();
+    const [placementRows, defaultRows, scheduledRows] = await Promise.all([
       this.drizzle.db
         .selectDistinct({ placement: bannerConfigurationTable.placement })
         .from(bannerConfigurationTable),
@@ -400,8 +427,36 @@ export class CmsService {
         .select()
         .from(bannerConfigurationTable)
         .where(eq(bannerConfigurationTable.isDefault, true)),
+      this.drizzle.db
+        .select({
+          id: bannerConfigurationTable.id,
+          placement: bannerConfigurationTable.placement,
+          layout: bannerConfigurationTable.layout,
+          slotCount: sql<number>`count(${bannerImageTable.id})::int`,
+        })
+        .from(bannerScheduleTable)
+        .innerJoin(
+          bannerConfigurationTable,
+          eq(bannerConfigurationTable.id, bannerScheduleTable.bannerConfigurationId),
+        )
+        .leftJoin(
+          bannerImageTable,
+          and(
+            eq(bannerImageTable.bannerConfigurationId, bannerConfigurationTable.id),
+            eq(bannerImageTable.locale, DEFAULT_LOCALE),
+          ),
+        )
+        .where(and(lte(bannerScheduleTable.startsAt, now), gt(bannerScheduleTable.endsAt, now)))
+        .groupBy(
+          bannerConfigurationTable.id,
+          bannerConfigurationTable.placement,
+          bannerConfigurationTable.layout,
+        ),
     ]);
 
+    const scheduledByPlacement = new Map(
+      scheduledRows.map(({ placement, ...summary }) => [placement, summary]),
+    );
     const defaultByPlacement = new Map(defaultRows.map((r) => [r.placement, r]));
 
     const defaultIds = defaultRows.map((r) => r.id);
@@ -439,9 +494,11 @@ export class CmsService {
 
     return placementRows.map(({ placement }) => {
       const defaultRow = defaultByPlacement.get(placement);
+      const scheduledConfiguration = scheduledByPlacement.get(placement) ?? null;
       if (defaultRow) {
         return {
           placement,
+          scheduledConfiguration,
           defaultConfigurationId: defaultRow.id,
           defaultConfiguration: toBannerConfiguration(
             defaultRow,
@@ -454,6 +511,7 @@ export class CmsService {
       const updatedAt = latestUpdatedByPlacement.get(placement) ?? new Date(0);
       return {
         placement,
+        scheduledConfiguration,
         defaultConfigurationId: null,
         defaultConfiguration: null,
         updatedAt: updatedAt.toISOString(),
@@ -473,18 +531,21 @@ export class CmsService {
       ? await this.drizzle.db
           .select({
             bannerConfigurationId: bannerImageTable.bannerConfigurationId,
-            count: sql<number>`count(*)::int`,
+            imageCount: sql<number>`count(*)::int`,
+            slotCount: sql<number>`count(distinct ${bannerImageTable.sortOrder})::int`,
           })
           .from(bannerImageTable)
           .where(inArray(bannerImageTable.bannerConfigurationId, ids))
           .groupBy(bannerImageTable.bannerConfigurationId)
       : [];
-    const countByConfig = new Map(counts.map((c) => [c.bannerConfigurationId, c.count]));
+    const countByConfig = new Map(
+      counts.map(({ bannerConfigurationId, ...count }) => [bannerConfigurationId, count]),
+    );
 
     return configs.map((record) =>
       toBannerConfigurationSummary(
         record,
-        countByConfig.get(record.id) ?? 0,
+        countByConfig.get(record.id) ?? { imageCount: 0, slotCount: 0 },
         this.imageCountBounds(record),
       ),
     );
@@ -745,6 +806,18 @@ export class CmsService {
             new BannerConfigurationNotFoundError(input.bannerConfigurationId),
           );
 
+          const positions = await tx
+            .selectDistinct({ sortOrder: bannerImageTable.sortOrder })
+            .from(bannerImageTable)
+            .where(eq(bannerImageTable.bannerConfigurationId, configuration.id));
+          const max = this.imageCountBounds(configuration).max;
+          if (
+            positions.length >= max &&
+            !positions.some((slot) => slot.sortOrder === input.sortOrder)
+          ) {
+            throw new BannerSlotLimitError(max);
+          }
+
           const [replaced] = await tx
             .select({
               desktopImageUrl: bannerImageTable.desktopImageUrl,
@@ -909,18 +982,98 @@ export class CmsService {
     return { success: true };
   }
 
-  async getPublicBanner(placement: string, locale?: string) {
-    const resolvedLocale = locale ?? DEFAULT_LOCALE;
-    return cached(
+  async reorderBannerSlots(input: ReorderBannerSlotsInput, actorId: User['id'], meta?: ClientMeta) {
+    const { id, slotImageIds } = input;
+    const outcome = await this.drizzle.db.transaction((tx) =>
+      withAdvisoryXactLock(tx, bannerConfigurationMutationLockKey(id), async () => {
+        const configuration = findOneOrThrow(
+          await tx
+            .select()
+            .from(bannerConfigurationTable)
+            .where(eq(bannerConfigurationTable.id, id)),
+          new BannerConfigurationNotFoundError(id),
+        );
+        const images = await tx
+          .select({ id: bannerImageTable.id, sortOrder: bannerImageTable.sortOrder })
+          .from(bannerImageTable)
+          .where(eq(bannerImageTable.bannerConfigurationId, id))
+          .orderBy(asc(bannerImageTable.sortOrder));
+        const positions = [...new Set(images.map((image) => image.sortOrder))];
+        const positionsById = new Map(images.map((image) => [image.id, image.sortOrder]));
+        const requested = slotImageIds.map((imageId) => positionsById.get(imageId));
+        if (
+          requested.length !== positions.length ||
+          requested.includes(undefined) ||
+          new Set(requested).size !== requested.length
+        ) {
+          throw new BannerSlotOrderConflictError();
+        }
+        const changes = positions.flatMap((next, index) => {
+          const previous = requested[index];
+          return previous === undefined || previous === next ? [] : [{ previous, next }];
+        });
+        if (changes.length === 0) {
+          return null;
+        }
+        await tx
+          .update(bannerImageTable)
+          .set({ sortOrder: sql`-${bannerImageTable.sortOrder} - 1` })
+          .where(
+            and(
+              eq(bannerImageTable.bannerConfigurationId, id),
+              inArray(
+                bannerImageTable.sortOrder,
+                changes.map(({ previous }) => previous),
+              ),
+            ),
+          );
+        const sortOrderCases = changes.map(
+          ({ previous, next }) => sql`when ${-previous - 1} then ${next}::int`,
+        );
+        await tx
+          .update(bannerImageTable)
+          .set({
+            sortOrder: sql`case ${bannerImageTable.sortOrder} ${sql.join(sortOrderCases, sql` `)} end`,
+          })
+          .where(
+            and(
+              eq(bannerImageTable.bannerConfigurationId, id),
+              inArray(
+                bannerImageTable.sortOrder,
+                changes.map(({ previous }) => -previous - 1),
+              ),
+            ),
+          );
+
+        return { placement: configuration.placement, changes };
+      }),
+    );
+    if (outcome) {
+      await invalidate(this.cache, publicBannerCacheEpochKey(outcome.placement));
+      this.events.emit('cms.banner.slots.reordered', {
+        bannerConfigurationId: id,
+        changes: outcome.changes,
+        actorId,
+        ip: meta?.ip ?? null,
+        userAgent: meta?.userAgent ?? null,
+      });
+    }
+    return { success: true as const };
+  }
+
+  async getPublicBanner(placement: string, locale = DEFAULT_LOCALE) {
+    const epoch = await currentPublicBannerCacheEpoch(this.cache, placement);
+    const windows = await cached(
       this.cache,
-      await currentPublicBannerCacheKey(this.cache, placement, resolvedLocale),
+      `cms:banner-placement:${placement}:${epoch}:windows`,
       CMS_CACHE_TTL_MS,
       async () => {
-        const now = new Date();
-        const [scheduled] = await this.drizzle.db
+        const rows = await this.drizzle.db
           .select({
             id: bannerConfigurationTable.id,
             layout: bannerConfigurationTable.layout,
+            startsAt: bannerScheduleTable.startsAt,
+            endsAt: bannerScheduleTable.endsAt,
           })
           .from(bannerScheduleTable)
           .innerJoin(
@@ -930,12 +1083,27 @@ export class CmsService {
           .where(
             and(
               eq(bannerConfigurationTable.placement, placement),
-              lte(bannerScheduleTable.startsAt, now),
-              gte(bannerScheduleTable.endsAt, now),
+              gt(bannerScheduleTable.endsAt, new Date()),
             ),
           )
-          .limit(1);
+          .orderBy(asc(bannerScheduleTable.startsAt));
+        return rows.map(({ startsAt, endsAt, ...record }) => ({
+          ...record,
+          startsAtMs: startsAt.getTime(),
+          endsAtMs: endsAt.getTime(),
+        }));
+      },
+    );
+    const now = Date.now();
+    const scheduled = windows.find(
+      ({ startsAtMs, endsAtMs }) => startsAtMs <= now && now < endsAtMs,
+    );
 
+    return cached(
+      this.cache,
+      publicBannerCacheKey(placement, epoch, scheduled?.id ?? 'default', locale),
+      CMS_CACHE_TTL_MS,
+      async () => {
         const activeConfig =
           scheduled ??
           (
@@ -964,7 +1132,7 @@ export class CmsService {
           .orderBy(asc(bannerImageTable.sortOrder));
 
         const localeRowBySlot = new Map(
-          images.filter((i) => i.locale === resolvedLocale).map((i) => [i.sortOrder, i]),
+          images.filter((i) => i.locale === locale).map((i) => [i.sortOrder, i]),
         );
         const baseRows = images.filter((i) => i.locale === DEFAULT_LOCALE);
 
@@ -1013,7 +1181,7 @@ export class CmsService {
           new BannerConfigurationNotFoundError(bannerConfigurationId),
         );
         if (config.isDefault) {
-          throw new BannerConfigurationIsDefaultError();
+          throw new DefaultBannerCannotBeScheduledError();
         }
         const [defaultConfig] = await tx
           .select({ id: bannerConfigurationTable.id })
@@ -1113,6 +1281,9 @@ export class CmsService {
           throw new BannerScheduleExpiredError();
         }
 
+        if (newEndsAt > schedule.endsAt) {
+          throw new BannerScheduleExtensionError();
+        }
         await this.assertNoScheduleOverlap(tx, config.placement, bannerConfigurationId, {
           startsAt: schedule.startsAt,
           endsAt: newEndsAt,
@@ -1161,19 +1332,22 @@ export class CmsService {
       ? await this.drizzle.db
           .select({
             bannerConfigurationId: bannerImageTable.bannerConfigurationId,
-            count: sql<number>`count(*)::int`,
+            imageCount: sql<number>`count(*)::int`,
+            slotCount: sql<number>`count(distinct ${bannerImageTable.sortOrder})::int`,
           })
           .from(bannerImageTable)
           .where(inArray(bannerImageTable.bannerConfigurationId, configIds))
           .groupBy(bannerImageTable.bannerConfigurationId)
       : [];
-    const countByConfig = new Map(counts.map((c) => [c.bannerConfigurationId, c.count]));
+    const countByConfig = new Map(
+      counts.map(({ bannerConfigurationId, ...count }) => [bannerConfigurationId, count]),
+    );
 
     return rows.map((r) => ({
       ...toBannerSchedule(r.schedule),
       configuration: toBannerConfigurationSummary(
         r.configuration,
-        countByConfig.get(r.configuration.id) ?? 0,
+        countByConfig.get(r.configuration.id) ?? { imageCount: 0, slotCount: 0 },
         this.imageCountBounds(r.configuration),
       ),
     }));
@@ -1229,12 +1403,7 @@ export class CmsService {
     const slotCount = new Set(slotRows.map((row) => row.sortOrder)).size;
     const bounds = this.imageCountBounds(configuration);
     if (slotCount < bounds.min || slotCount > bounds.max) {
-      throw new BannerConfigurationImageCountError(
-        configuration.layout,
-        bounds.min,
-        bounds.max,
-        slotCount,
-      );
+      throw new BannerConfigurationImageCountError(configuration.layout, bounds, slotCount);
     }
   }
 

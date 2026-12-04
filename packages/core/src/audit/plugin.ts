@@ -739,7 +739,8 @@ export async function mapEventToRecord(
     topic === 'cms.banner.configuration.set_default' ||
     topic === 'cms.banner.configuration.unset_default' ||
     topic === 'cms.banner.image.set' ||
-    topic === 'cms.banner.image.deleted'
+    topic === 'cms.banner.image.deleted' ||
+    topic === 'cms.banner.slots.reordered'
   ) {
     const isBanner = topic.startsWith('cms.banner.');
     const bannerResourceId =
@@ -752,6 +753,7 @@ export async function mapEventToRecord(
       actorId: str(p['actorId']),
       resourceType: isBanner ? 'banner' : 'page',
       resourceId: isBanner ? bannerResourceId : str(p['pageId']),
+      ...(topic === 'cms.banner.slots.reordered' ? { after: { changes: p['changes'] } } : {}),
     };
   }
 
