@@ -1,7 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { RG_FLAG_THRESHOLD_PCT } from '@openora/core/contracts';
-import { isAtThreshold, pendingChangeStatus, thresholdPct } from '../rg-eval.js';
+import {
+  isAtThreshold,
+  limitTypeVerdict,
+  pendingChangeStatus,
+  thresholdPct,
+  type LimitReading,
+} from '../rg-eval.js';
 
 describe('thresholdPct', () => {
   it.each([
@@ -109,5 +115,34 @@ describe('pendingChangeStatus', () => {
   it('is never expired without an expiry', () => {
     const open = row({ pendingExpiresAt: null });
     expect(pendingChangeStatus(open, new Date('2099-01-01T00:00:00.000Z'))).toBe('ready');
+  });
+});
+
+describe('limitTypeVerdict', () => {
+  const reading = (period: 'daily' | 'weekly', pct: number) => ({
+    kind: 'read' as const,
+    detail: { actual: String(pct), limit: '100', period, pct, currency: 'EUR' },
+  });
+  const unknown: LimitReading = { kind: 'unknown' };
+
+  it('raises with the reading closest to its cap, in any order', () => {
+    const closest = reading('weekly', 99);
+    const readings = [reading('daily', 85), reading('weekly', 9), closest];
+    expect(limitTypeVerdict(readings)).toEqual({ kind: 'raise', detail: closest.detail });
+    expect(limitTypeVerdict([...readings].reverse())).toEqual({
+      kind: 'raise',
+      detail: closest.detail,
+    });
+  });
+
+  it('raises when a reading is at threshold beside an unknown one', () => {
+    expect(limitTypeVerdict([unknown, reading('daily', 90)]).kind).toBe('raise');
+  });
+
+  it('clears only when every reading is known and below threshold', () => {
+    expect(limitTypeVerdict([reading('daily', 10), reading('weekly', 79)])).toEqual({
+      kind: 'clear',
+    });
+    expect(limitTypeVerdict([reading('daily', 10), unknown])).toEqual({ kind: 'keep' });
   });
 });

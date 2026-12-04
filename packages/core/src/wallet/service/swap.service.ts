@@ -270,6 +270,7 @@ export class SwapService {
     const toCurrency = this.toCurrencyOf(out);
 
     await this.drizzle.db.transaction(async (txn) => {
+      const userId = await this.userIdForWallet(txn, out.walletId);
       const flipped = await txn
         .update(walletTransaction)
         .set({ status: 'completed', providerRefId: externalId })
@@ -279,7 +280,6 @@ export class SwapService {
         return;
       }
 
-      const userId = await this.userIdForWallet(txn, out.walletId);
       const [credited] = await creditWalletBalance(txn, out.walletId, toCurrency, toAmount);
       const [inLeg] = await txn
         .insert(walletTransaction)
@@ -337,6 +337,7 @@ export class SwapService {
     externalId?: SwapExecution['externalId'],
   ): Promise<void> {
     await this.drizzle.db.transaction(async (txn) => {
+      const userId = await this.userIdForWallet(txn, out.walletId);
       const flipped = await txn
         .update(walletTransaction)
         .set({ status: 'failed', ...(externalId ? { providerRefId: externalId } : {}) })
@@ -345,7 +346,6 @@ export class SwapService {
       if (flipped.length === 0) {
         return;
       }
-      const userId = await this.userIdForWallet(txn, out.walletId);
       await recordHoldRefund(txn, out);
       await this.audit.recordInTransaction(txn, {
         actorType: 'system',
@@ -428,7 +428,8 @@ export class SwapService {
     const [row] = await txn
       .select({ userId: wallet.userId })
       .from(wallet)
-      .where(eq(wallet.id, walletId));
+      .where(eq(wallet.id, walletId))
+      .for('update');
     if (!row) {
       throw new WalletNotFoundError(walletId);
     }

@@ -343,6 +343,32 @@ describe('admin withdrawal queue decisions', () => {
     expect(await balanceOf(e2e, player.userId, player.currency)).toBe(amountOf('90'));
   });
 
+  it('approving and rejecting the same withdrawal at once settles it exactly one way', async () => {
+    const second = await paymentsManager();
+    const players = await Promise.all(Array.from({ length: 6 }, () => funded()));
+    const ids = await Promise.all(
+      players.map((player) => requestWithdrawalId(player.client, player, { amount: '10' })),
+    );
+
+    const results = await Promise.all(
+      ids.map((id) => Promise.all([approve(e2e.admin, id), reject(second.client, id)])),
+    );
+
+    for (const [index, [approved, rejected]] of results.entries()) {
+      const player = players[index];
+      const id = ids[index];
+      if (!player || !id) {
+        throw new Error('missing race fixture');
+      }
+      expect([approved.status, rejected.status].sort()).toEqual([200, 409]);
+      const status = (await transactionById(e2e, id))?.status;
+      expect(await balanceOf(e2e, player.userId, player.currency)).toBe(
+        amountOf(status === 'rejected' ? '100' : '90'),
+      );
+      expect(status).toBe(approved.status === 200 ? 'completed' : 'rejected');
+    }
+  });
+
   it('approving or rejecting a withdrawal that does not exist answers not found', async () => {
     const missing = randomUUID();
 

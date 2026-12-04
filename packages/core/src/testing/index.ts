@@ -29,6 +29,7 @@ export {
   makeEventBus,
   makeAuditWriter,
   makeKycStatusWriter,
+  makeRgSpendLedger,
   type MockedEventBus,
 } from './doubles.js';
 export {

@@ -681,6 +681,10 @@ async function creditAndStampBalance(
   }
 }
 
+async function lockWallet(txn: DrizzleTx, walletId: Wallet['id']): Promise<void> {
+  await txn.select({ id: wallet.id }).from(wallet).where(eq(wallet.id, walletId)).for('update');
+}
+
 export async function recordHoldRefund(
   txn: DrizzleTx,
   debit: Pick<WalletTransaction, 'id' | 'walletId' | 'currency' | 'amount'>,
@@ -3311,6 +3315,7 @@ export class WalletService {
   }): Promise<void> {
     const { amount } = tx;
     await this.drizzle.db.transaction(async (txn) => {
+      await lockWallet(txn, tx.walletId);
       const updated = await txn
         .update(walletTransaction)
         .set({ status: 'failed' })
@@ -4063,6 +4068,14 @@ export class WalletService {
     const reviewedAt = new Date();
 
     const tx = await this.drizzle.db.transaction(async (txn) => {
+      const owner = findOneOrThrow(
+        await txn
+          .select({ walletId: walletTransaction.walletId })
+          .from(walletTransaction)
+          .where(eq(walletTransaction.id, withdrawalId)),
+        new WithdrawalNotFoundError(withdrawalId),
+      );
+      await lockWallet(txn, owner.walletId);
       const current = findOneOrThrow(
         await txn
           .select()

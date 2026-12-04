@@ -7,7 +7,11 @@ import {
   getSessionId,
   createEventStreamGenerator,
 } from '@openora/core/server';
-import { AuthGuardReasonSchema, type RealtimeTransport } from '@openora/core/contracts';
+import {
+  AuthGuardReasonSchema,
+  AvatarRefusedError,
+  type RealtimeTransport,
+} from '@openora/core/contracts';
 import { identityContract } from '../contract/index.js';
 import type { User, Session } from '../schema/index.js';
 import { PhoneLoginService } from '../service/phone-login.service.js';
@@ -322,8 +326,14 @@ export function createIdentityRouter(
     ),
 
     updateProfile: os.updateProfile.handler(({ input, context }) =>
-      mapErrors({ BAD_REQUEST: [UnsupportedLanguageError, AvatarHostNotAllowedError] }, () =>
-        identity.updateProfile(input, context.request.headers, context.resHeaders ?? new Headers()),
+      mapErrors(
+        { BAD_REQUEST: [UnsupportedLanguageError, AvatarHostNotAllowedError, AvatarRefusedError] },
+        () =>
+          identity.updateProfile(
+            input,
+            context.request.headers,
+            context.resHeaders ?? new Headers(),
+          ),
       ),
     ),
 
