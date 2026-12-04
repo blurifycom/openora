@@ -3,7 +3,7 @@ import type { LimitThresholdDetail } from '../contract/index.js';
 
 export function thresholdPct(actual: number, limit: number): number {
   if (limit <= 0) {
-    return 0;
+    return actual > 0 ? 100 : 0;
   }
   return (actual / limit) * 100;
 }
