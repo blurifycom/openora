@@ -16,8 +16,7 @@ export const UsernameSchema = z
   .string()
   .min(3)
   .max(20)
-  .regex(/^[a-zA-Z0-9_]+$/)
-  .transform((value) => value.toLowerCase());
+  .regex(/^[a-zA-Z0-9_]+$/);
 
 export const UserSchema = z.object({
   id: UuidSchema,

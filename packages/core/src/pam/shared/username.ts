@@ -46,16 +46,34 @@ function toWords(value: string) {
     .join(' ');
 }
 
+const foldLookalikes = (words: string) => words.replaceAll('i', 'l');
+
 export function isReserved(words: string, operatorReserved: readonly string[]) {
-  const padded = ` ${words} `;
+  const padded = ` ${foldLookalikes(words)} `;
   return [...BUILT_IN_RESERVED_USERNAMES, ...operatorReserved]
-    .map(toWords)
+    .map((entry) => foldLookalikes(toWords(entry)))
     .some((entry) => entry && padded.includes(` ${entry} `));
 }
 
+function splitJoinedWords(value: string) {
+  return value.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2');
+}
+
+function asDisplayed(value: string) {
+  return value.replace(/(?<=\p{Lu}l*)l(?=l*\p{Lu})/gu, 'I').replace(/(?<=\p{Ll}I*)I/gu, 'l');
+}
+
+function readingsOf(username: string) {
+  return [username, asDisplayed(username)].flatMap((reading) => [
+    toWords(reading),
+    toWords(splitJoinedWords(reading)),
+  ]);
+}
+
 export function isUsernameAllowed(username: string, operatorReserved: readonly string[] = []) {
-  const words = toWords(username);
-  return !hasProfanity(words) && !isReserved(words, operatorReserved);
+  return readingsOf(username).every(
+    (words) => !hasProfanity(words) && !isReserved(words, operatorReserved),
+  );
 }
 
 export const isSameUsername = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

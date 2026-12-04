@@ -96,6 +96,44 @@ describe('isUsernameAllowed evasion', () => {
   });
 });
 
+describe('isUsernameAllowed letter case', () => {
+  it.each([
+    'officiaI',
+    'HeIpdesk',
+    'BiIIing',
+    'offIciaI',
+    'ADMlN',
+    'OFFlClAL',
+    'SECURlTY',
+    'SupportTeam',
+    'TheAdmin',
+    'officiaITeam',
+    'ADMINTeam',
+    'VIPSupport',
+  ])('blocks %s, which reads as a reserved name', (name) => {
+    expect(isUsernameAllowed(name)).toBe(false);
+  });
+
+  it.each(['Iuckybay', 'LuckyBayVip'])('blocks %s, which reads as an operator name', (name) => {
+    expect(isUsernameAllowed(name, ['luckybay', 'lucky bay'])).toBe(false);
+  });
+
+  it.each([
+    'AleLep',
+    'Ivan',
+    'LuckyIris',
+    'BILLY',
+    'VIP_King',
+    'MIKE',
+    'McModern',
+    'DJMike',
+    'ASSIST',
+    'ASSISTANT',
+  ])('allows %s', (name) => {
+    expect(isUsernameAllowed(name)).toBe(true);
+  });
+});
+
 describe('isReserved', () => {
   it('matches a whole word run only', () => {
     expect(isReserved('mod', [])).toBe(true);
