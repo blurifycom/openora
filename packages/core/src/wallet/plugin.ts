@@ -606,12 +606,19 @@ export default {
       }
       const wallet = walletService(c);
 
+      const identityReader = c.get(IDENTITY_READER);
+      if (!identityReader.getPlayerIdsByUserIds) {
+        logger.warn(
+          'the bound IDENTITY_READER has no getPlayerIdsByUserIds - wallet.reconciliation.list will answer internal_error',
+        );
+      }
       const reconciliation = new ReconciliationService({
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         wallet,
         paymentProviders: c.get(PAYMENT_PROVIDERS),
         audit: c.get(AUDIT_WRITER),
+        identityReader,
         platformConfig,
         rgLimits,
         projectionChecks: [

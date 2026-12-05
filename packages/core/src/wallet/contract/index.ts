@@ -657,6 +657,13 @@ export const WalletReconciliationFindingSchema = z.object({
 });
 export type WalletReconciliationFinding = z.infer<typeof WalletReconciliationFindingSchema>;
 
+export const WalletReconciliationFindingListItemSchema = WalletReconciliationFindingSchema.extend({
+  playerId: UuidSchema.nullable(),
+});
+export type WalletReconciliationFindingListItem = z.infer<
+  typeof WalletReconciliationFindingListItemSchema
+>;
+
 export const ListReconciliationFindingsInputSchema = PageQuerySchema.extend({
   status: WalletReconciliationFindingStatusSchema.optional(),
   kind: WalletReconciliationFindingKindSchema.optional(),
@@ -1049,7 +1056,7 @@ export const walletContract = {
         summary: 'List reconciliation findings',
       })
       .input(ListReconciliationFindingsInputSchema)
-      .output(paginated(WalletReconciliationFindingSchema)),
+      .output(paginated(WalletReconciliationFindingListItemSchema)),
 
     resolve: oc
       .route({

@@ -266,6 +266,15 @@ is `SPORTSBOOK_LEDGER` unchanged.
   withdrawal with no provider also goes back to the queue as `pending` with reason
   `never_dispatched`, so a person approves it again; a dispatch still running for it never
   reaches the vendor.
+- **The staff list of reconciliation findings names the player each one is about.** Each item of
+  `reconciliation.list` carries `playerId`: the player who owns the wallet of the finding's
+  transaction; otherwise the single owner of the issued deposit address matching the finding's
+  address, tag and network, by the same rule deposit crediting uses
+  (`WalletService.depositAddressOwners`); otherwise `null`. A `ledger_request_mismatch` names the
+  owner of the transaction the ledger answered with, which can differ from the player the request
+  was for, and names no one when the ledger does not hold that transaction. The list needs the
+  bound `IDENTITY_READER` to implement its optional `getPlayerIdsByUserIds`: without it, a page
+  holding a finding with an owner to name answers an internal error, and the wallet warns at boot.
 - **Reconciliation holds the ledger against what other services said it should hold.** Each cycle
   runs these checks one by one, so one that fails is logged and named in `failedChecks`, and the
   rest, the vendor diff and the completed run still go ahead; the run's own alert names it, so a
