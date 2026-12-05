@@ -60,6 +60,18 @@ export const AdminUserSchema = z.object({
 export const AdminUserSortBySchema = z.enum(ADMIN_USER_SORT_BY_VALUES).default('createdAt');
 export type AdminUserSortBy = z.infer<typeof AdminUserSortBySchema>;
 
+export const AdminUserStatusSchema = z.enum(ADMIN_USER_STATUSES);
+
+export const BackofficeUserListQuerySchema = PageQuerySchema.extend({
+  search: z.string().optional(),
+  staffOnly: QueryBooleanSchema.optional(),
+  role: z.string().trim().min(1).max(128).optional(),
+  status: AdminUserStatusSchema.optional(),
+  twoFactorEnabled: QueryBooleanSchema.optional(),
+  sortBy: AdminUserSortBySchema.optional(),
+  sortOrder: SortOrderSchema.default('desc').optional(),
+});
+
 export const AdminTransactionSortBySchema = z.enum(ADMIN_TX_SORT_BY_VALUES).default('createdAt');
 export type AdminTransactionSortBy = z.infer<typeof AdminTransactionSortBySchema>;
 
@@ -186,17 +198,7 @@ export const backofficeContract = {
 
   listUsers: oc
     .route({ method: 'GET', path: '/backoffice/users' })
-    .input(
-      PageQuerySchema.extend({
-        search: z.string().optional(),
-        staffOnly: QueryBooleanSchema.optional(),
-        role: z.string().trim().min(1).max(128).optional(),
-        status: z.enum(ADMIN_USER_STATUSES).optional(),
-        twoFactorEnabled: QueryBooleanSchema.optional(),
-        sortBy: AdminUserSortBySchema.optional(),
-        sortOrder: SortOrderSchema.default('desc').optional(),
-      }),
-    )
+    .input(BackofficeUserListQuerySchema)
     .output(paginated(AdminUserSchema)),
 
   getUser: oc
@@ -242,6 +244,7 @@ export const backofficeContract = {
 };
 
 export type TransactionFilter = z.infer<typeof TransactionFilterSchema>;
+export type BackofficeUserListQuery = z.infer<typeof BackofficeUserListQuerySchema>;
 export type AdminUser = z.infer<typeof AdminUserSchema>;
 export type GamePerformanceFilter = z.infer<typeof GamePerformanceFilterSchema>;
 export type GamePerformance = z.infer<typeof GamePerformanceSchema>;

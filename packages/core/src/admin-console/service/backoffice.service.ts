@@ -7,7 +7,6 @@ import type {
   AdminTxDetail,
   AdminTxRow,
   AdminUserDirectory,
-  AdminUserListOptions,
   AdminUserRow,
   AdminWalletReporting,
   User,
@@ -22,6 +21,7 @@ import {
   serializeRow,
 } from '@openora/core/server';
 import type {
+  BackofficeUserListQuery,
   GamePerformanceFilter,
   GamePerformanceTrendFilter,
   PlayerActivityFilter,
@@ -94,7 +94,7 @@ export class BackofficeService {
     };
   }
 
-  async listUsers({ role, ...options }: AdminUserListOptions & { role?: string }) {
+  async listUsers({ role, ...options }: BackofficeUserListQuery) {
     const { page, limit } = options;
     const userIds = role ? await this.roleAssignments.listUserIdsByRole(role) : undefined;
     if (userIds?.length === 0) {
