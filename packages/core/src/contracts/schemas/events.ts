@@ -268,7 +268,8 @@ export const domainEventSchemas = {
     method: AuthenticationMethodSchema,
   }),
   'identity.user.login.failed': authContextBase.extend({
-    email: z.email(),
+    email: z.email().optional(),
+    username: UsernameSchema.optional(),
     reason: z.string().nullable().optional(),
     attemptsRemaining: z.number().int().optional(),
     countryCode: CountryCodeSchema.nullable().optional(),
