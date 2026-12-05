@@ -217,7 +217,6 @@ export const adminTrustedDevice = pgTable(
   },
   (t) => [
     uniqueIndex('admin_trusted_device_user_hash_idx').on(t.userId, t.deviceHash),
-    index('admin_trusted_device_user_id_idx').on(t.userId),
     index('admin_trusted_device_expires_at_idx').on(t.expiresAt),
   ],
 );

@@ -44,7 +44,6 @@ export const auditLog = pgTable(
     index('audit_log_action_idx').on(t.action),
     index('audit_log_resource_type_idx').on(t.resourceType),
     index('audit_log_created_at_idx').on(t.createdAt),
-    index('audit_log_seq_idx').on(t.seq),
   ],
 );
 
