@@ -600,11 +600,16 @@ it('signs in by username in any case and locks only username sign-in after repea
 
 it('refuses username sign-in while email sign-in failures hold the account locked, without naming the lock', async () => {
   const { identity, player, requestHeaders } = await credentialWorld();
-  for (let attempt = 0; attempt < 5; attempt++) {
-    await identity
-      .login({ email: player.email, password: 'wrong-passphrase' }, requestHeaders, new Headers())
-      .catch(() => undefined);
+  const byEmail = () =>
+    identity.login(
+      { email: player.email, password: 'wrong-passphrase' },
+      requestHeaders,
+      new Headers(),
+    );
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await byEmail().catch(() => undefined);
   }
+  await expect(byEmail()).rejects.toMatchObject({ data: { code: 'ACCOUNT_LOCKED' } });
   const byUsername = (username: string, attempt: string) =>
     identity
       .login(LoginInputSchema.parse({ username, password: attempt }), requestHeaders, new Headers())

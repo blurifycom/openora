@@ -27,6 +27,7 @@ import {
   type SocialSessionVerdict,
 } from '@openora/core/server';
 import { parseCookies } from 'better-auth/cookies';
+import { hashPassword } from 'better-auth/crypto';
 import { and, eq, inArray, isNull, like, lte, ne, sql } from 'drizzle-orm';
 import * as z from 'zod';
 import { user, session, account, verification, twoFactor, type Session } from '../schema/index.js';
@@ -429,8 +430,21 @@ export function usernameLoginThrottleKey(username: string): string {
   return `username:${username}`;
 }
 
-export function unknownUsernameLoginEmail(username: string): string {
-  return `${username}@unknown-username.invalid`;
+function loginThrottleKey({ email, username }: LoginInput): string {
+  if (username !== undefined) {
+    return usernameLoginThrottleKey(username);
+  }
+  if (email === undefined) {
+    throw new ORPCError('BAD_REQUEST', { message: 'Provide either an email or a username.' });
+  }
+  return email.toLowerCase();
+}
+
+function createInvalidCredentialsError() {
+  return new ORPCError('UNAUTHORIZED', {
+    message: 'Invalid email or password',
+    data: { code: 'INVALID_EMAIL_OR_PASSWORD' },
+  });
 }
 
 export function loginShadowKey(email: string): string {
@@ -1348,16 +1362,17 @@ export class IdentityService {
       });
     }
 
-    const email = await this.resolveLoginEmail(input);
     const { username } = input;
     const byUsername = username !== undefined;
-    const throttleKey = username === undefined ? email : usernameLoginThrottleKey(username);
+    const throttleKey = loginThrottleKey(input);
     await assertRateLimit(this.limiter, makeLoginRateLimitKey(throttleKey), LOGIN_RATE_LIMIT);
+    const email = await this.resolveLoginEmail(input);
 
     const configLockoutEnabled = this.options?.lockout?.enabled ?? true;
     const [existingUserRow] = await this.drizzle.db
       .select({
         id: user.id,
+        email: user.email,
         isActive: user.isActive,
         failedLoginAttempts: user.failedLoginAttempts,
         lockoutUntil: user.lockoutUntil,
@@ -1370,12 +1385,13 @@ export class IdentityService {
         requireTwoFactorOnLogin: user.requireTwoFactorOnLogin,
       })
       .from(user)
-      .where(eq(user.email, email))
+      .where(eq(user.email, email ?? ''))
       .limit(1);
     let existingUser:
       | Pick<
           typeof user.$inferSelect,
           | 'id'
+          | 'email'
           | 'isActive'
           | 'failedLoginAttempts'
           | 'lockoutUntil'
@@ -1411,6 +1427,7 @@ export class IdentityService {
     if (
       lockoutEnabled &&
       existingUser &&
+      !isAccountLockHeld &&
       hasFailedLoginWindowExpired(existingUser.lastFailedLoginAt, existingUser.lastLockoutAt, nowMs)
     ) {
       await this.resetLockoutTier(existingUser.id);
@@ -1458,15 +1475,12 @@ export class IdentityService {
     }
 
     try {
+      if (email === undefined || isAccountLockHeld) {
+        await hashPassword(input.password);
+        throw createInvalidCredentialsError();
+      }
       const authResponse = await this.auth.api.signInEmail({
-        body: {
-          email:
-            isAccountLockHeld && username !== undefined
-              ? unknownUsernameLoginEmail(username)
-              : email,
-          password: input.password,
-          rememberMe: input.rememberMe,
-        },
+        body: { email, password: input.password, rememberMe: input.rememberMe },
         headers: signInHeaders,
         asResponse: true,
       });
@@ -1644,7 +1658,7 @@ export class IdentityService {
 
           this.events.emit('identity.user.lockout.triggered', {
             userId: existingUser.id,
-            email,
+            email: existingUser.email,
             tier,
             lockoutUntil: lockoutUntil.toISOString(),
             ip,
@@ -1692,7 +1706,7 @@ export class IdentityService {
           if (existingUser) {
             this.events.emit('identity.user.lockout.triggered', {
               userId: existingUser.id,
-              email,
+              email: existingUser.email,
               tier,
               lockoutUntil: lockoutUntil.toISOString(),
               ip,
@@ -1714,7 +1728,7 @@ export class IdentityService {
 
       const reason = isCredentialFailure ? 'invalid_credentials' : 'error';
       this.events.emit('identity.user.login.failed', {
-        email,
+        ...(email === undefined ? {} : { email }),
         ...(username === undefined ? {} : { username }),
         reason,
         ip,
@@ -1738,20 +1752,16 @@ export class IdentityService {
     }
   }
 
-  private async resolveLoginEmail(input: LoginInput): Promise<string> {
-    const { email, username } = input;
+  private async resolveLoginEmail({ email, username }: LoginInput): Promise<string | undefined> {
     if (username === undefined) {
-      if (email === undefined) {
-        throw new ORPCError('BAD_REQUEST', { message: 'Provide either an email or a username.' });
-      }
-      return email.toLowerCase();
+      return email?.toLowerCase();
     }
     const [row] = await this.drizzle.db
       .select({ email: user.email })
       .from(user)
       .where(sql`lower(${user.username}) = ${username}`)
       .limit(1);
-    return row?.email.toLowerCase() ?? unknownUsernameLoginEmail(username);
+    return row?.email.toLowerCase();
   }
 
   private clearLockout(userId: User['id']) {
