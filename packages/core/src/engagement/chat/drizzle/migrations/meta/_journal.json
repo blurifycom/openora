@@ -169,6 +169,13 @@
       "when": 1794640760105,
       "tag": "0023_conscious_blindfold",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796492713330,
+      "tag": "0024_cynical_charles_xavier",
+      "breakpoints": true
     }
   ]
 }
