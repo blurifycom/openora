@@ -266,6 +266,10 @@ is `SPORTSBOOK_LEDGER` unchanged.
   withdrawal with no provider also goes back to the queue as `pending` with reason
   `never_dispatched`, so a person approves it again; a dispatch still running for it never
   reaches the vendor.
+- **The staff list of reconciliation findings names the player each one is about.** Each item of
+  `reconciliation.list` carries `playerId`: the owner of the wallet behind the finding's
+  transaction, else the one player the finding's address, tag and provider were issued to, else
+  `null` (no transaction or address, an address never issued, or one shared by several players).
 - **Reconciliation holds the ledger against what other services said it should hold.** Each cycle
   runs these checks one by one, so one that fails is logged and named in `failedChecks`, and the
   rest, the vendor diff and the completed run still go ahead; the run's own alert names it, so a

@@ -36,6 +36,7 @@ import {
   DEFAULT_PAYMENT_PROVIDER,
   type AuditWritePort,
   type ClientMeta,
+  type IdentityReader,
   type MessageBrokerAdapter,
   type PaymentProviderRegistry,
   type PaymentWebhookEvent,
@@ -52,12 +53,14 @@ import {
   ledgerApiRequest,
   wallet,
   walletCustodySweep,
+  walletDepositAddress,
   walletDepositStatusEvent,
   walletJobRun,
   walletReconciliationFinding,
   walletRefundedDeposit,
   walletTransaction,
   type Wallet,
+  type WalletDepositAddress,
   type WalletJobRun,
   type WalletReconciliationFinding as WalletReconciliationFindingRow,
   type WalletTransaction,
@@ -66,6 +69,7 @@ import type {
   ListReconciliationFindingsInput,
   ReconciliationResolution,
   WalletReconciliationFinding as WalletReconciliationFindingDto,
+  WalletReconciliationFindingListItem,
 } from '../contract/index.js';
 import {
   DepositAlreadyOnLedgerError,
@@ -421,6 +425,24 @@ function toFindingDto(row: WalletReconciliationFindingRow): WalletReconciliation
   return serializeRow(row, { dateFields: ['createdAt', 'resolvedAt'], decimalFields: [] });
 }
 
+export function depositAddressOwner(
+  finding: Pick<WalletReconciliationFindingRow, 'address' | 'tag' | 'providerName'>,
+  issued: readonly Pick<WalletDepositAddress, 'address' | 'tag' | 'providerName' | 'userId'>[],
+): User['id'] | null {
+  const owners = new Set(
+    issued
+      .filter(
+        (row) =>
+          row.address === finding.address &&
+          row.tag === finding.tag &&
+          row.providerName === finding.providerName,
+      )
+      .map((row) => row.userId),
+  );
+  const [owner] = owners;
+  return owners.size === 1 && owner !== undefined ? owner : null;
+}
+
 type ProjectionDriftKind = Extract<
   WalletReconciliationFindingKind,
   'play_eligibility_drift' | 'rg_limits_drift'
@@ -490,6 +512,7 @@ export type ReconciliationServiceDeps = {
   wallet: WalletService;
   paymentProviders: PaymentProviderRegistry;
   audit: AuditWritePort;
+  identityReader: IdentityReader;
   platformConfig?: PlatformConfig;
   rgLimits?: RgLimitsPort;
   projectionChecks?: readonly ProjectionDriftCheck[];
@@ -503,6 +526,7 @@ export class ReconciliationService {
   private readonly wallet: WalletService;
   private readonly paymentProviders: PaymentProviderRegistry;
   private readonly audit: AuditWritePort;
+  private readonly identityReader: IdentityReader;
   private readonly platformConfig?: PlatformConfig;
   private readonly rgLimits?: RgLimitsPort;
   private readonly projectionChecks: readonly ProjectionDriftCheck[];
@@ -515,6 +539,7 @@ export class ReconciliationService {
     wallet,
     paymentProviders,
     audit,
+    identityReader,
     platformConfig,
     rgLimits,
     projectionChecks = [],
@@ -526,6 +551,7 @@ export class ReconciliationService {
     this.wallet = wallet;
     this.paymentProviders = paymentProviders;
     this.audit = audit;
+    this.identityReader = identityReader;
     this.platformConfig = platformConfig;
     this.rgLimits = rgLimits;
     this.projectionChecks = projectionChecks;
@@ -592,12 +618,71 @@ export class ReconciliationService {
       db.select({ n: count() }).from(walletReconciliationFinding).where(where),
     ]);
 
+    const owners = await this.findingOwners(rows);
+    const playerIds =
+      owners.size > 0
+        ? await this.identityReader.getPlayerIdsByUserIdsSafe([...new Set(owners.values())])
+        : new Map<User['id'], string | null>();
+    const items: WalletReconciliationFindingListItem[] = rows.map((row) => {
+      const owner = owners.get(row.id);
+      return {
+        ...toFindingDto(row),
+        playerId: owner === undefined ? null : (playerIds.get(owner) ?? null),
+      };
+    });
+
     return {
-      items: rows.map(toFindingDto),
+      items,
       total: Number(n),
       page: filter.page,
       limit: filter.limit,
     };
+  }
+
+  private async findingOwners(
+    rows: readonly WalletReconciliationFindingRow[],
+  ): Promise<Map<WalletReconciliationFindingRow['id'], User['id']>> {
+    const db = this.drizzle.db;
+    const owners = new Map<WalletReconciliationFindingRow['id'], User['id']>();
+    const transactionIds = [
+      ...new Set(rows.flatMap((row) => (row.transactionId ? [row.transactionId] : []))),
+    ];
+    if (transactionIds.length > 0) {
+      const transactionOwners = await db
+        .select({ transactionId: walletTransaction.id, userId: wallet.userId })
+        .from(walletTransaction)
+        .innerJoin(wallet, eq(wallet.id, walletTransaction.walletId))
+        .where(inArray(walletTransaction.id, transactionIds));
+      const ownerByTransaction = new Map(
+        transactionOwners.map(({ transactionId, userId }) => [transactionId, userId]),
+      );
+      for (const row of rows) {
+        const owner = row.transactionId ? ownerByTransaction.get(row.transactionId) : undefined;
+        if (owner) {
+          owners.set(row.id, owner);
+        }
+      }
+    }
+    const byAddress = rows.filter((row) => !owners.has(row.id) && row.address);
+    const addresses = [...new Set(byAddress.flatMap((row) => (row.address ? [row.address] : [])))];
+    if (addresses.length > 0) {
+      const issued = await db
+        .select({
+          address: walletDepositAddress.address,
+          tag: walletDepositAddress.tag,
+          providerName: walletDepositAddress.providerName,
+          userId: walletDepositAddress.userId,
+        })
+        .from(walletDepositAddress)
+        .where(inArray(walletDepositAddress.address, addresses));
+      for (const row of byAddress) {
+        const owner = depositAddressOwner(row, issued);
+        if (owner) {
+          owners.set(row.id, owner);
+        }
+      }
+    }
+    return owners;
   }
 
   async resolveFinding(

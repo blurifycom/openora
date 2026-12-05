@@ -75,6 +75,7 @@ function makeServices() {
     wallet: walletService,
     paymentProviders,
     audit,
+    identityReader: makeIdentityReader(),
     platformConfig,
   });
   return { reconciliation, audit };

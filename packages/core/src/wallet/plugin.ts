@@ -612,6 +612,7 @@ export default {
         wallet,
         paymentProviders: c.get(PAYMENT_PROVIDERS),
         audit: c.get(AUDIT_WRITER),
+        identityReader: c.get(IDENTITY_READER),
         platformConfig,
         rgLimits,
         projectionChecks: [
