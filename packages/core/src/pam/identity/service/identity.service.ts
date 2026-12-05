@@ -2021,10 +2021,7 @@ export class IdentityService {
     await ensureOk(res);
     const failure = this.twoFactorDelivery.takeFailure(userId);
     if (failure) {
-      throw new ORPCError('SERVICE_UNAVAILABLE', {
-        message: 'Could not send your verification code. Please try again.',
-        cause: failure,
-      });
+      throw failure;
     }
     this.forwardCookies(res, resHeaders);
     return destination.masked;
