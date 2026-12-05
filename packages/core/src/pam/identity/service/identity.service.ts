@@ -47,6 +47,7 @@ import type {
   RateLimitKey,
   MailDispatchPort,
   LoginInput,
+  LoginAudience,
   RegisterInput,
   RegistrationAcquisition,
   Enable2faInput,
@@ -429,7 +430,7 @@ export function loginShadowKey(email: string): string {
 const loginShadowLogger = createLogger('login-shadow');
 const identityLogger = createLogger('identity');
 
-function matchesAudience(role: string, audience: 'staff' | 'player'): boolean {
+function matchesAudience(role: string, audience: LoginAudience): boolean {
   return (role === 'player') === (audience === 'player');
 }
 
@@ -1851,13 +1852,14 @@ export class IdentityService {
     return SUCCESS;
   }
 
-  async me(reqHeaders: NodeHeaders) {
+  async me(reqHeaders: NodeHeaders, audience: LoginAudience) {
     const headers = nodeHeadersToHeaders(reqHeaders);
     const session = await this.auth.api.getSession({ headers });
     if (!session?.user) {
       return null;
     }
-    return toUser(session.user as BetterAuthUser);
+    const account = session.user as BetterAuthUser & { role: string };
+    return matchesAudience(account.role, audience) ? toUser(account) : null;
   }
 
   async enableTwoFactor(

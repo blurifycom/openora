@@ -17,10 +17,10 @@ export function createAuditRouter(svc: AuditService, adminGuard: AdminGuard) {
     ),
 
     exportCsv: os.exportCsv.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'audit', 'export');
+      const caller = await adminGuard.assert(context, 'audit', 'export');
       const csv = await svc.exportCsv(input);
       await svc.record({
-        actorId: getUserId(context),
+        actorId: caller.userId,
         actorType: 'admin',
         action: 'audit.export',
         resourceType: 'audit',

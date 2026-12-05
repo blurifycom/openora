@@ -425,6 +425,7 @@ export type User = z.infer<typeof UserSchema>;
 export type Organization = z.infer<typeof OrganizationSchema>;
 export type Member = z.infer<typeof MemberSchema>;
 export type LoginInput = z.infer<typeof LoginInputSchema>;
+export type LoginAudience = z.infer<typeof LoginAudienceSchema>;
 export type LoginSecurityState = z.infer<typeof LoginSecurityStateSchema>;
 export type RegisterInput = z.infer<typeof RegisterInputSchema>;
 export type RegisterOutput = z.infer<typeof RegisterOutputSchema>;

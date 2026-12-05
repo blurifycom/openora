@@ -5,7 +5,13 @@ import { Pool } from 'pg';
 import { getRequestListener } from '@hono/node-server';
 import * as z from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DRIZZLE, loadExtensions } from '@openora/core/server';
+import {
+  DRIZZLE,
+  SESSION_RESOLVER_ROUTE,
+  SessionResolverWire,
+  createInternalClient,
+  loadExtensions,
+} from '@openora/core/server';
 import { CHAT_REALTIME_TRANSPORT } from '@openora/core/contracts';
 import {
   account,
@@ -35,6 +41,7 @@ const GLOBAL_CHANNEL = 'chat:global';
 const CHAT_MANIFEST = [
   'chat',
   'chat-commands',
+  'social',
   'identity:no-routes',
   'audit:no-routes',
   'iam:no-routes',
@@ -463,4 +470,32 @@ describe('mention search in a chat service on a database of its own', () => {
     const mentions = MentionsSchema.parse(await res.json());
     expect(mentions.map((mention) => mention.userId)).toEqual([active.userId]);
   }, 120_000);
+});
+
+describe('a staff session in a chat service on a database of its own', () => {
+  it('carries the staff flag over the session resolver, serves chat and refuses a player route', async () => {
+    const staff = await newPlayer(`${sharedPrefix()}_crew`, 'admin');
+    const resolver = createInternalClient({
+      baseUrl: `http://127.0.0.1:${platformPort}`,
+      serviceName: CHAT_SERVICE_NAME,
+      audience: 'monolith',
+      secrets: INTERNAL_API_SECRET,
+      timeoutMs: 5_000,
+    });
+
+    const resolved = SessionResolverWire.output.parse(
+      await resolver.request('POST', SESSION_RESOLVER_ROUTE, { cookie: staff.cookie }),
+    );
+    expect(resolved.auth).toMatchObject({ userId: staff.userId, staff: true });
+
+    expect((await mentionSearch(staff, 'zz')).status).toBe(200);
+
+    const friends = await chat.app.request('/social/friends', {
+      headers: { cookie: staff.cookie },
+    });
+    expect(friends.status).toBe(401);
+    expect(await friends.json()).toMatchObject({
+      data: { reason: 'staff_session_not_allowed' },
+    });
+  });
 });
