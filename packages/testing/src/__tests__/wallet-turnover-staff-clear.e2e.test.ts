@@ -23,7 +23,7 @@ import {
 type Grant = { resource: string; level: 'no_access' | 'read' | 'read_write' };
 
 const AuditPageSchema = z.object({
-  items: z.array(z.object({ actorId: z.string().nullable() }).passthrough()),
+  items: z.array(z.object({ actorId: z.string().nullable() })),
 });
 
 let e2e: WalletE2e;
