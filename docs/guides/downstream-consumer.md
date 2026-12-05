@@ -52,6 +52,12 @@ Then it awaits the `listen` function `createApp` returns.
 
 `createApp` sends anonymous usage telemetry unless `telemetry: false` is passed or `OPENORA_TELEMETRY_DISABLED=1` is set. [Usage telemetry](../platform/telemetry.md) lists what a report carries.
 
+### Sessions and cookies
+
+`AUTH_COOKIE_DOMAIN` shares the session cookie across subdomains of the casino host, and applies to player sessions only. A staff session (any role other than `player`) gets host-only cookies with no `Domain`, so the backoffice host keeps its own session and the casino host never receives it; a staff sign-in also deletes the parent-domain session cookies, which signs out a player session in the same browser (`staffHostOnlyCookies` in `packages/core/src/server/auth/staff-cookies.ts`). The two-factor challenge cookie at sign-in keeps the parent domain until the second factor is verified.
+
+A staff session is refused on player routes with 401 and reason `staff_session_not_allowed`; it still reaches admin routes and the routes staff share with players (chat, mention search, exchange rates, session management, admin security, password change, MCP tokens). `identity.me` answers `null` for a staff session unless the backoffice sends `audience=staff`, and `null` for a player session that sends it.
+
 ### Social sign-in
 
 Google and X sign-in turn on per provider when both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or `X_CLIENT_ID` and `X_CLIENT_SECRET`, are set (`resolveSocialAuthConfig` in `packages/core/src/server/auth/social.ts`). Either pair also needs `AUTH_BASE_URL`, the public origin of the API, and a non-wildcard `CORS_ORIGINS`, the web origins a sign-in may return to; the identity plugin refuses to boot without them. Register `<AUTH_BASE_URL>/api/auth/callback/google` and `<AUTH_BASE_URL>/api/auth/callback/twitter` with the providers.
