@@ -16,7 +16,7 @@ import { identityContract } from '../contract/index.js';
 import type { User, Session } from '../schema/index.js';
 import { PhoneLoginService } from '../service/phone-login.service.js';
 import { PhoneVerificationService } from '../service/phone-verification.service.js';
-import { OtpDeliveryFailedError } from '../service/otp-delivery.service.js';
+import { OtpDeliveryFailedError } from '../../shared/otp.js';
 import type { WithdrawalPinService } from '../service/withdrawal-pin.service.js';
 import {
   AvatarHostNotAllowedError,
@@ -258,7 +258,13 @@ export function createIdentityRouter(
     }),
 
     enable2fa: os.enable2fa.handler(({ input, context }) =>
-      identity.enableTwoFactor(input, context.request.headers, context.resHeaders ?? new Headers()),
+      mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
+        identity.enableTwoFactor(
+          input,
+          context.request.headers,
+          context.resHeaders ?? new Headers(),
+        ),
+      ),
     ),
 
     verify2fa: os.verify2fa.handler(({ input, context }) =>
@@ -274,7 +280,9 @@ export function createIdentityRouter(
     ),
 
     sendTwoFactorOtp: os.sendTwoFactorOtp.handler(({ context }) =>
-      identity.sendTwoFactorOtp(context.request.headers, context.resHeaders ?? new Headers()),
+      mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
+        identity.sendTwoFactorOtp(context.request.headers, context.resHeaders ?? new Headers()),
+      ),
     ),
 
     twoFactorStatus: os.twoFactorStatus.handler(({ context }) =>

@@ -27,6 +27,12 @@ export const smsProviderUp = (phone: string) => {
 
 export const sentSmsCodes = (phone: string) => state.sent.get(phone) ?? [];
 
+export const resetSms = () => {
+  state.sent.clear();
+  state.attempts.clear();
+  state.down.clear();
+};
+
 export const smsAttempts = (phone: string) => state.attempts.get(phone) ?? 0;
 
 export default {

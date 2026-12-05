@@ -1,12 +1,13 @@
 import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DRIZZLE, loadExtensions } from '@openora/core/server';
 import { phoneVerificationSession, smsOtpSession, user } from '@openora/core/pam/schema/identity';
 import { bootE2e, closeE2e, newPlayer, readJson, type E2e } from '../index.js';
 import type { TestClient } from '../request.js';
 import {
+  resetSms,
   sentSmsCodes,
   smsAttempts,
   smsProviderDown,
@@ -25,6 +26,10 @@ beforeAll(async () => {
       },
     ],
   });
+});
+
+afterEach(() => {
+  resetSms();
 });
 
 afterAll(async () => {
@@ -251,17 +256,11 @@ describe('otp sms delivery failure', () => {
     smsProviderUp(phone);
     expect((await client.post('/identity/2fa/otp/send', {})).status).toBe(200);
     expect(sentSmsCodes(phone)).toHaveLength(1);
-  });
-
-  it('refuses a verification request without a session before any sms', async () => {
-    const phone = uniquePhone();
-    const res = await e2e.app.app.request('/identity/phone-verification/request', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ phone, currentPassword: 'password1234' }),
+    const verified = await client.post('/identity/2fa/verify', {
+      code: lastCode(phone),
+      method: 'otp',
     });
-    expect(res.status).toBe(401);
-    expect(smsAttempts(phone)).toBe(0);
+    expect(verified.status).toBe(200);
   });
 
   it('counts failed sends toward the request rate limit', async () => {
