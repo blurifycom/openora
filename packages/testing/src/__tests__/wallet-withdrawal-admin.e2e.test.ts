@@ -26,6 +26,7 @@ import {
   transactionById,
   waitForAudit,
   waitForCompleted,
+  withdrawalRowsOf,
   type WalletE2e,
 } from './support/wallet.js';
 import { payoutsFor } from './support/test-withdrawal-adapter-plugin.js';
@@ -812,5 +813,87 @@ describe('manual balance adjustment', () => {
     expect(attempts.map((attempt) => attempt.status)).toEqual([403, 403, 403]);
     expect(await balanceOf(e2e, player.userId, player.currency)).toBe(amountOf('100'));
     expect(await manualRows(player.userId, player.currency)).toEqual([]);
+  });
+});
+
+describe('player withdrawal requests', () => {
+  async function queueItemOf(currency: string, transactionId: string) {
+    const { items } = await queueFor(currency);
+    return items.find((item) => item.transactionId === transactionId);
+  }
+
+  it('a funded player submits a withdrawal and reads it back as a pending debit', async () => {
+    const player = await funded();
+
+    const { status, body } = await postWithdrawal(player.client, player, { amount: '10' });
+
+    expect(status).toBe(200);
+    const { transactionId } = TransactionResultSchema.parse(body);
+    expect(body).toEqual(expect.objectContaining({ status: 'pending' }));
+    expect(await balanceOf(e2e, player.userId, player.currency)).toBe(amountOf('90'));
+    expect(await withdrawalRowsOf(player.client)).toEqual([
+      expect.objectContaining({
+        id: transactionId,
+        amount: amountOf('10'),
+        currency: player.currency,
+        status: 'pending',
+        direction: 'debit',
+      }),
+    ]);
+    expect(await queueItemOf(player.currency, transactionId)).toEqual(
+      expect.objectContaining({ amount: amountOf('10'), status: 'pending' }),
+    );
+  });
+
+  it('another player can neither see nor decide a withdrawal that is not theirs', async () => {
+    const owner = await funded();
+    const intruder = await funded();
+    const id = await requestWithdrawalId(owner.client, owner, { amount: '10' });
+
+    const peek = await intruder.client.get(`/wallet/transactions/${owner.userId}`);
+    const rejected = await reject(intruder.client, id, 'not mine');
+    const approved = await approve(intruder.client, id);
+
+    expect(await withdrawalRowsOf(intruder.client)).toEqual([]);
+    expect(peek.status).toBe(403);
+    expect(await peek.text()).not.toContain(id);
+    expect(rejected.status).toBe(403);
+    expect(approved.status).toBe(403);
+    expect(await queueItemOf(owner.currency, id)).toEqual(
+      expect.objectContaining({ status: 'pending' }),
+    );
+    expect(await balanceOf(e2e, owner.userId, owner.currency)).toBe(amountOf('90'));
+    expect(await balanceOf(e2e, intruder.userId, intruder.currency)).toBe(amountOf('100'));
+  });
+
+  it('a withdrawal submitted twice at once with one idempotency key debits once', async () => {
+    const player = await funded();
+    const idempotencyKey = randomUUID();
+    const submit = () => postWithdrawal(player.client, player, { amount: '10', idempotencyKey });
+
+    const responses = await Promise.all([submit(), submit()]);
+    const replay = await submit();
+
+    expect(responses.map((res) => res.status)).toEqual([200, 200]);
+    expect(replay.status).toBe(200);
+    const ids = new Set(
+      [...responses, replay].map((res) => TransactionResultSchema.parse(res.body).transactionId),
+    );
+    expect(ids.size).toBe(1);
+    expect(await withdrawalRowsOf(player.client)).toHaveLength(1);
+    expect(await balanceOf(e2e, player.userId, player.currency)).toBe(amountOf('90'));
+  });
+
+  it('a zero, negative, malformed, over-balance or under-minimum amount is refused and moves no money', async () => {
+    const player = await funded();
+
+    for (const amount of ['0', '-1', 'abc', '1000', '0.5']) {
+      const { status, body } = await postWithdrawal(player.client, player, { amount });
+      expect(status, `amount ${amount}`).toBe(400);
+      expect(body, `amount ${amount}`).toEqual(expect.objectContaining({ code: 'BAD_REQUEST' }));
+    }
+
+    expect(await withdrawalRowsOf(player.client)).toEqual([]);
+    expect(await balanceOf(e2e, player.userId, player.currency)).toBe(amountOf('100'));
   });
 });

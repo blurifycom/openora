@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { and, eq } from 'drizzle-orm';
 import { vi } from 'vitest';
+import * as z from 'zod';
 import type { PaymentWebhookEvent } from '@openora/core/contracts';
 import { auditLog } from '@openora/core/audit/schema';
 import { DRIZZLE, loadExtensions } from '@openora/core/server';
@@ -11,6 +12,7 @@ import {
   JobRunResultSchema,
   TransactionResultSchema,
   WalletReconciliationFindingSchema,
+  WalletTransactionSchema,
 } from '@openora/core/wallet/contract';
 import {
   wallet,
@@ -293,6 +295,18 @@ export async function postWithdrawal(
   const res = await client.post('/wallet/withdraw', withdrawalBody(scenario, overrides));
   const body = (await res.json()) as unknown;
   return { status: res.status, body };
+}
+
+const PlayerTransactionsSchema = z.object({ items: z.array(WalletTransactionSchema) });
+
+export async function withdrawalRowsOf(client: TestClient) {
+  const res = await client.get('/wallet/transactions?limit=100');
+  if (res.status !== 200) {
+    throw new Error(`transaction list failed (${res.status}): ${await res.text()}`);
+  }
+  return PlayerTransactionsSchema.parse(await res.json()).items.filter(
+    (item) => item.type === 'withdrawal',
+  );
 }
 
 export async function requestWithdrawalId(
