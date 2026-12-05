@@ -17,6 +17,8 @@ import {
   completeSocialSignIn,
   enabledSocialProviders,
   isTrustedSocialRedirect,
+  isStaffRole,
+  userRole,
   normalizeSocialRedirect,
   startSocialSignIn,
   type DrizzleTx,
@@ -431,7 +433,7 @@ const loginShadowLogger = createLogger('login-shadow');
 const identityLogger = createLogger('identity');
 
 function matchesAudience(role: string, audience: LoginAudience): boolean {
-  return (role === 'player') === (audience === 'player');
+  return isStaffRole(role) === (audience === 'staff');
 }
 
 const NO_ROLE = { role: 'player' };
@@ -1858,8 +1860,9 @@ export class IdentityService {
     if (!session?.user) {
       return null;
     }
-    const account = session.user as BetterAuthUser & { role: string };
-    return matchesAudience(account.role, audience) ? toUser(account) : null;
+    return matchesAudience(userRole(session.user) ?? 'player', audience)
+      ? toUser(session.user as BetterAuthUser)
+      : null;
   }
 
   async enableTwoFactor(

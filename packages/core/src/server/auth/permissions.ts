@@ -79,6 +79,14 @@ export function isRoleName(name: string): name is RoleName {
   return Object.hasOwn(roles, name);
 }
 
+export function userRole(user: object): string | undefined {
+  return 'role' in user && typeof user.role === 'string' ? user.role : undefined;
+}
+
+export function isStaffRole(role: string | undefined): boolean {
+  return role !== undefined && role !== 'player';
+}
+
 export function holdsGrant(
   { role, grants }: { role: string; grants: readonly AdminGrant[] | null },
   resource: string,

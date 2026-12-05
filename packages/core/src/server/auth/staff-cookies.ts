@@ -1,26 +1,15 @@
 import type { BetterAuthPlugin } from 'better-auth';
 import { createAuthMiddleware } from 'better-auth/api';
-
-export function userRole(user: object): string | undefined {
-  return 'role' in user && typeof user.role === 'string' ? user.role : undefined;
-}
-
-export function isStaffRole(role: string | undefined): boolean {
-  return role !== undefined && role !== 'player';
-}
+import { isStaffRole, userRole } from './permissions.js';
 
 const DOMAIN_ATTRIBUTE = /;\s*domain=[^;]*/gi;
 
 const cookieName = (setCookie: string) => setCookie.slice(0, setCookie.indexOf('=')).trim();
 
 export function hostOnlyStaffCookies(
-  role: string | undefined,
   setCookies: readonly string[],
   authCookieNames: ReadonlySet<string>,
 ): string[] {
-  if (!isStaffRole(role)) {
-    return [...setCookies];
-  }
   return setCookies.map((setCookie) =>
     authCookieNames.has(cookieName(setCookie))
       ? setCookie.replace(DOMAIN_ATTRIBUTE, '')
@@ -49,6 +38,13 @@ export function withHostOnlyAuthCookieDeletions(
 }
 
 const replaceSetCookies = (responseHeaders: Headers, setCookies: readonly string[]) => {
+  const current = responseHeaders.getSetCookie();
+  if (
+    current.length === setCookies.length &&
+    current.every((setCookie, index) => setCookie === setCookies[index])
+  ) {
+    return;
+  }
   responseHeaders.delete('set-cookie');
   for (const setCookie of setCookies) {
     responseHeaders.append('set-cookie', setCookie);
@@ -65,27 +61,22 @@ export function staffHostOnlyCookies(cookieDomain: string): BetterAuthPlugin {
           handler: createAuthMiddleware(async (ctx) => {
             const { authCookies, responseHeaders } = ctx.context;
             const authCookieNames = new Set(Object.values(authCookies).map(({ name }) => name));
-            if (responseHeaders) {
-              replaceSetCookies(
-                responseHeaders,
-                withHostOnlyAuthCookieDeletions(
-                  responseHeaders.getSetCookie(),
-                  authCookieNames,
-                  cookieDomain,
-                ),
-              );
-            }
             const newSession = ctx.context.newSession;
             const user = newSession?.user ?? ctx.context.session?.user;
-            const role = user && userRole(user);
-            if (!isStaffRole(role)) {
-              return;
-            }
+            const staff = isStaffRole(user && userRole(user));
             if (responseHeaders) {
+              const withDeletions = withHostOnlyAuthCookieDeletions(
+                responseHeaders.getSetCookie(),
+                authCookieNames,
+                cookieDomain,
+              );
               replaceSetCookies(
                 responseHeaders,
-                hostOnlyStaffCookies(role, responseHeaders.getSetCookie(), authCookieNames),
+                staff ? hostOnlyStaffCookies(withDeletions, authCookieNames) : withDeletions,
               );
+            }
+            if (!staff) {
+              return;
             }
             if (newSession) {
               for (const cookie of [

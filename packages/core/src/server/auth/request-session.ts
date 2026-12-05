@@ -14,7 +14,7 @@ import {
   type SessionEndedReason,
 } from '../kernel/router-utils.js';
 import type { SessionResolver } from './session-resolver.js';
-import { isStaffRole } from './staff-cookies.js';
+import { isStaffRole } from './permissions.js';
 
 export type SessionOutcome = {
   auth?: AuthContext;

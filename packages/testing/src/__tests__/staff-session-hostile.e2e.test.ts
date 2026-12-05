@@ -11,7 +11,6 @@ import {
 } from '../index.js';
 
 const PASSWORD = 'password1234';
-const COOKIE_DOMAIN = 'example.test';
 const GAME_ID = '00000000-0000-4000-8000-000000000001';
 const STREAM_READ_MS = 3000;
 
@@ -178,70 +177,5 @@ describe('staff session against every player route family', () => {
       body: JSON.stringify({ cookie: '', authorization: '', staff: false }),
     });
     expect(internal.status).toBeGreaterThanOrEqual(400);
-  });
-});
-
-describe('staff cookies on a shared cookie domain', () => {
-  let previous: string | undefined;
-
-  beforeAll(async () => {
-    previous = process.env['AUTH_COOKIE_DOMAIN'];
-    process.env['AUTH_COOKIE_DOMAIN'] = COOKIE_DOMAIN;
-    e2e = await bootE2e();
-  });
-
-  afterAll(async () => {
-    await closeE2e(e2e);
-    if (previous === undefined) {
-      delete process.env['AUTH_COOKIE_DOMAIN'];
-    } else {
-      process.env['AUTH_COOKIE_DOMAIN'] = previous;
-    }
-  });
-
-  const login = (email: string) =>
-    e2e.app.app.request('/identity/login', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email, password: PASSWORD }),
-    });
-
-  const sessionPair = (res: Response) =>
-    (
-      res.headers
-        .getSetCookie()
-        .find((c) => c.startsWith('better-auth.session_token=') && !/max-age=0/i.test(c)) ?? ''
-    ).split(';')[0] ?? '';
-
-  it('ends a staff session on sign-out', async () => {
-    const staff = await newStaff(e2e.app, 'hostile-signout', 'admin');
-    const cookie = sessionPair(await login(staff.email));
-    const before = await e2e.app.app.request('/identity/me?audience=staff', {
-      headers: { cookie },
-    });
-    expect((await readJson(before))?.id).toBe(staff.userId);
-
-    const res = await e2e.app.app.request('/identity/logout', {
-      method: 'POST',
-      headers: { cookie },
-    });
-
-    expect(res.status).toBe(200);
-    const after = await e2e.app.app.request('/identity/me?audience=staff', { headers: { cookie } });
-    expect(await readJson(after)).toBeNull();
-  });
-
-  it('refuses a player route when the staff cookie leads a player cookie', async () => {
-    const staff = await newStaff(e2e.app, 'hostile-mixed-staff', 'super-admin');
-    const player = await newPlayer(e2e.app, 'hostile-mixed-player');
-    const staffCookie = sessionPair(await login(staff.email));
-    const playerCookie = sessionPair(await login(player.email));
-
-    const res = await e2e.app.app.request('/wallet/balance', {
-      headers: { cookie: `${staffCookie}; ${playerCookie}` },
-    });
-
-    expect(res.status).toBe(401);
-    expect((await readJson(res)).data?.reason).toBe('staff_session_not_allowed');
   });
 });

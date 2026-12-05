@@ -104,6 +104,8 @@ const SEND_MESSAGE_RATE_LIMIT = {
   onUnavailable: 'allow',
 } as const;
 
+const viewerId = (context: unknown) => getUserId(context, STAFF_ALLOWED);
+
 function resolveViewerId(context: OssContext) {
   throwIfSessionUnavailable(context);
   return context.auth?.userId;
@@ -198,7 +200,7 @@ export function createChatRouter({
     }),
 
     listModeratedRooms: os.listModeratedRooms.handler(({ input, context }) =>
-      chatService.listModeratedRooms({ ...input, viewerId: getUserId(context, STAFF_ALLOWED) }),
+      chatService.listModeratedRooms({ ...input, viewerId: viewerId(context) }),
     ),
 
     getRoomMessages: os.getRoomMessages.handler(({ input, context }) => {
@@ -219,7 +221,7 @@ export function createChatRouter({
     }),
 
     sendRoomMessage: os.sendRoomMessage.handler(async ({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       await assertRateLimit(
         limiter,
         makeRateLimitKey(RATE_LIMIT_KEYS.CHAT_SEND, userId),
@@ -248,7 +250,7 @@ export function createChatRouter({
     }),
 
     deleteMessage: os.deleteMessage.handler(({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       return mapErrors(
         {
           NOT_FOUND: [ChatMessageNotFoundError, ChatRoomNotFoundError],
@@ -292,7 +294,7 @@ export function createChatRouter({
     ),
 
     sendGlobalMessage: os.sendGlobalMessage.handler(async ({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       await assertRateLimit(
         limiter,
         makeRateLimitKey(RATE_LIMIT_KEYS.CHAT_SEND, userId),
@@ -367,52 +369,44 @@ export function createChatRouter({
     ),
 
     listBlockedUsers: os.listBlockedUsers.handler(({ input, context }) =>
-      chatService.listBlockedUsers({ blockerId: getUserId(context, STAFF_ALLOWED), ...input }),
+      chatService.listBlockedUsers({ blockerId: viewerId(context), ...input }),
     ),
 
     blockUser: os.blockUser.handler(({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       return mapErrors({ BAD_REQUEST: ChatSelfBlockError }, () =>
         chatService.blockUser(userId, input.blockedId, context.clientMeta),
       );
     }),
 
     unblockUser: os.unblockUser.handler(({ input, context }) => {
-      return chatService.unblockUser(
-        getUserId(context, STAFF_ALLOWED),
-        input.blockedId,
-        context.clientMeta,
-      );
+      return chatService.unblockUser(viewerId(context), input.blockedId, context.clientMeta);
     }),
 
     listIgnoredUsers: os.listIgnoredUsers.handler(({ input, context }) =>
-      chatService.listIgnoredUsers({ ignorerId: getUserId(context, STAFF_ALLOWED), ...input }),
+      chatService.listIgnoredUsers({ ignorerId: viewerId(context), ...input }),
     ),
 
     ignoreUser: os.ignoreUser.handler(({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       return mapErrors({ BAD_REQUEST: ChatSelfIgnoreError }, () =>
         chatService.ignoreUser(userId, input.ignoredId, context.clientMeta),
       );
     }),
 
     unignoreUser: os.unignoreUser.handler(({ input, context }) => {
-      return chatService.unignoreUser(
-        getUserId(context, STAFF_ALLOWED),
-        input.ignoredId,
-        context.clientMeta,
-      );
+      return chatService.unignoreUser(viewerId(context), input.ignoredId, context.clientMeta);
     }),
 
     createPrivateRoom: os.createPrivateRoom.handler(({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       return mapErrors({ CONFLICT: ChatRoomLimitReachedError }, () =>
         chatService.createPrivateRoom({ userId, name: input.name, ...context.clientMeta }),
       );
     }),
 
     deletePrivateRoom: os.deletePrivateRoom.handler(({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       return mapErrors(
         { NOT_FOUND: ChatRoomNotFoundError, FORBIDDEN: ChatRoomOwnershipError },
         () =>
@@ -421,7 +415,7 @@ export function createChatRouter({
     }),
 
     joinRoom: os.joinRoom.handler(async ({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       await assertRateLimit(
         limiter,
         makeRateLimitKey(RATE_LIMIT_KEYS.CHAT_ROOM_JOIN, userId),
@@ -438,7 +432,7 @@ export function createChatRouter({
     }),
 
     joinPublicRoom: os.joinPublicRoom.handler(async ({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       await assertRateLimit(
         limiter,
         makeRateLimitKey(RATE_LIMIT_KEYS.CHAT_ROOM_JOIN, userId),
@@ -462,7 +456,7 @@ export function createChatRouter({
     }),
 
     leaveRoom: os.leaveRoom.handler(({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       return mapErrors(
         {
           BAD_REQUEST: [ChatRoomLastModeratorError, ChatRoomOwnerCannotLeaveError],
@@ -474,7 +468,7 @@ export function createChatRouter({
     }),
 
     inviteToRoom: os.inviteToRoom.handler(async ({ input, context }) => {
-      const actorId = getUserId(context, STAFF_ALLOWED);
+      const actorId = viewerId(context);
       await assertRateLimit(
         limiter,
         makeRateLimitKey(RATE_LIMIT_KEYS.CHAT_ROOM_INVITE, actorId),
@@ -504,7 +498,7 @@ export function createChatRouter({
 
     searchRoomInviteCandidates: os.searchRoomInviteCandidates.handler(
       async ({ input, context }) => {
-        const actorId = getUserId(context, STAFF_ALLOWED);
+        const actorId = viewerId(context);
         await assertRateLimit(
           limiter,
           makeRateLimitKey(RATE_LIMIT_KEYS.CHAT_ROOM_INVITE_LOOKUP, actorId),
@@ -523,7 +517,7 @@ export function createChatRouter({
     ),
 
     getRoomInviteStatuses: os.getRoomInviteStatuses.handler(async ({ input, context }) => {
-      const actorId = getUserId(context, STAFF_ALLOWED);
+      const actorId = viewerId(context);
       await assertRateLimit(
         limiter,
         makeRateLimitKey(RATE_LIMIT_KEYS.CHAT_ROOM_INVITE_LOOKUP, actorId),
@@ -536,11 +530,11 @@ export function createChatRouter({
     }),
 
     listMyRoomInvites: os.listMyRoomInvites.handler(({ context }) =>
-      inviteService.listMyRoomInvites(getUserId(context, STAFF_ALLOWED)),
+      inviteService.listMyRoomInvites(viewerId(context)),
     ),
 
     acceptRoomInvite: os.acceptRoomInvite.handler(({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       return mapErrors(
         {
           NOT_FOUND: [ChatRoomInviteNotFoundError, ChatRoomNotFoundError],
@@ -556,7 +550,7 @@ export function createChatRouter({
     }),
 
     declineRoomInvite: os.declineRoomInvite.handler(({ input, context }) => {
-      const userId = getUserId(context, STAFF_ALLOWED);
+      const userId = viewerId(context);
       return mapErrors({ NOT_FOUND: ChatRoomInviteNotFoundError }, () =>
         inviteService.declineRoomInvite({
           userId,
@@ -590,7 +584,7 @@ export function createChatRouter({
       mapErrors({ NOT_FOUND: ChatRoomNotFoundError, FORBIDDEN: ChatRoomOwnershipError }, () =>
         chatService.updatePrivateRoom({
           ...input,
-          actorId: getUserId(context, STAFF_ALLOWED),
+          actorId: viewerId(context),
           ...context.clientMeta,
         }),
       ),
@@ -605,7 +599,7 @@ export function createChatRouter({
         () =>
           chatService.createRoomRule({
             ...input,
-            actorId: getUserId(context, STAFF_ALLOWED),
+            actorId: viewerId(context),
             ...context.clientMeta,
           }),
       ),
@@ -617,7 +611,7 @@ export function createChatRouter({
         () =>
           chatService.updateRoomRule({
             ...input,
-            actorId: getUserId(context, STAFF_ALLOWED),
+            actorId: viewerId(context),
             ...context.clientMeta,
           }),
       ),
@@ -629,7 +623,7 @@ export function createChatRouter({
         () =>
           chatService.deleteRoomRule({
             ...input,
-            actorId: getUserId(context, STAFF_ALLOWED),
+            actorId: viewerId(context),
             ...context.clientMeta,
           }),
       ),
@@ -649,7 +643,7 @@ export function createChatRouter({
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
         chatService.updateRoomConfiguration({
           ...input,
-          actorId: getUserId(context, STAFF_ALLOWED),
+          actorId: viewerId(context),
           ...context.clientMeta,
         }),
       ),
@@ -657,18 +651,18 @@ export function createChatRouter({
 
     listRoomUsers: os.listRoomUsers.handler(({ input, context }) =>
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
-        chatService.listRoomUsers({ ...input, actorId: getUserId(context, STAFF_ALLOWED) }),
+        chatService.listRoomUsers({ ...input, actorId: viewerId(context) }),
       ),
     ),
 
     listRoomBlockedUsers: os.listRoomBlockedUsers.handler(({ input, context }) =>
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
-        chatService.listRoomBlockedUsers({ ...input, actorId: getUserId(context, STAFF_ALLOWED) }),
+        chatService.listRoomBlockedUsers({ ...input, actorId: viewerId(context) }),
       ),
     ),
 
     removeMember: os.removeMember.handler(({ input, context }) => {
-      const moderatorId = getUserId(context, STAFF_ALLOWED);
+      const moderatorId = viewerId(context);
       return mapErrors(
         {
           NOT_FOUND: ChatRoomNotFoundError,
@@ -694,7 +688,7 @@ export function createChatRouter({
         },
         () =>
           membershipService.setMemberRole({
-            actorId: getUserId(context, STAFF_ALLOWED),
+            actorId: viewerId(context),
             roomId: input.roomId,
             userId: input.userId,
             role: input.role,
@@ -704,7 +698,7 @@ export function createChatRouter({
     ),
 
     banRoomMember: os.banRoomMember.handler(({ input, context }) => {
-      const moderatorId = getUserId(context, STAFF_ALLOWED);
+      const moderatorId = viewerId(context);
       return mapErrors(
         {
           NOT_FOUND: ChatRoomNotFoundError,
@@ -727,7 +721,7 @@ export function createChatRouter({
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
         roomBanService.unbanMember({
           ...input,
-          moderatorId: getUserId(context, STAFF_ALLOWED),
+          moderatorId: viewerId(context),
           ...context.clientMeta,
         }),
       ),
@@ -740,7 +734,7 @@ export function createChatRouter({
           roomMuteService.muteRoomMember({
             roomId: input.roomId,
             userId: input.userId,
-            moderatorId: getUserId(context, STAFF_ALLOWED),
+            moderatorId: viewerId(context),
             durationSeconds: input.durationSeconds,
             reason: input.reason,
             ...context.clientMeta,
@@ -752,7 +746,7 @@ export function createChatRouter({
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
         roomMuteService.unmuteRoomMember({
           ...input,
-          moderatorId: getUserId(context, STAFF_ALLOWED),
+          moderatorId: viewerId(context),
           ...context.clientMeta,
         }),
       ),
@@ -767,7 +761,7 @@ export function createChatRouter({
         () =>
           chatService.listRoomMembers({
             roomId: input.roomId,
-            viewerId: getUserId(context, STAFF_ALLOWED),
+            viewerId: viewerId(context),
           }),
       ),
     ),

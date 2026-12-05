@@ -1,7 +1,7 @@
 import { createToken, type Token } from '@openora/core/contracts';
 import type { DrizzleService } from '../db/index.js';
 import { createAuth, type Auth } from './auth.js';
-import { userRole } from './staff-cookies.js';
+import { userRole } from './permissions.js';
 
 export const AUTH_SESSION: Token<SessionResolver> = createToken('AUTH_SESSION');
 

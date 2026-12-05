@@ -167,6 +167,9 @@ describe('staff sessions on a casino host', () => {
       (await client.get('/chat-command/mention-search?q=sp&roomId=__global&limit=5')).status,
     ).toBe(200);
     expect((await client.get('/exchange-rate/rates?to=USD&from[]=EUR')).status).toBe(200);
+    const player = await newPlayer(e2e.app, 'split-shared-card');
+    expect((await client.get(`/players/${player.userId}/profile-card`)).status).toBe(200);
+    await expectStaffRefused(await client.get('/players/search?q=split'), 'player search');
 
     const other = await signIn(staff.email);
     const otherSession = (await readJson(await other.get('/identity/sessions/me'))).items.find(
@@ -403,6 +406,37 @@ describe('staff cookies with a parent cookie domain', () => {
         expect(hasDomain(issued), issued).toBe(false);
       }
     }
+  });
+  it('ends a staff session on sign-out', async () => {
+    const staff = await newStaff(e2e.app, 'cookie-signout-me', 'admin');
+    const cookie = pair(sessionCookie(await login(staff.email)));
+    const before = await e2e.app.app.request('/identity/me?audience=staff', {
+      headers: { cookie },
+    });
+    expect((await readJson(before))?.id).toBe(staff.userId);
+
+    const res = await e2e.app.app.request('/identity/logout', {
+      method: 'POST',
+      headers: { cookie },
+    });
+
+    expect(res.status).toBe(200);
+    const after = await e2e.app.app.request('/identity/me?audience=staff', { headers: { cookie } });
+    expect(await readJson(after)).toBeNull();
+  });
+
+  it('refuses a player route when the staff cookie leads a player cookie', async () => {
+    const staff = await newStaff(e2e.app, 'cookie-mixed-staff', 'super-admin');
+    const player = await newPlayer(e2e.app, 'cookie-mixed-player');
+    const staffCookie = pair(sessionCookie(await login(staff.email)));
+    const playerCookie = pair(sessionCookie(await login(player.email)));
+
+    await expectStaffRefused(
+      await e2e.app.app.request('/wallet/balance', {
+        headers: { cookie: `${staffCookie}; ${playerCookie}` },
+      }),
+      'mixed cookies',
+    );
   });
 });
 

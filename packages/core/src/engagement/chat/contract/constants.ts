@@ -26,7 +26,7 @@ export const CHAT_ROOM_ROLES = ['member', 'moderator', 'owner'] as const;
 
 export const STAFF_USER_ROLES = ['admin', 'super-admin'] as const;
 
-export const isStaffRole = (role: string | undefined) =>
+export const isChatStaffRole = (role: string | undefined) =>
   STAFF_USER_ROLES.some((staffRole) => staffRole === role);
 
 export const UNKNOWN_PLAYER_USERNAME = 'Unknown player';
