@@ -101,7 +101,6 @@ import {
   resolveMinPlayerAge,
 } from '@openora/core/contracts';
 import { assertSupportedLanguage } from '../../shared/language.js';
-import { OtpDeliveryFailedError } from '../../shared/otp.js';
 import { assertAccountNotBlocked, assertCountryAllowed } from './rg-guard.service.js';
 import { assertUsernameAllowed, isUsernameAllowed } from '../../shared/username.js';
 import {
@@ -2022,7 +2021,7 @@ export class IdentityService {
     await ensureOk(res);
     const failure = this.twoFactorDelivery.takeFailure(userId);
     if (failure) {
-      throw failure instanceof OtpDeliveryFailedError ? failure : new OtpDeliveryFailedError();
+      throw failure;
     }
     this.forwardCookies(res, resHeaders);
     return destination.masked;

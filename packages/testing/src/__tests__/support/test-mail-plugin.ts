@@ -30,6 +30,10 @@ export const mailDispatchDownFor = (userId: string) => {
   state.down.add(userId);
 };
 
+export const mailDispatchUp = (userId: string) => {
+  state.down.delete(userId);
+};
+
 export const resetMail = () => {
   state.attempts.clear();
   state.down.clear();

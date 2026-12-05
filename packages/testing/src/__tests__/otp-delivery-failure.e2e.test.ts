@@ -18,7 +18,12 @@ import {
   smsProviderDown,
   smsProviderUp,
 } from './support/test-sms-plugin.js';
-import { mailAttempts, mailDispatchDownFor, resetMail } from './support/test-mail-plugin.js';
+import {
+  mailAttempts,
+  mailDispatchDownFor,
+  mailDispatchUp,
+  resetMail,
+} from './support/test-mail-plugin.js';
 
 let e2e: E2e;
 
@@ -322,7 +327,7 @@ describe('otp sms delivery failure', () => {
     expect(raw).not.toContain('mail queue');
     expect(mailAttempts(userId) - attemptsBefore).toBe(1);
 
-    resetMail();
+    mailDispatchUp(userId);
     expect((await client.post('/identity/2fa/otp/send', {})).status).toBe(200);
   });
 

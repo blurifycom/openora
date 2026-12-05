@@ -4,11 +4,11 @@ import type { User } from '@openora/core/contracts';
 
 const logger = createLogger('otp-delivery');
 
-export const OTP_DELIVERY_FLOWS = ['phone_verification', 'phone_login', 'two_factor'] as const;
-export type OtpDeliveryFlow = (typeof OTP_DELIVERY_FLOWS)[number];
+const OTP_DELIVERY_FLOWS = ['phone_verification', 'phone_login', 'two_factor'] as const;
+type OtpDeliveryFlow = (typeof OTP_DELIVERY_FLOWS)[number];
 
-export const OTP_DELIVERY_CHANNELS = ['sms', 'email'] as const;
-export type OtpDeliveryChannel = (typeof OTP_DELIVERY_CHANNELS)[number];
+const OTP_DELIVERY_CHANNELS = ['sms', 'email'] as const;
+type OtpDeliveryChannel = (typeof OTP_DELIVERY_CHANNELS)[number];
 
 export class OtpDeliveryFailedError extends Error {
   override readonly name = 'OtpDeliveryFailedError';
