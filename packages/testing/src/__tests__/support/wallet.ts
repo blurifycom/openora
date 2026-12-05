@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { and, eq } from 'drizzle-orm';
 import { vi } from 'vitest';
 import * as z from 'zod';
-import type { PaymentWebhookEvent } from '@openora/core/contracts';
+import { TurnoverSummarySchema, type PaymentWebhookEvent } from '@openora/core/contracts';
 import { auditLog } from '@openora/core/audit/schema';
 import { DRIZZLE, loadExtensions } from '@openora/core/server';
 import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
@@ -11,6 +11,7 @@ import {
   DepositAddressSchema,
   JobRunResultSchema,
   TransactionResultSchema,
+  TurnoverEntriesPageSchema,
   WalletReconciliationFindingSchema,
   WalletTransactionSchema,
 } from '@openora/core/wallet/contract';
@@ -365,3 +366,24 @@ export const autoWithdrawalPlugin = {
   id: 'testing-auto-withdrawal',
   path: pluginPath('./test-auto-withdrawal-plugin.ts'),
 };
+
+export const turnoverPlugin = {
+  id: 'testing-turnover',
+  path: pluginPath('./test-turnover-plugin.ts'),
+};
+
+export async function readTurnover(client: TestClient) {
+  const res = await client.get('/wallet/turnover');
+  if (res.status !== 200) {
+    throw new Error(`turnover summary failed (${res.status}): ${await res.text()}`);
+  }
+  return TurnoverSummarySchema.parse(await res.json());
+}
+
+export async function readTurnoverEntries(client: TestClient) {
+  const res = await client.get('/wallet/turnover/entries?limit=100');
+  if (res.status !== 200) {
+    throw new Error(`turnover entries failed (${res.status}): ${await res.text()}`);
+  }
+  return TurnoverEntriesPageSchema.parse(await res.json()).items;
+}
