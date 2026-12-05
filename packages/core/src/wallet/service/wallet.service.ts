@@ -96,6 +96,7 @@ import {
   notExists,
   type SQL,
 } from 'drizzle-orm';
+import { unionAll } from 'drizzle-orm/pg-core';
 import { createHash } from 'node:crypto';
 import type { TurnoverService } from './turnover.service.js';
 import {
@@ -812,6 +813,15 @@ type DepositEvent = Extract<PaymentWebhookEvent, { kind: 'deposit' }>;
 type DepositStatusEvent = Extract<PaymentWebhookEvent, { kind: 'deposit_status' }>;
 type DepositAddressTarget = Pick<DepositEvent, 'address' | 'network' | 'tag'> &
   Partial<Pick<DepositEvent, 'currency'>>;
+
+const depositAddressMatch = ({ address, network, tag }: DepositAddressTarget) =>
+  and(
+    eq(walletDepositAddress.address, address),
+    tag === undefined ? isNull(walletDepositAddress.tag) : eq(walletDepositAddress.tag, tag),
+    network === undefined
+      ? undefined
+      : or(eq(walletDepositAddress.network, network), isNull(walletDepositAddress.network)),
+  );
 type DepositOutcome = {
   event: Pick<DepositEvent, 'externalId' | 'amount' | 'currency'>;
   network: string | null;
@@ -5086,21 +5096,33 @@ export class WalletService {
   }
 
   private depositAddressRows(
-    { address, network, tag }: DepositAddressTarget,
+    target: DepositAddressTarget,
     db: DrizzleDb | DrizzleTx = this.drizzle.db,
   ) {
-    return db
-      .select()
-      .from(walletDepositAddress)
-      .where(
-        and(
-          eq(walletDepositAddress.address, address),
-          tag === undefined ? isNull(walletDepositAddress.tag) : eq(walletDepositAddress.tag, tag),
-          network === undefined
-            ? undefined
-            : or(eq(walletDepositAddress.network, network), isNull(walletDepositAddress.network)),
-        ),
-      );
+    return db.select().from(walletDepositAddress).where(depositAddressMatch(target));
+  }
+
+  async depositAddressOwners(
+    targets: readonly Omit<DepositAddressTarget, 'currency'>[],
+  ): Promise<(User['id'] | null)[]> {
+    const [first, second, ...rest] = targets.map((target, index) =>
+      this.drizzle.db
+        .select({
+          index: sql<number>`${index}::int`.as('index'),
+          userId: walletDepositAddress.userId,
+        })
+        .from(walletDepositAddress)
+        .where(depositAddressMatch(target)),
+    );
+    const rows = !first ? [] : !second ? await first : await unionAll(first, second, ...rest);
+    const owners = targets.map(() => new Set<User['id']>());
+    for (const { index, userId } of rows) {
+      owners[index]?.add(userId);
+    }
+    return owners.map((users) => {
+      const [owner] = users;
+      return users.size === 1 && owner !== undefined ? owner : null;
+    });
   }
 
   private async findDepositAddressByAddress(target: DepositAddressTarget) {

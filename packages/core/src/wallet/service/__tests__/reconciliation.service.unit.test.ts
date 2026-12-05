@@ -11,7 +11,6 @@ import {
   ReconciliationOutcomeNotAllowedError,
   ReconciliationService,
   assertOutcomeAllowed,
-  depositAddressOwner,
   diffDeposit,
 } from '../reconciliation.service.js';
 import type { WalletService } from '../wallet.service.js';
@@ -204,53 +203,5 @@ describe('ReconciliationService ledger baseline grace', () => {
 
   it.each([0, 3600])('takes a grace of %s seconds', (grace) => {
     expect(() => withGrace(grace)).not.toThrow();
-  });
-});
-
-describe('depositAddressOwner', () => {
-  type Match = Parameters<typeof depositAddressOwner>[0];
-  const finding: Match = { address: 'addr-1', tag: null, providerName: 'custody' };
-  type Issued = Parameters<typeof depositAddressOwner>[1][number];
-  const issued = (userId: Issued['userId'], overrides: Partial<Issued> = {}): Issued => ({
-    address: 'addr-1',
-    tag: null,
-    providerName: 'custody',
-    userId,
-    ...overrides,
-  });
-
-  it('names the one user the address was issued to', () => {
-    expect(depositAddressOwner(finding, [issued('user-a')])).toBe('user-a');
-  });
-
-  it('names nobody when the address was never issued', () => {
-    expect(depositAddressOwner(finding, [issued('user-a', { address: 'addr-2' })])).toBeNull();
-  });
-
-  it('names nobody when two users share a tag-less address', () => {
-    expect(depositAddressOwner(finding, [issued('user-a'), issued('user-b')])).toBeNull();
-  });
-
-  it('names the owner once when one user holds the address twice', () => {
-    expect(depositAddressOwner(finding, [issued('user-a'), issued('user-a')])).toBe('user-a');
-  });
-
-  it('matches the tag, null only to null', () => {
-    const tagged = { ...finding, tag: '42' };
-    const rows = [
-      issued('user-a'),
-      issued('user-b', { tag: '42' }),
-      issued('user-c', { tag: '7' }),
-    ];
-    expect(depositAddressOwner(tagged, rows)).toBe('user-b');
-    expect(depositAddressOwner(finding, rows)).toBe('user-a');
-  });
-
-  it('ignores an address issued by another provider', () => {
-    expect(depositAddressOwner(finding, [issued('user-a', { providerName: 'other' })])).toBeNull();
-  });
-
-  it('names nobody for a finding without an address', () => {
-    expect(depositAddressOwner({ ...finding, address: null }, [issued('user-a')])).toBeNull();
   });
 });

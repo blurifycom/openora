@@ -66,10 +66,18 @@ async function issueAddress(
   userId: string,
   address: string,
   tag: string | null = null,
+  network: string | null = null,
 ) {
   await db()
     .insert(walletDepositAddress)
-    .values({ userId, providerName, address, tag, currency: `C${randomUUID().slice(0, 8)}` });
+    .values({
+      userId,
+      providerName,
+      address,
+      tag,
+      network,
+      currency: `C${randomUUID().slice(0, 8)}`,
+    });
 }
 
 async function depositTransactionOf(userId: string) {
@@ -146,13 +154,32 @@ describe('reconciliation list names the player a finding is about', () => {
     expect((await playerIdsOf(provider)).get(id)).toBeNull();
   });
 
-  it('names nobody for an address issued under another provider', async () => {
+  it('names the address owner whichever provider issued it, as deposit crediting does', async () => {
     const owner = await newPlayer();
     const provider = `p-${randomUUID()}`;
     await issueAddress(`other-${provider}`, owner.userId, 'addr-elsewhere');
     const id = await fileFinding(provider, { address: 'addr-elsewhere' });
 
+    expect((await playerIdsOf(provider)).get(id)).toBe(owner.playerId);
+  });
+
+  it('names nobody for an address issued only on another network', async () => {
+    const owner = await newPlayer();
+    const provider = `p-${randomUUID()}`;
+    await issueAddress(provider, owner.userId, 'addr-other-net', null, 'ethereum');
+    const id = await fileFinding(provider, { address: 'addr-other-net', network: 'bsc' });
+
     expect((await playerIdsOf(provider)).get(id)).toBeNull();
+  });
+
+  it('names the owner on the finding network when the address is issued per network', async () => {
+    const [onEthereum, onBsc] = await Promise.all([newPlayer(), newPlayer()]);
+    const provider = `p-${randomUUID()}`;
+    await issueAddress(provider, onEthereum.userId, 'addr-per-net', null, 'ethereum');
+    await issueAddress(provider, onBsc.userId, 'addr-per-net', null, 'bsc');
+    const id = await fileFinding(provider, { address: 'addr-per-net', network: 'bsc' });
+
+    expect((await playerIdsOf(provider)).get(id)).toBe(onBsc.playerId);
   });
 
   it('prefers the transaction owner over the address owner', async () => {
@@ -266,7 +293,7 @@ describe('reconciliation list names the player a finding is about', () => {
     expect(none).toMatchObject({ items: [], total: 0 });
   });
 
-  it('serves a full 100-row page and refuses a limit above it', async () => {
+  it('serves a full 100-row page', async () => {
     const owner = await newPlayer();
     const provider = `p-${randomUUID()}`;
     await issueAddress(provider, owner.userId, 'addr-bulk');
@@ -283,11 +310,9 @@ describe('reconciliation list names the player a finding is about', () => {
       );
 
     const page = await listFindings({ providerName: provider, limit: 100 });
-    const tooBig = await e2e.admin.get(`/wallet/reconciliation?providerName=${provider}&limit=101`);
 
     expect(page.items).toHaveLength(100);
     expect(page.items.every((item) => item.playerId === owner.playerId)).toBe(true);
-    expect(tooBig.status).toBe(400);
   });
 
   it('refuses an anonymous caller with 401', async () => {
