@@ -598,6 +598,23 @@ it('signs in by username in any case and locks only username sign-in after repea
   ).resolves.toMatchObject({ user: { id: player.id } });
 });
 
+it('refuses username sign-in while email sign-in failures hold the account locked', async () => {
+  const { identity, player, requestHeaders } = await credentialWorld();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await identity
+      .login({ email: player.email, password: 'wrong-passphrase' }, requestHeaders, new Headers())
+      .catch(() => undefined);
+  }
+
+  await expect(
+    identity.login(
+      LoginInputSchema.parse({ username: player.username, password }),
+      requestHeaders,
+      new Headers(),
+    ),
+  ).rejects.toMatchObject({ data: { code: 'ACCOUNT_LOCKED' } });
+});
+
 it('answers a wrong password for a known username like one for an unknown username', async () => {
   const { identity, player, requestHeaders } = await credentialWorld();
   const failure = (input: { username: string } | { email: string }) =>

@@ -1396,7 +1396,7 @@ export class IdentityService {
     const shadowLockout = lockoutEnabled && (byUsername || !existingUser);
 
     const nowMs = Date.now();
-    if (accountLockout && existingUser?.lockoutUntil) {
+    if (lockoutEnabled && existingUser?.lockoutUntil) {
       if (new Date(existingUser.lockoutUntil) > new Date(nowMs)) {
         throw createAccountLockedError(new Date(existingUser.lockoutUntil));
       }
@@ -1405,7 +1405,7 @@ export class IdentityService {
     }
 
     if (
-      accountLockout &&
+      lockoutEnabled &&
       existingUser &&
       hasFailedLoginWindowExpired(existingUser.lastFailedLoginAt, existingUser.lastLockoutAt, nowMs)
     ) {
