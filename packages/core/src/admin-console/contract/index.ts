@@ -3,6 +3,7 @@ import * as z from 'zod';
 import {
   ADMIN_TX_SORT_BY_VALUES,
   ADMIN_USER_SORT_BY_VALUES,
+  ADMIN_USER_STATUSES,
   CurrencyTickerInputSchema,
   CurrencyTickerSchema,
   DateRangeSchema,
@@ -189,6 +190,9 @@ export const backofficeContract = {
       PageQuerySchema.extend({
         search: z.string().optional(),
         staffOnly: QueryBooleanSchema.optional(),
+        role: z.string().trim().min(1).max(128).optional(),
+        status: z.enum(ADMIN_USER_STATUSES).optional(),
+        twoFactorEnabled: QueryBooleanSchema.optional(),
         sortBy: AdminUserSortBySchema.optional(),
         sortOrder: SortOrderSchema.default('desc').optional(),
       }),

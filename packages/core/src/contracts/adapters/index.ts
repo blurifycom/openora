@@ -552,9 +552,14 @@ export type {
   AdminUserDirectory,
   AdminPlayerSummary,
   AdminUserSortBy,
+  AdminUserStatus,
   PlayerIdSearchOptions,
 } from './admin-user-directory.js';
-export { ADMIN_USER_DIRECTORY, ADMIN_USER_SORT_BY_VALUES } from './admin-user-directory.js';
+export {
+  ADMIN_USER_DIRECTORY,
+  ADMIN_USER_SORT_BY_VALUES,
+  ADMIN_USER_STATUSES,
+} from './admin-user-directory.js';
 
 export type {
   AdminRoleAssignmentSummary,

@@ -26,11 +26,17 @@ export const ADMIN_USER_SORT_BY_VALUES = [
 ] as const;
 export type AdminUserSortBy = (typeof ADMIN_USER_SORT_BY_VALUES)[number];
 
+export const ADMIN_USER_STATUSES = ['active', 'inactive'] as const;
+export type AdminUserStatus = (typeof ADMIN_USER_STATUSES)[number];
+
 export type AdminUserListOptions = {
   page: number;
   limit: number;
   search?: string;
   staffOnly?: boolean;
+  userIds?: readonly string[];
+  status?: AdminUserStatus;
+  twoFactorEnabled?: boolean;
   sortBy?: AdminUserSortBy;
   sortOrder?: SortOrder;
 };
