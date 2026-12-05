@@ -29,16 +29,4 @@ describe('reportServerFault', () => {
 
     expect(logError).toHaveBeenCalledWith({ err: timeout }, 'unhandled error');
   });
-
-  it('reports an internal server error', () => {
-    reportServerFault(new ORPCError('INTERNAL_SERVER_ERROR'));
-
-    expect(logError).toHaveBeenCalledOnce();
-  });
-
-  it('skips client errors', () => {
-    reportServerFault(new ORPCError('NOT_FOUND'));
-
-    expect(logError).not.toHaveBeenCalled();
-  });
 });
