@@ -10,7 +10,12 @@ import {
   assignPlayerTagSchema,
   removePlayerTagSchema,
 } from '@openora/core/contracts';
-import { PageQuerySchema, SortOrderSchema, paginated } from '@openora/core/contracts/kit';
+import {
+  PageQuerySchema,
+  QueryBooleanSchema,
+  SortOrderSchema,
+  paginated,
+} from '@openora/core/contracts/kit';
 import z from 'zod';
 import { HighRiskAssignMetadataSchema } from './player-tag-assign-metadata.js';
 
@@ -45,6 +50,7 @@ export const tagContract = {
     .input(
       PageQuerySchema.extend({
         playerId: UuidSchema,
+        includeRemoved: QueryBooleanSchema.optional(),
         sortBy: PlayerTagSortBySchema.optional(),
         sortOrder: SortOrderSchema.default('desc').optional(),
       }),
