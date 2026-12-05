@@ -426,7 +426,7 @@ type FakeLoginShadow = {
   lastFailedLoginAt: string | null;
 };
 
-export function usernameLoginThrottleKey(username: string): string {
+function usernameLoginThrottleKey(username: string): string {
   return `username:${username}`;
 }
 
