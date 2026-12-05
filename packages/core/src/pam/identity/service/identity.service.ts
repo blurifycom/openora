@@ -1396,10 +1396,14 @@ export class IdentityService {
     const shadowLockout = lockoutEnabled && (byUsername || !existingUser);
 
     const nowMs = Date.now();
+    let isAccountLockHeld = false;
     if (lockoutEnabled && existingUser?.lockoutUntil) {
-      if (new Date(existingUser.lockoutUntil) > new Date(nowMs)) {
+      isAccountLockHeld = new Date(existingUser.lockoutUntil) > new Date(nowMs);
+      if (isAccountLockHeld && !byUsername) {
         throw createAccountLockedError(new Date(existingUser.lockoutUntil));
       }
+    }
+    if (lockoutEnabled && existingUser?.lockoutUntil && !isAccountLockHeld) {
       await this.clearLockout(existingUser.id);
       existingUser = { ...existingUser, failedLoginAttempts: 0, lockoutUntil: null };
     }
@@ -1455,7 +1459,14 @@ export class IdentityService {
 
     try {
       const authResponse = await this.auth.api.signInEmail({
-        body: { email, password: input.password, rememberMe: input.rememberMe },
+        body: {
+          email:
+            isAccountLockHeld && username !== undefined
+              ? unknownUsernameLoginEmail(username)
+              : email,
+          password: input.password,
+          rememberMe: input.rememberMe,
+        },
         headers: signInHeaders,
         asResponse: true,
       });
@@ -1678,6 +1689,17 @@ export class IdentityService {
 
           await this.limiter?.reset(makeLoginRateLimitKey(throttleKey));
 
+          if (existingUser) {
+            this.events.emit('identity.user.lockout.triggered', {
+              userId: existingUser.id,
+              email,
+              tier,
+              lockoutUntil: lockoutUntil.toISOString(),
+              ip,
+              userAgent,
+            });
+          }
+
           throw createAccountLockedError(lockoutUntil);
         }
 
@@ -1847,6 +1869,7 @@ export class IdentityService {
         .select({
           id: user.id,
           email: user.email,
+          username: user.username,
           failedLoginAttempts: user.failedLoginAttempts,
           lockoutUntil: user.lockoutUntil,
         })
@@ -1858,6 +1881,17 @@ export class IdentityService {
 
     await this.clearLockout(userId);
     await this.limiter?.reset(makeLoginRateLimitKey(existingUser.email));
+    if (existingUser.username) {
+      const usernameKey = usernameLoginThrottleKey(existingUser.username.toLowerCase());
+      await this.limiter?.reset(makeLoginRateLimitKey(usernameKey));
+      await this.loginShadowSet(loginShadowKey(usernameKey), {
+        failedAttempts: 0,
+        lockoutUntil: null,
+        lockoutCount: 0,
+        lastLockoutAt: null,
+        lastFailedLoginAt: null,
+      });
+    }
 
     this.events.emit('identity.user.unlocked', {
       userId,

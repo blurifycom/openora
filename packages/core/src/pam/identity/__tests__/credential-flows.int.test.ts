@@ -598,21 +598,47 @@ it('signs in by username in any case and locks only username sign-in after repea
   ).resolves.toMatchObject({ user: { id: player.id } });
 });
 
-it('refuses username sign-in while email sign-in failures hold the account locked', async () => {
+it('refuses username sign-in while email sign-in failures hold the account locked, without naming the lock', async () => {
   const { identity, player, requestHeaders } = await credentialWorld();
   for (let attempt = 0; attempt < 5; attempt++) {
     await identity
       .login({ email: player.email, password: 'wrong-passphrase' }, requestHeaders, new Headers())
       .catch(() => undefined);
   }
+  const byUsername = (username: string, attempt: string) =>
+    identity
+      .login(LoginInputSchema.parse({ username, password: attempt }), requestHeaders, new Headers())
+      .catch((error: unknown) => error);
 
-  await expect(
+  const [locked, unknown] = await Promise.all([
+    byUsername(player.username, password),
+    byUsername(uniqueUsername(), 'wrong-passphrase'),
+  ]);
+  expect(locked).toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(locked).toEqual(unknown);
+});
+
+it('records a username lockout against the account and lets staff unlock it', async () => {
+  const { events, identity, player, requestHeaders } = await credentialWorld();
+  const emit = vi.spyOn(events, 'emit');
+  const byUsername = (attempt: string) =>
     identity.login(
-      LoginInputSchema.parse({ username: player.username, password }),
+      LoginInputSchema.parse({ username: player.username, password: attempt }),
       requestHeaders,
       new Headers(),
-    ),
-  ).rejects.toMatchObject({ data: { code: 'ACCOUNT_LOCKED' } });
+    );
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await byUsername('wrong-passphrase').catch(() => undefined);
+  }
+  await expect(byUsername(password)).rejects.toMatchObject({ data: { code: 'ACCOUNT_LOCKED' } });
+  expect(emit).toHaveBeenCalledWith(
+    'identity.user.lockout.triggered',
+    expect.objectContaining({ userId: player.id, email: player.email }),
+  );
+
+  await identity.unlockUser(player.id, player.id);
+
+  await expect(byUsername(password)).resolves.toMatchObject({ user: { id: player.id } });
 });
 
 it('answers a wrong password for a known username like one for an unknown username', async () => {
