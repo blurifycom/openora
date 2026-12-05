@@ -52,6 +52,20 @@ Then it awaits the `listen` function `createApp` returns.
 
 `createApp` sends anonymous usage telemetry unless `telemetry: false` is passed or `OPENORA_TELEMETRY_DISABLED=1` is set. [Usage telemetry](../platform/telemetry.md) lists what a report carries.
 
+### Sessions and cookies
+
+`AUTH_COOKIE_DOMAIN` shares the session cookie across subdomains of the casino host, and applies to player sessions only. A staff session (any role other than `player`) gets host-only cookies with no `Domain` (`staffHostOnlyCookies` in `packages/core/src/server/auth/staff-cookies.ts`); a staff sign-in also deletes the parent-domain session cookies, which signs out a player session in the same browser. The two-factor challenge cookie at sign-in keeps the parent domain until the second factor is verified.
+
+A host-only cookie is scoped to the API host that set it, not to a page host. It keeps the staff session off other subdomains of the cookie domain, but a casino page that calls the same API host as the backoffice still sends it; there the control is the 401 below, not the cookie.
+
+A route that resolves the caller through `getUserId` or `getSessionId` (`packages/core/src/server/kernel/router-utils.ts`) refuses a staff session with 401 and reason `staff_session_not_allowed`. This holds for the routes of a consumer overlay too: every overlay route that calls `getUserId` refuses staff by default, and one that staff must reach passes `STAFF_ALLOWED`, or `STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP` while an admin still has to enrol a second factor. Admin routes go through `AdminGuard` and are unaffected.
+
+The routes staff share with players opt in that way: chat, the chat-command mention search, exchange rates, the player profile card, the caller's own sessions and their revocation, the password change, phone verification, admin security and MCP tokens. The identity self-service routes that read the better-auth session directly stay open to staff as well: the profile update, security me and settings, two-factor enrolment and verification, the email change and verification send, the session stream and logout.
+
+`identity.me` answers `null` for a staff session unless the backoffice sends `audience=staff` (`/identity/me?audience=staff`, or `useCurrentUser({ audience: 'staff' })` from `@openora/core/pam/react`), and `null` for a player session that sends it.
+
+A staff session issued before staff cookies became host-only keeps its parent-domain cookie until its next sign-in or until it expires. End such sessions with the existing session revocation routes (the admin's revoke of a user's sessions, or the staff member's own revoke-all).
+
 ### Social sign-in
 
 Google and X sign-in turn on per provider when both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or `X_CLIENT_ID` and `X_CLIENT_SECRET`, are set (`resolveSocialAuthConfig` in `packages/core/src/server/auth/social.ts`). Either pair also needs `AUTH_BASE_URL`, the public origin of the API, and a non-wildcard `CORS_ORIGINS`, the web origins a sign-in may return to; the identity plugin refuses to boot without them. Register `<AUTH_BASE_URL>/api/auth/callback/google` and `<AUTH_BASE_URL>/api/auth/callback/twitter` with the providers.

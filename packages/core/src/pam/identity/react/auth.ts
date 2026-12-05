@@ -2,11 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOrpcQueryUtils } from '@openora/core/react';
+import type { LoginAudience } from '@openora/core/contracts';
 import { identityContract } from '../contract/index.js';
 
-export function useCurrentUser() {
+export function useCurrentUser(input?: { audience?: LoginAudience }) {
   const utils = useOrpcQueryUtils(identityContract);
-  return useQuery({ ...utils.me.queryOptions(), retry: false });
+  return useQuery({ ...utils.me.queryOptions({ input }), retry: false });
 }
 
 export function useRegistrationPolicy() {
@@ -28,7 +29,7 @@ export function useLogout() {
   const queryClient = useQueryClient();
   return useMutation({
     ...utils.logout.mutationOptions(),
-    onSuccess: () => queryClient.setQueryData(utils.me.queryKey(), null),
+    onSuccess: () => queryClient.setQueriesData({ queryKey: utils.me.key() }, null),
   });
 }
 

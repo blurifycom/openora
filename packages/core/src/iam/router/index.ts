@@ -1,5 +1,11 @@
 import { implement } from '@orpc/server';
-import { AdminGuard, getSessionId, mapErrors, type OssContext } from '@openora/core/server';
+import {
+  AdminGuard,
+  STAFF_ALLOWED,
+  getSessionId,
+  mapErrors,
+  type OssContext,
+} from '@openora/core/server';
 import { iamContract } from '../contract/index.js';
 import {
   IamService,
@@ -147,7 +153,7 @@ export function createIamRouter(
     mcpTokens: {
       create: os.mcpTokens.create.handler(async ({ input, context }) => {
         const caller = await adminGuard.assert(context, 'mcp-access', 'use');
-        const sessionId = getSessionId(context) ?? null;
+        const sessionId = getSessionId(context, STAFF_ALLOWED) ?? null;
         return mapErrors(mcpTokenErrors, () =>
           mcpTokens.create(
             { ...input, adminUserId: caller.userId, sessionId, headers: context.request.headers },

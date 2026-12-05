@@ -5,6 +5,8 @@ import {
   mapErrors,
   getUserId,
   getSessionId,
+  STAFF_ALLOWED,
+  STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP,
   createEventStreamGenerator,
 } from '@openora/core/server';
 import {
@@ -38,8 +40,6 @@ import {
 import { UnsupportedLanguageError } from '../../shared/language.js';
 import { UsernameBlockedError } from '../../shared/username.js';
 
-const DURING_TWO_FACTOR_SETUP = { allowPendingTwoFactorSetup: true } as const;
-
 const REACHABLE_DURING_TWO_FACTOR_SETUP: ReadonlySet<string> = new Set([
   'register',
   'socialProviders',
@@ -68,7 +68,7 @@ const REACHABLE_DURING_TWO_FACTOR_SETUP: ReadonlySet<string> = new Set([
 ]);
 
 function requireSessionId(context: OssContext) {
-  const sessionId = getSessionId(context, DURING_TWO_FACTOR_SETUP);
+  const sessionId = getSessionId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP);
   if (!sessionId) {
     throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
   }
@@ -165,13 +165,13 @@ export function createIdentityRouter(
       identity.logout(context.request.headers, context.resHeaders ?? new Headers()),
     ),
 
-    me: os.me.handler(({ context }) => {
+    me: os.me.handler(({ input, context }) => {
       if (context.resHeaders) {
         context.resHeaders.set('Cache-Control', 'no-store, no-cache, must-revalidate');
         context.resHeaders.set('Pragma', 'no-cache');
         context.resHeaders.set('Expires', '0');
       }
-      return identity.me(context.request.headers);
+      return identity.me(context.request.headers, input?.audience ?? 'player');
     }),
 
     security: {
@@ -213,7 +213,7 @@ export function createIdentityRouter(
       request: os.phoneVerification.request.handler(({ input, context }) =>
         mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
           phoneVerification.request({
-            userId: getUserId(context, DURING_TWO_FACTOR_SETUP),
+            userId: getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
             sessionId: requireSessionId(context),
             input,
             reqHeaders: context.request.headers,
@@ -224,7 +224,7 @@ export function createIdentityRouter(
 
       confirm: os.phoneVerification.confirm.handler(({ input, context }) =>
         phoneVerification.confirm({
-          userId: getUserId(context, DURING_TWO_FACTOR_SETUP),
+          userId: getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
           sessionId: requireSessionId(context),
           input,
           meta: context.clientMeta,
@@ -233,8 +233,8 @@ export function createIdentityRouter(
     },
 
     streamSession: os.streamSession.handler(({ signal, context }) => {
-      const userId = getUserId(context, DURING_TWO_FACTOR_SETUP);
-      const connectionSessionId = getSessionId(context, DURING_TWO_FACTOR_SETUP);
+      const userId = getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP);
+      const connectionSessionId = getSessionId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP);
       return createEventStreamGenerator(
         (push) =>
           realtime.subscribe<SessionEventsPush>(sessionEventsChannel(userId), (event) => {
@@ -309,7 +309,7 @@ export function createIdentityRouter(
 
     changePassword: os.changePassword.handler(({ input, context }) =>
       identity.changePassword(input, context.request.headers, context.resHeaders ?? new Headers(), {
-        userId: getUserId(context),
+        userId: getUserId(context, STAFF_ALLOWED),
         sessionId: requireSessionId(context),
       }),
     ),
@@ -377,7 +377,7 @@ export function createIdentityRouter(
         await adminGuard.assert(context, 'sessions', 'view');
         return sessionSvc.listSessions({
           userId: input.userId,
-          currentSessionId: getSessionId(context),
+          currentSessionId: getSessionId(context, STAFF_ALLOWED),
           page: input.page,
           limit: input.limit,
           sortBy: input.sortBy,
@@ -403,8 +403,8 @@ export function createIdentityRouter(
 
       listMine: os.sessions.listMine.handler(({ input, context }) =>
         sessionSvc.listSessions({
-          userId: getUserId(context, DURING_TWO_FACTOR_SETUP),
-          currentSessionId: getSessionId(context, DURING_TWO_FACTOR_SETUP),
+          userId: getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
+          currentSessionId: getSessionId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
           activeOnly: true,
           page: input.page,
           limit: input.limit,
@@ -414,14 +414,14 @@ export function createIdentityRouter(
       ),
 
       revokeMine: os.sessions.revokeMine.handler(({ input, context }) => {
-        const userId = getUserId(context, DURING_TWO_FACTOR_SETUP);
+        const userId = getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP);
         return mapErrors(
           { NOT_FOUND: SessionNotFoundError, CONFLICT: CurrentSessionRevokeError },
           () =>
             sessionSvc.revokeOwnSession(
               userId,
               input.id,
-              getSessionId(context, DURING_TWO_FACTOR_SETUP),
+              getSessionId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
               context.clientMeta,
             ),
         );
@@ -433,7 +433,7 @@ export function createIdentityRouter(
         return sessionSvc.listAllActiveSessions({
           role: input.role,
           query: input.query,
-          currentSessionId: getSessionId(context),
+          currentSessionId: getSessionId(context, STAFF_ALLOWED),
           page: input.page,
           limit: input.limit,
           sortBy: input.sortBy,
@@ -444,11 +444,14 @@ export function createIdentityRouter(
 
     adminSecurity: {
       status: os.adminSecurity.status.handler(({ context }) =>
-        adminSecurity.status(getUserId(context), context.clientMeta.userAgent),
+        adminSecurity.status(getUserId(context, STAFF_ALLOWED), context.clientMeta.userAgent),
       ),
 
       trustedDevices: os.adminSecurity.trustedDevices.handler(({ context }) =>
-        adminSecurity.listTrustedDevices(getUserId(context), context.clientMeta.userAgent),
+        adminSecurity.listTrustedDevices(
+          getUserId(context, STAFF_ALLOWED),
+          context.clientMeta.userAgent,
+        ),
       ),
 
       trustCurrentDevice: os.adminSecurity.trustCurrentDevice.handler(({ input, context }) =>
@@ -460,14 +463,14 @@ export function createIdentityRouter(
       ),
 
       revokeTrustedDevice: os.adminSecurity.revokeTrustedDevice.handler(({ input, context }) => {
-        const userId = getUserId(context);
+        const userId = getUserId(context, STAFF_ALLOWED);
         return mapErrors({ NOT_FOUND: TrustedDeviceNotFoundError }, () =>
           adminSecurity.revokeTrustedDevice(
             userId,
             input.id,
             userId,
             context.clientMeta,
-            getSessionId(context),
+            getSessionId(context, STAFF_ALLOWED),
           ),
         );
       }),
