@@ -182,6 +182,29 @@ describe('reconciliation list names the player a finding is about', () => {
     expect((await playerIdsOf(provider)).get(id)).toBe(onBsc.playerId);
   });
 
+  it('names the owner of an address issued without a network on any finding network', async () => {
+    const owner = await newPlayer();
+    const provider = `p-${randomUUID()}`;
+    await issueAddress(provider, owner.userId, 'addr-any-net');
+    const onBsc = await fileFinding(provider, { address: 'addr-any-net', network: 'bsc' });
+    const onNone = await fileFinding(provider, { address: 'addr-any-net' });
+
+    const playerIds = await playerIdsOf(provider);
+
+    expect(playerIds.get(onBsc)).toBe(owner.playerId);
+    expect(playerIds.get(onNone)).toBe(owner.playerId);
+  });
+
+  it('names nobody for a network-less finding on an address issued on two networks to two players', async () => {
+    const [onEthereum, onBsc] = await Promise.all([newPlayer(), newPlayer()]);
+    const provider = `p-${randomUUID()}`;
+    await issueAddress(provider, onEthereum.userId, 'addr-two-nets', null, 'ethereum');
+    await issueAddress(provider, onBsc.userId, 'addr-two-nets', null, 'bsc');
+    const id = await fileFinding(provider, { address: 'addr-two-nets' });
+
+    expect((await playerIdsOf(provider)).get(id)).toBeNull();
+  });
+
   it('prefers the transaction owner over the address owner', async () => {
     const funded = await newFundedPlayer(e2e);
     const addressOwner = await newPlayer();
@@ -313,6 +336,29 @@ describe('reconciliation list names the player a finding is about', () => {
 
     expect(page.items).toHaveLength(100);
     expect(page.items.every((item) => item.playerId === owner.playerId)).toBe(true);
+  });
+
+  it('names the right owner on each row of a full page of address findings', async () => {
+    const owners = await Promise.all(Array.from({ length: 4 }, newPlayer));
+    const provider = `p-${randomUUID()}`;
+    await Promise.all(
+      owners.map((owner, i) => issueAddress(provider, owner.userId, `addr-bulk-${i}`)),
+    );
+    const base = Date.now();
+    const expected = new Map<string, string | null>();
+    for (let i = 0; i < 100; i++) {
+      const slot = i % 5;
+      const id = await fileFinding(provider, {
+        address: slot < 4 ? `addr-bulk-${slot}` : `addr-unissued-${i}`,
+        createdAt: new Date(base - i * 1000),
+      });
+      expected.set(id, slot < 4 ? owners[slot]!.playerId : null);
+    }
+
+    const page = await listFindings({ providerName: provider, limit: 100 });
+
+    expect(page.total).toBe(100);
+    expect(page.items.map((item) => [item.id, item.playerId])).toEqual([...expected]);
   });
 
   it('refuses an anonymous caller with 401', async () => {
