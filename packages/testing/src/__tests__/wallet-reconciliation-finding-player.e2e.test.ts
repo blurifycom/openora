@@ -316,28 +316,6 @@ describe('reconciliation list names the player a finding is about', () => {
     expect(none).toMatchObject({ items: [], total: 0 });
   });
 
-  it('serves a full 100-row page', async () => {
-    const owner = await newPlayer();
-    const provider = `p-${randomUUID()}`;
-    await issueAddress(provider, owner.userId, 'addr-bulk');
-    await db()
-      .insert(walletReconciliationFinding)
-      .values(
-        Array.from({ length: 100 }, () => ({
-          runId: randomUUID(),
-          providerName: provider,
-          kind: 'unattributed_deposit' as const,
-          externalId: randomUUID(),
-          address: 'addr-bulk',
-        })),
-      );
-
-    const page = await listFindings({ providerName: provider, limit: 100 });
-
-    expect(page.items).toHaveLength(100);
-    expect(page.items.every((item) => item.playerId === owner.playerId)).toBe(true);
-  });
-
   it('names the right owner on each row of a full page of address findings', async () => {
     const owners = await Promise.all(Array.from({ length: 4 }, newPlayer));
     const provider = `p-${randomUUID()}`;
