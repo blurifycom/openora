@@ -3,7 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DRIZZLE, loadExtensions } from '@openora/core/server';
-import { phoneVerificationSession, smsOtpSession, user } from '@openora/core/pam/schema/identity';
+import {
+  phoneVerificationSession,
+  smsOtpSession,
+  twoFactor,
+  user,
+} from '@openora/core/pam/schema/identity';
 import { bootE2e, closeE2e, newPlayer, readJson, type E2e } from '../index.js';
 import type { TestClient } from '../request.js';
 import {
@@ -13,6 +18,7 @@ import {
   smsProviderDown,
   smsProviderUp,
 } from './support/test-sms-plugin.js';
+import { mailAttempts, mailDispatchDownFor, resetMail } from './support/test-mail-plugin.js';
 
 let e2e: E2e;
 
@@ -24,12 +30,17 @@ beforeAll(async () => {
         id: 'testing-sms',
         path: fileURLToPath(new URL('./support/test-sms-plugin.ts', import.meta.url)),
       },
+      {
+        id: 'testing-mail-dispatch',
+        path: fileURLToPath(new URL('./support/test-mail-plugin.ts', import.meta.url)),
+      },
     ],
   });
 });
 
 afterEach(() => {
   resetSms();
+  resetMail();
 });
 
 afterAll(async () => {
@@ -261,6 +272,58 @@ describe('otp sms delivery failure', () => {
       method: 'otp',
     });
     expect(verified.status).toBe(200);
+  });
+
+  it('answers 503 when enabling sms two-factor while the provider is down', async () => {
+    const { client, userId, phone } = await newPlayerWithVerifiedPhone('otp-enable-2fa');
+    smsProviderDown(phone);
+
+    await expectDeliveryFailure(
+      await client.post('/identity/2fa/enable', { password: 'password1234', method: 'sms' }),
+      phone,
+    );
+    expect(smsAttempts(phone)).toBe(1);
+
+    const [state] = await db()
+      .select({ enabled: user.twoFactorEnabled, method: user.twoFactorMethod })
+      .from(user)
+      .where(eq(user.id, userId));
+    const secrets = await db().select().from(twoFactor).where(eq(twoFactor.userId, userId));
+    expect(state?.enabled).toBe(false);
+    expect(secrets).toHaveLength(1);
+
+    smsProviderUp(phone);
+    const retried = await client.post('/identity/2fa/enable', {
+      password: 'password1234',
+      method: 'sms',
+    });
+    expect(retried.status).toBe(200);
+    expect(sentSmsCodes(phone)).toHaveLength(1);
+  });
+
+  it('answers 503 on a failed two-factor email and lets the player retry', async () => {
+    const { client, userId } = await newPlayer(e2e.app, 'otp-2fa-email');
+    await db()
+      .update(user)
+      .set({ twoFactorEnabled: true, twoFactorMethod: 'email' })
+      .where(eq(user.id, userId));
+    const attemptsBefore = mailAttempts(userId);
+    mailDispatchDownFor(userId);
+
+    const failed = await client.post('/identity/2fa/otp/send', {});
+    expect(failed.status).toBe(503);
+    const raw = await failed.text();
+    expect(JSON.parse(raw)).toMatchObject({
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Could not send your verification code. Please try again.',
+      data: { reason: 'otp_delivery_failed' },
+    });
+    expect(raw).not.toContain('vendor outage');
+    expect(raw).not.toContain('mail queue');
+    expect(mailAttempts(userId) - attemptsBefore).toBe(1);
+
+    resetMail();
+    expect((await client.post('/identity/2fa/otp/send', {})).status).toBe(200);
   });
 
   it('counts failed sends toward the request rate limit', async () => {
