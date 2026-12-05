@@ -32,6 +32,9 @@ export function createBackofficeRouter(
         limit: input.limit,
         search: input.search,
         staffOnly: input.staffOnly,
+        role: input.role,
+        status: input.status,
+        twoFactorEnabled: input.twoFactorEnabled,
         sortBy: input.sortBy,
         sortOrder: input.sortOrder,
       });

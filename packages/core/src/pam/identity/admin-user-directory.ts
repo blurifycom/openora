@@ -19,6 +19,7 @@ import {
   ilike,
   inArray,
   isNotNull,
+  isNull,
   ne,
   notInArray,
   or,
@@ -64,6 +65,15 @@ function toRow(r: typeof user.$inferSelect) {
   };
 }
 
+function twoFactorFilter(enabled: boolean | undefined) {
+  if (enabled === undefined) {
+    return undefined;
+  }
+  return enabled
+    ? eq(user.twoFactorEnabled, true)
+    : or(eq(user.twoFactorEnabled, false), isNull(user.twoFactorEnabled));
+}
+
 type AdminUserPatch = { isActive?: boolean; role?: string };
 
 export function automaticMcpRevokeReason(
@@ -91,11 +101,24 @@ export class DrizzleAdminUserDirectory implements AdminUserDirectory {
     return Number(r?.n ?? 0);
   }
 
-  async list({ page, limit, search, staffOnly, sortBy, sortOrder }: AdminUserListOptions) {
+  async list({
+    page,
+    limit,
+    search,
+    staffOnly,
+    userIds,
+    status,
+    twoFactorEnabled,
+    sortBy,
+    sortOrder,
+  }: AdminUserListOptions) {
     const db = this.drizzle.db;
     const where = and(
       search ? ilike(user.email, `%${search}%`) : undefined,
       staffOnly ? ne(user.role, 'player') : undefined,
+      userIds ? inArray(user.id, [...userIds]) : undefined,
+      status ? eq(user.isActive, status === 'active') : undefined,
+      twoFactorFilter(twoFactorEnabled),
     );
     const dir = (sortOrder ?? 'desc') === 'asc' ? asc : desc;
     const USER_SORT_COLS = {
