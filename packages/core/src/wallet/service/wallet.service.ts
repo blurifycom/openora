@@ -5105,7 +5105,10 @@ export class WalletService {
   async depositAddressOwners(
     targets: readonly Omit<DepositAddressTarget, 'currency'>[],
   ): Promise<(User['id'] | null)[]> {
-    const [first, second, ...rest] = targets.map((target, index) =>
+    const keyOf = ({ address, tag, network }: Omit<DepositAddressTarget, 'currency'>) =>
+      JSON.stringify([address, tag ?? null, network ?? null]);
+    const unique = [...new Map(targets.map((target) => [keyOf(target), target])).values()];
+    const [first, second, ...rest] = unique.map((target, index) =>
       this.drizzle.db
         .select({
           index: sql<number>`${index}::int`.as('index'),
@@ -5115,14 +5118,17 @@ export class WalletService {
         .where(depositAddressMatch(target)),
     );
     const rows = !first ? [] : !second ? await first : await unionAll(first, second, ...rest);
-    const owners = targets.map(() => new Set<User['id']>());
+    const users = unique.map(() => new Set<User['id']>());
     for (const { index, userId } of rows) {
-      owners[index]?.add(userId);
+      users[index]?.add(userId);
     }
-    return owners.map((users) => {
-      const [owner] = users;
-      return users.size === 1 && owner !== undefined ? owner : null;
-    });
+    const ownerByKey = new Map(
+      unique.map((target, index) => {
+        const [owner, ...others] = users[index] ?? [];
+        return [keyOf(target), owner !== undefined && others.length === 0 ? owner : null];
+      }),
+    );
+    return targets.map((target) => ownerByKey.get(keyOf(target)) ?? null);
   }
 
   private async findDepositAddressByAddress(target: DepositAddressTarget) {
