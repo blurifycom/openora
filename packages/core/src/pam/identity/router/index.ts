@@ -16,6 +16,7 @@ import { identityContract } from '../contract/index.js';
 import type { User, Session } from '../schema/index.js';
 import { PhoneLoginService } from '../service/phone-login.service.js';
 import { PhoneVerificationService } from '../service/phone-verification.service.js';
+import { OtpDeliveryFailedError } from '../service/otp-delivery.service.js';
 import type { WithdrawalPinService } from '../service/withdrawal-pin.service.js';
 import {
   AvatarHostNotAllowedError,
@@ -147,9 +148,11 @@ export function createIdentityRouter(
       identity.login(input, context.request.headers, context.resHeaders ?? new Headers()),
     ),
 
-    phoneLoginRequest: os.phoneLoginRequest.handler(({ input, context }) => {
-      return phoneLogin.requestOtp({ ...input, ...context.clientMeta });
-    }),
+    phoneLoginRequest: os.phoneLoginRequest.handler(({ input, context }) =>
+      mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
+        phoneLogin.requestOtp({ ...input, ...context.clientMeta }),
+      ),
+    ),
 
     phoneLoginVerify: os.phoneLoginVerify.handler(({ input, context }) => {
       return phoneLogin.verifyOtp(
@@ -208,13 +211,15 @@ export function createIdentityRouter(
 
     phoneVerification: {
       request: os.phoneVerification.request.handler(({ input, context }) =>
-        phoneVerification.request({
-          userId: getUserId(context, DURING_TWO_FACTOR_SETUP),
-          sessionId: requireSessionId(context),
-          input,
-          reqHeaders: context.request.headers,
-          meta: context.clientMeta,
-        }),
+        mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
+          phoneVerification.request({
+            userId: getUserId(context, DURING_TWO_FACTOR_SETUP),
+            sessionId: requireSessionId(context),
+            input,
+            reqHeaders: context.request.headers,
+            meta: context.clientMeta,
+          }),
+        ),
       ),
 
       confirm: os.phoneVerification.confirm.handler(({ input, context }) =>

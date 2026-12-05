@@ -2023,7 +2023,7 @@ export class IdentityService {
     if (failure) {
       throw new ORPCError('SERVICE_UNAVAILABLE', {
         message: 'Could not send your verification code. Please try again.',
-        cause: failure,
+        data: { reason: 'otp_delivery_failed' },
       });
     }
     this.forwardCookies(res, resHeaders);

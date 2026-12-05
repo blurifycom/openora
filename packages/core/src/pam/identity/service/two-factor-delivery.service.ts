@@ -8,6 +8,7 @@ import type {
   User,
 } from '@openora/core/contracts';
 import { user } from '../schema/index.js';
+import { deliverSmsOtp } from './otp-delivery.service.js';
 
 export function maskEmail(email: string): string {
   const [local = '', domain = ''] = email.split('@');
@@ -89,7 +90,11 @@ export class TwoFactorDeliveryService {
       if (!phone) {
         return;
       }
-      await this.sms.sendOtp({ to: phone, code: args.code });
+      await deliverSmsOtp(
+        this.sms,
+        { to: phone, code: args.code },
+        { flow: 'two_factor', userId: args.userId },
+      );
       return;
     }
 
