@@ -4,13 +4,14 @@ import { and, eq } from 'drizzle-orm';
 import { DRIZZLE } from '@openora/core/server';
 import { paginated } from '@openora/core/contracts/kit';
 import { WalletReconciliationFindingListItemSchema } from '@openora/core/wallet/contract';
+import { player } from '@openora/core/pam/schema/profile';
 import {
   wallet,
   walletDepositAddress,
   walletReconciliationFinding,
   walletTransaction,
 } from '@openora/core/wallet/schema';
-import { registerAndMaterializePlayer } from '../index.js';
+import { registerAndMaterializePlayer, registerPlayer } from '../index.js';
 import {
   bootWalletE2e,
   closeWalletE2e,
@@ -209,6 +210,88 @@ describe('reconciliation list names the player a finding is about', () => {
     expect(kind.items.map((item) => [item.id, item.playerId])).toEqual([
       [filed[0], owner.playerId],
     ]);
+  });
+
+  it('falls back to the address owner when the named transaction row is missing', async () => {
+    const owner = await newPlayer();
+    const provider = `p-${randomUUID()}`;
+    await issueAddress(provider, owner.userId, 'addr-fallback');
+    const id = await fileFinding(provider, {
+      transactionId: randomUUID(),
+      address: 'addr-fallback',
+    });
+
+    expect((await playerIdsOf(provider)).get(id)).toBe(owner.playerId);
+  });
+
+  it('names nobody, without an error, for a user with no player row', async () => {
+    const userId = await registerPlayer(e2e.app, {
+      email: `noplayer-${randomUUID()}@e2e.test`,
+      verifyEmail: false,
+    });
+    await db().delete(player).where(eq(player.userId, userId));
+    const provider = `p-${randomUUID()}`;
+    await issueAddress(provider, userId, 'addr-noplayer');
+    const id = await fileFinding(provider, { address: 'addr-noplayer' });
+
+    expect((await playerIdsOf(provider)).get(id)).toBeNull();
+  });
+
+  it('matches the address exactly, case included', async () => {
+    const owner = await newPlayer();
+    const provider = `p-${randomUUID()}`;
+    await issueAddress(provider, owner.userId, 'AddrCase');
+    const id = await fileFinding(provider, { address: 'addrcase' });
+
+    expect((await playerIdsOf(provider)).get(id)).toBeNull();
+  });
+
+  it('does not match a tagged finding to a tag-less issued address', async () => {
+    const owner = await newPlayer();
+    const provider = `p-${randomUUID()}`;
+    await issueAddress(provider, owner.userId, 'addr-tagless');
+    const id = await fileFinding(provider, { address: 'addr-tagless', tag: 'memo-9' });
+
+    expect((await playerIdsOf(provider)).get(id)).toBeNull();
+  });
+
+  it('returns an empty page with the true total past the end, and for an empty filter', async () => {
+    const provider = `p-${randomUUID()}`;
+    await Promise.all([fileFinding(provider), fileFinding(provider)]);
+
+    const past = await listFindings({ providerName: provider, limit: 2, page: 5 });
+    const none = await listFindings({ providerName: `none-${provider}` });
+
+    expect(past).toMatchObject({ items: [], total: 2, page: 5, limit: 2 });
+    expect(none).toMatchObject({ items: [], total: 0 });
+  });
+
+  it('serves a full 100-row page and refuses a limit above it', async () => {
+    const owner = await newPlayer();
+    const provider = `p-${randomUUID()}`;
+    await issueAddress(provider, owner.userId, 'addr-bulk');
+    await db()
+      .insert(walletReconciliationFinding)
+      .values(
+        Array.from({ length: 100 }, () => ({
+          runId: randomUUID(),
+          providerName: provider,
+          kind: 'unattributed_deposit' as const,
+          externalId: randomUUID(),
+          address: 'addr-bulk',
+        })),
+      );
+
+    const page = await listFindings({ providerName: provider, limit: 100 });
+    const tooBig = await e2e.admin.get(`/wallet/reconciliation?providerName=${provider}&limit=101`);
+
+    expect(page.items).toHaveLength(100);
+    expect(page.items.every((item) => item.playerId === owner.playerId)).toBe(true);
+    expect(tooBig.status).toBe(400);
+  });
+
+  it('refuses an anonymous caller with 401', async () => {
+    expect((await e2e.app.app.request('/wallet/reconciliation')).status).toBe(401);
   });
 
   it('refuses a non-admin with 403', async () => {
