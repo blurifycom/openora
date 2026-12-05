@@ -84,7 +84,9 @@ export const chatMessage = pgTable(
   (t) => [
     index('chat_msg_room_id_created_at_idx').on(t.roomId, t.createdAt),
     index('chat_msg_created_at_idx').on(t.createdAt),
-    index('chat_msg_deleted_at_idx').on(t.deletedAt),
+    index('chat_msg_global_created_at_idx')
+      .on(t.createdAt)
+      .where(sql`${t.roomId} is null`),
     index('chat_msg_user_id_created_at_idx').on(t.userId, t.createdAt),
   ],
 );
