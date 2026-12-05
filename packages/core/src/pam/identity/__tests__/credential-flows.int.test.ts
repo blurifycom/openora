@@ -17,6 +17,7 @@ import {
   USER_COMMANDS,
   WALLET_READER,
   definePlatformConfig,
+  LoginInputSchema,
   RegisterInputSchema,
   type MailDispatchPort,
   type MailTemplate,
@@ -566,4 +567,50 @@ it('returns the same error for bad credentials and keeps IP throttling separate 
     code: 'UNAUTHORIZED',
   });
   expect(await strikes()).toBe(2);
+});
+
+it('signs in by username in any case and shares strikes with email sign-in', async () => {
+  const { db, identity, player, requestHeaders } = await credentialWorld();
+  const byUsername = (username: string, attempt: string) =>
+    identity.login(
+      LoginInputSchema.parse({ username, password: attempt }),
+      requestHeaders,
+      new Headers(),
+    );
+
+  await expect(byUsername(player.username.toUpperCase(), password)).resolves.toMatchObject({
+    user: { id: player.id },
+  });
+
+  const wrong = byUsername(player.username, 'wrong-passphrase');
+  await expect(wrong).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(
+    identity.login(
+      { email: player.email, password: 'wrong-passphrase' },
+      requestHeaders,
+      new Headers(),
+    ),
+  ).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  const [row] = await db.select().from(user).where(eq(user.id, player.id));
+  expect(row?.failedLoginAttempts).toBe(2);
+
+  const unknownUsername = await byUsername(uniqueUsername(), 'wrong-passphrase').catch(
+    (error: unknown) => error,
+  );
+  const unknownEmail = await identity
+    .login(
+      { email: `${randomUUID()}@test.dev`, password: 'wrong-passphrase' },
+      requestHeaders,
+      new Headers(),
+    )
+    .catch((error: unknown) => error);
+  expect(unknownUsername).toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(unknownUsername).toEqual(unknownEmail);
+});
+
+it('refuses a login that names both or neither of email and username', () => {
+  expect(LoginInputSchema.safeParse({ password }).success).toBe(false);
+  expect(
+    LoginInputSchema.safeParse({ email: 'a@test.dev', username: 'abc', password }).success,
+  ).toBe(false);
 });

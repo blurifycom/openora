@@ -425,6 +425,10 @@ type FakeLoginShadow = {
   lastFailedLoginAt: string | null;
 };
 
+export function unknownUsernameLoginEmail(username: string): string {
+  return `${username}@unknown-username.invalid`;
+}
+
 export function loginShadowKey(email: string): string {
   return `login-shadow:${email}`;
 }
@@ -1329,8 +1333,6 @@ export class IdentityService {
   async login(input: LoginInput, reqHeaders: NodeHeaders, resHeaders: Headers) {
     const { ip, userAgent } = extractClientMeta(reqHeaders);
     const headers = nodeHeadersToHeaders(reqHeaders);
-    const email = input.email.toLowerCase();
-
     const ipRateLimitOptions = this.options?.loginIpRateLimit;
     if (ipRateLimitOptions?.enabled ?? true) {
       await assertRateLimit(this.limiter, makeLoginIpRateLimitKey(ip ?? 'unknown'), {
@@ -1342,6 +1344,7 @@ export class IdentityService {
       });
     }
 
+    const email = await this.resolveLoginEmail(input);
     await assertRateLimit(this.limiter, makeLoginRateLimitKey(email), LOGIN_RATE_LIMIT);
 
     const configLockoutEnabled = this.options?.lockout?.enabled ?? true;
@@ -1692,6 +1695,19 @@ export class IdentityService {
       }
       throw error;
     }
+  }
+
+  private async resolveLoginEmail(input: LoginInput): Promise<string> {
+    if (input.email !== undefined) {
+      return input.email.toLowerCase();
+    }
+    const username = input.username ?? '';
+    const [row] = await this.drizzle.db
+      .select({ email: user.email })
+      .from(user)
+      .where(sql`lower(${user.username}) = ${username}`)
+      .limit(1);
+    return row?.email.toLowerCase() ?? unknownUsernameLoginEmail(username);
   }
 
   private clearLockout(userId: User['id']) {
