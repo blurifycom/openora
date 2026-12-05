@@ -176,6 +176,13 @@
       "when": 1796492713330,
       "tag": "0024_cynical_charles_xavier",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796493967009,
+      "tag": "0025_cynical_weapon_omega",
+      "breakpoints": true
     }
   ]
 }

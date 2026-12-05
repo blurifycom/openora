@@ -1,0 +1,1 @@
+DROP INDEX "promo_race_payout_race_id_idx";

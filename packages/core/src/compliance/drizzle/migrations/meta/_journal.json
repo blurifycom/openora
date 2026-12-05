@@ -127,6 +127,13 @@
       "when": 1794600000370,
       "tag": "0017_pin_legacy_limit_currency",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796493626452,
+      "tag": "0018_remarkable_earthquake",
+      "breakpoints": true
     }
   ]
 }

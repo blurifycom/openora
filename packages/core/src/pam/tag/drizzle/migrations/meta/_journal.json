@@ -57,6 +57,13 @@
       "when": 1793374401517,
       "tag": "0007_safe_satana",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796493634429,
+      "tag": "0008_medical_wind_dancer",
+      "breakpoints": true
     }
   ]
 }

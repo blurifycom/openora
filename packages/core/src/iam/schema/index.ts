@@ -43,7 +43,6 @@ export const adminRolePermission = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('admin_role_permission_role_id_idx').on(t.roleId),
     uniqueIndex('admin_role_permission_role_resource_uq').on(t.roleId, t.resource),
     foreignKey({ columns: [t.roleId], foreignColumns: [adminRole.id] }).onDelete('cascade'),
   ],
@@ -58,7 +57,6 @@ export const adminRoleAssignment = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('admin_role_assignment_user_id_idx').on(t.userId),
     uniqueIndex('admin_role_assignment_uq').on(t.userId, t.roleId),
     foreignKey({ columns: [t.roleId], foreignColumns: [adminRole.id] }).onDelete('cascade'),
   ],

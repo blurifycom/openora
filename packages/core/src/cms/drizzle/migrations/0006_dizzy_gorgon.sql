@@ -1,0 +1,1 @@
+DROP INDEX "banner_image_configuration_id_idx";
