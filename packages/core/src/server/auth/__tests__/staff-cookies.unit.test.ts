@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostOnlyStaffCookies } from '../staff-cookies.js';
+import { hostOnlyStaffCookies, withHostOnlyAuthCookieDeletions } from '../staff-cookies.js';
 
 const AUTH_COOKIES = new Set([
   'better-auth.session_token',
@@ -55,5 +55,51 @@ describe('hostOnlyStaffCookies', () => {
   it.each(['player', undefined])('leaves the cookies of role %s unchanged', (role) => {
     const cookies = ['better-auth.session_token=t; Domain=example.test; Path=/'];
     expect(hostOnlyStaffCookies(role, cookies, AUTH_COOKIES)).toEqual(cookies);
+  });
+});
+
+describe('withHostOnlyAuthCookieDeletions', () => {
+  it('follows a parent-domain auth cookie deletion with a host-only twin', () => {
+    expect(
+      withHostOnlyAuthCookieDeletions(
+        ['better-auth.session_token=; Max-Age=0; Domain=example.test; Path=/; HttpOnly'],
+        AUTH_COOKIES,
+        'example.test',
+      ),
+    ).toEqual([
+      'better-auth.session_token=; Max-Age=0; Domain=example.test; Path=/; HttpOnly',
+      'better-auth.session_token=; Max-Age=0; Path=/; HttpOnly',
+    ]);
+  });
+
+  it('matches a leading-dot mixed-case parent domain', () => {
+    expect(
+      withHostOnlyAuthCookieDeletions(
+        ['__Secure-better-auth.session_data=; Path=/; domain=.Example.Test; max-age=0; Secure'],
+        AUTH_COOKIES,
+        'example.test',
+      ),
+    ).toEqual([
+      '__Secure-better-auth.session_data=; Path=/; domain=.Example.Test; max-age=0; Secure',
+      '__Secure-better-auth.session_data=; Path=/; max-age=0; Secure',
+    ]);
+  });
+
+  it('adds no twin for a deletion of a cookie that is not an auth cookie', () => {
+    const cookies = ['better-auth.two_factor=; Max-Age=0; Domain=example.test; Path=/'];
+    expect(withHostOnlyAuthCookieDeletions(cookies, AUTH_COOKIES, 'example.test')).toEqual(cookies);
+  });
+
+  it('leaves a live auth cookie untouched', () => {
+    const cookies = ['better-auth.session_token=t; Max-Age=604800; Domain=example.test; Path=/'];
+    expect(withHostOnlyAuthCookieDeletions(cookies, AUTH_COOKIES, 'example.test')).toEqual(cookies);
+  });
+
+  it('adds no twin for a deletion on another domain or with no domain', () => {
+    const cookies = [
+      'better-auth.session_token=; Max-Age=0; Domain=other.test; Path=/',
+      'better-auth.session_token=; Max-Age=0; Path=/',
+    ];
+    expect(withHostOnlyAuthCookieDeletions(cookies, AUTH_COOKIES, 'example.test')).toEqual(cookies);
   });
 });

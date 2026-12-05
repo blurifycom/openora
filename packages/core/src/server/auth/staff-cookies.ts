@@ -28,6 +28,33 @@ export function hostOnlyStaffCookies(
   );
 }
 
+const isDeletion = (setCookie: string) => /;\s*max-age=0\s*(;|$)/i.test(setCookie);
+
+const domainValue = (setCookie: string) =>
+  /;\s*domain=\.?([^;]*)/i.exec(setCookie)?.[1]?.trim().toLowerCase();
+
+export function withHostOnlyAuthCookieDeletions(
+  setCookies: readonly string[],
+  authCookieNames: ReadonlySet<string>,
+  cookieDomain: string,
+): string[] {
+  const parentDomain = cookieDomain.replace(/^\./, '').toLowerCase();
+  return setCookies.flatMap((setCookie) =>
+    authCookieNames.has(cookieName(setCookie)) &&
+    isDeletion(setCookie) &&
+    domainValue(setCookie) === parentDomain
+      ? [setCookie, setCookie.replace(DOMAIN_ATTRIBUTE, '')]
+      : [setCookie],
+  );
+}
+
+const replaceSetCookies = (responseHeaders: Headers, setCookies: readonly string[]) => {
+  responseHeaders.delete('set-cookie');
+  for (const setCookie of setCookies) {
+    responseHeaders.append('set-cookie', setCookie);
+  }
+};
+
 export function staffHostOnlyCookies(cookieDomain: string): BetterAuthPlugin {
   return {
     id: 'staff-host-only-cookies',
@@ -36,24 +63,29 @@ export function staffHostOnlyCookies(cookieDomain: string): BetterAuthPlugin {
         {
           matcher: () => true,
           handler: createAuthMiddleware(async (ctx) => {
+            const { authCookies, responseHeaders } = ctx.context;
+            const authCookieNames = new Set(Object.values(authCookies).map(({ name }) => name));
+            if (responseHeaders) {
+              replaceSetCookies(
+                responseHeaders,
+                withHostOnlyAuthCookieDeletions(
+                  responseHeaders.getSetCookie(),
+                  authCookieNames,
+                  cookieDomain,
+                ),
+              );
+            }
             const newSession = ctx.context.newSession;
             const user = newSession?.user ?? ctx.context.session?.user;
             const role = user && userRole(user);
             if (!isStaffRole(role)) {
               return;
             }
-            const { authCookies } = ctx.context;
-            const responseHeaders = ctx.context.responseHeaders;
             if (responseHeaders) {
-              const rewritten = hostOnlyStaffCookies(
-                role,
-                responseHeaders.getSetCookie(),
-                new Set(Object.values(authCookies).map(({ name }) => name)),
+              replaceSetCookies(
+                responseHeaders,
+                hostOnlyStaffCookies(role, responseHeaders.getSetCookie(), authCookieNames),
               );
-              responseHeaders.delete('set-cookie');
-              for (const setCookie of rewritten) {
-                responseHeaders.append('set-cookie', setCookie);
-              }
             }
             if (newSession) {
               for (const cookie of [

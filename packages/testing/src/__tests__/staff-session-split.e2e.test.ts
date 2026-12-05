@@ -351,6 +351,26 @@ describe('staff cookies with a parent cookie domain', () => {
     expectParentDomainDeletions(verified);
   });
 
+  it('deletes the host-only staff session cookies on sign-out', async () => {
+    const staff = await newStaff(e2e.app, 'cookie-logout', 'admin');
+    const cookie = pair(sessionCookie(await login(staff.email)));
+
+    const res = await e2e.app.app.request('/identity/logout', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: '{}',
+    });
+
+    expect(res.status).toBe(200);
+    for (const name of SESSION_COOKIES) {
+      const deletions = setCookiesNamed(res, name).filter(isDeletion);
+      expect(
+        deletions.some((deletion) => !hasDomain(deletion)),
+        name,
+      ).toBe(true);
+    }
+  });
+
   it('keeps the parent domain on a player session cookie', async () => {
     const player = await newPlayer(e2e.app, 'cookie-player');
 
