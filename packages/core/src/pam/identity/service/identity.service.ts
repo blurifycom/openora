@@ -425,6 +425,10 @@ type FakeLoginShadow = {
   lastFailedLoginAt: string | null;
 };
 
+export function usernameLoginThrottleKey(username: string): string {
+  return `username:${username}`;
+}
+
 export function unknownUsernameLoginEmail(username: string): string {
   return `${username}@unknown-username.invalid`;
 }
@@ -1345,7 +1349,10 @@ export class IdentityService {
     }
 
     const email = await this.resolveLoginEmail(input);
-    await assertRateLimit(this.limiter, makeLoginRateLimitKey(email), LOGIN_RATE_LIMIT);
+    const { username } = input;
+    const byUsername = username !== undefined;
+    const throttleKey = username === undefined ? email : usernameLoginThrottleKey(username);
+    await assertRateLimit(this.limiter, makeLoginRateLimitKey(throttleKey), LOGIN_RATE_LIMIT);
 
     const configLockoutEnabled = this.options?.lockout?.enabled ?? true;
     const [existingUserRow] = await this.drizzle.db
@@ -1385,9 +1392,11 @@ export class IdentityService {
     const isAdmin = existingUser?.role === 'admin';
     const bypassForAdmins = this.options?.lockout?.bypassForAdmins ?? false;
     const lockoutEnabled = configLockoutEnabled && !(isAdmin && bypassForAdmins);
+    const accountLockout = lockoutEnabled && !byUsername;
+    const shadowLockout = lockoutEnabled && (byUsername || !existingUser);
 
     const nowMs = Date.now();
-    if (lockoutEnabled && existingUser?.lockoutUntil) {
+    if (accountLockout && existingUser?.lockoutUntil) {
       if (new Date(existingUser.lockoutUntil) > new Date(nowMs)) {
         throw createAccountLockedError(new Date(existingUser.lockoutUntil));
       }
@@ -1396,7 +1405,7 @@ export class IdentityService {
     }
 
     if (
-      lockoutEnabled &&
+      accountLockout &&
       existingUser &&
       hasFailedLoginWindowExpired(existingUser.lastFailedLoginAt, existingUser.lastLockoutAt, nowMs)
     ) {
@@ -1412,8 +1421,8 @@ export class IdentityService {
     }
 
     let fakeLoginShadow: FakeLoginShadow | undefined;
-    if (lockoutEnabled && !existingUser) {
-      fakeLoginShadow = await this.loginShadowGet(loginShadowKey(email));
+    if (shadowLockout) {
+      fakeLoginShadow = await this.loginShadowGet(loginShadowKey(throttleKey));
       if (fakeLoginShadow?.lastFailedLoginAt) {
         const lastFailedLoginAt = new Date(fakeLoginShadow.lastFailedLoginAt);
         if (hasFailedLoginWindowExpired(lastFailedLoginAt, null, nowMs)) {
@@ -1505,8 +1514,17 @@ export class IdentityService {
         };
       }
 
-      if (lockoutEnabled && existingUser) {
+      if (accountLockout && existingUser) {
         await this.clearLockout(existingUser.id);
+      }
+      if (shadowLockout && fakeLoginShadow) {
+        await this.loginShadowSet(loginShadowKey(throttleKey), {
+          failedAttempts: 0,
+          lockoutUntil: null,
+          lockoutCount: 0,
+          lastLockoutAt: null,
+          lastFailedLoginAt: null,
+        });
       }
 
       await this.drizzle.db
@@ -1561,7 +1579,7 @@ export class IdentityService {
         error instanceof ORPCError && error.code === 'UNAUTHORIZED' && !isAccountLocked;
 
       let attemptsRemaining: number | undefined;
-      if (lockoutEnabled && existingUser && isCredentialFailure) {
+      if (accountLockout && existingUser && isCredentialFailure) {
         const maxAttempts = this.options?.lockout?.maxAttempts ?? DEFAULT_MAX_LOGIN_ATTEMPTS;
         const fallbackDurationMs = this.options?.lockout?.durationMs ?? DEFAULT_LOCKOUT_DURATION_MS;
         const [row] = await this.drizzle.db
@@ -1611,7 +1629,7 @@ export class IdentityService {
             });
           }
 
-          await this.limiter?.reset(makeLoginRateLimitKey(email));
+          await this.limiter?.reset(makeLoginRateLimitKey(throttleKey));
 
           this.events.emit('identity.user.lockout.triggered', {
             userId: existingUser.id,
@@ -1624,7 +1642,7 @@ export class IdentityService {
 
           throw createAccountLockedError(lockoutUntil);
         }
-      } else if (lockoutEnabled && !existingUser && isCredentialFailure) {
+      } else if (shadowLockout && isCredentialFailure) {
         const maxAttempts = this.options?.lockout?.maxAttempts ?? DEFAULT_MAX_LOGIN_ATTEMPTS;
         const fallbackDurationMs = this.options?.lockout?.durationMs ?? DEFAULT_LOCKOUT_DURATION_MS;
         const newAttempts = (fakeLoginShadow?.failedAttempts ?? 0) + 1;
@@ -1650,7 +1668,7 @@ export class IdentityService {
             fallbackDurationMs,
           });
           const lockoutUntil = new Date(nowMs + durationMs);
-          await this.loginShadowSet(loginShadowKey(email), {
+          await this.loginShadowSet(loginShadowKey(throttleKey), {
             failedAttempts: newAttempts,
             lockoutUntil: lockoutUntil.toISOString(),
             lockoutCount: tier,
@@ -1658,12 +1676,12 @@ export class IdentityService {
             lastFailedLoginAt: new Date(nowMs).toISOString(),
           });
 
-          await this.limiter?.reset(makeLoginRateLimitKey(email));
+          await this.limiter?.reset(makeLoginRateLimitKey(throttleKey));
 
           throw createAccountLockedError(lockoutUntil);
         }
 
-        await this.loginShadowSet(loginShadowKey(email), {
+        await this.loginShadowSet(loginShadowKey(throttleKey), {
           failedAttempts: newAttempts,
           lockoutUntil: null,
           lockoutCount: fakeLoginShadow?.lockoutCount ?? 0,
@@ -1675,6 +1693,7 @@ export class IdentityService {
       const reason = isCredentialFailure ? 'invalid_credentials' : 'error';
       this.events.emit('identity.user.login.failed', {
         email,
+        ...(username === undefined ? {} : { username }),
         reason,
         ip,
         userAgent,
@@ -1698,10 +1717,13 @@ export class IdentityService {
   }
 
   private async resolveLoginEmail(input: LoginInput): Promise<string> {
-    if (input.email !== undefined) {
-      return input.email.toLowerCase();
+    const { email, username } = input;
+    if (username === undefined) {
+      if (email === undefined) {
+        throw new ORPCError('BAD_REQUEST', { message: 'Provide either an email or a username.' });
+      }
+      return email.toLowerCase();
     }
-    const username = input.username ?? '';
     const [row] = await this.drizzle.db
       .select({ email: user.email })
       .from(user)
