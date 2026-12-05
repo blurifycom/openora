@@ -1,8 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { SupportHistoryProviderError, type SupportHistoryItem } from '@openora/core/contracts';
 import {
   boundFirstWindow,
   buildEmailWindows,
+  readSection,
   withoutRedeliveries,
 } from '../support-history.service.js';
 
@@ -397,5 +399,53 @@ describe('boundFirstWindow', () => {
         other({ before: 'q@example.test', after: 'r@example.test' }),
       ]),
     ).toEqual(built());
+  });
+});
+
+describe('readSection', () => {
+  const ticket: SupportHistoryItem = {
+    kind: 'ticket',
+    id: 't1',
+    reference: '#1',
+    subject: null,
+    status: 'open',
+    assignee: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    url: 'https://agent.example.test/t1',
+  };
+  const causes: unknown[] = [];
+  const read = (answer: () => Promise<unknown>, kind: 'ticket' | 'chat' = 'ticket') =>
+    readSection(kind, answer, (cause) => causes.push(cause));
+
+  it('answers ok with no reason', async () => {
+    expect(await read(async () => [ticket])).toEqual({
+      state: 'ok',
+      reason: null,
+      items: [ticket],
+    });
+  });
+
+  it.each(['unauthorized', 'rate_limited', 'timeout', 'unavailable', 'not_found'] as const)(
+    'names the provider failure %s',
+    async (reason) => {
+      const section = await read(async () => {
+        throw new SupportHistoryProviderError(reason);
+      });
+      expect(section).toEqual({ state: 'unavailable', reason, items: [] });
+    },
+  );
+
+  it('calls a foreign error unexpected without leaking it', async () => {
+    const section = await read(async () => {
+      throw new Error('token sk_live_secret rejected');
+    });
+    expect(section).toEqual({ state: 'unavailable', reason: 'unexpected', items: [] });
+    expect(JSON.stringify(section)).not.toContain('sk_live_secret');
+  });
+
+  it('calls an off-contract answer a bad response', async () => {
+    expect((await read(async () => [{ nope: true }])).reason).toBe('bad_response');
+    expect((await read(async () => [ticket], 'chat')).reason).toBe('bad_response');
   });
 });

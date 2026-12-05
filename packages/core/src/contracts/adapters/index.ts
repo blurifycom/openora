@@ -437,6 +437,7 @@ export type {
   SupportHistoryFailureReason,
   SupportHistoryItem,
   SupportHistoryReader,
+  SupportHistoryUnavailableReason,
 } from './support-history.js';
 export {
   SUPPORT_CHAT_STATUSES,
@@ -448,6 +449,8 @@ export {
   SupportHistoryItemSchema,
   SupportHistoryProviderError,
   SupportHistorySchema,
+  SUPPORT_HISTORY_UNAVAILABLE_REASONS,
+  SupportHistoryUnavailableReasonSchema,
 } from './support-history.js';
 export type { RgExclusionReader } from './rg-exclusion-reader.js';
 export { RG_EXCLUSION_READER } from './rg-exclusion-reader.js';
