@@ -447,10 +447,15 @@ function mountInternalApi(
   });
 }
 
-function reportServerFault(error: unknown) {
+const isCauselessUnavailable = (error: ORPCError<string, unknown>) =>
+  error.code === 'SERVICE_UNAVAILABLE' && error.cause === undefined;
+
+export function reportServerFault(error: unknown) {
   if (
     error instanceof ORPCError &&
-    (error.status < 500 || (wireErrorBody(error) !== null && error.cause === undefined))
+    (error.status < 500 ||
+      isCauselessUnavailable(error) ||
+      (wireErrorBody(error) !== null && error.cause === undefined))
   ) {
     return;
   }
