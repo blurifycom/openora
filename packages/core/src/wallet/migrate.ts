@@ -2,6 +2,11 @@ import { fileURLToPath } from 'node:url';
 import { TURNOVER_STAKE_STATES } from '@openora/core/contracts';
 import { appendOnlyTableSql, runMigrations } from '@openora/core/server/migrate';
 
+const TYPE_REBUILD_FIRST_RELEASE_HASH =
+  '37ca4a70857d7a2f8f45ae1511d9d099fab2f7a37dc7f81e9f085d6c0d2f0ce9';
+const TYPE_REBUILD_ACROSS_SCHEMAS_HASH =
+  'ef0c259af237ef8f8e26a8785315187ea3ab5353a202213d8885cb40d5d1b161';
+
 const LEDGER_RECORD_SQL = appendOnlyTableSql('wallet_transaction', {
   mutableColumns: [
     'status',
@@ -87,6 +92,9 @@ export function migrate(databaseUrl?: string) {
     migrationsFolder: fileURLToPath(new URL('./drizzle/migrations', import.meta.url)),
     migrationsTable: '__drizzle_migrations_wallet',
     migrationsSchema: 'drizzle',
+    migrationHashAliases: {
+      [TYPE_REBUILD_FIRST_RELEASE_HASH]: [TYPE_REBUILD_ACROSS_SCHEMAS_HASH],
+    },
     preSql: [REFUSE_TIP_ROWS_SQL],
     lockTimeout: '5s',
     postSql: [LEDGER_RECORD_SQL, BALANCE_BASELINE_SQL, LEDGER_API_REQUEST_SQL, TURNOVER_ENTRY_SQL],
