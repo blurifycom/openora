@@ -39,6 +39,7 @@ import {
   type PlayLeg,
 } from '../schema/index.js';
 import type { ProjectionComparison } from './ledger-play-eligibility.service.js';
+import { depositedAt } from './wallet.service.js';
 
 const log = createLogger('wallet:rg-limits');
 
@@ -421,7 +422,6 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
   }
 
   private async depositsByCurrency(db: Db, userId: User['id'], from: Date) {
-    const depositedAt = sql<Date>`coalesce(${walletTransaction.reviewedAt}, ${walletTransaction.createdAt})`;
     return db
       .select({
         currency: walletTransaction.currency,
@@ -434,7 +434,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
           eq(wallet.userId, userId),
           eq(walletTransaction.type, 'deposit'),
           inArray(walletTransaction.status, ['completed', 'pending']),
-          gte(depositedAt, from),
+          gte(depositedAt(), from),
         ),
       )
       .groupBy(walletTransaction.currency);

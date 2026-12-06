@@ -1,28 +1,38 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
-import { Pool } from 'pg';
+import { and, eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool, type PoolClient } from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { User } from '@openora/core/contracts';
+import { RgLimitExceededError, type User } from '@openora/core/contracts';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { moneyCompare } from '@openora/core/server';
 import { createTestDb, type TestDb } from '@openora/core/testing';
+import {
+  makeAuditWriter,
+  makeEventBus,
+  makeIdentityReader,
+  makePaymentProviderRegistry,
+  makeWithdrawalPorts,
+  mock,
+} from './mock.js';
 import { migrate } from '../../migrate.js';
 import { ledgerUserLimit, wallet, walletTransaction, type Wallet } from '../../schema/index.js';
 import { LedgerRgLimitsService } from '../ledger-rg-limits.service.js';
+import { depositSlotKey, WalletService } from '../wallet.service.js';
 
 const DEPOSIT_LIMIT = '150';
 const DEPOSIT = '120';
 
 let db: TestDb;
-let concurrentWriter: Pool;
+let concurrentPool: Pool;
 
 beforeEach(async () => {
   db = await createTestDb([migrateServer, migrate]);
-  concurrentWriter = new Pool({ connectionString: db.url, max: 1 });
+  concurrentPool = new Pool({ connectionString: db.url, max: 2 });
 });
 
 afterEach(async () => {
-  await concurrentWriter.end();
+  await concurrentPool.end();
   await db.drop();
 });
 
@@ -46,21 +56,89 @@ async function seedPlayerWithDailyDepositLimit() {
   return { userId, walletId: walletRow.id };
 }
 
+function concurrentDb() {
+  return drizzle(concurrentPool, { casing: 'snake_case' });
+}
+
 async function commitDepositFromAnotherTransaction(walletId: Wallet['id']) {
-  await concurrentWriter.query(
-    `INSERT INTO wallet_transaction (wallet_id, type, amount, currency, status, balance_after)
-     VALUES ($1, 'deposit', $2, 'USD', 'completed', $2)`,
-    [walletId, DEPOSIT],
+  await concurrentDb().insert(walletTransaction).values({
+    walletId,
+    type: 'deposit',
+    amount: DEPOSIT,
+    currency: 'USD',
+    status: 'completed',
+    balanceAfter: DEPOSIT,
+  });
+}
+
+function makeWalletService(rgLimits: LedgerRgLimitsService) {
+  return new WalletService({
+    ...makeWithdrawalPorts(),
+    drizzle: db.drizzle,
+    events: makeEventBus(),
+    payment: mock(),
+    paymentProviders: makePaymentProviderRegistry(),
+    audit: makeAuditWriter(),
+    identityReader: makeIdentityReader(),
+    rgLimits,
+  });
+}
+
+async function holdDepositSlot(userId: User['id']) {
+  const holder = await concurrentPool.connect();
+  await holder.query('select pg_advisory_lock(hashtext($1))', [depositSlotKey(userId)]);
+  return holder;
+}
+
+async function untilADepositWaitsOnTheSlot(holder: PoolClient): Promise<void> {
+  const { rows } = await holder.query<{ waiting: boolean }>(
+    `select exists (select 1 from pg_locks where locktype = 'advisory' and not granted) as waiting`,
   );
+  if (!rows[0]?.waiting) {
+    return untilADepositWaitsOnTheSlot(holder);
+  }
+}
+
+async function releaseDepositSlot(holder: PoolClient, userId: User['id']) {
+  await holder.query('select pg_advisory_unlock(hashtext($1))', [depositSlotKey(userId)]);
+  holder.release();
 }
 
 describe('deposit limit spend read after the per-player lock', () => {
+  it('refuses a deposit whose transaction started before a competing deposit committed', async () => {
+    const { userId, walletId } = await seedPlayerWithDailyDepositLimit();
+    const wallets = makeWalletService(new LedgerRgLimitsService(db.drizzle, undefined));
+    const holder = await holdDepositSlot(userId);
+
+    const waiting = wallets.deposit({ userId, amount: DEPOSIT, currency: 'USD' }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    try {
+      await untilADepositWaitsOnTheSlot(holder);
+      await commitDepositFromAnotherTransaction(walletId);
+    } finally {
+      await releaseDepositSlot(holder, userId);
+    }
+
+    const refusal = await waiting;
+    expect(refusal).toBeInstanceOf(RgLimitExceededError);
+    expect(refusal instanceof RgLimitExceededError && refusal.data).toMatchObject({
+      limitType: 'deposit',
+      currency: 'USD',
+    });
+    const deposits = await db.drizzle.db
+      .select({ amount: walletTransaction.amount })
+      .from(walletTransaction)
+      .where(and(eq(walletTransaction.walletId, walletId), eq(walletTransaction.type, 'deposit')));
+    expect(deposits).toHaveLength(1);
+  });
+
   it('counts a deposit committed by a transaction that started after the checking one', async () => {
     const { userId, walletId } = await seedPlayerWithDailyDepositLimit();
     const service = new LedgerRgLimitsService(db.drizzle, undefined);
 
     const decision = await db.drizzle.db.transaction(async (tx) => {
-      await tx.execute(sql`select 1`);
       await commitDepositFromAnotherTransaction(walletId);
       return service.checkDeposit(tx, userId, DEPOSIT, 'USD');
     });
@@ -69,22 +147,28 @@ describe('deposit limit spend read after the per-player lock', () => {
     expect(decision.allowed ? null : moneyCompare(decision.used, DEPOSIT)).toBe(0);
   });
 
-  it('counts a deposit reviewed on an application clock ahead of the database', async () => {
+  it('counts a held deposit released by a transaction that started after the checking one', async () => {
     const { userId, walletId } = await seedPlayerWithDailyDepositLimit();
-    await db.drizzle.db.insert(walletTransaction).values({
-      walletId,
-      type: 'deposit',
-      amount: DEPOSIT,
-      currency: 'USD',
-      status: 'completed',
-      balanceAfter: DEPOSIT,
-      reviewedAt: sql`now() + interval '2 seconds'`,
-    });
+    const [held] = await db.drizzle.db
+      .insert(walletTransaction)
+      .values({
+        walletId,
+        type: 'deposit',
+        amount: DEPOSIT,
+        currency: 'USD',
+        status: 'on_hold',
+        createdAt: sql`now() - interval '2 days'`,
+      })
+      .returning({ id: walletTransaction.id });
     const service = new LedgerRgLimitsService(db.drizzle, undefined);
 
-    const decision = await db.drizzle.db.transaction((tx) =>
-      service.checkDeposit(tx, userId, DEPOSIT, 'USD'),
-    );
+    const decision = await db.drizzle.db.transaction(async (tx) => {
+      await concurrentDb()
+        .update(walletTransaction)
+        .set({ status: 'completed', reviewedAt: sql`now()` })
+        .where(eq(walletTransaction.id, held?.id ?? ''));
+      return service.checkDeposit(tx, userId, DEPOSIT, 'USD');
+    });
 
     expect(decision.allowed).toBe(false);
   });
