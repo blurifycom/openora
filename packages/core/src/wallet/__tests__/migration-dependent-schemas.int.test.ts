@@ -21,9 +21,9 @@ const TYPE_REBUILD_FIRST_RELEASE_SQL = [
 
 type Journal = { entries: { tag: string }[] };
 
-let db: TestDb;
-let pool: Pool;
-let olderMigrationsFolder: string;
+let db: TestDb | undefined;
+let pool: Pool | undefined;
+let olderMigrationsFolder: string | undefined;
 
 async function copyMigrations(lastTag?: string): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), 'wallet-migrations-'));
@@ -40,7 +40,7 @@ async function copyMigrations(lastTag?: string): Promise<string> {
   return folder;
 }
 
-async function createDbMigratedWith(folder: string): Promise<void> {
+async function createDbMigratedWith(folder: string): Promise<{ db: TestDb; pool: Pool }> {
   olderMigrationsFolder = folder;
   db = await createTestDb([
     migrateServer,
@@ -53,23 +53,10 @@ async function createDbMigratedWith(folder: string): Promise<void> {
       }),
   ]);
   pool = new Pool({ connectionString: db.url, max: 1 });
+  return { db, pool };
 }
 
-async function transactionTypeLabels(): Promise<string[]> {
-  const { rows } = await pool.query<{ label: string }>(
-    `SELECT unnest(enum_range(NULL::public.wallet_transaction_type))::text AS label`,
-  );
-  return rows.map(({ label }) => label);
-}
-
-afterEach(async () => {
-  await pool.end();
-  await db.drop();
-  await rm(olderMigrationsFolder, { recursive: true, force: true });
-});
-
-it('rebuilds the transaction type while another schema holds ledger rows on it', async () => {
-  await createDbMigratedWith(await copyMigrations(LAST_MIGRATION_BEFORE_TYPE_REBUILD));
+async function createSandboxLedger(pool: Pool, type: string): Promise<string> {
   const schema = `sb_${randomUUID().replaceAll('-', '')}`;
   await pool.query(`CREATE SCHEMA "${schema}"`);
   await pool.query(
@@ -77,8 +64,35 @@ it('rebuilds the transaction type while another schema holds ledger rows on it',
   );
   await pool.query(
     `INSERT INTO "${schema}".wallet_transaction (id, wallet_id, type, amount, currency, status, created_at)
-     SELECT gen_random_uuid(), gen_random_uuid(), 'bet', 5, 'USD', 'completed', now()`,
+     SELECT gen_random_uuid(), gen_random_uuid(), $1, 5, 'USD', 'completed', now()`,
+    [type],
   );
+  return schema;
+}
+
+async function transactionTypeLabels(pool: Pool): Promise<string[]> {
+  const { rows } = await pool.query<{ label: string }>(
+    `SELECT unnest(enum_range(NULL::public.wallet_transaction_type))::text AS label`,
+  );
+  return rows.map(({ label }) => label);
+}
+
+afterEach(async () => {
+  await pool?.end();
+  await db?.drop();
+  if (olderMigrationsFolder) {
+    await rm(olderMigrationsFolder, { recursive: true, force: true });
+  }
+  pool = undefined;
+  db = undefined;
+  olderMigrationsFolder = undefined;
+});
+
+it('rebuilds the transaction type while another schema holds ledger rows on it', async () => {
+  const { db, pool } = await createDbMigratedWith(
+    await copyMigrations(LAST_MIGRATION_BEFORE_TYPE_REBUILD),
+  );
+  const schema = await createSandboxLedger(pool, 'bet');
 
   await migrate(db.url);
 
@@ -86,7 +100,7 @@ it('rebuilds the transaction type while another schema holds ledger rows on it',
     `SELECT type::text AS type, pg_typeof(type)::text AS column_type FROM "${schema}".wallet_transaction`,
   );
   expect(rows).toEqual([{ type: 'bet', column_type: 'wallet_transaction_type' }]);
-  const labels = await transactionTypeLabels();
+  const labels = await transactionTypeLabels(pool);
   expect(labels).toContain('hold_refund');
   expect(labels).not.toContain('tip');
 });
@@ -94,11 +108,11 @@ it('rebuilds the transaction type while another schema holds ledger rows on it',
 it('does not rerun the type rebuild on a database that applied its first release', async () => {
   const folder = await copyMigrations();
   await writeFile(join(folder, `${TYPE_REBUILD_MIGRATION}.sql`), TYPE_REBUILD_FIRST_RELEASE_SQL);
-  await createDbMigratedWith(folder);
+  const { db, pool } = await createDbMigratedWith(folder);
 
   await migrate(db.url);
 
-  expect(await transactionTypeLabels()).toContain('hold_refund');
+  expect(await transactionTypeLabels(pool)).toContain('hold_refund');
   const { rows } = await pool.query<{ applied: number }>(
     `SELECT count(*)::int AS applied FROM drizzle.__drizzle_migrations_wallet`,
   );
@@ -106,4 +120,19 @@ it('does not rerun the type rebuild on a database that applied its first release
     await readFile(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8'),
   ) as Journal;
   expect(rows).toEqual([{ applied: journal.entries.length }]);
+});
+
+it('refuses the upgrade while another schema holds tip ledger rows', async () => {
+  const { db, pool } = await createDbMigratedWith(
+    await copyMigrations(LAST_MIGRATION_BEFORE_TYPE_REBUILD),
+  );
+  const schema = await createSandboxLedger(pool, 'tip');
+
+  await expect(migrate(db.url)).rejects.toThrow(/1 wallet_transaction row\(s\) have type 'tip'/);
+
+  const { rows } = await pool.query<{ type: string }>(
+    `SELECT type::text AS type FROM "${schema}".wallet_transaction`,
+  );
+  expect(rows).toEqual([{ type: 'tip' }]);
+  expect(await transactionTypeLabels(pool)).toContain('tip');
 });
