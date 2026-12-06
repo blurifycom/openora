@@ -34,6 +34,7 @@ export function createTagRouter(tag: TagService, rule: TagRuleService, adminGuar
       await adminGuard.assert(context, 'tag', 'view');
       return tag.listPlayerTags({
         playerId: input.playerId,
+        includeRemoved: input.includeRemoved ?? false,
         page: input.page,
         limit: input.limit,
         sortBy: input.sortBy,

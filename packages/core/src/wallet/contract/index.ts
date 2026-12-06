@@ -194,6 +194,7 @@ export type WalletReferenceConversion = z.infer<typeof WalletReferenceConversion
 
 export const AdminWalletTransactionSchema = WalletTransactionSchema.extend({
   reviewedBy: UuidSchema.nullable(),
+  reviewedByName: z.string().nullable(),
   reviewedAt: TimestampSchema.nullable(),
   balanceAfter: MoneyAmountSchema.nullable(),
   reference: WalletReferenceConversionSchema.nullable(),

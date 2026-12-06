@@ -8,6 +8,8 @@ export type DirectAuditAction =
   | 'admin.player.removed'
   | 'admin.player.account_manager_changed'
   | 'admin.player_note.created'
+  | 'admin.player_note.updated'
+  | 'admin.player_note.deleted'
   | 'audit.export'
   | 'mail.regulatory_delivery.sent'
   | 'mail.regulatory_delivery.failed'

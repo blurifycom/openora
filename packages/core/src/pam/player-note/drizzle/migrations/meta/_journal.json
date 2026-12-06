@@ -15,6 +15,13 @@
       "when": 1791378650055,
       "tag": "0001_broken_carmella_unuscione",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796392273744,
+      "tag": "0002_player_note_edit_delete",
+      "breakpoints": true
     }
   ]
 }

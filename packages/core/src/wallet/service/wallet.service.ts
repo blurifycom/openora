@@ -76,6 +76,7 @@ import {
   type BonusLifecycleCommands,
   wagerProductOfProviderName,
   wagerProductProviderPrefix,
+  userDisplayNamesOf,
   withTurnoverLock,
 } from '@openora/core/contracts';
 import {
@@ -4353,6 +4354,12 @@ export class WalletService {
         limit ${limit} offset ${pageToOffset(page, limit)}`),
       db.execute<{ n: number }>(sql`select count(*)::int as n from ${history} ${where}`),
     ]);
+    const reviewerNames = includeInternal
+      ? await userDisplayNamesOf(
+          this.identityReader,
+          rows.flatMap((tx) => (tx.reviewed_by ? [tx.reviewed_by] : [])),
+        )
+      : new Map<string, string>();
     return {
       items: rows.map((tx) => ({
         id: tx.id,
@@ -4366,6 +4373,8 @@ export class WalletService {
         balanceAfter: includeInternal ? tx.balance_after : null,
         createdAt: new Date(tx.created_at).toISOString(),
         reviewedBy: includeInternal ? tx.reviewed_by : null,
+        reviewedByName:
+          includeInternal && tx.reviewed_by ? (reviewerNames.get(tx.reviewed_by) ?? null) : null,
         reviewedAt:
           includeInternal && tx.reviewed_at ? new Date(tx.reviewed_at).toISOString() : null,
         reviewReason:
