@@ -34,13 +34,10 @@ A changed behaviour with no test is a review `[WARN]`, never a `[BLOCK]`, except
 
 ## Tests that catch the bug
 
-A test that still passes when the code it covers is broken checks nothing. On a money, KYC,
-responsible-gambling or authz path, break each changed check on purpose (flip a condition, move a
-boundary by one, drop an owner check, change the sign of an amount) and run the tests: at least one
-must fail. The tester does this in its pass and lists each break as a mutation row in its verdict
-table; a break no test catches on those paths holds the PR until a test catches it. Where the repo
-has a `test:mutation` script, it does the breaking for you; the repo-wide mutation score is shown,
-not a gate.
+A test that still passes when the code it covers is broken checks nothing.
+
+- **Red first, every test.** Run each new test against the code before the change (the base commit, or the changed line reverted) and watch it fail for the reason its title names. A test that passes there is deleted or rewritten. The tester's report names that run per test: the command, the commit and the failing assertion. A test of a new function goes red against a stub that returns a wrong value, never only on a missing import or a type error.
+- **Mutation on the risky paths.** On a money, KYC, responsible-gambling or authz path, break each changed check on purpose (flip a condition, move a boundary by one, drop an owner check, change the sign of an amount) and run the tests: at least one must fail. The tester lists each break as a mutation row in its verdict table; a break no test catches on those paths holds the PR until a test catches it. Where the repo has a `test:mutation` script, it does the breaking for you; the repo-wide mutation score is shown, not a gate.
 
 ## Pick the tier
 
@@ -87,3 +84,23 @@ stub-vendor helpers live under `@openora/testing`.
   route with a signature the stub's key material produces. Never call the adapter directly.
 - Deterministic and isolated: no shared mutable state, no real outbound network, seedable data.
   Own the rows a test creates and clean them up - the API suite shares one database.
+
+## Where a check lives
+
+- Boundaries, rule matrices, rounding and number formatting go to the unit test of the pure function that decides them. A browser spec takes one happy path and the refusal the user sees, and never loops over inputs, coins, chips or limits that a unit test already covers.
+- A pure function's unit test is branch-complete: every guard (zero, negative, missing or unparseable input) and each side of every boundary, including the one-cent edge.
+- Layout, overflow and spacing are the visual-regression baselines' job (the repo's screens list), not bespoke pixel maths in a spec. A spec measures a bounding box only for one deterministic relation a screenshot cannot show (A sits above B), with no magic tolerance.
+- A behaviour both viewports render with the same component is asserted once, at the mobile viewport; the desktop spec does not repeat it.
+
+## How an assertion reads
+
+- **One behaviour per test.** The title states that behaviour and only that; an "and" in a title means two tests. A step does not re-assert a flow another test already covers.
+- **The title matches the code.** The assertion proves exactly what the title claims: "usable by keyboard" reaches the control with Tab, never with `locator.focus()`; "blocks a swap" asserts the refusal, not an unrelated field.
+- **Exact when the value is known.** A known number, string or state is asserted with an equality matcher (`toBe`, `toEqual`, `toHaveText`). A range, regex or `toContainText` stands in only for a value that genuinely varies, and the test says which part varies by its name.
+- **No fallback on a value an assertion needs.** A missing element or row fails the test: assert it exists, then use it. Never `?? 0`, `?? ''` or a default object, and never assert two values are unequal when one of them is derived from the other.
+- **Wait on state, never on time.** No `waitForTimeout` or sleep: wait for the text, the response or the state the user sees.
+- **Every artifact is asserted.** A screenshot is a `toHaveScreenshot` baseline or it is not in the test; a debugging screenshot or log stays out of the commit.
+- **An environment precondition is not a test result.** A probe of the stack (a seeded item, a feature that may be off) goes in a fixture or a `test.skip` with the reason, never in an `expect`.
+- **No dead setup.** Every player, row and helper call a test makes is used by its assertions; delete the rest.
+
+The lint enforces the mechanical part as warnings in test files (`openora-tests/*` in the shared oxlint config): `waitForTimeout`, a screenshot written to a path, `locator.focus()` in a spec, and a `??` or literal `||` fallback inside `expect()`.

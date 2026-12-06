@@ -108,6 +108,7 @@ Start `tester` in the worktree with the plan's test cases, for its verify pass: 
 - Any FAIL -> back to `builder` with the failing rows only, then 3 on its commits, then a re-test.
 - UNCHECKED rows ride along to the MR description; they do not block, except a case or a mutation row on a money, KYC, responsible-gambling or authz path: a re-test once to run it, still UNCHECKED -> blocker comment, report it, stop.
 - A SURVIVED mutation row is a FAIL: back to `builder` with the row (the test that catches it, or the code that makes it testable), then a re-test. A money, KYC, responsible-gambling or authz change with no mutation rows gets a re-test once to add them.
+- A GREEN-ON-BASE red-first row, or a test added with no red-first row, is a FAIL: the test checks nothing until it fails on the code before the change. Back to whoever wrote it (`tester` for its specs, `builder` for its unit and API tests), then a re-test.
 - A failing spec called pre-existing without its run on the base commit -> a re-test once to run it there. Still unrun: it is a FAIL.
 
 A re-test is a fresh `tester`, never the previous one continued with `SendMessage`: a resumed tester carries every earlier round in its context. Its brief is short: the failing or touched rows only, the worktree path and its slot facts (ports, database, Redis db), and the hard rules (both lists above, never push).
