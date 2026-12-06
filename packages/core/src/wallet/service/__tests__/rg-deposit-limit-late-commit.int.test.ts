@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool, type PoolClient } from 'pg';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { RgLimitExceededError, type User } from '@openora/core/contracts';
+import { RgLimitExceededError, type PaymentAdapter, type User } from '@openora/core/contracts';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { moneyCompare } from '@openora/core/server';
 import { createTestDb, type TestDb } from '@openora/core/testing';
@@ -76,7 +76,9 @@ function makeWalletService(rgLimits: LedgerRgLimitsService) {
     ...makeWithdrawalPorts(),
     drizzle: db.drizzle,
     events: makeEventBus(),
-    payment: mock(),
+    payment: mock<PaymentAdapter>({
+      processDeposit: async () => ({ externalId: randomUUID(), status: 'completed' }),
+    }),
     paymentProviders: makePaymentProviderRegistry(),
     audit: makeAuditWriter(),
     identityReader: makeIdentityReader(),
@@ -92,7 +94,8 @@ async function holdDepositSlot(userId: User['id']) {
 
 async function untilADepositWaitsOnTheSlot(holder: PoolClient): Promise<void> {
   const { rows } = await holder.query<{ waiting: boolean }>(
-    `select exists (select 1 from pg_locks where locktype = 'advisory' and not granted) as waiting`,
+    `select exists (select 1 from pg_locks where locktype = 'advisory' and not granted
+       and database = (select oid from pg_database where datname = current_database())) as waiting`,
   );
   if (!rows[0]?.waiting) {
     return untilADepositWaitsOnTheSlot(holder);
