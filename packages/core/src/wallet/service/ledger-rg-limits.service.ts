@@ -21,7 +21,7 @@ import {
   type RgLimitsSnapshot,
   type User,
 } from '@openora/core/contracts';
-import { and, asc, desc, eq, gte, inArray, lt, lte, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import {
   assertFresh,
   beat,
@@ -435,7 +435,6 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
           eq(walletTransaction.type, 'deposit'),
           inArray(walletTransaction.status, ['completed', 'pending']),
           gte(depositedAt, from),
-          lte(depositedAt, sql`now()`),
         ),
       )
       .groupBy(walletTransaction.currency);
