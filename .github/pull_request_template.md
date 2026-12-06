@@ -8,7 +8,7 @@ A review pack: a reviewer approves from it without reading code, and every claim
 
 ## 1. Decisions
 
-<!-- Per call the issue did not settle, one bullet: "- **Chose:** X. **Instead of:** Y, because <clause>. **Set by:** Z." (the person or role who owns it). -->
+<!-- Per call the issue did not settle, one bullet: "- **Chose:** X. **Instead of:** Y, because <one clause>." Add "**Set by:** Z." only when a person or a document settled it, never a team or role name as filler. -->
 
 ## 2. Origin
 
