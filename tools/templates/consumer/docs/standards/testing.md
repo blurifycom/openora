@@ -36,7 +36,7 @@ A changed behaviour with no test is a review `[WARN]`, never a `[BLOCK]`, except
 
 A test that still passes when the code it covers is broken checks nothing.
 
-- **Red first, every test.** Run each new test against the code before the change (the base commit, or the changed line reverted) and watch it fail for the reason its title names. A test that passes there is deleted or rewritten. The tester's report names that run per test: the command, the commit and the failing assertion.
+- **Red first, every test.** Run each new test against the code before the change (the base commit, or the changed line reverted) and watch it fail for the reason its title names. A test that passes there is deleted or rewritten. The tester's report names that run per test: the command, the commit and the failing assertion. A test of a new function goes red against a stub that returns a wrong value, never only on a missing import or a type error.
 - **Mutation on the risky paths.** On a money, KYC, responsible-gambling or authz path, break each changed check on purpose (flip a condition, move a boundary by one, drop an owner check, change the sign of an amount) and run the tests: at least one must fail. The tester lists each break as a mutation row in its verdict table; a break no test catches on those paths holds the PR until a test catches it. Where the repo has a `test:mutation` script, it does the breaking for you; the repo-wide mutation score is shown, not a gate.
 
 ## Pick the tier

@@ -1,5 +1,7 @@
 const calledMethod = (node) =>
-  node.callee.type === 'MemberExpression' && node.callee.property.type === 'Identifier'
+  node.callee.type === 'MemberExpression' &&
+  !node.callee.computed &&
+  node.callee.property.type === 'Identifier'
     ? node.callee.property.name
     : undefined;
 

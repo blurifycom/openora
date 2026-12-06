@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const OXLINT = resolve('node_modules/.bin/oxlint');
 const SHARED_CONFIG = resolve('packages/core/oxlint/oxlintrc.json');
@@ -12,6 +12,7 @@ const lintedRules = (filename, source) => {
   const dir = mkdtempSync(join(tmpdir(), 'oxlint-test-quality-'));
   try {
     writeFileSync(join(dir, '.oxlintrc.json'), JSON.stringify({ extends: [SHARED_CONFIG] }));
+    mkdirSync(dirname(join(dir, filename)), { recursive: true });
     writeFileSync(join(dir, filename), source);
     let output;
     try {
@@ -49,6 +50,18 @@ test('allows an asserted screenshot', () => {
 
 test('flags locator.focus() in a spec', () => {
   assert.deepEqual(lintedRules('keys.spec.ts', 'await button.focus();\n'), [
+    'openora-tests(no-focus-for-keyboard)',
+  ]);
+});
+
+test('flags waitForTimeout in a nested spec', () => {
+  assert.deepEqual(lintedRules('tests/web/wait.spec.ts', 'await page.waitForTimeout(500);\n'), [
+    'openora-tests(no-wait-for-timeout)',
+  ]);
+});
+
+test('flags locator.focus() in a nested spec', () => {
+  assert.deepEqual(lintedRules('tests/web/keys.spec.ts', 'await button.focus();\n'), [
     'openora-tests(no-focus-for-keyboard)',
   ]);
 });
