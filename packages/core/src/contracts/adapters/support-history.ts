@@ -27,15 +27,35 @@ export const SupportHistoryEmailWindowSchema = z.object({
 });
 export type SupportHistoryEmailWindow = z.infer<typeof SupportHistoryEmailWindowSchema>;
 
+export const SUPPORT_HISTORY_FAILURE_REASONS = [
+  'unauthorized',
+  'rate_limited',
+  'timeout',
+  'unavailable',
+  'not_found',
+  'bad_response',
+] as const;
+export const SupportHistoryFailureReasonSchema = z.enum(SUPPORT_HISTORY_FAILURE_REASONS);
+export type SupportHistoryFailureReason = z.infer<typeof SupportHistoryFailureReasonSchema>;
+
+export const SUPPORT_HISTORY_UNAVAILABLE_REASONS = [
+  ...SUPPORT_HISTORY_FAILURE_REASONS,
+  'unexpected',
+] as const;
+export const SupportHistoryUnavailableReasonSchema = z.enum(SUPPORT_HISTORY_UNAVAILABLE_REASONS);
+export type SupportHistoryUnavailableReason = z.infer<typeof SupportHistoryUnavailableReasonSchema>;
+
 export const SupportHistorySchema = z.object({
   tickets: z.object({
     state: z.enum(['ok', 'unavailable', 'no_email', 'email_gap']),
     items: z.array(SupportHistoryItemSchema),
     complete: z.boolean(),
+    reason: SupportHistoryUnavailableReasonSchema.nullable(),
   }),
   chats: z.object({
     state: z.enum(['ok', 'unavailable', 'not_linked']),
     items: z.array(SupportHistoryItemSchema),
+    reason: SupportHistoryUnavailableReasonSchema.nullable(),
   }),
   fetchedAt: TimestampSchema,
 });
@@ -51,17 +71,6 @@ export type SupportHistoryReader = {
 
 export const SUPPORT_HISTORY_READER: Token<SupportHistoryReader> =
   createToken<SupportHistoryReader>('SUPPORT_HISTORY_READER');
-
-export const SUPPORT_HISTORY_FAILURE_REASONS = [
-  'unauthorized',
-  'rate_limited',
-  'timeout',
-  'unavailable',
-  'not_found',
-  'bad_response',
-] as const;
-export const SupportHistoryFailureReasonSchema = z.enum(SUPPORT_HISTORY_FAILURE_REASONS);
-export type SupportHistoryFailureReason = z.infer<typeof SupportHistoryFailureReasonSchema>;
 
 export class SupportHistoryProviderError extends Error {
   readonly reason: SupportHistoryFailureReason;
