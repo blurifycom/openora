@@ -98,7 +98,7 @@ export class DrizzleAccountReader implements AccountReader {
         limit,
         orderBy: [
           sql`case when ${user.username} ilike ${likePrefix(query)} then 0 else 1 end`,
-          asc(user.username),
+          asc(sql`lower(${user.username})`),
         ],
       },
     );
