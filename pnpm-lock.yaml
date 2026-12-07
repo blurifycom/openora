@@ -292,6 +292,9 @@ importers:
       '@openora/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@openora/mcp':
+        specifier: workspace:*
+        version: link:../../packages/mcp
       pg:
         specifier: 8.22.0
         version: 8.22.0

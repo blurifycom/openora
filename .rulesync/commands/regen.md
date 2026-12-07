@@ -17,14 +17,9 @@ This runs in order (see root `package.json`):
    dev server and AI catalogs read from this file.
 
 `regen` does NOT create a migration. After it succeeds and you've changed table shape,
-generate a real migration:
-
-```bash
-# all modules at once
-pnpm gen:drizzle
-# or one module (cwd = the module dir holding its drizzle.config.ts)
-cd packages/core/src/<domain>/<module> && pnpm exec drizzle-kit generate --name <change-summary>
-```
+generate a real migration: `pnpm gen:drizzle` for every module at once, or
+`pnpm exec drizzle-kit generate --name <change-summary>` from the one module directory that holds
+its `drizzle.config.ts`.
 
 Ship the migration file - downstream consumers run it too. Never hand-edit a migration under a module's
 `drizzle/migrations/`; rerun `drizzle-kit generate` instead.

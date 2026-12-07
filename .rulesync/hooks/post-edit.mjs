@@ -3,23 +3,15 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractFilePath, readPayload } from './_shared.mjs';
+import { owningStandards, toRepoPath } from './_standards.mjs';
 
 const CAP_LINES = 40;
 const CAP_CHARS = 2000;
 
-const filePath = extractFilePath(readPayload());
-if (!filePath) {
-  process.exit(0);
-}
-if (!/\.(ts|tsx)$/.test(filePath) || filePath.endsWith('d.ts')) {
-  process.exit(0);
-}
-if (filePath.includes('/templates/') || filePath.includes('/generated/')) {
-  process.exit(0);
-}
+const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 
 function bin(name) {
-  const local = join(process.env.CLAUDE_PROJECT_DIR ?? process.cwd(), 'node_modules/.bin', name);
+  const local = join(root, 'node_modules/.bin', name);
   return existsSync(local) ? local : name;
 }
 
@@ -28,14 +20,47 @@ function cap(text) {
   return out.length < text.length ? `${out}\n... (truncated)` : out;
 }
 
-spawnSync(bin('oxfmt'), [filePath], { stdio: 'pipe' });
+const isLinted = (path) =>
+  /\.(ts|tsx)$/.test(path) &&
+  !path.endsWith('d.ts') &&
+  !path.includes('/templates/') &&
+  !path.includes('/generated/');
 
-try {
-  execFileSync(bin('oxlint'), [filePath], { stdio: 'pipe' });
-} catch (e) {
-  const output = (e.stdout?.toString() ?? '') + (e.stderr?.toString() ?? '');
-  if (/error/i.test(output)) {
-    process.stderr.write(`oxlint reported an error after editing ${filePath}:\n${cap(output)}`);
-    process.exit(2);
+function lintErrors(path) {
+  spawnSync(bin('oxfmt'), [path], { stdio: 'pipe' });
+  try {
+    execFileSync(bin('oxlint'), [path], { stdio: 'pipe' });
+    return '';
+  } catch (e) {
+    const output = (e.stdout?.toString() ?? '') + (e.stderr?.toString() ?? '');
+    return /error/i.test(output) ? output : '';
   }
 }
+
+const filePath = extractFilePath(readPayload());
+if (!filePath) {
+  process.exit(0);
+}
+
+const standards = owningStandards(root, filePath);
+const owner =
+  standards.length > 0
+    ? `Owning standard for ${toRepoPath(root, filePath)}: ${standards.join(', ')}.`
+    : '';
+
+const errors = isLinted(filePath) ? lintErrors(filePath) : '';
+if (errors) {
+  process.stderr.write(
+    `oxlint reported an error after editing ${filePath}:\n${cap(errors)}${owner ? `\n${owner}\n` : ''}`,
+  );
+  process.exit(2);
+}
+
+if (owner) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: owner },
+    }),
+  );
+}
+process.exit(0);

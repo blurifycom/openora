@@ -41,7 +41,7 @@ Follow the request trace in `docs/standards/skills/review.md`: walk the seven ho
 
 ### Authorization
 
-- [ ] Every admin route calls `await adminGuard.assert(context)` as the handler's FIRST line, guard resolved from the container - never a re-implemented role check.
+- [ ] Every admin handler meets the `AdminGuard` root guardrail in `overview`, with the guard resolved from the container - never a re-implemented role check.
 - [ ] Player routes resolve the caller server-side (`x-user-id`); no client-supplied user id trusted for ownership decisions.
 - [ ] No privilege escalation: a player cannot reach admin namespaces or another player's resource.
 

@@ -27,7 +27,7 @@ This is real-money regulated gambling. A defect here moves a player's money or b
 
 ## Orient before reading files
 
-- `docs/catalog.json` is the generated surface: every module, table, route, event, adapter port, config field, agent tool and action type. Read it, or call the `oss-dev` MCP tools (`catalog-overview`, `list-modules`, `describe-module`, `list-routes`, `list-adapters`, `schema-get`, `docs-search`) instead of grepping.
+- `docs/catalog.json` is the generated surface: every module, table, route, event, adapter port, config field, agent tool and action type. Read it, or call the `oss-dev` MCP tools (`catalog-overview`, `list-modules`, `describe-module`, `list-routes`, `list-adapters`, `list-events`, `schema-get`, `docs-search`, `impact`, `which-checks-apply`) instead of grepping.
 - `pnpm run setup` boots infra, migrates, and prints a summary. `pnpm verify` is the gate CI runs; it ends with `pnpm check:drift`.
 
 ## Load the right owner
@@ -42,7 +42,7 @@ This is real-money regulated gambling. A defect here moves a player's money or b
 
 ## Quick destinations
 
-- New module, route, table, seed, schema, enum, adapter, config, hook, or integration: use the matching generator and the topical standard named by `conventions`.
+- New module, route, plugin, adapter, config field, event, job worker, ADR, service, or app: run its generator, `pnpm gen module|route|plugin|adapter|config|event|job-worker|adr|service|app`. A table, seed, schema, enum, or hook has no generator: write it by hand to the topical standard named by `conventions`.
 - Cross-module work: use a command port, domain event, shared contract, or read-only `/schema` subpath as defined in `docs/standards/module-structure.md`.
 - Async or cross-process work: choose the channel in `messaging-and-microservices` before implementation.
 - A bug: reproduce it before fixing it, as a failing E2E through `bootTestApp` or the flow against `pnpm dev`; the fix turns that same repro green. Fix the cause where it lives, in the shared function or the owning module, never a patch at the call site the report names or a comment explaining the nuance. Can't reproduce: say what you tried and ask, never fix a guess. A login or access you don't have: ask the user.

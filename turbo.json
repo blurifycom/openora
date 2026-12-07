@@ -91,6 +91,27 @@
       "inputs": ["apps/*/src/**", "packages/*/src/**", "tools/**", "extensions.config.ts"],
       "outputs": []
     },
+    "//#check:ratchet": {
+      "inputs": [
+        "packages/core/src/**",
+        "tools/lint/ratchet.ts",
+        "tools/lint/ratchet-baseline.json"
+      ],
+      "outputs": []
+    },
+    "//#check:route-coverage": {
+      "inputs": [
+        "packages/core/src/**/contract/**",
+        "packages/testing/src/__tests__/**",
+        "tools/lint/report-route-coverage.ts",
+        "tools/lint/route-coverage-baseline.json"
+      ],
+      "outputs": []
+    },
+    "//#check:unused": {
+      "inputs": ["**/*", "!.turbo/**", "!**/node_modules/**", "!**/dist/**", "!**/.next/**"],
+      "outputs": []
+    },
     "//#test:tools": {
       "inputs": ["tools/**"],
       "outputs": []

@@ -1,0 +1,443 @@
+#!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { deny, extractCommand, readPayload } from './_shared.mjs';
+
+const SHARED = /^(?:origin\/)?(?:main|master|dev|develop|stage|staging|prod|production)$/;
+const REPO = String.raw`(?:\s+(?:-R\s*|--repo(?:=|\s+))\S+)?`;
+const PREFIX = String.raw`^(?:(?:env\s+)?\w+=\S*\s+)*(?:(?:command|env|time|nohup)\s+)?(?:\S*/)?`;
+
+const blankProse = (command) =>
+  command.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, (quoted) =>
+    /[\s;&|(){}]/.test(quoted) ? '""' : quoted,
+  );
+
+const git = (cwd, ...args) => {
+  try {
+    return execFileSync('git', ['-C', cwd, ...args], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return '';
+  }
+};
+
+const branchCommit = (dir, branch) =>
+  git(dir, 'rev-parse', '--verify', '-q', `refs/heads/${branch}^{commit}`) ||
+  git(dir, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}^{commit}`);
+
+const stampFile = (root) => join(root, 'node_modules', '.cache', 'verify-head');
+
+const checkout = (cwd) => {
+  const root = git(cwd, 'rev-parse', '--show-toplevel');
+  const head = root ? git(root, 'rev-parse', 'HEAD') : '';
+  if (!head) {
+    return undefined;
+  }
+  return { root, head, isClean: git(root, 'status', '--porcelain') === '' };
+};
+
+const recordVerifiedHead = () => {
+  if (process.env.npm_lifecycle_event !== 'verify') {
+    process.stderr.write('--stamp is recorded by `pnpm verify` only: run `pnpm verify`.\n');
+    process.exit(1);
+  }
+  const state = checkout(process.cwd());
+  if (state?.isClean) {
+    mkdirSync(dirname(stampFile(state.root)), { recursive: true });
+    writeFileSync(stampFile(state.root), state.head);
+  } else {
+    process.stderr.write(
+      'verify passed on uncommitted changes: commit, then rerun `pnpm verify` before opening an MR/PR.\n',
+    );
+  }
+  process.exit(0);
+};
+
+const CLI_CREATE = new RegExp(
+  String.raw`\b(?:(gh)${REPO}\s+(?:pr${REPO}\s+(?:create|new)|stack\s+(?:submit|push))|(glab)${REPO}\s+mr${REPO}\s+(?:create|new))\b([^;&|\n]*)`,
+  'g',
+);
+const PUSH_OPTION_CREATE = /merge_request\.create/;
+const GRAPHQL_CREATE = /\b(?:createPullRequest|mergeRequestCreate)\b/;
+const API_CALL = /\b(?:gh|glab)\s+api\b/;
+const REVIEW_COLLECTION = /\/(?:pulls|merge_requests)(?=["'\s?]|$)/;
+const CREATE_WRITES =
+  /\s(?:(?:-X\s*|--method[=\s]+)POST\b|(?:-f|-F|--field|--raw-field|--input)\b)/i;
+const READS = /\s(?:-X\s*|--method[=\s]+)GET\b/i;
+const QUOTED_SOURCE_FLAG = {
+  gh: /\s(?:--head(?:=|\s+)|-[defw]*H(?:=|\s*))['"]?([^\s'"]+)/g,
+  glab: /\s(?:--source-branch(?:=|\s+)|-[fwy]*s(?:=|\s*))['"]?([^\s'"]+)/g,
+};
+
+const opensFromHead = (raw, command) =>
+  PUSH_OPTION_CREATE.test(command) ||
+  (API_CALL.test(command) &&
+    (GRAPHQL_CREATE.test(raw) ||
+      (REVIEW_COLLECTION.test(raw) && CREATE_WRITES.test(command) && !READS.test(command))));
+
+const requireVerifiedSource = (raw, cwd) => {
+  const command = blankProse(raw);
+  const sources = [...command.matchAll(CLI_CREATE)].map((create) => {
+    const named = [
+      ...new Set(
+        [...create[3].matchAll(QUOTED_SOURCE_FLAG[create[1] ?? create[2]])].map((flag) =>
+          flag[1].replace(/^[^:]+:/, ''),
+        ),
+      ),
+    ];
+    if (named.length > 1) {
+      deny(
+        `Blocked: this command names more than one source branch (${named.join(', ')}); name one.`,
+      );
+    }
+    return named[0];
+  });
+  if (opensFromHead(raw, command)) {
+    sources.push(undefined);
+  }
+  const pending = sources.filter((source) => !source || !SHARED.test(source));
+  if (pending.length === 0) {
+    return;
+  }
+  const state = checkout(cwd);
+  if (!state) {
+    return;
+  }
+  const stamp = existsSync(stampFile(state.root))
+    ? readFileSync(stampFile(state.root), 'utf8').trim()
+    : '';
+  for (const source of pending) {
+    const sent = source ? branchCommit(state.root, source) : state.head;
+    if (!sent || (sent === state.head && !state.isClean) || stamp !== sent) {
+      deny(
+        'Blocked: run `pnpm verify` (no extra arguments) on a clean checkout of the commit this merge/pull request sends. It records the verified commit; this check compares it with that commit.',
+      );
+    }
+  }
+};
+
+const wiresReviewGate = (root) => {
+  try {
+    return readFileSync(join(root, '.claude', 'settings.json'), 'utf8').includes('guard-vcs.mjs');
+  } catch {
+    return false;
+  }
+};
+const GIT_PUSH = new RegExp(`${PREFIX}git((?:\\s+(?:-[cC]\\s+\\S+|--\\S+))*)\\s+push\\b(.*)$`);
+const OPENS_REVIEW = new RegExp(
+  `${PREFIX}(?:(gh)${REPO}\\s+(?:pr${REPO}\\s+(?:create|new)|stack\\s+(?:submit|push))|(glab)${REPO}\\s+mr${REPO}\\s+(?:create|new))\\b(.*)$`,
+);
+const FORGE_CLI = new RegExp(`${PREFIX}(gh|glab)\\s+(.*)$`);
+const MERGE_API = /\/merge(?=$|[?\s"'])/;
+const MERGE_WRITES =
+  /\s(?:(?:-X\s*|--method[=\s]+)(?:PUT|POST)\b|(?:-f|-F|--field|--raw-field|--input)\b)/i;
+const GRAPHQL_MERGE =
+  /\b(?:mergePullRequest|mergeRequestAccept|enqueuePullRequest|enablePullRequestAutoMerge)\b/;
+const SOURCE_FLAG = {
+  gh: /\s(?:--head(?:=|\s+)|-[defw]*H(?:=|\s*))(\S+)/g,
+  glab: /\s(?:--source-branch(?:=|\s+)|-[fwy]*s(?:=|\s*))(\S+)/g,
+};
+const MOVES_HEAD = new RegExp(
+  `${PREFIX}(?:git(?:\\s+(?:-[cC]\\s+\\S+|--\\S+))*\\s+(?:commit|merge|rebase|reset|checkout|switch|cherry-pick|revert|pull|am|stash|update-ref|symbolic-ref\\s+(?:-m\\s+\\S+\\s+)?HEAD\\s+\\S+|bisect\\s+(?:start|good|bad|new|old|skip|reset|run|replay)|branch\\s+(?:-[mM]|--move))|gh${REPO}\\s+pr${REPO}\\s+checkout|glab${REPO}\\s+mr${REPO}\\s+checkout)\\b`,
+);
+const NEW_BRANCH = /\s(?:checkout\s+-[bB]|switch\s+-[cC])\s+(\S+)\s*$/;
+const DIR_FLAG = /\s-C\s+(\S+)/;
+const VALUED = /^(?:-o|--push-option|--repo|--receive-pack|--exec)$/;
+
+const isHandMerge = (segment) => {
+  const cli = FORGE_CLI.exec(segment);
+  if (!cli) {
+    return false;
+  }
+  const words = cli[2].split(/\s+/);
+  const command = words.findIndex((word) => /^(?:pr|stack|mr)$/.test(word));
+  const subcommand = words
+    .slice(command + 1)
+    .find((word, i, rest) => !word.startsWith('-') && !/^(?:-R|--repo)$/.test(rest[i - 1]));
+  return (
+    (command >= 0 && /^(?:merge|accept)$/.test(subcommand ?? '')) ||
+    (words.includes('api') && MERGE_API.test(cli[2]) && MERGE_WRITES.test(` ${cli[2]}`))
+  );
+};
+
+const movesNothing = (segment) => {
+  const created = NEW_BRANCH.exec(segment);
+  return created
+    ? !SHARED.test(created[1].replace(/['"\\]/g, ''))
+    : /\sstash\s+(?:list|show)\b/.test(segment);
+};
+
+const unquote = (path) =>
+  path.replace(/^['"]|['"]$/g, '').replace(/^~(?=\/)/, process.env.HOME ?? '~');
+const within = (cwd, path) => {
+  const dir = unquote(path);
+  return isAbsolute(dir) ? dir : resolve(cwd, dir);
+};
+
+const segments = (command) =>
+  blankProse(command)
+    .split(/&&|\|\||(?<![>&])&(?![>&])|[;|\n(){}]/)
+    .map((part) => part.replace(/(?:^|\s)#.*$/, '').trim())
+    .filter(Boolean);
+
+const pushWords = (pushArgs) => {
+  const args = pushArgs.trim().split(/\s+/).filter(Boolean);
+  const positional = args.filter((arg, i) => !arg.startsWith('-') && !VALUED.test(args[i - 1]));
+  const hasRepo = args.some((arg) => /^--repo(?:=|$)/.test(arg));
+  return { args, refs: hasRepo ? positional : positional.slice(1) };
+};
+
+const sendsNothingNew = (pushArgs) => {
+  const { args, refs } = pushWords(pushArgs);
+  return (
+    args.some((arg) => arg === '--delete' || arg === '-d') ||
+    (refs.length > 0 && refs.every((ref) => ref.startsWith(':'))) ||
+    (args.includes('--tags') && refs.length === 0)
+  );
+};
+
+const reviewTarget = (segment, cwd) => {
+  if (/^cd\s/.test(segment)) {
+    return null;
+  }
+  const push = GIT_PUSH.exec(segment);
+  if (push) {
+    const dir = DIR_FLAG.exec(push[1]);
+    return {
+      dir: dir ? within(cwd, dir[1]) : cwd,
+      opensReview: false,
+      pushArgs: push[2],
+      sendsNothingNew: sendsNothingNew(push[2]),
+    };
+  }
+  const opens = OPENS_REVIEW.exec(segment);
+  if (!opens) {
+    return null;
+  }
+  const sources = [
+    ...new Set(
+      [...opens[3].matchAll(SOURCE_FLAG[opens[1] ?? opens[2]])].map((flag) =>
+        unquote(flag[1]).replace(/^[^:]+:/, ''),
+      ),
+    ),
+  ];
+  if (sources.length > 1) {
+    deny(
+      `Blocked: this command names more than one source branch (${sources.join(', ')}); name one.`,
+    );
+  }
+  const [source] = sources;
+  if (source && SHARED.test(source)) {
+    return null;
+  }
+  return { dir: cwd, opensReview: true, source };
+};
+
+const sentCommit = (dir, source) =>
+  source ? branchCommit(dir, source) : git(dir, 'rev-parse', 'HEAD');
+
+const approvedIn = (dir, head) => {
+  const reviews = join(dir, '.claude', 'reviews');
+  if (!existsSync(reviews)) {
+    return false;
+  }
+  return readdirSync(reviews)
+    .filter((name) => name.endsWith('.json'))
+    .some((name) => {
+      try {
+        const state = JSON.parse(readFileSync(join(reviews, name), 'utf8'));
+        return (
+          String(state.sha ?? '').toLowerCase() === head &&
+          /^(?:APPROVED|GO\b)/i.test(String(state.verdict ?? ''))
+        );
+      } catch {
+        return false;
+      }
+    });
+};
+
+const isApproved = (dirs, head) =>
+  dirs.some((dir) => {
+    try {
+      return approvedIn(dir, head);
+    } catch {
+      return false;
+    }
+  });
+
+const pushesShared = (dir, pushArgs, branch) => {
+  if (/\s--(?:all|mirror)\b/.test(pushArgs)) {
+    return true;
+  }
+  const { args, refs: specs } = pushWords(pushArgs);
+  const refs = specs.map((spec) => spec.replace(/['"\\]/g, ''));
+  if (refs.length === 0) {
+    if (args.includes('--tags')) {
+      return false;
+    }
+    const destination = git(dir, 'rev-parse', '--abbrev-ref', '@{push}').replace(/^[^/]+\//, '');
+    return SHARED.test(destination || branch);
+  }
+  return refs.some((spec) => {
+    const destination = spec.replace(/^\+/, '').split(':').pop();
+    return (
+      destination.includes('*') ||
+      SHARED.test(
+        (/^(?:HEAD|@)$/.test(destination) ? branch : destination).replace(
+          /^(?:refs\/)?(?:heads\/)?/,
+          '',
+        ),
+      )
+    );
+  });
+};
+
+const requireApprovedReview = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
+  const branch = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
+  if (pushArgs !== undefined && branch && pushesShared(dir, pushArgs, branch)) {
+    deny(
+      'Blocked: nobody pushes to or deletes a shared branch by hand. Push a topic branch and open a merge/pull request; the merge bot merges it. A person can still push from their own terminal.',
+    );
+  }
+  if (sendsNothingNew) {
+    return;
+  }
+  const top = git(dir, 'rev-parse', '--show-toplevel');
+  const common = git(dir, 'rev-parse', '--git-common-dir');
+  const head = sentCommit(dir, source);
+  if (!top || !common || (opensReview && !source && SHARED.test(branch))) {
+    return;
+  }
+  if (!wiresReviewGate(top)) {
+    return;
+  }
+  const mainCheckout = dirname(isAbsolute(common) ? common : resolve(dir, common));
+  const checkouts = [...new Set([top, mainCheckout])];
+  if (!head) {
+    if (source) {
+      deny(`Blocked: \`${source}\` is not a local or fetched branch here; fetch it, then retry.`);
+    }
+    return;
+  }
+  if (!isApproved(checkouts, head)) {
+    deny(
+      `Blocked: no APPROVED review of HEAD ${head.slice(0, 9)}. Run \`ship\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
+    );
+  }
+};
+
+const guardReviewAndMerge = (raw, startCwd) => {
+  let cwd = startCwd;
+  let headMoved = false;
+  for (const segment of segments(raw)) {
+    const cd = /^cd\s+(\S+)$/.exec(segment);
+    if (cd) {
+      cwd = within(cwd, cd[1]);
+    }
+    if (isHandMerge(segment) || (/\b(?:gh|glab)\s/.test(segment) && GRAPHQL_MERGE.test(raw))) {
+      deny(
+        'Blocked: the merge bot merges, never an agent. Leave the merge/pull request to it; a person who has to merge by hand runs it from their own terminal (`! <command>` in Claude Code).',
+      );
+    }
+    const target = reviewTarget(segment, cwd);
+    if (target && headMoved && !target.sendsNothingNew) {
+      deny(
+        'Blocked: an earlier command in this chain can move HEAD, and this check runs before any of it. Commit first, get the `review` skill to approve that commit, then push or open the merge/pull request as its own command.',
+      );
+    }
+    if (target) {
+      requireApprovedReview(target);
+    }
+    headMoved ||= MOVES_HEAD.test(segment) && !movesNothing(segment);
+  }
+};
+
+const PR_COMMAND = new RegExp(
+  String.raw`(?:^|[;&|\n(])\s*(?:(?:env\s+)?\w+=\S*\s+)*(?:(?:command|env|time|nohup)\s+)?(?:\S*\/)?gh${REPO}\s+pr${REPO}\s+(?:create|new|edit)\b([^;&|\n]*)`,
+  'g',
+);
+const BASE_FLAG = /\s(?:--base(?:=|\s+)|-[defw]*B(?:=|\s*))['"]?([^\s'"]+)/g;
+
+const refuseStackedBase = (raw) => {
+  const base = [...blankProse(raw).matchAll(PR_COMMAND)]
+    .flatMap((pr) => [...pr[1].matchAll(BASE_FLAG)].map((flag) => flag[1]))
+    .find((name) => !SHARED.test(name));
+  if (base) {
+    deny(
+      `Blocked: a PR based on \`${base}\` is a stack. Use \`gh stack\` (gh extension install github/gh-stack): \`gh stack init\` or \`gh stack init <branches...>\`, \`gh stack add <branch>\`, then \`gh stack submit --auto\` (layers open as drafts). Review each layer on its own; the merge bot merges.`,
+    );
+  }
+};
+
+const START = String.raw`^[\s(!{]*(?:[\w-]+\s*\(\)\s*[({]*\s*)?(?:(?:do|then|else|if|elif|while|until)\s+)?(?:(?:\w+=\S*|(?:command|env|exec|eval|nice|time|nohup|sudo|npx|pnpm\s+exec|xargs)(?:\s+-\S+)*|g?timeout(?:\s+-\S+)*\s+\S+)\s+["']?)*(?:\S*/)?`;
+const POST_CLI = new RegExp(
+  START + String.raw`(?:gh\s+(?:pr|issue)\s+comment|glab\s+(?:mr|issue)\s+(?:note|comment))\b`,
+);
+const GH_PR_REVIEW = new RegExp(START + String.raw`gh\s+pr\s+review\b`);
+const REVIEW_WITH_TEXT = /\s(?:-[cbrF]|--comment|--request-changes|--body|--body-file)/;
+const POST_API_CALL = new RegExp(START + String.raw`(?:gh|glab)\s+api\b`);
+const POST_PATH = /\/(?:comments|(?:draft_)?notes|reviews)(?=[/"'\s?]|$)/;
+const REACTION_PATH =
+  /\/(?:comments|notes)\/[^/\s"'?]+\/(?:reactions|award_emoji)(?:\/[^/\s"'?]*)?/g;
+const DISCUSSIONS = /\/discussions\/?(?=["'\s?]|$)/;
+const GRAPHQL = /\s["']?(?:\S*\/)?graphql(?=["'\s]|$)/;
+const EXPLICIT_METHODS = /\s(?:-X\s*|--method[=\s]+)["']?([A-Za-z]+)/g;
+const REPO_FLAG = /\s(?:-R\s*|--repo(?:=|\s+))\S+/g;
+const FIELDS = /\s(?:-[fF]|--(?:raw-)?field\b|--input\b)/;
+const POST_MUTATION =
+  /\b(?:addComment|addPullRequestReview\w*|submitPullRequestReview|updateIssueComment|updatePullRequestReview\w*|create(?:Diff|ImageDiff)?Note|createDiscussion|updateNote)\b/;
+const OPAQUE_QUERY = /query=["']?(?:@|\$(?!\(cat\s*<<)|`)|--input\b/;
+const SHELL_SCRIPT = /\b(?:ba|z|da)?sh\s+-\w*c\s+(["'])([\s\S]*?)\1/g;
+
+const methodsOf = (call) => {
+  const explicit = [...call.matchAll(EXPLICIT_METHODS)].map((match) => match[1].toUpperCase());
+  return explicit.length > 0 ? explicit : [FIELDS.test(call) ? 'POST' : 'GET'];
+};
+
+const postsOnReview = (call, command) => {
+  const withoutRepo = call.replace(REPO_FLAG, '');
+  if (
+    POST_CLI.test(withoutRepo) ||
+    (GH_PR_REVIEW.test(withoutRepo) && REVIEW_WITH_TEXT.test(withoutRepo))
+  ) {
+    return true;
+  }
+  if (!POST_API_CALL.test(call)) {
+    return false;
+  }
+  if (GRAPHQL.test(call)) {
+    return POST_MUTATION.test(command) || OPAQUE_QUERY.test(command);
+  }
+  const methods = methodsOf(call);
+  const path = call.replace(REACTION_PATH, '');
+  return (
+    (methods.some((method) => ['POST', 'PUT', 'PATCH'].includes(method)) && POST_PATH.test(path)) ||
+    (methods.includes('POST') && DISCUSSIONS.test(path))
+  );
+};
+
+const refuseReviewPosts = (raw) => {
+  const command = raw.replace(/\\\r?\n/g, ' ').replace(SHELL_SCRIPT, '; $2 ;');
+  if (command.split(/\|\||\$\(|[;|&\n`]/).some((call) => postsOnReview(call, command))) {
+    deny(
+      'Blocked: agent sessions never post on a pull/merge request (comment, reply, review, verdict note). Print the drafts as `file:line` + text for the user to post by hand. Resolving a thread your fix addressed is allowed.',
+    );
+  }
+};
+
+if (process.argv.includes('--stamp')) {
+  recordVerifiedHead();
+}
+
+const payload = readPayload();
+const raw = extractCommand(payload);
+const cwd = payload.cwd ?? process.cwd();
+
+requireVerifiedSource(raw, cwd);
+guardReviewAndMerge(raw, cwd);
+refuseStackedBase(raw);
+refuseReviewPosts(raw);
+process.exit(0);

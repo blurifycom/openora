@@ -24,7 +24,7 @@ const ROUTES = [
   },
   {
     agent: 'docs',
-    re: /\b(docs? drift|documentation drift|update (the )?docs|sync the docs)\b|\bagents\.md\b/,
+    re: /\b(docs? drift|documentation drift|update (the )?docs|sync the docs)\b/,
   },
   {
     agent: 'module-author',

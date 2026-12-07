@@ -1,3 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { cite, DOCS } from './_messages.mjs';
+import { enclosingSymbol, reportUnlessBaselined } from './_baseline.mjs';
+
 const ENGINE_ZONES = new Set(['contracts', 'server', 'react', 'scripts']);
 const EXCLUDED_TOP_DIRS = new Set(['common', 'testing']);
 
@@ -64,12 +69,14 @@ const moduleFilePlacement = {
           if (!ROOT_ALLOWED_FILES.has(rest[0])) {
             context.report({
               node,
-              message:
+              message: cite(
                 `${rest[0]} sits at the packages/core/src/${domain} root but isn't a ` +
-                'sanctioned root file (index.ts, plugin.ts, migrate.ts, drizzle.config.ts, ' +
-                'contracts.ts, server.ts, react.ts, or a surveyed feature file). Move it into ' +
-                'a canonical layer dir (schema/, contract/, service/, router/, ' +
-                'adapters/, react/, drizzle/, __tests__/, seed/).',
+                  'sanctioned root file (index.ts, plugin.ts, migrate.ts, drizzle.config.ts, ' +
+                  'contracts.ts, server.ts, react.ts, or a surveyed feature file). Move it into ' +
+                  'a canonical layer dir (schema/, contract/, service/, router/, ' +
+                  'adapters/, react/, drizzle/, __tests__/, seed/).',
+                DOCS.moduleStructure,
+              ),
             });
           }
           return;
@@ -83,10 +90,12 @@ const moduleFilePlacement = {
           if (!ROOT_ALLOWED_FILES.has(rest[1])) {
             context.report({
               node,
-              message:
+              message: cite(
                 `${rest[1]} sits at the packages/core/src/${domain}/${rest[0]} module root but ` +
-                "isn't a sanctioned root file. Move it into a canonical layer dir (schema/, " +
-                'contract/, service/, router/, adapters/, react/, drizzle/, __tests__/).',
+                  "isn't a sanctioned root file. Move it into a canonical layer dir (schema/, " +
+                  'contract/, service/, router/, adapters/, react/, drizzle/, __tests__/).',
+                DOCS.moduleStructure,
+              ),
             });
           }
           return;
@@ -98,10 +107,12 @@ const moduleFilePlacement = {
 
         context.report({
           node,
-          message:
+          message: cite(
             `packages/core/src/${domain}/${rest[0]}/${rest[1]} is not a canonical layer dir ` +
-            '(schema, contract, service, router, adapters, react, drizzle, __tests__, ' +
-            'seed) and not a sanctioned root file. Place new files inside a canonical layer.',
+              '(schema, contract, service, router, adapters, react, drizzle, __tests__, ' +
+              'seed) and not a sanctioned root file. Place new files inside a canonical layer.',
+            DOCS.moduleStructure,
+          ),
         });
       },
     };
@@ -142,13 +153,19 @@ const layerFileNaming = {
         ) {
           context.report({
             node,
-            message: `${base} is in service/ but doesn't end .service.ts - rename it (eg wallet.service.ts).`,
+            message: cite(
+              `${base} is in service/ but doesn't end .service.ts - rename it (eg wallet.service.ts).`,
+              DOCS.moduleStructure,
+            ),
           });
         }
         if (layer === '__tests__' && !TEST_TIER_SUFFIXES.some((suffix) => base.endsWith(suffix))) {
           context.report({
             node,
-            message: `${base} is in __tests__/ but doesn't end ${TEST_TIER_SUFFIXES.join(', ')} - rename it to the tier it runs in.`,
+            message: cite(
+              `${base} is in __tests__/ but doesn't end ${TEST_TIER_SUFFIXES.join(', ')} - rename it to the tier it runs in.`,
+              DOCS.testing,
+            ),
           });
         }
       },
@@ -201,9 +218,11 @@ function checkRelativeZoneEscape(context, segments, domain, mRoot, node, source)
     }
     context.report({
       node,
-      message:
+      message: cite(
         `'${source}' escapes packages/core/src/${domain} into ${targetDomain}. Import from the ` +
-        `package's own public subpath (eg @openora/core/${targetDomain}) instead of a relative path.`,
+          `package's own public subpath (eg @openora/core/${targetDomain}) instead of a relative path.`,
+        DOCS.moduleStructure,
+      ),
     });
     return;
   }
@@ -227,10 +246,12 @@ function checkRelativeZoneEscape(context, segments, domain, mRoot, node, source)
   const targetSlice = `${domain}/${targetRest[0]}`;
   context.report({
     node,
-    message:
+    message: cite(
       `'${source}' escapes the packages/core/src/${mRoot.join('/')} module into the sibling ` +
-      `slice packages/core/src/${targetSlice}. Import from that slice's public subpath ` +
-      `(eg @openora/core/${domain}/schema/${targetRest[0]}) instead of a relative path.`,
+        `slice packages/core/src/${targetSlice}. Import from that slice's public subpath ` +
+        `(eg @openora/core/${domain}/schema/${targetRest[0]}) instead of a relative path.`,
+      DOCS.moduleStructure,
+    ),
   });
 }
 
@@ -273,9 +294,11 @@ const noInlinePgEnum = {
         if (valuesArg?.type === 'ArrayExpression') {
           context.report({
             node,
-            message:
+            message: cite(
               'derive pgEnum values from the canonical contract tuple - see wallet schema ' +
-              '(packages/core/src/wallet/schema/index.ts) - not an inline array literal.',
+                '(packages/core/src/wallet/schema/index.ts) - not an inline array literal.',
+              DOCS.types,
+            ),
           });
         }
       },
@@ -334,10 +357,12 @@ const noReinferImportedSchema = {
         }
         context.report({
           node,
-          message:
+          message: cite(
             `z.infer<typeof ${schemaName}> re-infers a type already exported from '${source}'. ` +
-            'Import the type from the owning contract instead of re-inferring it here ' +
-            `(eg import type { ${schemaName.replace(/Schema$/, '')} } from '${source}').`,
+              'Import the type from the owning contract instead of re-inferring it here ' +
+              `(eg import type { ${schemaName.replace(/Schema$/, '')} } from '${source}').`,
+            DOCS.types,
+          ),
         });
       },
     };
@@ -365,9 +390,11 @@ function isBareStringType(typeAnnotation) {
 function reportBareStringId(context, name, node) {
   context.report({
     node,
-    message:
+    message: cite(
       `'${name}' is a bare string id param. Type it through the owning contract/schema type ` +
-      `(eg X['id']) or the shared Uuid type (@openora/core/contracts) - never a bare string.`,
+        `(eg X['id']) or the shared Uuid type (@openora/core/contracts) - never a bare string.`,
+      DOCS.types,
+    ),
   });
 }
 
@@ -445,11 +472,13 @@ const noUnboundedDbFanout = {
         }
         context.report({
           node,
-          message:
+          message: cite(
             'Promise.all over a mapped query result fans out one DB connection per row and ' +
-            'exhausts the pool at scale. Use mapConcurrent(items, limit, fn) from ' +
-            '@openora/core/server, or oxlint-disable this line with a note if the collection ' +
-            'is provably bounded (eg a fixed worker set).',
+              'exhausts the pool at scale. Use mapConcurrent(items, limit, fn) from ' +
+              '@openora/core/server, or oxlint-disable-next-line it if the collection ' +
+              'is provably bounded (eg a fixed worker set).',
+            DOCS.database,
+          ),
         });
       },
     };
@@ -497,9 +526,11 @@ const noNaiveTimestamp = {
         if (!hasTz) {
           context.report({
             node,
-            message:
+            message: cite(
               'timestamp() without { withTimezone: true } stores a naive datetime and drops the ' +
-              'zone. Every *At column is timestamptz - use timestamp({ withTimezone: true }).',
+                'zone. Every *At column is timestamptz - use timestamp({ withTimezone: true }).',
+              DOCS.database,
+            ),
           });
         }
       },
@@ -521,10 +552,12 @@ const noFloatMoney = {
         }
         context.report({
           node,
-          message:
+          message: cite(
             `${node.callee.name}() is IEEE float - money must be exact decimal (ADR-0029). ` +
-            'Use decimal({ precision: 18, scale: 2 }) with a currency column. For a genuine ' +
-            'non-money float, oxlint-disable this line with a note.',
+              'Use decimal({ precision: 18, scale: 2 }) with a currency column. For a genuine ' +
+              'non-money float, oxlint-disable-next-line it.',
+            DOCS.moneyRepresentation,
+          ),
         });
       },
     };
@@ -589,13 +622,16 @@ const drizzleSnakeCase = {
         }
         context.report({
           node,
-          message: `'${literal}' is not snake_case. Drizzle SQL identifiers (${
-            isDeclarer ? 'table/enum/index names' : 'columns'
-          }) are snake_case - ${
-            isDeclarer
-              ? 'name it in snake_case'
-              : "drop the explicit name and let casing:'snake_case' derive it from the key"
-          }.`,
+          message: cite(
+            `'${literal}' is not snake_case. Drizzle SQL identifiers (${
+              isDeclarer ? 'table/enum/index names' : 'columns'
+            }) are snake_case - ${
+              isDeclarer
+                ? 'name it in snake_case'
+                : "drop the explicit name and let casing:'snake_case' derive it from the key"
+            }.`,
+            DOCS.database,
+          ),
         });
       },
     };
@@ -638,9 +674,11 @@ const noRawZUuid = {
         }
         context.report({
           node,
-          message:
+          message: cite(
             'Use UuidSchema (@openora/core/contracts) instead of z.uuid()/z.string().uuid() - ' +
-            'a single source of truth for the uuid shape across contracts.',
+              'a single source of truth for the uuid shape across contracts.',
+            DOCS.types,
+          ),
         });
       },
     };
@@ -668,10 +706,12 @@ const noInlineZEnumOutsideContract = {
         }
         context.report({
           node,
-          message:
+          message: cite(
             'Inline z.enum([...]) duplicates a value set. Define the enum triple (values tuple + ' +
-            'z.enum(tuple) + inferred type) on the contract surface and import it - single source ' +
-            'of truth for enums (see conventions section 3).',
+              'z.enum(tuple) + inferred type) on the contract surface and import it - single source ' +
+              'of truth for enums.',
+            DOCS.types,
+          ),
         });
       },
     };
@@ -697,10 +737,383 @@ const intTestFileNaming = {
         }
         context.report({
           node,
-          message:
+          message: cite(
             `${file.split('/').pop()} imports ${[...REAL_INFRA_FACTORIES].join('/')} but is not ` +
-            'named *.int.test.ts - rename it so it runs in test:integration, not test:unit.',
+              'named *.int.test.ts - rename it so it runs in test:integration, not test:unit.',
+            DOCS.testing,
+          ),
         });
+      },
+    };
+  },
+};
+
+const FUNCTION_NODE_TYPES = new Set([
+  'FunctionExpression',
+  'ArrowFunctionExpression',
+  'FunctionDeclaration',
+]);
+
+function isTestFile(file) {
+  return /\.(test|spec)\.ts$/.test(file) || file.includes('/__tests__/');
+}
+
+const ADMIN_GUARD_METHODS = new Set(['assert', 'assertSuperAdmin']);
+
+function isAdminGuardCall(node) {
+  return (
+    node?.type === 'CallExpression' &&
+    node.callee?.type === 'MemberExpression' &&
+    node.callee.object?.type === 'Identifier' &&
+    node.callee.object.name === 'adminGuard' &&
+    node.callee.property?.type === 'Identifier' &&
+    ADMIN_GUARD_METHODS.has(node.callee.property.name)
+  );
+}
+
+function isHandlerCallWith(call, fn) {
+  return (
+    call?.type === 'CallExpression' &&
+    call.arguments?.[0] === fn &&
+    call.callee?.type === 'MemberExpression' &&
+    call.callee.property?.type === 'Identifier' &&
+    call.callee.property.name === 'handler'
+  );
+}
+
+function enclosingHandler(node) {
+  for (let current = node.parent; current; current = current.parent) {
+    if (FUNCTION_NODE_TYPES.has(current.type) && isHandlerCallWith(current.parent, current)) {
+      return { fn: current, call: current.parent };
+    }
+  }
+  return null;
+}
+
+function memberChainNames(node) {
+  const names = [];
+  let current = node;
+  while (current?.type === 'MemberExpression') {
+    names.unshift(current.property?.name ?? '?');
+    current = current.object;
+  }
+  if (current?.type === 'Identifier') {
+    names.unshift(current.name);
+  }
+  return names;
+}
+
+function firstAwaitedExpression(statement) {
+  if (statement?.type === 'ExpressionStatement') {
+    return statement.expression;
+  }
+  if (statement?.type === 'VariableDeclaration' && statement.declarations.length === 1) {
+    return statement.declarations[0].init;
+  }
+  return null;
+}
+
+function guardIsFirstStatement(fn) {
+  if (fn.body?.type !== 'BlockStatement') {
+    return false;
+  }
+  const expression = firstAwaitedExpression(fn.body.body[0]);
+  return expression?.type === 'AwaitExpression' && isAdminGuardCall(expression.argument);
+}
+
+function isCoreRouterFile(file) {
+  return /packages\/core\/src\/.+\/router\//.test(file) && !isTestFile(file);
+}
+
+const adminGuardFirst = {
+  create(context) {
+    if (!isCoreRouterFile(filename(context))) {
+      return {};
+    }
+    const checked = new Set();
+    return {
+      CallExpression(node) {
+        if (!isAdminGuardCall(node)) {
+          return;
+        }
+        const handler = enclosingHandler(node);
+        if (!handler || checked.has(handler.fn)) {
+          return;
+        }
+        checked.add(handler.fn);
+        if (guardIsFirstStatement(handler.fn)) {
+          return;
+        }
+        const procedure = memberChainNames(handler.call.callee.object).slice(1).join('.');
+        reportUnlessBaselined(context, 'admin-guard-first', procedure, {
+          node: handler.fn,
+          message: cite(
+            `The ${procedure} handler calls adminGuard but not as its first statement, so code ` +
+              'runs before the caller is authorized. Make `await adminGuard.assert(context, ' +
+              '<resource>, <action>)` (or assertSuperAdmin) the first statement of the handler.',
+            DOCS.moduleStructure,
+          ),
+        });
+      },
+    };
+  },
+};
+
+const STATE_EVENT_DOMAINS = new Set([
+  'wallet',
+  'compliance',
+  'pam',
+  'sportsbook',
+  'promo',
+  'casino',
+]);
+const EVENTS_FILE = fileURLToPath(
+  new URL('../../packages/core/src/contracts/schemas/events.ts', import.meta.url),
+);
+
+export function readInformationalTopics(source) {
+  const block = source.match(/export const INFORMATIONAL_EVENT_TOPICS = \[([\s\S]*?)\] as const/);
+  if (!block) {
+    throw new Error(`INFORMATIONAL_EVENT_TOPICS not found in ${EVENTS_FILE}`);
+  }
+  return new Set([...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]));
+}
+
+let informationalTopics;
+
+function informationalTopicSet() {
+  informationalTopics ??= readInformationalTopics(readFileSync(EVENTS_FILE, 'utf8'));
+  return informationalTopics;
+}
+
+function isStateEventServiceFile(file) {
+  const segments = coreSrcSegments(file);
+  return (
+    segments !== null &&
+    STATE_EVENT_DOMAINS.has(segments[0]) &&
+    segments.includes('service') &&
+    !segments.includes('__tests__') &&
+    !isTestFile(file)
+  );
+}
+
+function staticStringValue(node) {
+  if (node?.type === 'Literal' && typeof node.value === 'string') {
+    return node.value;
+  }
+  if (node?.type === 'TemplateLiteral' && node.expressions.length === 0) {
+    return node.quasis.map((q) => q.value.cooked).join('');
+  }
+  return null;
+}
+
+const noBareEmitOfStateEvent = {
+  create(context) {
+    if (!isStateEventServiceFile(filename(context))) {
+      return {};
+    }
+    return {
+      CallExpression(node) {
+        const callee = node.callee;
+        if (
+          callee?.type !== 'MemberExpression' ||
+          callee.property?.type !== 'Identifier' ||
+          callee.property.name !== 'emit' ||
+          node.arguments?.length !== 2
+        ) {
+          return;
+        }
+        const topic = staticStringValue(node.arguments[0]);
+        if (topic !== null && informationalTopicSet().has(topic)) {
+          return;
+        }
+        const shown = topic ?? '<dynamic topic>';
+        reportUnlessBaselined(
+          context,
+          'no-bare-emit-of-state-event',
+          `${enclosingSymbol(node)}:${shown}`,
+          {
+            node,
+            message: cite(
+              `.emit('${shown}') publishes a state change outside the transaction that made it, ` +
+                'so a crash between commit and emit loses the event and its audit row. Use ' +
+                'emitInTransaction(tx, ...) inside that transaction. Only a topic listed in ' +
+                'INFORMATIONAL_EVENT_TOPICS (packages/core/src/contracts/schemas/events.ts) may ' +
+                'use a bare emit.',
+              DOCS.audit,
+            ),
+          },
+        );
+      },
+    };
+  },
+};
+
+const ERROR_SUBCLASS_ALLOWLIST = new Set([
+  'DebitRefused',
+  'ReversalRefused',
+  'LedgerRefusal',
+  'WalletLevelReplay',
+  'ScopeChangedDuringLockError',
+  'CopyError',
+  'HashVersionError',
+]);
+
+function isErrorSubclass(node) {
+  return node.superClass?.type === 'Identifier' && node.superClass.name === 'Error';
+}
+
+const noErrorSubclass = {
+  create(context) {
+    if (filename(context).includes('packages/core/src/server/kernel/')) {
+      return {};
+    }
+    const visit = (node) => {
+      const name = node.id?.name ?? 'anonymous';
+      if (!isErrorSubclass(node) || ERROR_SUBCLASS_ALLOWLIST.has(name)) {
+        return;
+      }
+      reportUnlessBaselined(context, 'no-error-subclass', name, {
+        node,
+        message: cite(
+          `class ${name} extends Error bypasses the shared error factories, so routers cannot ` +
+            'map it and clients get no typed code. Build it with createDomainError or a ' +
+            'make*Error factory from @openora/core/server instead.',
+          DOCS.errors,
+        ),
+      });
+    };
+    return { ClassDeclaration: visit, ClassExpression: visit };
+  },
+};
+
+const ADAPTER_MEMBER = /(Adapter|Provider)$/;
+const ADAPTER_IDENTIFIER = /Adapter$/;
+
+function adapterCallTarget(call) {
+  if (call?.type !== 'CallExpression' || call.callee?.type !== 'MemberExpression') {
+    return null;
+  }
+  const receiver = call.callee.object;
+  const method = call.callee.property?.name ?? '?';
+  if (
+    receiver?.type === 'MemberExpression' &&
+    receiver.object?.type === 'ThisExpression' &&
+    receiver.property?.type === 'Identifier' &&
+    ADAPTER_MEMBER.test(receiver.property.name)
+  ) {
+    return `this.${receiver.property.name}.${method}`;
+  }
+  if (receiver?.type === 'Identifier' && ADAPTER_IDENTIFIER.test(receiver.name)) {
+    return `${receiver.name}.${method}`;
+  }
+  return null;
+}
+
+function isTransactionCall(node) {
+  return (
+    node?.type === 'CallExpression' &&
+    node.callee?.type === 'MemberExpression' &&
+    node.callee.property?.type === 'Identifier' &&
+    node.callee.property.name === 'transaction'
+  );
+}
+
+function insideTransactionCallback(node) {
+  let child = node;
+  for (let current = node.parent; current; current = current.parent) {
+    if (isTransactionCall(current) && current.arguments.includes(child)) {
+      return true;
+    }
+    child = current;
+  }
+  return false;
+}
+
+const noAdapterCallInTx = {
+  create(context) {
+    const file = filename(context);
+    if (!coreSrcSegments(file) || isTestFile(file)) {
+      return {};
+    }
+    return {
+      AwaitExpression(node) {
+        const target = adapterCallTarget(node.argument);
+        if (!target || !insideTransactionCallback(node)) {
+          return;
+        }
+        reportUnlessBaselined(
+          context,
+          'no-adapter-call-in-tx',
+          `${enclosingSymbol(node)}:${target}`,
+          {
+            node,
+            message: cite(
+              `await ${target}(...) calls a vendor inside a database transaction, holding its ` +
+                'locks and connection for the length of a network call. Commit a pending row in ' +
+                'a short transaction, call the adapter outside it, then record the result in a ' +
+                'second transaction guarded by the row state.',
+              DOCS.database,
+            ),
+          },
+        );
+      },
+    };
+  },
+};
+
+function isFixedSleepPromise(node) {
+  if (node.callee?.type !== 'Identifier' || node.callee.name !== 'Promise') {
+    return false;
+  }
+  const executor = node.arguments?.[0];
+  const resolveParam = executor?.params?.[0];
+  if (!FUNCTION_NODE_TYPES.has(executor?.type) || resolveParam?.type !== 'Identifier') {
+    return false;
+  }
+  const body =
+    executor.body?.type === 'BlockStatement' && executor.body.body.length === 1
+      ? executor.body.body[0].expression
+      : executor.body;
+  return (
+    body?.type === 'CallExpression' &&
+    body.callee?.type === 'Identifier' &&
+    body.callee.name === 'setTimeout' &&
+    body.arguments?.[0]?.type === 'Identifier' &&
+    body.arguments[0].name === resolveParam.name
+  );
+}
+
+const TIMER_PROMISE_MODULES = new Set(['node:timers/promises', 'timers/promises']);
+
+const SLEEP_FIX =
+  'A fixed sleep is a race against the code under test: it flakes on a slow runner and ' +
+  'wastes time on a fast one. Poll the condition with eventually() from @openora/testing, ' +
+  'or await the promise or event that signals completion.';
+
+const noSleepInTests = {
+  create(context) {
+    if (!filename(context).endsWith('.test.ts')) {
+      return {};
+    }
+    const reportSleep = (node) =>
+      reportUnlessBaselined(context, 'no-sleep-in-tests', enclosingSymbol(node), {
+        node,
+        message: cite(SLEEP_FIX, DOCS.testing),
+      });
+    return {
+      NewExpression(node) {
+        if (isFixedSleepPromise(node)) {
+          reportSleep(node);
+        }
+      },
+      ImportDeclaration(node) {
+        if (
+          TIMER_PROMISE_MODULES.has(node.source?.value) &&
+          node.specifiers?.some((s) => s.imported?.name === 'setTimeout')
+        ) {
+          reportSleep(node);
+        }
       },
     };
   },
@@ -722,5 +1135,10 @@ export default {
     'drizzle-snake-case': drizzleSnakeCase,
     'no-raw-z-uuid': noRawZUuid,
     'no-inline-z-enum-outside-contract': noInlineZEnumOutsideContract,
+    'admin-guard-first': adminGuardFirst,
+    'no-bare-emit-of-state-event': noBareEmitOfStateEvent,
+    'no-error-subclass': noErrorSubclass,
+    'no-adapter-call-in-tx': noAdapterCallInTx,
+    'no-sleep-in-tests': noSleepInTests,
   },
 };

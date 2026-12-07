@@ -125,7 +125,7 @@ These are the swap points - the reason the platform is "headless" and extensible
 | -------------- | ------------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
 | Plugin host    | `Plugin` object contract              | a module or overlay folder                        | add/remove features without touching core        |
 | Vendor adapter | `@openora/core/contracts` (interface) | impl under `<domain>/<module>/adapters/<vendor>/` | a different PSP, KYC, or aggregator              |
-| Consumer link  | `createApp()` + `@openora/core`       | the consumer's own `apps/api` entry               | publish to npm and bump the tag (no code change) |
+| Consumer link  | `createApp()` + `@openora/core`       | the consumer's own API entry                      | publish to npm and bump the tag (no code change) |
 
 ## Request flow (a typical read)
 

@@ -3,9 +3,19 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { existsSync, readFileSync } from 'node:fs';
 import { execSync } from 'node:child_process';
-import { dirname, join, parse } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDepGraph, impactOf, type DepGraph } from './dep-graph.js';
+import {
+  NOT_FOUND_MESSAGE,
+  bindingPlugins,
+  containsIgnoreCase,
+  formatAgentAction,
+  formatAgentTool,
+  loadCatalog,
+  withCatalog,
+  type CatalogAgentAction,
+  type CatalogAgentTool,
+} from './catalog.js';
 import { classifyIntent, type IntentKind } from './intent.js';
 import {
   findCoreSourceRoot,
@@ -16,270 +26,28 @@ import {
   type SourceFile,
   LINE_WIDTH,
 } from './source.js';
+import {
+  registerCatalogOverview,
+  registerImpact,
+  registerListAdapters,
+  registerListEvents,
+} from './tools.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ownPackage: { version: string } = JSON.parse(
   readFileSync(join(here, '..', 'package.json'), 'utf8'),
 );
 
-type CatalogModule = {
-  id: string;
-  group: string;
-  tables: string[];
-  routes: string[];
-};
-
-type CatalogAdapter = {
-  category: string;
-  interface: string;
-  methods?: string[];
-  token: string;
-  status: string;
-  boundIn: string[];
-};
-
-const formatMethods = (a: CatalogAdapter): string =>
-  a.methods?.length ? ` { ${a.methods.join(', ')} }` : '';
-
-type CatalogSchema = {
-  name: string;
-  file: string;
-};
-
-type CatalogConfigField = {
-  key: string;
-  note: string;
-};
-
-type CatalogConfig = {
-  token: string;
-  source: string;
-  fields: CatalogConfigField[];
-};
-
-type CatalogAgentIam = { resource: string; action: string };
-
-type CatalogAgentTool = {
-  id: string;
-  module: string;
-  file: string;
-  title: string | null;
-  description: string | null;
-  class: string | null;
-  schemaVersion: number | null;
-  iam: CatalogAgentIam | null;
-};
-
-type CatalogAgentAction = {
-  id: string;
-  module: string;
-  file: string;
-  title: string | null;
-  description: string | null;
-  schemaVersion: number | null;
-  iam: CatalogAgentIam | null;
-  reversible: boolean | null;
-  benefitsPlayer?: boolean | null;
-  benefitsPlayerWhen?: { field: string; values: string[] } | null;
-  distinctBy?: string | null;
-};
-
-type Catalog = {
-  modules: CatalogModule[];
-  adapters: CatalogAdapter[];
-  events: string[];
-  schemas: CatalogSchema[];
-  config: CatalogConfig;
-  pluginContract: string[];
-  agentTools?: CatalogAgentTool[];
-  agentActions?: CatalogAgentAction[];
-};
-
-const formatIam = (iam: CatalogAgentIam | null) =>
-  iam ? `${iam.resource}:${iam.action}` : '(non-literal)';
-
-function formatAgentTool(t: CatalogAgentTool): string[] {
-  return [
-    `- ${t.id}  [${t.class ?? '?'}, v${t.schemaVersion ?? '?'}, iam ${formatIam(t.iam)}, module ${t.module}]`,
-    ...(t.title || t.description
-      ? [`    ${[t.title, t.description].filter(Boolean).join(' - ')}`]
-      : []),
-  ];
-}
-
-function formatAgentAction(a: CatalogAgentAction): string[] {
-  const reversibility =
-    a.reversible === null ? 'reversible ?' : a.reversible ? 'reversible' : 'irreversible';
-  const benefit =
-    a.benefitsPlayer === null
-      ? ', benefits player ?'
-      : a.benefitsPlayer
-        ? ', benefits player'
-        : a.benefitsPlayerWhen
-          ? `, benefits player when ${a.benefitsPlayerWhen.field} is ${a.benefitsPlayerWhen.values.join(' or ')}`
-          : '';
-  const distinct = a.distinctBy ? `, distinct by ${a.distinctBy}` : '';
-  return [
-    `- ${a.id}  [${reversibility}${benefit}${distinct}, v${a.schemaVersion ?? '?'}, iam ${formatIam(a.iam)}, module ${a.module}]`,
-    ...(a.title || a.description
-      ? [`    ${[a.title, a.description].filter(Boolean).join(' - ')}`]
-      : []),
-  ];
-}
-
-const containsIgnoreCase = (query: string, ...fields: string[]): boolean =>
-  fields.some((f) => f.toLowerCase().includes(query.toLowerCase()));
-
-function bindingPlugins(a: CatalogAdapter): string[] {
-  return a.boundIn
-    .filter((p) => p.endsWith('/plugin.ts'))
-    .map((p) => p.replace(/^packages\/core\/src\//, '').replace(/\/plugin\.ts$/, ''));
-}
-
-function formatAdapter(a: CatalogAdapter): string {
-  const plugins = bindingPlugins(a);
-  const bound =
-    plugins.length > 0
-      ? `bound in ${plugins.join(', ')}`
-      : a.status === 'wired'
-        ? 'bound in the core runtime'
-        : 'stub - bind your implementation';
-  return `- ${a.category}: ${a.interface}${formatMethods(a)} -> ${a.token}  [${a.status}; ${bound}]`;
-}
-
 const SCHEMA_MATCH_LIMIT = 30;
-
-const NOT_FOUND_MESSAGE =
-  'catalog.json not found - run `pnpm regen` in the platform repo, or set OSS_CATALOG to its path.';
-
-function catalogCandidates(): string[] {
-  const candidates: string[] = [];
-
-  const override = process.env['OSS_CATALOG'];
-  if (override) {
-    candidates.push(override);
-  }
-
-  const cwd = process.cwd();
-
-  candidates.push(join(cwd, 'docs', 'catalog.json'));
-  candidates.push(join(cwd, 'node_modules', '@openora', 'mcp', 'docs', 'catalog.json'));
-
-  let dir = cwd;
-  for (;;) {
-    candidates.push(join(dir, 'docs', 'catalog.json'));
-    const parent = parse(dir).dir;
-    if (!parent || parent === dir) {
-      break;
-    }
-    dir = parent;
-  }
-
-  candidates.push(join(here, '..', 'docs', 'catalog.json'));
-
-  return candidates;
-}
-
-function loadCatalog(): { catalog: Catalog; path: string } | null {
-  for (const candidate of catalogCandidates()) {
-    if (!candidate || !existsSync(candidate)) {
-      continue;
-    }
-    try {
-      const catalog = JSON.parse(readFileSync(candidate, 'utf8')) as Catalog;
-      return { catalog, path: candidate };
-    } catch {
-      continue;
-    }
-  }
-  return null;
-}
-
-function withCatalog(fn: (catalog: Catalog) => string) {
-  return async () => {
-    const loaded = loadCatalog();
-    if (!loaded) {
-      return { content: [{ type: 'text' as const, text: NOT_FOUND_MESSAGE }] };
-    }
-    return { content: [{ type: 'text' as const, text: fn(loaded.catalog) }] };
-  };
-}
 
 const server = new McpServer({
   name: 'oss',
   version: ownPackage.version,
 });
 
-server.registerTool(
-  'catalog-overview',
-  {
-    description:
-      'START HERE. A concise "what can I extend" summary of the OSS igaming platform you are consuming: counts of modules/events/schemas, the adapter swap-seam table (category/interface/token/status), and the igaming-config fields. Read this first to orient before drilling into the other tools.',
-    inputSchema: {},
-  },
-  withCatalog((c) => {
-    const lines: string[] = ['=== OSS igaming platform catalog ==='];
-    lines.push(
-      `modules: ${c.modules.length}  adapters: ${c.adapters.length}  events: ${c.events.length}  ` +
-        `schemas: ${c.schemas.length}  agent tools: ${c.agentTools?.length ?? 0}  ` +
-        `action types: ${c.agentActions?.length ?? 0}`,
-    );
+registerCatalogOverview(server);
 
-    const stubs = c.adapters.filter((a) => a.status !== 'wired').map((a) => a.category);
-    lines.push('\n--- Adapter seams (details: list-adapters <query>) ---');
-    lines.push(c.adapters.map((a) => a.category).join(', '));
-    lines.push(`stubs awaiting an implementation: ${stubs.join(', ') || '(none)'}`);
-    lines.push(`\n--- Modules (details: describe-module <id>) ---`);
-    lines.push(c.modules.map((m) => m.id).join(', '));
-
-    lines.push(`\n--- Config (${c.config.token}) ---`);
-    for (const f of c.config.fields) {
-      lines.push(`- ${f.key}${f.note ? `: ${f.note}` : ''}`);
-    }
-
-    lines.push(
-      '\nNext: list-adapters | list-routes | list-events | list-agent-tools | describe-module <name> | schema-get <name> | get-config-schema',
-    );
-    return lines.join('\n');
-  }),
-);
-
-server.registerTool(
-  'list-adapters',
-  {
-    description:
-      'List the vendor adapter swap-seams (PSP/KYC/game/aggregator/geo-ip/notification). For each: the interface to implement, the DI token to bind it to, whether it is already wired or a stub awaiting an implementation, and which module plugins bind it. Use this to find the integration point for a third-party vendor. Pass `query` (e.g. "withdrawal", "kyc") to keep the output short.',
-    inputSchema: {
-      query: z
-        .string()
-        .optional()
-        .describe('Case-insensitive filter on category, interface, token or binding module'),
-    },
-  },
-  async ({ query }) => {
-    const loaded = loadCatalog();
-    if (!loaded) {
-      return { content: [{ type: 'text' as const, text: NOT_FOUND_MESSAGE }] };
-    }
-    const adapters = loaded.catalog.adapters.filter(
-      (a) =>
-        !query ||
-        containsIgnoreCase(
-          query,
-          a.category,
-          a.interface,
-          a.token,
-          ...(a.methods ?? []),
-          ...bindingPlugins(a),
-        ),
-    );
-    const text =
-      adapters.length > 0
-        ? `=== Adapter seams (${adapters.length}) ===\n${adapters.map(formatAdapter).join('\n')}`
-        : `No adapter seam matches "${query}".`;
-    return { content: [{ type: 'text' as const, text }] };
-  },
-);
+registerListAdapters(server);
 
 server.registerTool(
   'list-routes',
@@ -322,28 +90,7 @@ server.registerTool(
   },
 );
 
-server.registerTool(
-  'list-events',
-  {
-    description:
-      'List the cross-module domain events you can subscribe to (via ctx.events.on in a plugin) or that signal platform activity. Use this to find the event to hook into for side effects. Pass `query` (e.g. "withdrawal", "promo.bonus") to keep the output short.',
-    inputSchema: {
-      query: z.string().optional().describe('Case-insensitive substring of the event name'),
-    },
-  },
-  async ({ query }) => {
-    const loaded = loadCatalog();
-    if (!loaded) {
-      return { content: [{ type: 'text' as const, text: NOT_FOUND_MESSAGE }] };
-    }
-    const events = loaded.catalog.events.filter((e) => !query || containsIgnoreCase(query, e));
-    const text =
-      events.length > 0
-        ? `=== Domain events (${events.length}) ===\n${events.map((e) => `- ${e}`).join('\n')}`
-        : `No event matches "${query}".`;
-    return { content: [{ type: 'text' as const, text }] };
-  },
-);
+registerListEvents(server);
 
 server.registerTool(
   'list-agent-tools',
@@ -898,91 +645,7 @@ server.registerTool(
   },
 );
 
-let builtGraph: DepGraph | null = null;
-
-function localGraph(rebuild: boolean): DepGraph {
-  const prebuilt = join(process.cwd(), 'dep-graph.json');
-  if (!rebuild && existsSync(prebuilt)) {
-    return JSON.parse(readFileSync(prebuilt, 'utf8')) as DepGraph;
-  }
-  if (rebuild || !builtGraph) {
-    builtGraph = buildDepGraph(process.cwd());
-  }
-  return builtGraph;
-}
-
-function platformGraph(): DepGraph | null {
-  const shipped = join(here, '..', 'docs', 'dep-graph.json');
-  return existsSync(shipped) ? (JSON.parse(readFileSync(shipped, 'utf8')) as DepGraph) : null;
-}
-
-server.registerTool(
-  'impact',
-  {
-    description:
-      'Blast radius of a change: for each repo-relative file, the files that import it (transitively), and for a platform file (packages/core/src/...) the public @openora/* entry points it reaches plus the consumer files importing them. Use before editing a shared file, or to decide what to re-test after a change.',
-    inputSchema: {
-      files: z
-        .array(z.string())
-        .min(1)
-        .describe('Repo-relative paths, e.g. "apps/web/src/lib/x.ts"'),
-      depth: z
-        .number()
-        .int()
-        .min(1)
-        .max(10)
-        .optional()
-        .describe('Import hops to follow (default 4)'),
-      rebuild: z
-        .boolean()
-        .optional()
-        .describe('Re-cruise the repo instead of using a cached graph'),
-    },
-  },
-  async ({ files, depth = 4, rebuild = false }) => {
-    let local: DepGraph;
-    try {
-      local = localGraph(rebuild);
-    } catch (error) {
-      return {
-        content: [{ type: 'text' as const, text: `Could not build the graph: ${String(error)}` }],
-      };
-    }
-    const platform = platformGraph();
-    const list = (items: string[], max = 40) =>
-      items.length === 0
-        ? '  (none)'
-        : items
-            .slice(0, max)
-            .map((i) => `  - ${i}`)
-            .join('\n') + (items.length > max ? `\n  (+${items.length - max} more)` : '');
-    const sections = files.map((file) => {
-      const known = (g: DepGraph) =>
-        file in g.dependents || file in g.entryPoints || file in g.platform;
-      const onPlatform = platform && !known(local) && known(platform);
-      const impact = onPlatform
-        ? impactOf(platform, file, depth, local)
-        : impactOf(local, file, depth);
-      const lines = [
-        `=== ${file} ===`,
-        `Importers (${impact.importers.length}):`,
-        list(impact.importers),
-      ];
-      if (impact.specifiers.length > 0) {
-        lines.push(`Public entry points reached:`, list(impact.specifiers));
-      }
-      if (onPlatform) {
-        lines.push(`Files in this repo importing them:`, list(impact.consumerFiles));
-      }
-      const imports = local.platform[file];
-      if (imports?.length) {
-        lines.push(`Platform imports of this file:`, list(imports));
-      }
-      return lines.join('\n');
-    });
-    return { content: [{ type: 'text' as const, text: sections.join('\n\n') }] };
-  },
-);
+registerImpact(server);
 
 server.registerTool(
   'dev:infra',

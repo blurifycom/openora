@@ -25,11 +25,7 @@ You start no subagents of your own; the orchestrator routes what you cannot sett
 
 ## Scaffold first
 
-```
-pnpm gen module <name>
-```
-
-Creates the module as a standalone package with all required files and registers it in `extensions.config.ts`, with a working `list` route wired end to end. Never write skeletons from scratch - fill the `// AGENT: implement here` regions, leave the wiring alone.
+Run `pnpm gen module <name>`. It creates the module as a standalone package with all required files and registers it in `extensions.config.ts`, with a working `list` route wired end to end. Never write skeletons from scratch - fill the `// AGENT: implement here` regions, leave the wiring alone.
 
 ## What to fill in
 
@@ -40,7 +36,7 @@ Creates the module as a standalone package with all required files and registers
 | `schemas/index.ts`          | Local Zod helpers; types via `z.infer`, never hand-written.                                    |
 | `service/<name>.service.ts` | Business logic as plain async methods. No HTTP concepts. Inject `DrizzleService` + `EventBus`. |
 | `adapters/<vendor>/`        | Impls of any adapter ports (port + token in `packages/core/src/contracts/adapters/`).          |
-| `router/index.ts`           | Thin oRPC wiring; admin routes call `await adminGuard.assert(context)` first.                  |
+| `router/index.ts`           | Thin oRPC wiring; admin routes follow the `AdminGuard` root guardrail.                         |
 | `plugin.ts`                 | `definePlugin` - DI wiring only.                                                               |
 
 Headless repo: build no UI. After filling in: `pnpm regen` (migration + catalog), then `pnpm verify` and fix everything.
@@ -55,5 +51,5 @@ Headless repo: build no UI. After filling in: `pnpm regen` (migration + catalog)
 ## Rules
 
 - No cross-module imports - events, command ports, or read-only `/schema` only.
-- No `any` outside tests; no inline schemas in handlers.
+- The `conventions` baseline applies; no inline schemas in handlers.
 - Commit only when your prompt names the branch (`ship` does), staging only the files the work needs; `git status` clean before you reply. Never push.

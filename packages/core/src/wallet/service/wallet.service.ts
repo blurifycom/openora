@@ -1441,8 +1441,6 @@ export class WalletService {
       return;
     }
 
-    // Best-effort on purpose: the refusal is already decided and moves no funds, so a failed
-    // audit write must not turn the player's 409 into a 5xx. The error log keeps the trail.
     try {
       const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
       await this.audit.record({

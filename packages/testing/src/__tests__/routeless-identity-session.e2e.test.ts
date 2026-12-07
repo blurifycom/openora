@@ -9,6 +9,7 @@ import {
   bootE2e,
   bootTestApp,
   closeE2e,
+  eventually,
   registerPlayer,
   uniqueUsername,
   type E2e,
@@ -25,8 +26,6 @@ const MONEY_PROCESS_ENV = {
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const SEEN_TOPIC = 'identity.session.seen';
-const POLL_MS = 100;
-const POLL_TIMEOUT_MS = 30_000;
 
 type SessionRow = typeof session.$inferSelect;
 
@@ -108,18 +107,6 @@ afterAll(async () => {
   await owner?.end();
   await closeE2e(platform);
 });
-
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-async function eventually(reached: () => Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
-  while (!(await reached())) {
-    if (Date.now() >= deadline) {
-      throw new Error(`condition not met within ${POLL_TIMEOUT_MS}ms`);
-    }
-    await delay(POLL_MS);
-  }
-}
 
 const platformDb = () => platform.app.container.get(DRIZZLE).db;
 

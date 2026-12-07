@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const hooks = fileURLToPath(new URL('../../.rulesync/hooks/', import.meta.url));
+const hooksConfig = fileURLToPath(new URL('../../.rulesync/hooks.json', import.meta.url));
+const repo = realpathSync(mkdtempSync(join(tmpdir(), 'guard-vcs-')));
+const guard = join(repo, '.rulesync', 'hooks', 'guard-vcs.mjs');
+const reviews = join(repo, '.claude', 'reviews');
+const stampPath = join(repo, 'node_modules', '.cache', 'verify-head');
+
+mkdirSync(join(repo, '.rulesync', 'hooks'), { recursive: true });
+copyFileSync(join(hooks, '_shared.mjs'), join(repo, '.rulesync', 'hooks', '_shared.mjs'));
+copyFileSync(join(hooks, 'guard-vcs.mjs'), guard);
+writeFileSync(join(repo, '.gitignore'), 'node_modules\n.claude/*\n!.claude/settings.json\n');
+mkdirSync(join(repo, '.claude'), { recursive: true });
+writeFileSync(join(repo, '.claude', 'settings.json'), '{"hooks":"guard-vcs.mjs"}');
+const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+git('init', '-q', '-b', 'feat/x');
+git('remote', 'add', 'origin', 'git@github.com:o/r.git');
+git('add', '-A');
+git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
+const head = git('rev-parse', 'HEAD');
+after(() => rmSync(repo, { recursive: true, force: true }));
+beforeEach(() => {
+  rmSync(reviews, { recursive: true, force: true });
+  rmSync(stampPath, { force: true });
+});
+
+const run = (command) =>
+  spawnSync('node', [guard], {
+    cwd: repo,
+    encoding: 'utf8',
+    input: JSON.stringify({ tool_input: { command }, cwd: repo }),
+  });
+const exitCode = (command) => run(command).status;
+const stamp = (lifecycleEvent) =>
+  spawnSync('node', [guard, '--stamp'], {
+    cwd: repo,
+    env: { ...process.env, npm_lifecycle_event: lifecycleEvent },
+  }).status;
+const approve = () => {
+  mkdirSync(reviews, { recursive: true });
+  writeFileSync(join(reviews, 'feat-x.json'), JSON.stringify({ sha: head, verdict: 'APPROVED' }));
+};
+const DENIED = 2;
+const ALLOWED = 0;
+
+test('hooks.json runs guard-vcs once in place of the four guards it merges', () => {
+  const commands = JSON.parse(readFileSync(hooksConfig, 'utf8'))
+    .hooks.preToolUse.map((hook) => hook.command)
+    .join('\n');
+  assert.equal(commands.match(/guard-vcs\.mjs/g)?.length, 1);
+  assert.doesNotMatch(commands, /guard-(?:mr|review|stack|comments)\.mjs/);
+  for (const merged of ['guard-mr', 'guard-review', 'guard-stack', 'guard-comments']) {
+    assert.equal(existsSync(join(hooks, `${merged}.mjs`)), false, merged);
+  }
+});
+
+test('reads and local work are allowed', () => {
+  assert.equal(exitCode('git status'), ALLOWED);
+  assert.equal(exitCode('gh pr view 5 --comments'), ALLOWED);
+  assert.equal(exitCode('git commit -m "docs: gh pr create opens a draft"'), ALLOWED);
+});
+
+test('--stamp records the clean HEAD only inside pnpm verify', () => {
+  assert.equal(stamp('test'), 1);
+  assert.equal(existsSync(stampPath), false);
+  assert.equal(stamp('verify'), 0);
+  assert.equal(readFileSync(stampPath, 'utf8'), head);
+});
+
+test('opening a PR needs a verify stamp, then an approved review', () => {
+  assert.match(run('gh pr create --fill').stderr, /run `pnpm verify`/);
+  stamp('verify');
+  assert.match(run('gh pr create --fill').stderr, /no APPROVED review/);
+  approve();
+  assert.equal(exitCode('gh pr create --fill'), ALLOWED);
+});
+
+test('a push needs an approved review and never reaches a shared branch', () => {
+  assert.equal(exitCode('git push -u origin feat/x'), DENIED);
+  approve();
+  assert.equal(exitCode('git push -u origin feat/x'), ALLOWED);
+  assert.match(run('git push origin HEAD:dev').stderr, /shared branch/);
+  assert.match(run('git commit -m x && git push').stderr, /move HEAD/);
+});
+
+test('a hand merge is denied', () => {
+  assert.match(run('gh pr merge 5 --squash').stderr, /merge bot merges/);
+  assert.equal(exitCode('glab mr accept 2'), DENIED);
+});
+
+test('a PR based on a feature branch is a stack', () => {
+  stamp('verify');
+  approve();
+  assert.match(run('gh pr create --base feat/a --fill').stderr, /is a stack/);
+  assert.equal(exitCode('gh pr edit 12 --base=feat/a'), DENIED);
+  assert.equal(exitCode('gh pr create --base dev --fill'), ALLOWED);
+});
+
+test('posting on a pull or merge request is denied, a reaction is not', () => {
+  assert.match(run('gh pr comment 5 --body "fixed"').stderr, /never post/);
+  assert.equal(exitCode('glab mr note 2 -m x'), DENIED);
+  assert.equal(exitCode('gh api repos/o/r/pulls/comments/9/reactions -f content=+1'), ALLOWED);
+});
