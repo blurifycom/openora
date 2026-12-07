@@ -188,6 +188,15 @@ describe('gateContent', () => {
     expect(() => gateContent('fvck')).toThrow(ChatMessageBlockedError);
   });
 
+  it('lets profanity through when the filter is off', () => {
+    expect(gateContent('you are a fuck', { profanityFilter: false })).toBe('you are a fuck');
+  });
+
+  it('still defangs dangerous schemes when the filter is off', () => {
+    const result = gateContent('click javascript:alert(1)', { profanityFilter: false });
+    expect(result.toLowerCase()).not.toContain('javascript:');
+  });
+
   it.each(['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,<script>x</script>'])(
     'defangs the dangerous scheme in %j',
     (content) => {

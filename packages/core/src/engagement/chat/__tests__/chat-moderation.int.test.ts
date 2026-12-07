@@ -56,6 +56,7 @@ beforeAll(async () => {
     accounts,
     moderation,
     allowedAttachmentHosts: [],
+    profanityFilter: true,
     contextSendPolicy: { check: async () => ({ allowed: true }) },
   });
   router = createChatRouter({

@@ -274,6 +274,7 @@ export type PromoConfig = z.infer<typeof PromoConfigSchema>;
 export const ChatConfigSchema = z
   .object({
     allowedAttachmentHosts: z.array(HostAllowlistEntrySchema).default([]),
+    profanityFilter: z.boolean().default(true),
     moderationExpiry: z
       .object({
         cron: CronExpressionSchema.default(CHAT_MODERATION_EXPIRY_DEFAULT_CRON),
@@ -352,7 +353,7 @@ export const PlatformConfigSchema = z
     supportedLanguages: z.array(z.string().min(1)).optional(),
     displayCurrencies: z.array(z.string().min(1)).optional(),
     reservedUsernames: z.array(z.string().min(1)).optional(),
-    chat: ChatConfigSchema.default({ allowedAttachmentHosts: [] }),
+    chat: ChatConfigSchema.prefault({}),
     adminSecurity: AdminSecurityConfigSchema.prefault({}),
     cms: CmsConfigSchema.prefault({}),
     gaming: GamingConfigSchema.default({ allowedThumbnailHosts: [] }),
