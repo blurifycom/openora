@@ -155,7 +155,7 @@ function refuseServiceManifest(): void {
   }
 }
 
-function resolveServiceName(service: SelectedService | undefined): string {
+function resolveServiceName(service: SelectedService | null): string {
   const serviceName = process.env['SERVICE_NAME'];
   if (serviceName) {
     return serviceName;
@@ -171,10 +171,7 @@ function resolveServiceName(service: SelectedService | undefined): string {
   return 'monolith';
 }
 
-function resolveRealtimeNamespace(
-  serviceName: string,
-  service: SelectedService | undefined,
-): string {
+function resolveRealtimeNamespace(serviceName: string, service: SelectedService | null): string {
   const namespace = process.env['REALTIME_NAMESPACE'];
   if (namespace) {
     return namespace;
@@ -524,7 +521,7 @@ async function bootApp(
   const jobWorkerSelection = parseJobWorkers(process.env['JOB_WORKERS']);
   const internalApiSecrets = parseInternalApiSecrets(process.env['INTERNAL_API_SECRETS']);
   refuseServiceManifest();
-  const service = config.service ?? undefined;
+  const service: SelectedService | null = config.service ?? null;
 
   if (config.databaseUrl) {
     process.env['DATABASE_URL'] = config.databaseUrl;
@@ -565,7 +562,7 @@ async function bootApp(
     container.register(MESSAGE_BROKER, () => {
       const broker = new RedisStreamsBroker(redis, {
         serviceName,
-        startId: streamStartIdFromEnv(process.env['EVENT_BUS_START_ID'], service !== undefined),
+        startId: streamStartIdFromEnv(process.env['EVENT_BUS_START_ID'], service !== null),
       });
       container.onDispose(() => broker.close());
       return broker;
@@ -577,34 +574,6 @@ async function bootApp(
     });
     container.register(REALTIME_CLIENT_AUTHORIZER, () => new SseClientAuthorizer());
   }
-  const identityIsRouteless = () =>
-    plugins.some((entry) => entry.id === 'identity' && entry.noRoutes === true);
-  container.register(
-    AUTH_SESSION,
-    (c) =>
-      new SessionResolver(c.get(DRIZZLE), {
-        ...(config.authSchema ? { schema: config.authSchema } : {}),
-        readOnly: identityIsRouteless(),
-      }),
-  );
-  container.register(
-    LOCAL_SESSION_RESOLVER,
-    (c): RequestSessionResolver => ({
-      resolve: (headers) =>
-        resolveSessionChain(
-          () => ({
-            sessions: c.get(AUTH_SESSION),
-            idlePolicy: c.has(SESSION_IDLE_POLICY) ? c.get(SESSION_IDLE_POLICY) : undefined,
-            twoFactorPolicy: c.has(TWO_FACTOR_SETUP_POLICY)
-              ? c.get(TWO_FACTOR_SETUP_POLICY)
-              : undefined,
-            activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
-            recordsActivity: !identityIsRouteless(),
-          }),
-          headers,
-        ),
-    }),
-  );
   container.register(
     ADMIN_GUARD,
     (c) =>
@@ -657,11 +626,41 @@ async function bootApp(
     : null;
   const plan = selection ? await selectServiceEntries(selection) : null;
   const plugins = plan ? plan.entries : await monolithEntries(config.plugins, bootLogger);
+  const identityIsRouteless =
+    service !== null && !plugins.some((entry) => entry.id === 'identity' && !entry.noRoutes);
+  container.register(
+    AUTH_SESSION,
+    (c) =>
+      new SessionResolver(c.get(DRIZZLE), {
+        ...(config.authSchema ? { schema: config.authSchema } : {}),
+        readOnly: identityIsRouteless,
+      }),
+  );
+  container.register(
+    LOCAL_SESSION_RESOLVER,
+    (c): RequestSessionResolver => ({
+      resolve: (headers) =>
+        resolveSessionChain(
+          () => ({
+            sessions: c.get(AUTH_SESSION),
+            idlePolicy: c.has(SESSION_IDLE_POLICY) ? c.get(SESSION_IDLE_POLICY) : undefined,
+            twoFactorPolicy: c.has(TWO_FACTOR_SETUP_POLICY)
+              ? c.get(TWO_FACTOR_SETUP_POLICY)
+              : undefined,
+            activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
+            recordsActivity: !identityIsRouteless,
+          }),
+          headers,
+        ),
+    }),
+  );
   if (selection) {
     bootLogger.info(
       { modules: plugins.map((e) => (e.noRoutes ? `${e.id} (required only)` : e.id)) },
       `service "${selection.service.name}" selected`,
     );
+  } else {
+    bootLogger.info({ serviceName }, 'no service selected, booting the monolith');
   }
 
   const registry = await loadPlugins(plugins, container, {
@@ -684,8 +683,8 @@ async function bootApp(
   await configure?.(container);
 
   assertDurableSeamsBound(container);
-  if (selection && plan) {
-    await assertServiceComplete(selection, plan);
+  if (plan) {
+    await assertServiceComplete(plan);
     container.get(ADMIN_GUARD);
   }
 

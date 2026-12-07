@@ -241,7 +241,7 @@ describe('selectServiceEntries', () => {
 describe('assertServiceComplete', () => {
   const complete = async (scenario: Scenario) => {
     const sel = selection(scenario);
-    await assertServiceComplete(sel, await selectServiceEntries(sel));
+    await assertServiceComplete(await selectServiceEntries(sel));
   };
 
   it('refuses a required port that no module in the plugin list binds', async () => {
@@ -331,6 +331,18 @@ describe('selectServiceEntries with a domain reached remotely', () => {
     );
   });
 
+  it('refuses a service that reaches chat remotely without its URL', async () => {
+    await expect(
+      loaded({
+        plugins: [module('wallet'), module('chat'), module('chat-remote')],
+        home: ['wallet'],
+        remote: ['chat'],
+      }),
+    ).rejects.toThrow(
+      /Service "here" reaches chat remotely, but CHAT_SERVICE_URL is not set: set CHAT_SERVICE_URL to the "elsewhere" service/,
+    );
+  });
+
   it('refuses the home service of the domain with its URL set', async () => {
     await expect(loaded(moneyInstall({ home: ['wallet', 'promo'] }))).rejects.toThrow(
       /Service "here" is home to the money modules, but MONEY_SERVICE_URL is set/,
@@ -361,6 +373,45 @@ describe('selectServiceEntries with a domain reached remotely', () => {
   it('refuses a home module that depends on a module reached remotely', async () => {
     await expect(loaded(moneyInstall({ home: ['identity', 'profile', 'promo'] }))).rejects.toThrow(
       /home to promo, which depends on the money modules it reaches remotely/,
+    );
+  });
+
+  it('refuses a control whose only binder depends on a module reached remotely', async () => {
+    const install = moneyInstall();
+    const sel = selection({
+      ...install,
+      plugins: [
+        ...install.plugins,
+        module('tag', { controlPorts: [{ port: CONTROL, without: 'withdrawals unscreened' }] }),
+        module('screener', {
+          dependsOn: ['wallet'],
+          register: (ctx) => {
+            ctx.provide(CONTROL, () => ({}));
+          },
+        }),
+      ],
+      home: [...install.home, 'tag'],
+      infra: ['screener'],
+    });
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+      /tag runs without CONTROL \(bound by screener, which is not loaded because it depends on the money modules this service reaches remotely\): withdrawals unscreened/,
+    );
+  });
+
+  it('refuses a control whose named binder depends on a module reached remotely', async () => {
+    const install = moneyInstall();
+    const sel = selection({
+      ...install,
+      plugins: [
+        ...install.plugins,
+        module('tag', {
+          controlPorts: [{ port: CONTROL, without: 'unchecked', boundBy: 'promo' }],
+        }),
+      ],
+      home: [...install.home, 'tag'],
+    });
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+      /tag runs without CONTROL \(bound by promo, which is not loaded because it depends on the money modules/,
     );
   });
 
@@ -400,12 +451,22 @@ describe('defineServices', () => {
     expect(services.parse(' main ')?.name).toBe('main');
   });
 
-  it.each([[undefined], [''], ['  ']])('parses %j as no service, the monolith', (raw) => {
+  it('parses an unset value as no service, the monolith', () => {
     const services = defineServices(entries, {
       services: ['money', 'main'],
       placement: { wallet: 'money', chat: 'main' },
     });
-    expect(services.parse(raw)).toBeNull();
+    expect(services.parse(undefined)).toBeNull();
+  });
+
+  it.each([[''], ['  ']])('refuses to parse the blank value %j', (raw) => {
+    const services = defineServices(entries, {
+      services: ['money', 'main'],
+      placement: { wallet: 'money', chat: 'main' },
+    });
+    expect(() => services.parse(raw)).toThrow(
+      /service name is set but blank[\s\S]*Unset it to boot the monolith/,
+    );
   });
 
   it.each([['ledger'], ['Money']])('refuses to parse %j', (raw) => {

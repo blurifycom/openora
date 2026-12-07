@@ -1,5 +1,5 @@
 import { createInternalClient } from '@openora/core/server';
-import type { CoreTokenCatalog, InternalClient, Plugin, ServiceView } from '@openora/core/server';
+import type { CoreTokenCatalog, InternalClient, Plugin } from '@openora/core/server';
 import {
   ADMIN_GAME_REPORTING,
   ADMIN_WALLET_REPORTING,
@@ -22,15 +22,9 @@ import { remoteMoneyPort } from './service/remote-money-port.service.js';
 
 const MONEY_CALL_TIMEOUT_MS = 2_000;
 
-function moneyClient(service: ServiceView): InternalClient | null {
+function moneyClient(): InternalClient | null {
   const url = process.env['MONEY_SERVICE_URL'];
   if (!url) {
-    if (service.name !== null) {
-      throw new Error(
-        `Service "${service.name}" reaches money remotely, but MONEY_SERVICE_URL is not set: set ` +
-          'MONEY_SERVICE_URL to the home service of the money modules.',
-      );
-    }
     return null;
   }
   if (
@@ -56,7 +50,7 @@ function moneyClient(service: ServiceView): InternalClient | null {
 export default {
   id: 'money-remote',
   register(ctx) {
-    const client = moneyClient(ctx.service);
+    const client = moneyClient();
     if (!client) {
       return;
     }

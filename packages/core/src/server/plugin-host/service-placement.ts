@@ -135,8 +135,17 @@ export function createServiceDefinition(
     return { name, home, remote, [selectedService]: true };
   };
   const parse = (raw: string | undefined): SelectedService | null => {
-    const name = raw?.trim() ?? '';
-    return name === '' ? null : select(name);
+    if (raw === undefined) {
+      return null;
+    }
+    const name = raw.trim();
+    if (name === '') {
+      throw new Error(
+        'The service name is set but blank. Unset it to boot the monolith, or name a declared ' +
+          `service: ${names.join(', ')}.`,
+      );
+    }
+    return select(name);
   };
   return { select, parse };
 }
@@ -188,9 +197,12 @@ export type ServiceSelection<C extends TokenCatalog> = {
 };
 
 export type ServicePlan<C extends TokenCatalog> = {
+  selection: ServiceSelection<C>;
   entries: readonly PluginEntry[];
   plugins: ReadonlyMap<string, Plugin<C>>;
   binders: ReadonlyMap<symbol, readonly string[]>;
+  droppedBinders: ReadonlyMap<symbol, readonly string[]>;
+  dropped: ReadonlyMap<string, RemoteDomain>;
   failed: readonly string[];
 };
 
@@ -274,7 +286,10 @@ async function candidatesFor<C extends TokenCatalog>(selection: ServiceSelection
     (e) => !dropped.has(e.id) && (!isRemoteModule(e.id) || remoteModules.has(e.id)),
   );
   const plugins = new Map(entries.flatMap((e) => read.get(e.id) ?? []).map((p) => [p.id, p]));
-  return { entries, plugins, remoteModules, reached };
+  const droppedPlugins = new Map(
+    [...read.values()].filter((p) => dropped.has(p.id)).map((p) => [p.id, p]),
+  );
+  return { entries, plugins, droppedPlugins, dropped, remoteModules, reached };
 }
 
 function portsOf<C extends TokenCatalog>(
@@ -293,6 +308,7 @@ function portsOf<C extends TokenCatalog>(
 async function portBinders<C extends TokenCatalog>(
   entries: readonly PluginEntry[],
   plugins: ReadonlyMap<string, Plugin<C>>,
+  droppedPlugins: ReadonlyMap<string, Plugin<C>>,
   ports: readonly Port<C>[],
   service: SelectedService,
 ) {
@@ -302,21 +318,26 @@ async function portBinders<C extends TokenCatalog>(
     entries.map((e) => (home.has(e.id) ? e : { ...e, noRoutes: true })),
   );
   const binders = new Map<symbol, string[]>();
+  const droppedBinders = new Map<symbol, string[]>();
   const failed: string[] = [];
-  for (const plugin of plugins.values()) {
+  for (const plugin of [...plugins.values(), ...droppedPlugins.values()]) {
+    const isDropped = droppedPlugins.has(plugin.id);
     const container = new Container<C>();
     const registry = new ModuleRegistryImpl<C>(container, view);
     registry.setOwner(plugin.id);
     try {
       await plugin.register(registry);
     } catch (err) {
-      failed.push(` - ${plugin.id}: ${err instanceof Error ? err.message : String(err)}`);
+      if (!isDropped) {
+        failed.push(` - ${plugin.id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
+    const into = isDropped ? droppedBinders : binders;
     for (const port of ports.filter((p) => container.has(p))) {
-      binders.set(port, [...(binders.get(port) ?? []), plugin.id]);
+      into.set(port, [...(into.get(port) ?? []), plugin.id]);
     }
   }
-  return { binders, failed };
+  return { binders, droppedBinders, failed };
 }
 
 function closure<C extends TokenCatalog>({
@@ -390,10 +411,12 @@ export async function selectServiceEntries<C extends TokenCatalog>(
   selection: ServiceSelection<C>,
 ): Promise<ServicePlan<C>> {
   validateEntries(selection.entries);
-  const { entries, plugins, remoteModules, reached } = await candidatesFor(selection);
-  const { binders, failed } = await portBinders(
+  const { entries, plugins, droppedPlugins, dropped, remoteModules, reached } =
+    await candidatesFor(selection);
+  const { binders, droppedBinders, failed } = await portBinders(
     entries,
     plugins,
+    droppedPlugins,
     portsOf(plugins.values(), selection.hostControls),
     selection.service,
   );
@@ -420,12 +443,20 @@ export async function selectServiceEntries<C extends TokenCatalog>(
   if (reached.includes('money')) {
     refuseTxBoundMoneyPorts(loaded.flatMap((e) => plugins.get(e.id) ?? []));
   }
-  return { entries: loaded, plugins, binders, failed };
+  return { selection, entries: loaded, plugins, binders, droppedBinders, dropped, failed };
 }
 
 type Finding =
   | { kind: 'required'; owner: string; port: string; binders: readonly string[] }
   | { kind: 'control'; owner: string; port: string; boundBy: string; without: string }
+  | {
+      kind: 'dropped-control';
+      owner: string;
+      port: string;
+      boundBy: string;
+      domain: RemoteDomain;
+      without: string;
+    }
   | { kind: 'unknown-control'; owner: string; port: string; without: string };
 
 function findingLine(finding: Finding) {
@@ -436,16 +467,15 @@ function findingLine(finding: Finding) {
         : ` - ${finding.owner} requires ${finding.port} (bound by ${finding.binders.join(', ')}, which left it unbound here)`;
     case 'control':
       return ` - ${finding.owner} runs without ${finding.port} (bound by ${finding.boundBy}): ${finding.without}`;
+    case 'dropped-control':
+      return ` - ${finding.owner} runs without ${finding.port} (bound by ${finding.boundBy}, which is not loaded because it depends on the ${finding.domain} modules this service reaches remotely): ${finding.without}`;
     case 'unknown-control':
       return ` - ${finding.owner} runs without ${finding.port}, and a module that failed to register may bind it: ${finding.without}`;
   }
 }
 
-export async function assertServiceComplete<C extends TokenCatalog>(
-  selection: ServiceSelection<C>,
-  plan: ServicePlan<C>,
-) {
-  const { plugins, binders, failed } = plan;
+export async function assertServiceComplete<C extends TokenCatalog>(plan: ServicePlan<C>) {
+  const { selection, plugins, binders, droppedBinders, dropped, failed } = plan;
   const findings: Finding[] = [];
   for (const entry of plan.entries) {
     for (const port of plugins.get(entry.id)?.requiresPorts ?? []) {
@@ -471,9 +501,19 @@ export async function assertServiceComplete<C extends TokenCatalog>(
     if (selection.isBound(port)) {
       continue;
     }
-    const binder = boundBy ?? binders.get(port)?.at(-1);
+    const binder = boundBy ?? binders.get(port)?.at(-1) ?? droppedBinders.get(port)?.at(-1);
+    const domain = binder === undefined ? undefined : dropped.get(binder);
     if (binder !== undefined && plugins.has(binder)) {
       findings.push({ kind: 'control', owner, port: portName(port), boundBy: binder, without });
+    } else if (binder !== undefined && domain !== undefined) {
+      findings.push({
+        kind: 'dropped-control',
+        owner,
+        port: portName(port),
+        boundBy: binder,
+        domain,
+        without,
+      });
     } else if (binder === undefined && failed.length > 0) {
       findings.push({ kind: 'unknown-control', owner, port: portName(port), without });
     }
