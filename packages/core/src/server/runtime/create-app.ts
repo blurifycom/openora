@@ -521,7 +521,7 @@ async function bootApp(
   const jobWorkerSelection = parseJobWorkers(process.env['JOB_WORKERS']);
   const internalApiSecrets = parseInternalApiSecrets(process.env['INTERNAL_API_SECRETS']);
   refuseServiceManifest();
-  const service: SelectedService | null = config.service ?? null;
+  const service = config.service ?? null;
 
   if (config.databaseUrl) {
     process.env['DATABASE_URL'] = config.databaseUrl;
