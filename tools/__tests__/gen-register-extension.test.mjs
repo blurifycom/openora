@@ -7,6 +7,7 @@ import {
   appendExtension,
   assertExtensionList,
   extensionsDir,
+  placementKey,
   registerExtension,
 } from '../../packages/core/generators/src/register-extension.ts';
 
@@ -219,4 +220,14 @@ test('a repo without an extensions config is refused and no file is created', (t
     /No extensions.config.ts at extensions.config.ts or apps\/api\/src\/extensions.config.ts/,
   );
   assert.equal(existsSync(join(root, 'extensions.config.ts')), false);
+});
+
+test('a module id that is a valid identifier is written unquoted', () => {
+  assert.equal(placementKey('foo'), 'foo');
+  assert.equal(placementKey('fooBar2'), 'fooBar2');
+});
+
+test('a module id that is not a valid identifier is quoted', () => {
+  assert.equal(placementKey('chat-commands'), "'chat-commands'");
+  assert.equal(placementKey('2fa'), "'2fa'");
 });

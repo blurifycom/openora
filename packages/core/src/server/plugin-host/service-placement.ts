@@ -51,7 +51,7 @@ export type ServiceDefinition<N extends string> = {
   parse(raw: string | undefined): SelectedService | null;
 };
 
-export type ServicesSpec = {
+type ServicesSpec = {
   readonly services: readonly string[];
   readonly placement: Readonly<Record<string, string>>;
   readonly remote?: readonly RemoteDomain[];
@@ -197,7 +197,7 @@ export type ServiceSelection<C extends TokenCatalog> = {
   env?: NodeJS.ProcessEnv;
 };
 
-export type ServicePlan<C extends TokenCatalog> = {
+type ServicePlan<C extends TokenCatalog> = {
   selection: ServiceSelection<C>;
   entries: readonly PluginEntry[];
   plugins: ReadonlyMap<string, Plugin<C>>;

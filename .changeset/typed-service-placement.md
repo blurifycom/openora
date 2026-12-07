@@ -18,7 +18,6 @@ Breaking:
 - `createApp` refuses to boot while `SERVICE_MANIFEST` is set.
 - `ModuleRegistry` has a required `service` member (`{ name, serves }`); a hand-written registry must provide it.
 - `loadPlugins` takes a `service` option, the selected service's name, which sets the `ctx.service` its plugins see.
-- `selectServiceEntries` and `assertServiceComplete` take a `ServiceSelection` with the selected service, and the plan they share is the `ServicePlan` shape (`selection`, `entries`, `plugins`, `binders`, `droppedBinders`, `dropped`, `failed`).
 - Test harness: `BootTestAppConfig.service` selects a service, `TESTING_ENTRIES` lists the platform entries and `splitService` builds a split in the private `@openora/testing`; `@openora/core/testing` exports `servicesByHome` and `serviceViewFor`.
 - `remote` declares the domains (`chat`, `money`) a split reaches over the internal API. The domain's home service refuses its URL (`CHAT_SERVICE_URL`, `MONEY_SERVICE_URL`).
 - A service that reaches a declared domain remotely refuses to boot without its URL.
