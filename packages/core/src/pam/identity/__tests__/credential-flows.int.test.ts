@@ -203,6 +203,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     identity,
     player,
     mail,
+    mailDispatch,
     toUserMail,
     toAddressMail,
     phoneLogin,
@@ -738,7 +739,11 @@ describe('the change-email code mail', () => {
       data: { otp: '123456', oldEmail: 'a***@test.dev', newEmail: other.email },
     };
 
-    await identity['dispatchOtpMail']({ to: other.email, template, ownerUserId: requester.id });
+    await identity['dispatchOtpMail'](world.mailDispatch, {
+      to: other.email,
+      template,
+      ownerUserId: requester.id,
+    });
 
     expect(world.toUserMail).toEqual([]);
     expect(world.toAddressMail).toHaveLength(1);
@@ -757,7 +762,7 @@ describe('the change-email code mail', () => {
       data: { otp: '123456', oldEmail: 'a***@test.dev', newEmail: other.email },
     };
 
-    await world.identity['dispatchOtpMail']({
+    await world.identity['dispatchOtpMail'](world.mailDispatch, {
       to: other.email,
       template,
       ownerUserId: randomUUID(),

@@ -108,7 +108,6 @@ import {
 import { assertSupportedLanguage } from '../../shared/language.js';
 import { assertAccountNotBlocked, assertCountryAllowed } from './rg-guard.service.js';
 import { assertUsernameAllowed, isUsernameAllowed } from '../../shared/username.js';
-import { DrizzleMailRecipientDirectory } from '../admin-user-directory.js';
 import {
   DEFAULT_LOCKOUT_DURATION_MS,
   DEFAULT_MAX_LOGIN_ATTEMPTS,
@@ -636,7 +635,7 @@ export class IdentityService {
         : {}),
       ...(mailDispatch
         ? {
-            dispatchOtpMail: (args) => this.dispatchOtpMail(args),
+            dispatchOtpMail: (args) => this.dispatchOtpMail(mailDispatch, args),
           }
         : {}),
       twoFactor: { sendOtp: (args) => twoFactorDelivery.deliver(args) },
@@ -692,22 +691,21 @@ export class IdentityService {
     }
   }
 
-  private async dispatchOtpMail({
-    to,
-    template,
-    recipientName,
-    antiPhishingCode,
-    ownerUserId,
-  }: Parameters<DispatchOtpMail>[0]) {
-    const mail = this.mailDispatch;
-    if (!mail) {
-      return;
-    }
+  private async dispatchOtpMail(
+    mail: MailDispatchPort,
+    { to, template, recipientName, antiPhishingCode, ownerUserId }: Parameters<DispatchOtpMail>[0],
+  ) {
     const idempotencyKey = `otp:${template.key}:${randomUUID()}`;
     if (ownerUserId) {
-      const owner = await new DrizzleMailRecipientDirectory(this.drizzle).getMailRecipient(
-        ownerUserId,
-      );
+      const [owner] = await this.drizzle.db
+        .select({
+          name: user.username,
+          antiPhishingCode: user.antiPhishingCode,
+          language: user.language,
+        })
+        .from(user)
+        .where(eq(user.id, ownerUserId))
+        .limit(1);
       await mail.toAddress({
         email: to,
         template,
