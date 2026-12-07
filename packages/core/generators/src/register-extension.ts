@@ -5,7 +5,7 @@ const listStartRe = /export const extensions = (?:defineExtensions\()?\[/;
 const identifierRe = /^[A-Za-z_$][\w$]*$/;
 const fileUrlImportRe = /import\s*\{[^}]*\bfileURLToPath\b[^}]*\}\s*from\s*['"]node:url['"]/;
 
-export const EXTENSIONS_CONFIG_LOCATIONS = [
+const EXTENSIONS_CONFIG_LOCATIONS = [
   'extensions.config.ts',
   join('apps', 'api', 'src', 'extensions.config.ts'),
 ] as const;
