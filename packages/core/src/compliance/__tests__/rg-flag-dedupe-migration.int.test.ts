@@ -22,7 +22,11 @@ async function rewindToBeforeActiveFlagIndex() {
   await db.drizzle.db.execute(sql.raw(`DROP INDEX ${ACTIVE_FLAG_INDEX}`));
   await db.drizzle.db.execute(sql`
     DELETE FROM drizzle.__drizzle_migrations_compliance
-    WHERE created_at = (SELECT max(created_at) FROM drizzle.__drizzle_migrations_compliance)
+    WHERE created_at IN (
+      SELECT created_at FROM drizzle.__drizzle_migrations_compliance
+      ORDER BY created_at DESC
+      LIMIT 2
+    )
   `);
 }
 

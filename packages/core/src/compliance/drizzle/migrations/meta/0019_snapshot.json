@@ -1,5 +1,5 @@
 {
-  "id": "f9861c8d-3542-464a-99f3-2a79465059fd",
+  "id": "b126678a-2676-4cb6-8d9d-8603e00bf858",
   "prevId": "95c747ad-4bfe-4cf3-b6c6-3b6c79e95548",
   "version": "7",
   "dialect": "postgresql",
@@ -73,8 +73,8 @@
       "uniqueConstraints": {
         "geo_rule_country_code_unique": {
           "name": "geo_rule_country_code_unique",
-          "nullsNotDistinct": false,
-          "columns": ["country_code"]
+          "columns": ["country_code"],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -150,9 +150,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "game_geo_rule_country_code_idx": {
           "name": "game_geo_rule_country_code_idx",
@@ -165,9 +165,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -241,8 +241,8 @@
       "uniqueConstraints": {
         "global_kyc_config_singleton_key_unique": {
           "name": "global_kyc_config_singleton_key_unique",
-          "nullsNotDistinct": false,
-          "columns": ["singleton_key"]
+          "columns": ["singleton_key"],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -388,9 +388,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "kyc_verification_user_id_reference_id_tier_key": {
           "name": "kyc_verification_user_id_reference_id_tier_key",
@@ -415,9 +415,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "kyc_verification_status_idx": {
           "name": "kyc_verification_status_idx",
@@ -430,9 +430,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -504,9 +504,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "provider_geo_rule_country_code_idx": {
           "name": "provider_geo_rule_country_code_idx",
@@ -519,9 +519,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -645,9 +645,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "rg_exclusion_kind_status_idx": {
           "name": "rg_exclusion_kind_status_idx",
@@ -666,9 +666,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "rg_exclusion_active_kind_key": {
           "name": "rg_exclusion_active_kind_key",
@@ -687,10 +687,10 @@
             }
           ],
           "isUnique": true,
-          "where": "\"rg_exclusion\".\"status\" = 'active'",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"rg_exclusion\".\"status\" = 'active'",
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -777,9 +777,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "rg_flag_user_id_idx": {
           "name": "rg_flag_user_id_idx",
@@ -792,9 +792,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "rg_flag_flag_type_idx": {
           "name": "rg_flag_flag_type_idx",
@@ -807,37 +807,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
-        },
-        "rg_flag_active_user_id_flag_type_limit_type_key": {
-          "name": "rg_flag_active_user_id_flag_type_limit_type_key",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "flag_type",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "coalesce(\"limit_type\", '')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"rg_flag\".\"status\" = 'active'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1006,9 +978,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "user_limit_pending_expires_at_idx": {
           "name": "user_limit_pending_expires_at_idx",
@@ -1021,9 +993,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "user_limit_updated_at_idx": {
           "name": "user_limit_updated_at_idx",
@@ -1036,9 +1008,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -1100,10 +1072,10 @@
     }
   },
   "schemas": {},
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},
