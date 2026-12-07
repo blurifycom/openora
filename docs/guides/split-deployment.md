@@ -2,35 +2,40 @@
 
 A new consumer ships chat as its own service: `compose.prod.yml` in the consumer template runs the API and chat from one image, on one shared database, behind a gateway that routes the chat paths. The single process that loads every module stays supported for local dev, tests and small installs, and is what you run when you drop the chat service. Any other module can move out the same way, scaled and released on its own while the rest stays together. Chat is the worked example here because it is the usual first candidate: long-lived connections, bursty traffic, few synchronous callers.
 
-Nothing below needs a fork. It is environment variables read by `createApp` (`packages/core/src/server/runtime/create-app.ts`) and a plugin list you already have (`extensions.config.ts`). Production wiring (Postgres, `REDIS_URL`) is covered in [downstream-consumer.md](./downstream-consumer.md); the channel rules are in ADR-0030 and `.rulesync/rules/messaging-and-microservices.md`.
+Nothing below needs a fork. It is a typed placement in the plugin list you already have (`extensions.config.ts`), the service a process selects, and environment variables read by `createApp` (`packages/core/src/server/runtime/create-app.ts`). Production wiring (Postgres, `REDIS_URL`) is covered in [downstream-consumer.md](./downstream-consumer.md); the channel rules are in ADR-0030 and `.rulesync/rules/messaging-and-microservices.md`; the placement API is ADR-0069.
 
-## The three variables
+## Services and placement
 
-- `SERVICE_MANIFEST`: comma-separated module ids this process boots. Unset means every module (local dev, tests, a single-process install), and nothing in this guide applies.
+`extensions.config.ts` exports the plugin list through `defineExtensions`, which keeps every id as a literal type, and a `services` value from `defineServices(extensions, { services, placement })` (`packages/core/src/server/plugin-host/service-placement.ts`). `services` names the services you run; `placement` gives every domain module in the list exactly one home service. A module left out, a misspelled or unknown id, a service that is not declared, or an infra overlay in the placement is a compile error, and the same checks run again at boot for a list that lost its literal types. Infra overlays take no placement and load in every service. The consumer template places `chat`, `chat-commands` and `social` on a `chat` service and every other module on `api`.
+
+A process picks its service in `main.ts`: `createApp({ service: services.select('chat') })`, or `services.parse(raw)` for a name read from the environment, which throws on a name that is not declared. The template reads `APP_SERVICE` and passes nothing when it is unset. No service selected is the monolith: every module, as before, and nothing in this guide applies. `pnpm create:service <name>` scaffolds a thin host that selects one service.
+
+`SERVICE_MANIFEST` is no longer read. A process that sets it refuses to boot and points at `defineServices`.
+
+## The two variables
+
 - `SERVICE_NAME`: the Redis Streams consumer group. Every service must have its own.
 - `REALTIME_NAMESPACE`: the prefix of every realtime key. Every service that talks to the same clients must share it.
 
-A process that sets `SERVICE_MANIFEST` must set the other two or the boot throws. Without a manifest, `SERVICE_NAME` defaults to `monolith` and `REALTIME_NAMESPACE` defaults to `SERVICE_NAME`.
+A process that selects a service must set both or the boot throws. With no service selected, `SERVICE_NAME` defaults to `monolith` and `REALTIME_NAMESPACE` defaults to `SERVICE_NAME`.
 
-## SERVICE_MANIFEST
+## What a service loads
 
-`SERVICE_MANIFEST=chat,identity:no-routes,audit:no-routes` loads those three modules plus every `kind: 'infra'` overlay in the plugin list (`service-manifest.ts`, `applyServiceManifest`). Infra overlays always load, they cannot be flagged, and their own dependencies count.
+A selected service loads its home modules with their routes, and every infra overlay. It then derives, without routes, every module those need: each module a loaded one `dependsOn`, the binder of each port it requires, each control port it declares and each optional port it reads, and the binder of the admin guard's permission resolver and security policy, repeated until nothing new is pulled in. When several plugins bind one port, the last in the list is pulled in, as the container resolves it. A module dropped by `CHAT_SERVICE_URL` or `MONEY_SERVICE_URL` is dropped before this and never pulled back; the remote plugin that binds its ports is pulled in instead.
 
-The manifest must be closed: every module a listed module `dependsOn`, and every module that binds a port a listed module requires. Chat `dependsOn` `identity` and `audit`, and identity `dependsOn` audit, so those are the floor. A split also refuses to boot when it would skip a control the rest of the install enforces (a geo check, an RG limit, the admin guard's permission resolver), as long as the plugin list contains the module that binds it.
+The plugin list and the placement must agree. A non-infra module in the list that no service is home to fails the boot with its id. A placed id missing from the list (a plugin loaded only in some environments) is logged at info and skipped. A `dependsOn` id missing from the list fails the boot. A required port still unbound after every plugin registered fails the boot with the module and the port, and so does a control (a geo check, an RG limit, the admin guard's permission resolver) left unbound while the plugin list contains the module that binds it.
 
-You do not have to work the closure out by hand. Boot once with the short manifest. The failure lists every missing module and why, and ends with an `Add them:` line to paste, a complete `SERVICE_MANIFEST` value that lists your modules followed by each missing one as `:no-routes`.
-
-It keeps your flags and adds each missing module as `:no-routes`, so another process keeps consuming it. An unknown id, an unknown flag, or `:no-routes` on an infra overlay also fails the boot, with the known ids in the message.
+Plugins see the selection through `ctx.service`: `name` (`null` in the monolith), `serves(id)` for a module whose home this is, and `loads(id)` for any module this process loads.
 
 ### Loading a module for its ports only
 
-`id:no-routes` loads a module this service only requires, for what it provides (ADR-0050). It binds the module's ports and discards its router, so it serves no HTTP route, and it consumes nothing: none of the module's event handlers, agent trigger listeners, job workers or schedules are wired. Use it for every dependency. In the chat service above, `identity:no-routes` gives chat its session resolver without serving sign-in, phone-login or 2FA, and without handling identity's events a second time. Identity and compliance also leave their boot backfills and the repair of a drifted ledger projection to the process that serves their routes: a `no-routes` copy writes no platform table, and asks the owner to repair through `identity.play_eligibility.repair_requested` or `compliance.rg_limits.repair_requested`. A module named without the flag is selected, and the service consumes for it. Infra overlays are always selected.
+A module a service loads without being its home is routeless: it is loaded for what it provides (ADR-0050). It binds the module's ports and discards its router, so it serves no HTTP route, and it consumes nothing: none of the module's event handlers, agent trigger listeners, job workers or schedules are wired. In a chat service, a routeless identity gives chat its session resolver without serving sign-in, phone-login or 2FA, and without handling identity's events a second time. Identity and compliance also leave their boot backfills and the repair of a drifted ledger projection to the process that serves their routes: a routeless copy writes no platform table, and asks the owner to repair through `identity.play_eligibility.repair_requested` or `compliance.rg_limits.repair_requested`. A service consumes for its home modules and for every infra overlay.
 
-Every module must be selected in some process of the install, or its handlers, jobs and schedules run nowhere. A process with no manifest selects every module it loads, so the template's `api` covers everything chat loads `:no-routes`. After loading, the boot logs how many handlers and workers each required module left to another service (`notConsumed`).
+Every module's home service must run somewhere in the install, or its handlers, jobs and schedules run nowhere; the placement makes each module's home explicit, and a monolith consumes for every module. After loading, the boot logs how many handlers and workers each required module left to another service (`notConsumed`).
 
-The router factory still runs, because several modules build their service inside it. A factory receives `options.mounted`, `false` for a `:no-routes` module: it skips what guards its HTTP surface and upserts no schedule. Identity refuses to build its router when the geo check is unbound, unless it is loaded `:no-routes`, so a process that serves auth routes without the compliance module fails closed instead of skipping the country gate.
+The router factory still runs, because several modules build their service inside it. A factory receives `options.mounted`, `false` for a routeless module: it skips what guards its HTTP surface and upserts no schedule. Identity refuses to build its router when the geo check is unbound, unless it is routeless, so a process that serves auth routes without the compliance module fails closed instead of skipping the country gate.
 
-A service that loads identity `:no-routes` resolves the session in its own database read-only (`identityIsRouteless` in `create-app.ts`), so the database login it runs under needs no write on `session`, `player` or any other identity table. The auth library's refresh of a session near its renewal age and its deletion of an expired row are switched off, and the idle policy and the last-seen stamp read without writing (`SessionIdlePolicy.touch` with `persist: false`). Validation is unchanged: a missing, expired, revoked or idle-timed-out session is refused on every request, straight from the table, with no cache. What stays with the service that serves identity is the writing: it expires an idle session, deletes an expired row and renews a session. Presence is forwarded rather than lost: when a request finds the last-seen stamp a minute old or more, the service emits `identity.session.seen` through the outbox, in a transaction of its own, and the identity owner stamps `session.last_seen_at` (never backwards) and the player's last-seen time. A player who uses only this service's routes therefore stays active, and a failure to emit is logged without refusing the request. An implementation of `SessionIdlePolicy` given `persist: false` must not write, and forwards presence the same way.
+A service that loads identity routeless resolves the session in its own database read-only (`identityIsRouteless` in `create-app.ts`), so the database login it runs under needs no write on `session`, `player` or any other identity table. The auth library's refresh of a session near its renewal age and its deletion of an expired row are switched off, and the idle policy and the last-seen stamp read without writing (`SessionIdlePolicy.touch` with `persist: false`). Validation is unchanged: a missing, expired, revoked or idle-timed-out session is refused on every request, straight from the table, with no cache. What stays with the service that serves identity is the writing: it expires an idle session, deletes an expired row and renews a session. Presence is forwarded rather than lost: when a request finds the last-seen stamp a minute old or more, the service emits `identity.session.seen` through the outbox, in a transaction of its own, and the identity owner stamps `session.last_seen_at` (never backwards) and the player's last-seen time. A player who uses only this service's routes therefore stays active, and a failure to emit is logged without refusing the request. An implementation of `SessionIdlePolicy` given `persist: false` must not write, and forwards presence the same way.
 
 ## SERVICE_NAME: the consumer group
 
@@ -38,7 +43,7 @@ The broker (`RedisStreamsBroker`) creates one consumer group per (topic, `SERVIC
 
 So: one distinct `SERVICE_NAME` per service, and the same value on all replicas of that service.
 
-The name is a durable identity. Never rename one in production. Renaming strands the old group's delivered-but-unacked entries, and the new group is created at the stream tail, so anything published while the group did not exist is not delivered to it unless `EVENT_BUS_START_ID=0` is set on first start. That is also why `createApp` will not derive the name from `SERVICE_MANIFEST`: that list reorders and grows.
+The name is a durable identity. Never rename one in production. Renaming strands the old group's delivered-but-unacked entries, and the new group is created at the stream tail, so anything published while the group did not exist is not delivered to it unless `EVENT_BUS_START_ID=0` is set on first start. That is also why `createApp` will not derive the name from the selected service: rename a service in the placement and its group would move with it.
 
 ## REALTIME_NAMESPACE: the realtime prefix
 
@@ -50,7 +55,7 @@ Because it defaults to `SERVICE_NAME`, a monolith that never set either keeps it
 
 ## Once per deployment or once per service
 
-A module's `ctx.events.on` handler runs once in each service that selects the module; a service that loads it `:no-routes` does not subscribe it. Handlers are at-least-once and deduplicated per consumer through `processed_events`.
+A module's `ctx.events.on` handler runs once in each service that selects the module; a service that loads it routeless does not subscribe it. Handlers are at-least-once and deduplicated per consumer through `processed_events`.
 
 A handler that keeps state of the process it runs in up to date cannot rely on that: it runs in one replica of one service. Republish onto `REALTIME_TRANSPORT`, which every replica of every service of the deployment receives, the way chat purges its session cache on the identity session events. No shipped module keeps such state in a dependency: grant and catalog caches live in the shared Redis cache, so one purge reaches every service.
 
@@ -70,18 +75,18 @@ Decide this per module, later. Splitting the process does not force it.
 
 ## Worked example: chat next to the main API
 
-The consumer template's `compose.prod.yml` is this example on one server, with the shared database and a Caddy gateway for the path prefixes. The `api` service sets no manifest; the `chat` service sets `chat`, `chat-commands`, `social` and the modules they need as `:no-routes`. Both share `REALTIME_NAMESPACE=monolith` and `INTERNAL_API_SECRETS`. To run one process instead, remove `CHAT_SERVICE_URL` from `api` and drop `chat` and `gateway`.
+The consumer template's `compose.prod.yml` is this example on one server, with the shared database and a Caddy gateway for the path prefixes. Both run one image: the `api` service selects no service, and the `chat` service sets `APP_SERVICE=chat`, so it serves `chat`, `chat-commands` and `social` and loads what they need routeless. Both share `REALTIME_NAMESPACE=monolith` and `INTERNAL_API_SECRETS`. To run one process instead, remove `CHAT_SERVICE_URL` from `api` and drop `chat` and `gateway`.
 
 Chat's HTTP routes sit under `/chat/*` (player, realtime streams included) and `/backoffice/chat/*` (staff), and its handlers and jobs (room purge, moderation expiry) run wherever the module is selected.
 
-The main API can drop chat. Of the modules it keeps, only `player-management` needs a chat port (`CHAT_BLOCK_READER`, for player search), and it requires the port, not the `chat` module. Set `CHAT_SERVICE_URL` and `createApp` drops `chat` and every plugin that `dependsOn` it, directly or through another dropped one (`social`, `chat-commands`), before it applies any manifest. The `chat-remote` plugin, part of `corePlugins()` (a hand-written registry lists it itself), then binds `CHAT_BLOCK_READER` and `CHAT_TRANSFER_CHECK` to the chat service's internal API (ADR-0054, ADR-0060). A module of your own that needs chat's tables must `dependsOn` chat to be dropped with it:
+The main API can drop chat. Of the modules it keeps, only `player-management` needs a chat port (`CHAT_BLOCK_READER`, for player search), and it requires the port, not the `chat` module. Set `CHAT_SERVICE_URL` and `createApp` drops `chat` and every plugin that `dependsOn` it, directly or through another dropped one (`social`, `chat-commands`), before it selects the service's modules. The `chat-remote` plugin, part of `corePlugins()` (a hand-written registry lists it itself), then binds `CHAT_BLOCK_READER` and `CHAT_TRANSFER_CHECK` to the chat service's internal API (ADR-0054, ADR-0060). A module of your own that needs chat's tables must `dependsOn` chat to be dropped with it:
 
 - `SERVICE_NAME` and `REALTIME_NAMESPACE`: both `monolith`.
 - `CHAT_SERVICE_URL`: the chat service's private origin.
 - `CHAT_SERVICE_NAME`: the chat service's `SERVICE_NAME`; the default is `chat`.
 - `INTERNAL_API_SECRETS`: the shared secret, the same value on every service.
 
-The main API then has no chat tables to migrate and serves no chat route. A manifest on the main API must not name a dropped module (that is an unknown id); it is not needed to leave chat out. It also fails in the other direction: the chat plugin refuses to boot while `CHAT_SERVICE_URL` is set, so one process never binds the ports twice. In production the URL must be https unless `CHAT_SERVICE_ALLOW_HTTP=true` (a mesh that encrypts the hop).
+The main API then has no chat tables to migrate and serves no chat route. A placement may still give the dropped modules a home: a placed id missing from the list is only logged. It also fails in the other direction: the chat plugin refuses to boot while `CHAT_SERVICE_URL` is set, so one process never binds the ports twice. In production the URL must be https unless `CHAT_SERVICE_ALLOW_HTTP=true` (a mesh that encrypts the hop).
 
 The chat service serves the two routes only to the callers it names, and refuses every caller while the lists are unset:
 
@@ -98,12 +103,12 @@ Chat service, on a database of its own and reaching identity over its internal A
 
 - `SERVICE_NAME`: `chat`.
 - `REALTIME_NAMESPACE`: `monolith`, the same as the main API.
-- `SERVICE_MANIFEST`: `chat`, `chat-commands`, `social`, plus `identity`, `iam` and `audit` as `:no-routes`; then add what the boot asks for.
+- The selected service is home to `chat`, `chat-commands` and `social`, and not to identity; it loads identity, iam, audit and the rest they need routeless.
 - `INTERNAL_API_SECRETS`: the shared secret, the same value on every service.
 - `IDENTITY_SERVICE_URL`: the origin of the service that serves identity and iam.
 - `CHAT_BLOCK_READER_CALLERS` and `CHAT_TRANSFER_CHECK_CALLERS`: `monolith`.
 
-On the service that serves identity and iam, name the chat service so it may read accounts, sessions (admin security included) and admin grants: `ACCOUNT_READER_CALLERS`, `SESSION_RESOLVER_CALLERS` and `ADMIN_PERMISSION_CALLERS` (`POST /internal/v1/iam/admin-permissions/{grants,super-admin}`) each list `chat`. Unset refuses every caller, and without `chat` in `ADMIN_PERMISSION_CALLERS` every admin check on the chat service is refused. Chat reads grants through `IDENTITY_SERVICE_URL`, the same origin as accounts and sessions, so one service must serve both identity and iam. Chat caches no grant of its own, so a revoked admin loses access as soon as the iam owner's cache purges, and an unreachable owner refuses the request with a 503 rather than reading as "no grants". The chat service's own database holds no role assignments, so `iam:no-routes` there binds only controls and the remote resolver wins.
+On the service that serves identity and iam, name the chat service so it may read accounts, sessions (admin security included) and admin grants: `ACCOUNT_READER_CALLERS`, `SESSION_RESOLVER_CALLERS` and `ADMIN_PERMISSION_CALLERS` (`POST /internal/v1/iam/admin-permissions/{grants,super-admin}`) each list `chat`. Unset refuses every caller, and without `chat` in `ADMIN_PERMISSION_CALLERS` every admin check on the chat service is refused. Chat reads grants through `IDENTITY_SERVICE_URL`, the same origin as accounts and sessions, so one service must serve both identity and iam. Chat caches no grant of its own, so a revoked admin loses access as soon as the iam owner's cache purges, and an unreachable owner refuses the request with a 503 rather than reading as "no grants". The chat service's own database holds no role assignments, so the routeless iam there binds only controls and the remote resolver wins.
 
 `CHAT_CONTEXT_SEND_POLICY` and `CHAT_ROOM_ACCESS` overrides must load on the chat service: that is where the send and room checks run.
 
@@ -124,7 +129,7 @@ A main API that does not load chat runs none of chat's handlers or jobs. The cha
 
 ## Worked example: money apart from the platform
 
-The money modules (`wallet`, `bonus`, `gamification`, `gaming`, `betting`, `exchange-rate`) can run in a `money` service while a `platform` service runs the rest (ADR-0067). Set `MONEY_SERVICE_URL` on the platform and `createApp` drops the money modules and every plugin that `dependsOn` one, directly or through another dropped one, before it applies any manifest, as `CHAT_SERVICE_URL` does for chat. A platform module that should stay must require money ports, not `dependsOn` a money module. The `money-remote` plugin, part of `corePlugins()`, then binds these ports to the money service's internal API:
+The money modules (`wallet`, `bonus`, `gamification`, `gaming`, `betting`, `exchange-rate`) can run in a `money` service while a `platform` service runs the rest (ADR-0067). Set `MONEY_SERVICE_URL` on the platform and `createApp` drops the money modules and every plugin that `dependsOn` one, directly or through another dropped one, before it selects the service's modules, as `CHAT_SERVICE_URL` does for chat. A platform module that should stay must require money ports, not `dependsOn` a money module. The `money-remote` plugin, part of `corePlugins()`, then binds these ports to the money service's internal API:
 
 | Port                                             | Remote methods                                                                      |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------- |
@@ -199,7 +204,7 @@ The account closed and account reopened jobs read the account fresh from the ide
 2. Move the chat prefixes above to the chat service at the load balancer.
 3. Deploy the main API with `CHAT_SERVICE_URL` set, which drops chat from it.
 
-Until step 3 the main API still loads chat, so chat handlers run in both services, idempotently. Its consumer group does not move, so step 3 loses nothing. The chat service's group is new: it starts at the stream tail, so deploy it (step 1) before you depend on it, or set `EVENT_BUS_START_ID=0` on it so the new group starts at the oldest retained event instead and a one-step rollout (as in `compose.prod.yml`) misses nothing. Every handler in that process, infra overlays included, then replays up to seven days of retained events once, so each must be safe to run twice; the chat handlers are. The setting applies whenever the process first creates a group, which includes a topic a later release starts consuming, and an existing group keeps its cursor. It is a first-rollout switch: drop it once the chat service has booted. `createApp` refuses it on a process without `SERVICE_MANIFEST`, so the main API never replays.
+Until step 3 the main API still loads chat, so chat handlers run in both services, idempotently. Its consumer group does not move, so step 3 loses nothing. The chat service's group is new: it starts at the stream tail, so deploy it (step 1) before you depend on it, or set `EVENT_BUS_START_ID=0` on it so the new group starts at the oldest retained event instead and a one-step rollout (as in `compose.prod.yml`) misses nothing. Every handler in that process, infra overlays included, then replays up to seven days of retained events once, so each must be safe to run twice; the chat handlers are. The setting applies whenever the process first creates a group, which includes a topic a later release starts consuming, and an existing group keeps its cursor. It is a first-rollout switch: drop it once the chat service has booted. `createApp` refuses it on a process that selects no service, so the main API never replays.
 
 Rollback is routing and that variable. Redeploy the main API with `CHAT_SERVICE_URL` unset, and point the prefixes back at it.
 
@@ -225,10 +230,10 @@ Not recoverable from Postgres:
 
 - Each service has a distinct, stable `SERVICE_NAME`.
 - Every service of the deployment has the same `REALTIME_NAMESPACE`.
-- Every process with a manifest sets all three variables.
+- Every process that selects a service sets `SERVICE_NAME` and `REALTIME_NAMESPACE`.
 - Each queue has a consumer; each route prefix has exactly one owner at the load balancer.
 - Once-per-deployment work uses `{ consumerGroup }`.
-- Every module is selected (named without `:no-routes`, or loaded by a process with no manifest) in at least one service.
+- Every module's home service runs in at least one process, or a monolith runs.
 
 - Each database is migrated, with the sets of the modules it hosts plus the engine set, before its service starts.
 - Every chat queue has a consumer: the chat service on `chat-*`, every other process on `!chat-*` or without the chat modules.

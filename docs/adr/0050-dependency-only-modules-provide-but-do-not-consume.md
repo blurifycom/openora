@@ -4,6 +4,8 @@
 **Status**: Accepted
 **Relates to**: ADR-0017 (service manifest), ADR-0030 (`SERVICE_NAME`), ADR-0049 (job worker selection).
 
+**Superseded in part by [ADR-0069](./0069-typed-service-placement.md) (2026-12-07)**: the `id:no-routes` flag is gone. A module a selected service loads without being its home is routeless, with the same provide-but-do-not-consume behaviour.
+
 ## Context
 
 A service manifest (ADR-0017) must list every module its modules depend on, and every module

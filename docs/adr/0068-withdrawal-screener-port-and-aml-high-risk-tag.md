@@ -4,6 +4,8 @@
 **Status**: Accepted
 **Amends**: [ADR-0059](./0059-withdrawal-saga-screening-verdict.md) (the screening verdict).
 
+**Superseded in part by [ADR-0069](./0069-typed-service-placement.md) (2026-12-07)**: a control without `boundBy` is checked in a process that selects a service, which loads the last plugin binding the port.
+
 ## Context
 
 ADR-0059 screens a withdrawal on one fact core owns: its amount against the review threshold. An

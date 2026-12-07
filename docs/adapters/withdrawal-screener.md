@@ -25,7 +25,7 @@ The answer carries no reason. Store the provider's reason, score and reference o
 
 ## Bind a screener (consumer overlay)
 
-An overlay plugin calls `ctx.provide(WITHDRAWAL_SCREENER, ...)` in its `register`. The tag module declares the port in `controlPorts`, so under `SERVICE_MANIFEST` a process that selects the tag module (not `tag:no-routes`, which consumes no event) refuses to boot while the port is unbound and the plugin list has the overlay; add the overlay to that manifest, or make it an infra overlay, which every process loads.
+An overlay plugin calls `ctx.provide(WITHDRAWAL_SCREENER, ...)` in its `register`. The tag module declares the port in `controlPorts`, so a selected service that loads the tag module also loads the overlay that binds it, routeless when the overlay's home is another service (ADR-0069), and refuses to boot if the port is still unbound while the plugin list has the overlay. An infra overlay loads in every service.
 
 ## Reporting a high-risk transfer
 

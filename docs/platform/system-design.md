@@ -60,10 +60,10 @@ flowchart TB
 
   %% ============ ENGINE (@openora/core/server) ============
   subgraph RT["@openora/core/server · createApp() (node engine)"]
-    PH["plugin-host<br/>Plugin · ModuleRegistry · applyServiceManifest"]
+    PH["plugin-host<br/>Plugin · ModuleRegistry · selectServiceEntries"]
     DI["Container<br/>tokens to factories (last-wins overlay)"]
     HONO["Hono + oRPC OpenAPIHandler<br/>validation · live OpenAPI reference"]
-    GATE["SERVICE_MANIFEST module filter"]
+    GATE["defineServices placement<br/>selected service filter"]
   end
 
   %% ============ CONTRACT SPINE (@openora/core/contracts + /compliance) ============
@@ -271,24 +271,25 @@ sequenceDiagram
   G-->>C: round result
 ```
 
-## 5. Deployment topology — monolith ↔ split services (SERVICE_MANIFEST)
+## 5. Deployment topology: monolith and split services (defineServices)
 
 ```mermaid
 flowchart TB
-  CODE["Single codebase · extensions.config.ts"]
-  CODE --> MONO["SERVICE_MANIFEST unset: every module<br/>API replicas: JOB_WORKERS=!reports.*"]
+  CODE["Single codebase · extensions.config.ts<br/>defineExtensions · defineServices"]
+  CODE --> MONO["no service selected: every module<br/>API replicas: JOB_WORKERS=!reports.*"]
   CODE --> WORKER["same plugins and SERVICE_NAME, no ingress<br/>JOB_WORKERS=reports.*"]
-  CODE --> SPLIT["SERVICE_MANIFEST=wallet,identity,audit,...<br/>own SERVICE_NAME (pnpm create:service)"]
+  CODE --> SPLIT["services.select(name): home modules plus derived routeless ones<br/>own SERVICE_NAME (pnpm create:service)"]
   MONO & WORKER & SPLIT ---|"Redis Streams events · BullMQ jobs (REDIS_URL)"| REDIS[("Redis")]
   MONO & WORKER & SPLIT --- PG[("PostgreSQL")]
 ```
 
-A manifest lists every module its modules depend on and every module that binds a port they
-require; `createApp` applies it to any plugin list. It logs each optional port a manifest leaves
-unbound, with what the module skips without it, and refuses to boot over a control port - an RG
-limit, a geo check, an audit record, AdminGuard's database grants - whose module the plugin list
-has but the manifest leaves out. Whatever is missing fails the boot once, with one manifest line
-that adds it all. A split service
+`defineServices` gives every domain module one home service; `createApp({ service })` boots the
+selected service's home modules with routes and derives the rest without routes: what they depend
+on and the binders of the ports they require, read optionally or enforce as controls
+([ADR-0069](../adr/0069-typed-service-placement.md)). It logs each optional port still unbound,
+with what the module skips without it, and refuses to boot over a control port (an RG limit, a
+geo check, an audit record, AdminGuard's database grants) left unbound while the plugin list has
+the module that binds it. A split service
 needs a `SERVICE_NAME` of its own - its consumer group - while an instance that only takes a
 share of the queues keeps the replicas' `SERVICE_NAME`, so it competes for events rather than
 receiving a copy. `JOB_WORKERS` picks the queues a process consumes

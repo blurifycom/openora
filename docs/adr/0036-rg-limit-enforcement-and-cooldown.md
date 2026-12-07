@@ -13,6 +13,8 @@ and gaming list it in `controlPorts`, so a `SERVICE_MANIFEST` boot that loads ei
 start without the compliance module while the plugin list has it: another process of the install
 enforces the limits there ([ADR-0049](./0049-per-process-job-worker-selection.md)).
 
+**Superseded in part by [ADR-0069](./0069-typed-service-placement.md) (2026-12-07)**: the fail-closed control check applies to a process that selects a service through `createApp({ service })`, which now loads the binder of each control itself.
+
 > **Update (2026-10-15)**: RG spend now reads the wallet ledger for every product, and `loss`
 > stays unenforced for the reason in [ADR-0046](./0046-sportsbook-ledger-port.md).
 
