@@ -299,9 +299,9 @@ entry from inside `@openora/core`, so a relative path or a bare package name res
 location, not from the config file. A bare package name works only when core itself can resolve
 that package. An add-on package installed in the consumer (a premium or third-party module
 published on its own scope) therefore fails with a module-not-found error at boot. Resolve such a
-package in the consumer and pass the resulting absolute path. The consumer template's
-`extensions.config.ts` defines `LOCAL`, the absolute directory of local overlays under
-`src/extensions/<name>/`, and `fromApp`, which resolves an add-on package from the app. Add overlays
+package in the consumer and pass the resulting absolute path: a local overlay under
+`src/extensions/<name>/` through `fileURLToPath` of a URL relative to `import.meta.url`, an add-on
+package through `createRequire(import.meta.url).resolve`. Add overlays
 after `corePlugins()`: a later registration of a DI token wins, so an adapter override comes after
 the module it replaces, and an add-on package after the modules it depends on. To opt a core module
 out, filter `corePlugins()` and drop the modules that depend on it too.

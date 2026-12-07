@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { PlopTypes } from '@turbo/gen';
 import { placementKey } from './placement-key.js';
+import { appendExtension, newExtensionsConfig } from './register-extension.js';
 
 declare const require: NodeJS.Require;
 const pkgDir = dirname(require.resolve('@openora/core/package.json'));
@@ -37,28 +38,15 @@ const ossOnly = (gen: string): void => {
 
 function registerExtension(id: string, importPath: string): string {
   const file = extensionsConfigPath();
-  const line = `  { id: '${id}', path: '${importPath}' },`;
   if (!existsSync(file)) {
-    writeFileSync(
-      file,
-      [
-        `// Registered plugins. Order matters - loaded top to bottom.`,
-        `export const extensions = [`,
-        line,
-        `];`,
-        ``,
-      ].join('\n'),
-    );
+    writeFileSync(file, newExtensionsConfig(id, importPath));
     return `created ${file}`;
   }
   const src = readFileSync(file, 'utf8');
   if (src.includes(`id: '${id}'`)) {
     return `extensions.config.ts already has '${id}'`;
   }
-  const registered = src.replace(
-    /(export const extensions = (?:defineExtensions\()?\[)/,
-    `$1\n${line}`,
-  );
+  const registered = appendExtension(src, id, importPath);
   const home = /defineServices\(extensions, \{\s*services: \[\s*'([^']+)'/.exec(registered)?.[1];
   writeFileSync(
     file,
