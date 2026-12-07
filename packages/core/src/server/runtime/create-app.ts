@@ -481,6 +481,20 @@ export function reportServerFault(error: unknown) {
   createLogger('orpc').error({ err }, 'unhandled error');
 }
 
+async function monolithEntries(
+  entries: readonly PluginEntry[],
+  logger: ReturnType<typeof createLogger>,
+): Promise<readonly PluginEntry[]> {
+  const { entries: kept, dropped } = await withoutRemoteModules(
+    entries,
+    importPlugin<CoreTokenCatalog>,
+  );
+  for (const { env, modules } of dropped) {
+    logger.info({ modules }, `${env} is set: not loading these modules here`);
+  }
+  return kept;
+}
+
 export async function createApp(
   config: CreateAppConfig,
   configure?: (container: Container<CoreTokenCatalog>) => void | Promise<void>,
@@ -563,14 +577,14 @@ async function bootApp(
     });
     container.register(REALTIME_CLIENT_AUTHORIZER, () => new SseClientAuthorizer());
   }
-  const identityIsRouteless =
-    service !== undefined && service.home.get('identity') !== service.name;
+  const identityIsRouteless = () =>
+    plugins.some((entry) => entry.id === 'identity' && entry.noRoutes === true);
   container.register(
     AUTH_SESSION,
     (c) =>
       new SessionResolver(c.get(DRIZZLE), {
         ...(config.authSchema ? { schema: config.authSchema } : {}),
-        readOnly: identityIsRouteless,
+        readOnly: identityIsRouteless(),
       }),
   );
   container.register(
@@ -585,7 +599,7 @@ async function bootApp(
               ? c.get(TWO_FACTOR_SETUP_POLICY)
               : undefined,
             activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
-            recordsActivity: !identityIsRouteless,
+            recordsActivity: !identityIsRouteless(),
           }),
           headers,
         ),
@@ -632,23 +646,17 @@ async function bootApp(
       );
     }
   }
-  const { entries: registryEntries, dropped: droppedForRemote } = await withoutRemoteModules(
-    config.plugins,
-    importPlugin<CoreTokenCatalog>,
-  );
-  for (const { env, modules } of droppedForRemote) {
-    bootLogger.info({ modules }, `${env} is set: not loading these modules here`);
-  }
   const selection: ServiceSelection<CoreTokenCatalog> | null = service
     ? {
-        entries: registryEntries,
+        entries: config.plugins,
         service,
         readPlugin: (entry) => importPlugin(entry),
         hostControls: ADMIN_GUARD_CONTROLS,
         isBound: (port) => container.has(port),
       }
     : null;
-  const plugins = selection ? await selectServiceEntries(selection) : registryEntries;
+  const plan = selection ? await selectServiceEntries(selection) : null;
+  const plugins = plan ? plan.entries : await monolithEntries(config.plugins, bootLogger);
   if (selection) {
     bootLogger.info(
       { modules: plugins.map((e) => (e.noRoutes ? `${e.id} (required only)` : e.id)) },
@@ -676,8 +684,8 @@ async function bootApp(
   await configure?.(container);
 
   assertDurableSeamsBound(container);
-  if (selection) {
-    await assertServiceComplete({ ...selection, loaded: plugins });
+  if (selection && plan) {
+    await assertServiceComplete(selection, plan);
     container.get(ADMIN_GUARD);
   }
 

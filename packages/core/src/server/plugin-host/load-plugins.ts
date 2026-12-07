@@ -103,8 +103,7 @@ export function serviceView(
     return MONOLITH_SERVICE;
   }
   const served = new Set(entries.filter((e) => !e.noRoutes).map((e) => e.id));
-  const loaded = new Set(entries.map((e) => e.id));
-  return { name, serves: (id) => served.has(id), loads: (id) => loaded.has(id) };
+  return { name, serves: (id) => served.has(id) };
 }
 
 export async function loadPlugins<C extends TokenCatalog>(

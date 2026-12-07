@@ -9,11 +9,10 @@ const CHAT_CALL_TIMEOUT_MS = 500;
 function chatClient(service: ServiceView): InternalClient | null {
   const url = process.env['CHAT_SERVICE_URL'];
   if (!url) {
-    if (service.name !== null && service.serves('chat-remote')) {
+    if (service.name !== null) {
       throw new Error(
-        `Service "${service.name}" is home to chat-remote, but CHAT_SERVICE_URL is not set: set ` +
-          'CHAT_SERVICE_URL to the chat service, or place chat-remote on the service that reaches ' +
-          'chat over the network.',
+        `Service "${service.name}" reaches chat remotely, but CHAT_SERVICE_URL is not set: set ` +
+          'CHAT_SERVICE_URL to the home service of the chat modules.',
       );
     }
     return null;

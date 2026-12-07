@@ -6,15 +6,8 @@ import {
   type CoreTokenCatalog,
   type ServiceView,
 } from '@openora/core/server';
+import { serviceViewFor } from '@openora/core/testing';
 import moneyRemote from '../plugin.js';
-
-const MONOLITH: ServiceView = { name: null, serves: () => true, loads: () => true };
-
-const split = (served: readonly string[]): ServiceView => ({
-  name: 'platform',
-  serves: (id) => served.includes(id),
-  loads: () => true,
-});
 
 async function register(service: ServiceView) {
   const container = new Container<CoreTokenCatalog>();
@@ -29,18 +22,15 @@ afterEach(() => {
 });
 
 describe('money-remote without MONEY_SERVICE_URL', () => {
-  it('refuses to boot in the service it is home to', async () => {
+  it('refuses to boot in a service that reaches money remotely', async () => {
     vi.stubEnv('MONEY_SERVICE_URL', '');
-    await expect(register(split(['money-remote']))).rejects.toThrow(
-      /Service "platform" is home to money-remote, but MONEY_SERVICE_URL is not set/,
+    await expect(register(serviceViewFor(['wallet']))).rejects.toThrow(
+      /Service "platform" reaches money remotely, but MONEY_SERVICE_URL is not set/,
     );
   });
 
-  it.each([
-    ['a monolith', MONOLITH],
-    ['a service that loads it without routes', split(['wallet'])],
-  ])('boots and binds nothing in %s', async (_where, service) => {
+  it('boots and binds nothing in a monolith', async () => {
     vi.stubEnv('MONEY_SERVICE_URL', '');
-    expect((await register(service)).has(WALLET_READER)).toBe(false);
+    expect((await register(serviceViewFor())).has(WALLET_READER)).toBe(false);
   });
 });

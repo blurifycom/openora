@@ -2,10 +2,7 @@
 
 exports[`derived routeless closure over the shipped plugins > 'chat on its own database' loads every module its hand list loaded 1`] = `
 {
-  "beyondHandList": [
-    "bonus",
-    "profile",
-  ],
+  "beyondHandList": [],
   "routeless": [
     "audit",
     "iam",
@@ -15,8 +12,6 @@ exports[`derived routeless closure over the shipped plugins > 'chat on its own d
     "exchange-rate",
     "wallet",
     "gaming",
-    "bonus",
-    "profile",
     "tag",
     "player-management",
   ],
@@ -25,17 +20,12 @@ exports[`derived routeless closure over the shipped plugins > 'chat on its own d
 
 exports[`derived routeless closure over the shipped plugins > 'money with identity routeless' loads every module its hand list loaded 1`] = `
 {
-  "beyondHandList": [
-    "bonus",
-    "profile",
-  ],
+  "beyondHandList": [],
   "routeless": [
     "identity",
     "mail",
     "gaming",
     "chat",
-    "bonus",
-    "profile",
     "tag",
     "player-management",
   ],
@@ -44,10 +34,7 @@ exports[`derived routeless closure over the shipped plugins > 'money with identi
 
 exports[`derived routeless closure over the shipped plugins > 'money with platform writes' loads every module its hand list loaded 1`] = `
 {
-  "beyondHandList": [
-    "bonus",
-    "profile",
-  ],
+  "beyondHandList": [],
   "routeless": [
     "audit",
     "iam",
@@ -57,8 +44,6 @@ exports[`derived routeless closure over the shipped plugins > 'money with platfo
     "exchange-rate",
     "gaming",
     "chat",
-    "bonus",
-    "profile",
     "tag",
     "player-management",
   ],
@@ -67,10 +52,7 @@ exports[`derived routeless closure over the shipped plugins > 'money with platfo
 
 exports[`derived routeless closure over the shipped plugins > 'money with sportsbook' loads every module its hand list loaded 1`] = `
 {
-  "beyondHandList": [
-    "bonus",
-    "profile",
-  ],
+  "beyondHandList": [],
   "routeless": [
     "audit",
     "iam",
@@ -80,8 +62,6 @@ exports[`derived routeless closure over the shipped plugins > 'money with sports
     "exchange-rate",
     "gaming",
     "chat",
-    "bonus",
-    "profile",
     "tag",
     "player-management",
   ],

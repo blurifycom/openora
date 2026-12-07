@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { TokenCatalog } from '@openora/core/contracts';
+import { WALLET_COMMANDS, type TokenCatalog } from '@openora/core/contracts';
 import type { Plugin } from '../define-plugin.js';
 import type { PluginEntry } from '../load-plugins.js';
+import type { RemoteDomain } from '../remote-modules.js';
 import {
   assertServiceComplete,
+  createServiceDefinition,
+  defineExtensions,
   defineServices,
   placementDrift,
   selectServiceEntries,
@@ -49,21 +52,35 @@ type Scenario = {
   infra?: string[];
   bound?: Port[];
   hostControls?: HostControl<Catalog>[];
+  remote?: RemoteDomain[];
+  env?: Record<string, string>;
 };
 
-function selection({ plugins, home, infra = [], bound = [], hostControls = [] }: Scenario) {
+const REMOTE_MODULES = ['money-remote', 'chat-remote'];
+
+function selection({
+  plugins,
+  home,
+  infra = [],
+  bound = [],
+  hostControls = [],
+  remote = [],
+  env = {},
+}: Scenario) {
   const entries = plugins.map((p) => entry(p.id, infra.includes(p.id) ? { kind: 'infra' } : {}));
   const byId = new Map(plugins.map((p) => [p.id, p]));
-  const services = defineServices(entries, {
+  const services = createServiceDefinition(entries, {
     services: ['here', 'elsewhere'],
-    placement: Object.fromEntries<'here' | 'elsewhere'>(
+    placement: Object.fromEntries(
       entries
-        .filter((e) => e.kind !== 'infra')
+        .filter((e) => e.kind !== 'infra' && !REMOTE_MODULES.includes(e.id))
         .map((e) => [e.id, home.includes(e.id) ? 'here' : 'elsewhere']),
     ),
+    remote,
   });
   return {
     entries,
+    env,
     service: services.select('here'),
     readPlugin: async ({ id }: PluginEntry) => {
       const plugin = byId.get(id);
@@ -78,7 +95,7 @@ function selection({ plugins, home, infra = [], bound = [], hostControls = [] }:
 }
 
 const loaded = async (scenario: Scenario) =>
-  (await selectServiceEntries(selection(scenario))).map((e) =>
+  (await selectServiceEntries(selection(scenario))).entries.map((e) =>
     e.noRoutes ? `${e.id} (routeless)` : e.id,
   );
 
@@ -149,7 +166,7 @@ describe('selectServiceEntries', () => {
     ).toEqual(['wallet', 'named (routeless)']);
   });
 
-  it('loads the binder of an optional port', async () => {
+  it('loads no binder for an optional port', async () => {
     expect(
       await loaded({
         plugins: [
@@ -158,7 +175,7 @@ describe('selectServiceEntries', () => {
         ],
         home: ['wallet'],
       }),
-    ).toEqual(['wallet', 'extras (routeless)']);
+    ).toEqual(['wallet']);
   });
 
   it('skips a routes-only control of a module loaded without routes', async () => {
@@ -224,7 +241,7 @@ describe('selectServiceEntries', () => {
 describe('assertServiceComplete', () => {
   const complete = async (scenario: Scenario) => {
     const sel = selection(scenario);
-    await assertServiceComplete({ ...sel, loaded: await selectServiceEntries(sel) });
+    await assertServiceComplete(sel, await selectServiceEntries(sel));
   };
 
   it('refuses a required port that no module in the plugin list binds', async () => {
@@ -257,6 +274,24 @@ describe('assertServiceComplete', () => {
     ).rejects.toThrow(/wallet runs without CONTROL \(bound by named\): unchecked/);
   });
 
+  it('names the failed registrations when no module binds a control', async () => {
+    await expect(
+      complete({
+        plugins: [
+          module('wallet', { controlPorts: [{ port: CONTROL, without: 'unchecked' }] }),
+          module('broken', {
+            register: () => {
+              throw new Error('broken needs a secret');
+            },
+          }),
+        ],
+        home: ['wallet'],
+      }),
+    ).rejects.toThrow(
+      /wallet runs without CONTROL, and a module that failed to register may bind it: unchecked[\s\S]*failed to register[\s\S]*broken: broken needs a secret/,
+    );
+  });
+
   it('boots a control without a binder in the plugin list', async () => {
     await expect(
       complete({
@@ -267,13 +302,93 @@ describe('assertServiceComplete', () => {
   });
 });
 
+describe('selectServiceEntries with a domain reached remotely', () => {
+  const moneyInstall = (over: Partial<Scenario> = {}): Scenario => ({
+    plugins: [
+      module('identity'),
+      binder('wallet', REQUIRED),
+      module('promo', { dependsOn: ['wallet'] }),
+      module('profile', { requiresPorts: [REQUIRED] }),
+      binder('money-remote', REQUIRED),
+    ],
+    home: ['identity', 'profile'],
+    remote: ['money'],
+    env: { MONEY_SERVICE_URL: 'http://money.internal' },
+    ...over,
+  });
+
+  it('loads the remote module routeless and none of the money modules', async () => {
+    expect(await loaded(moneyInstall())).toEqual([
+      'identity',
+      'profile',
+      'money-remote (routeless)',
+    ]);
+  });
+
+  it('refuses a service that reaches the domain remotely without its URL', async () => {
+    await expect(loaded(moneyInstall({ env: {} }))).rejects.toThrow(
+      /Service "here" reaches money remotely, but MONEY_SERVICE_URL is not set: set MONEY_SERVICE_URL to the "elsewhere" service/,
+    );
+  });
+
+  it('refuses the home service of the domain with its URL set', async () => {
+    await expect(loaded(moneyInstall({ home: ['wallet', 'promo'] }))).rejects.toThrow(
+      /Service "here" is home to the money modules, but MONEY_SERVICE_URL is set/,
+    );
+  });
+
+  it('loads the home service of the domain without the remote module', async () => {
+    expect(await loaded(moneyInstall({ home: ['wallet', 'promo'], env: {} }))).toEqual([
+      'wallet',
+      'promo',
+    ]);
+  });
+
+  it('refuses a URL for a domain the services do not reach remotely', async () => {
+    await expect(loaded(moneyInstall({ remote: [] }))).rejects.toThrow(
+      /MONEY_SERVICE_URL is set, but defineServices does not reach money remotely/,
+    );
+  });
+
+  it('derives the local modules routeless when the domain is not reached remotely', async () => {
+    expect(await loaded(moneyInstall({ remote: [], env: {} }))).toEqual([
+      'identity',
+      'wallet (routeless)',
+      'profile',
+    ]);
+  });
+
+  it('refuses a home module that depends on a module reached remotely', async () => {
+    await expect(loaded(moneyInstall({ home: ['identity', 'profile', 'promo'] }))).rejects.toThrow(
+      /home to promo, which depends on the money modules it reaches remotely/,
+    );
+  });
+
+  it('refuses a loaded module that requires a port taking the caller transaction', async () => {
+    const install = moneyInstall();
+    await expect(
+      loaded({
+        ...install,
+        plugins: [...install.plugins, module('cashier', { requiresPorts: [WALLET_COMMANDS] })],
+        home: [...install.home, 'cashier'],
+      }),
+    ).rejects.toThrow(/MONEY_SERVICE_URL is set, but cashier requires WALLET_COMMANDS/);
+  });
+});
+
 describe('defineServices', () => {
-  const entries = [entry('wallet'), entry('chat'), entry('broker', { kind: 'infra' })];
+  const entries = defineExtensions([
+    { id: 'wallet', path: '/plugins/wallet.js' },
+    { id: 'chat', path: '/plugins/chat.js' },
+    { id: 'broker', path: '/plugins/broker.js', kind: 'infra' },
+    { id: 'money-remote', path: '/plugins/money-remote.js' },
+  ]);
 
   it('selects a declared service with the home of every placed module', () => {
     const services = defineServices(entries, {
       services: ['money', 'main'],
       placement: { wallet: 'money', chat: 'main' },
+      remote: ['money'],
     });
     const money = services.select('money');
     expect(money.name).toBe('money');
@@ -281,6 +396,7 @@ describe('defineServices', () => {
       ['wallet', 'money'],
       ['chat', 'main'],
     ]);
+    expect([...money.remote]).toEqual([['money', 'money']]);
     expect(services.parse(' main ').name).toBe('main');
   });
 
@@ -301,32 +417,56 @@ describe('defineServices', () => {
     ).toThrow(/more than once: money/);
   });
 
-  it('refuses a placement on an undeclared service', () => {
-    const placement: Record<string, 'money'> = { wallet: 'money', chat: 'money' };
-    Object.assign(placement, { chat: 'ledger' });
-    expect(() => defineServices(entries, { services: ['money'], placement })).toThrow(
-      /chat on "ledger", which is not a declared service/,
+  it.each([
+    [{ wallet: 'money', chat: 'ledger' }, /chat on "ledger", which is not a declared service/],
+    [
+      { wallet: 'money', chat: 'money', broker: 'money', ghost: 'money' },
+      /places broker, ghost, which the extension list has no module for/,
+    ],
+    [{ wallet: 'money' }, /gives no home service to chat/],
+    [
+      { wallet: 'money', chat: 'money', 'money-remote': 'money' },
+      /places money-remote, a remote module/,
+    ],
+  ])('refuses the placement %j at runtime', (placement, refusal) => {
+    expect(() => createServiceDefinition(entries, { services: ['money'], placement })).toThrow(
+      refusal,
     );
   });
 
-  it('refuses a placement for an infra overlay or an unknown id', () => {
-    const placement: Record<string, 'money'> = { wallet: 'money', chat: 'money' };
-    Object.assign(placement, { broker: 'money', ghost: 'money' });
-    expect(() => defineServices(entries, { services: ['money'], placement })).toThrow(
-      /places broker, ghost, which the extension list has no module for/,
-    );
+  it('refuses a remote domain whose remote module is not in the extension list', () => {
+    expect(() =>
+      createServiceDefinition(entries, {
+        services: ['money'],
+        placement: { wallet: 'money', chat: 'money' },
+        remote: ['chat'],
+      }),
+    ).toThrow(/reaches chat remotely, but the extension list has no chat-remote/);
+  });
+
+  it('refuses a remote domain whose modules live on more than one service', () => {
+    expect(() =>
+      createServiceDefinition([...entries, entry('bonus')], {
+        services: ['money', 'main'],
+        placement: { wallet: 'money', bonus: 'main', chat: 'main' },
+        remote: ['money'],
+      }),
+    ).toThrow(/need one home service; they are placed on money, main/);
   });
 });
 
 describe('placementDrift', () => {
   it('names the unplaced domain modules and the placed ids missing from the list', () => {
-    const services = defineServices([entry('wallet'), entry('chat')], {
-      services: ['money'],
-      placement: { wallet: 'money', chat: 'money' },
-    });
+    const services = defineServices(
+      defineExtensions([
+        { id: 'wallet', path: '/w.js' },
+        { id: 'chat', path: '/c.js' },
+      ]),
+      { services: ['money'], placement: { wallet: 'money', chat: 'money' } },
+    );
     expect(
       placementDrift(
-        [entry('wallet'), entry('bonus'), entry('broker', { kind: 'infra' })],
+        [entry('wallet'), entry('bonus'), entry('broker', { kind: 'infra' }), entry('chat-remote')],
         services.select('money'),
       ),
     ).toEqual({ unplaced: ['bonus'], unregistered: ['chat'] });

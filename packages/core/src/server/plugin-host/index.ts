@@ -21,6 +21,7 @@ export { ModuleRegistryImpl } from './module-registry.js';
 export { loadPlugins, topoSort } from './load-plugins.js';
 export type { PluginEntry } from './load-plugins.js';
 export { defineExtensions, defineServices } from './service-placement.js';
+export type { RemoteDomain } from './remote-modules.js';
 export type {
   ExtensionEntry,
   ModuleIdOf,

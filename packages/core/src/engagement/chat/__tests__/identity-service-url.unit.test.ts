@@ -6,15 +6,8 @@ import {
   type CoreTokenCatalog,
   type ServiceView,
 } from '@openora/core/server';
+import { serviceViewFor } from '@openora/core/testing';
 import chat from '../plugin.js';
-
-const MONOLITH: ServiceView = { name: null, serves: () => true, loads: () => true };
-
-const split = (served: readonly string[]): ServiceView => ({
-  name: 'chat',
-  serves: (id) => served.includes(id),
-  loads: () => true,
-});
 
 async function register(service: ServiceView) {
   const container = new Container<CoreTokenCatalog>();
@@ -30,8 +23,8 @@ afterEach(() => {
 
 describe('chat with IDENTITY_SERVICE_URL', () => {
   it.each([
-    ['a monolith', MONOLITH],
-    ['a service identity is home to', split(['chat', 'identity'])],
+    ['a monolith', serviceViewFor()],
+    ['a service identity is home to', serviceViewFor(['chat', 'identity'])],
   ])('refuses to boot in %s', async (_where, service) => {
     vi.stubEnv('IDENTITY_SERVICE_URL', 'http://identity.internal');
     await expect(register(service)).rejects.toThrow(/serves the identity module itself/);
@@ -40,6 +33,6 @@ describe('chat with IDENTITY_SERVICE_URL', () => {
   it('reads accounts from identity in a service identity is not home to', async () => {
     vi.stubEnv('IDENTITY_SERVICE_URL', 'http://identity.internal');
     vi.stubEnv('INTERNAL_API_SECRETS', 'chat-identity-test-secret-0123456789abcdef');
-    expect((await register(split(['chat']))).has(ACCOUNT_READER)).toBe(true);
+    expect((await register(serviceViewFor(['chat']))).has(ACCOUNT_READER)).toBe(true);
   });
 });

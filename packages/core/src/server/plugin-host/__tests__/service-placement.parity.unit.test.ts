@@ -19,7 +19,8 @@ import { DRIZZLE } from '../../db/index.js';
 import { ADMIN_GUARD_CONTROLS } from '../../runtime/create-app.js';
 import { loadExtensions } from '../load-extensions.js';
 import { importPlugin, type PluginEntry } from '../load-plugins.js';
-import { defineServices, selectServiceEntries } from '../service-placement.js';
+import { selectServiceEntries } from '../service-placement.js';
+import { servicesByHome } from '../../../testing/service-placement.js';
 
 const HOST_BOUND: ReadonlySet<symbol> = new Set([
   DRIZZLE,
@@ -135,15 +136,11 @@ async function derive({ home, extraEntries = [], env = {} }: Scenario) {
     vi.stubEnv(key, value);
   }
   const entries = [...BOOT_TEST_APP_ENTRIES, ...(await loadExtensions()), ...extraEntries];
-  const service = defineServices(entries, {
+  const service = servicesByHome(entries, {
     services: ['selected', 'rest'],
-    placement: Object.fromEntries<'selected' | 'rest'>(
-      entries
-        .filter((e) => e.kind !== 'infra')
-        .map((e) => [e.id, home.includes(e.id) ? 'selected' : 'rest']),
-    ),
+    homeOf: (id) => (home.includes(id) ? 'selected' : 'rest'),
   }).select('selected');
-  const loaded = await selectServiceEntries<CoreTokenCatalog>({
+  const { entries: loaded } = await selectServiceEntries<CoreTokenCatalog>({
     entries,
     service,
     readPlugin: (entry) => importPlugin(entry),

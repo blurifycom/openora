@@ -5,7 +5,6 @@ import {
   createApp,
   createRedisClient,
   defineExtensions,
-  defineServices,
   BullMqJobQueue,
   RedisCache,
   RedisRateLimiter,
@@ -27,7 +26,7 @@ import {
   REALTIME_CLIENT_AUTHORIZER,
 } from '@openora/core/contracts';
 import { user, session, account, verification, twoFactor } from '@openora/core/pam/schema/identity';
-import { SseClientAuthorizer } from '@openora/core/testing';
+import { servicesByHome, SseClientAuthorizer } from '@openora/core/testing';
 import { acquireTestRedisDatabase } from './redis.js';
 import { traceFetch } from './trace-recorder.js';
 import type { Hono } from 'hono';
@@ -69,13 +68,9 @@ export function splitService(
   if (unknown.length > 0) {
     throw new Error(`splitService places unknown module(s) on ${name}: ${unknown.join(', ')}`);
   }
-  return defineServices(entries, {
+  return servicesByHome(entries, {
     services: [name, REST_OF_INSTALL],
-    placement: Object.fromEntries<string>(
-      entries
-        .filter((e) => e.kind !== 'infra')
-        .map((e) => [e.id, home.includes(e.id) ? name : REST_OF_INSTALL]),
-    ),
+    homeOf: (id) => (home.includes(id) ? name : REST_OF_INSTALL),
   }).select(name);
 }
 

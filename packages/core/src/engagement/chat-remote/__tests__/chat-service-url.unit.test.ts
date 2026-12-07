@@ -6,15 +6,8 @@ import {
   type CoreTokenCatalog,
   type ServiceView,
 } from '@openora/core/server';
+import { serviceViewFor } from '@openora/core/testing';
 import chatRemote from '../plugin.js';
-
-const MONOLITH: ServiceView = { name: null, serves: () => true, loads: () => true };
-
-const split = (served: readonly string[]): ServiceView => ({
-  name: 'platform',
-  serves: (id) => served.includes(id),
-  loads: () => true,
-});
 
 async function register(service: ServiceView) {
   const container = new Container<CoreTokenCatalog>();
@@ -29,18 +22,15 @@ afterEach(() => {
 });
 
 describe('chat-remote without CHAT_SERVICE_URL', () => {
-  it('refuses to boot in the service it is home to', async () => {
+  it('refuses to boot in a service that reaches chat remotely', async () => {
     vi.stubEnv('CHAT_SERVICE_URL', '');
-    await expect(register(split(['chat-remote']))).rejects.toThrow(
-      /Service "platform" is home to chat-remote, but CHAT_SERVICE_URL is not set/,
+    await expect(register(serviceViewFor(['wallet']))).rejects.toThrow(
+      /Service "platform" reaches chat remotely, but CHAT_SERVICE_URL is not set/,
     );
   });
 
-  it.each([
-    ['a monolith', MONOLITH],
-    ['a service that loads it without routes', split(['wallet'])],
-  ])('boots and binds nothing in %s', async (_where, service) => {
+  it('boots and binds nothing in a monolith', async () => {
     vi.stubEnv('CHAT_SERVICE_URL', '');
-    expect((await register(service)).has(CHAT_BLOCK_READER)).toBe(false);
+    expect((await register(serviceViewFor())).has(CHAT_BLOCK_READER)).toBe(false);
   });
 });

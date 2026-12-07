@@ -25,11 +25,10 @@ const MONEY_CALL_TIMEOUT_MS = 2_000;
 function moneyClient(service: ServiceView): InternalClient | null {
   const url = process.env['MONEY_SERVICE_URL'];
   if (!url) {
-    if (service.name !== null && service.serves('money-remote')) {
+    if (service.name !== null) {
       throw new Error(
-        `Service "${service.name}" is home to money-remote, but MONEY_SERVICE_URL is not set: set ` +
-          'MONEY_SERVICE_URL to the money service, or place money-remote on the service that ' +
-          'reaches the money modules over the network.',
+        `Service "${service.name}" reaches money remotely, but MONEY_SERVICE_URL is not set: set ` +
+          'MONEY_SERVICE_URL to the home service of the money modules.',
       );
     }
     return null;

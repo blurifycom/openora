@@ -32,7 +32,6 @@ const UNKNOWN_OWNER = 'unknown';
 export const MONOLITH_SERVICE: ServiceView = {
   name: null,
   serves: () => true,
-  loads: () => true,
 };
 
 export type WithheldRegistration = {

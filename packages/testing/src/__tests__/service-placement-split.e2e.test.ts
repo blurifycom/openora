@@ -1,13 +1,14 @@
 import { sql } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { WALLET_COMMANDS, WALLET_READER } from '@openora/core/contracts';
 import {
   createApp,
-  defineServices,
   DRIZZLE,
   loadExtensions,
-  type ExtensionEntry,
   type PluginEntry,
+  type RemoteDomain,
 } from '@openora/core/server';
+import { servicesByHome } from '@openora/core/testing';
 import { auditLog } from '@openora/core/audit/schema';
 import { user, session, account, verification, twoFactor } from '@openora/core/pam/schema/identity';
 import {
@@ -39,8 +40,6 @@ const SHARED_DB_PLACEMENT = {
   'chat-commands': 'platform',
   social: 'platform',
   'support-chat': 'platform',
-  'chat-remote': 'chat',
-  'money-remote': 'chat',
 } as const;
 const CHAT_HOME = ['chat', 'chat-commands', 'social', 'support-chat'];
 
@@ -49,18 +48,12 @@ const opened: { app?: TestApp; db?: TestDb }[] = [];
 
 function threeServices(
   overrides: Partial<Record<string, ServiceName>> = {},
-  list: readonly PluginEntry[] = plugins,
+  remote: readonly RemoteDomain[] = [],
 ) {
-  const entries: readonly ExtensionEntry[] = [...TESTING_ENTRIES, ...list];
   const homeOf = (id: string): ServiceName =>
     overrides[id] ??
     (MONEY_HOME.includes(id) ? 'money' : CHAT_HOME.includes(id) ? 'chat' : 'platform');
-  return defineServices(entries, {
-    services: SERVICES,
-    placement: Object.fromEntries<ServiceName>(
-      entries.filter((e) => e.kind !== 'infra').map((e) => [e.id, homeOf(e.id)]),
-    ),
-  });
+  return servicesByHome([...TESTING_ENTRIES, ...plugins], { services: SERVICES, homeOf, remote });
 }
 
 async function withEnv<T>(
@@ -151,31 +144,64 @@ describe('a three-service split of the shipped modules', () => {
     expect(await status(chat, '/promo/offers')).toBe(404);
   }, 120_000);
 
-  it('boots the chat service with money-remote pulled in when MONEY_SERVICE_URL is set', async () => {
-    const chat = await bootService('chat', { MONEY_SERVICE_URL: 'http://127.0.0.1:9' });
+  it('derives the money modules routeless in the chat service when money is not reached remotely', async () => {
+    const chat = await bootService('chat');
+    expect(chat.container.has(WALLET_COMMANDS)).toBe(true);
+  }, 120_000);
+
+  it('loads money-remote and no local money module in a service that reaches money remotely', async () => {
+    const chat = await bootService(
+      'chat',
+      { MONEY_SERVICE_URL: 'http://127.0.0.1:9' },
+      { services: threeServices({}, ['money']) },
+    );
     expect(await status(chat, '/chat/rooms')).not.toBe(404);
     expect(await status(chat, '/wallet/balance')).toBe(404);
+    expect(chat.container.has(WALLET_READER)).toBe(true);
+    expect(chat.container.has(WALLET_COMMANDS)).toBe(false);
   }, 120_000);
 
-  it('refuses the platform service that is home to chat-remote without CHAT_SERVICE_URL', async () => {
+  it('refuses a service that reaches money remotely without MONEY_SERVICE_URL', async () => {
     await expect(
-      bootService('platform', { MONEY_SERVICE_URL: 'http://127.0.0.1:9' }),
-    ).rejects.toThrow(/home to chat-remote, but CHAT_SERVICE_URL is not set/);
+      bootService('chat', {}, { services: threeServices({}, ['money']) }),
+    ).rejects.toThrow(/Service "chat" reaches money remotely, but MONEY_SERVICE_URL is not set/);
   }, 120_000);
 
-  it('refuses the platform service that is home to money-remote without MONEY_SERVICE_URL', async () => {
+  it('refuses the home service of money with MONEY_SERVICE_URL set', async () => {
     await expect(
-      bootService('platform', { CHAT_SERVICE_URL: 'http://127.0.0.1:9' }),
-    ).rejects.toThrow(/home to money-remote, but MONEY_SERVICE_URL is not set/);
+      bootService(
+        'money',
+        { MONEY_SERVICE_URL: 'http://127.0.0.1:9' },
+        { services: threeServices({}, ['money']) },
+      ),
+    ).rejects.toThrow(/Service "money" is home to the money modules, but MONEY_SERVICE_URL is set/);
   }, 120_000);
 
-  it('boots the platform service once both remotes have an address and drops the money and chat modules', async () => {
-    const platform = await bootService('platform', {
-      MONEY_SERVICE_URL: 'http://127.0.0.1:9',
-      CHAT_SERVICE_URL: 'http://127.0.0.1:9',
-    });
+  it('refuses MONEY_SERVICE_URL in a service when money is not reached remotely', async () => {
+    await expect(bootService('chat', { MONEY_SERVICE_URL: 'http://127.0.0.1:9' })).rejects.toThrow(
+      /MONEY_SERVICE_URL is set, but defineServices does not reach money remotely/,
+    );
+  }, 120_000);
+
+  it('refuses the platform service reaching chat remotely without CHAT_SERVICE_URL', async () => {
+    await expect(
+      bootService(
+        'platform',
+        { MONEY_SERVICE_URL: 'http://127.0.0.1:9' },
+        { services: threeServices({}, ['money', 'chat']) },
+      ),
+    ).rejects.toThrow(/Service "platform" reaches chat remotely, but CHAT_SERVICE_URL is not set/);
+  }, 120_000);
+
+  it('boots the platform service once both remotes have an address and loads no money or chat module', async () => {
+    const platform = await bootService(
+      'platform',
+      { MONEY_SERVICE_URL: 'http://127.0.0.1:9', CHAT_SERVICE_URL: 'http://127.0.0.1:9' },
+      { services: threeServices({}, ['money', 'chat']) },
+    );
     expect(await status(platform, '/wallet/balance')).toBe(404);
     expect(await status(platform, '/chat/rooms')).toBe(404);
+    expect(platform.container.has(WALLET_COMMANDS)).toBe(false);
   }, 120_000);
 
   it('refuses a JOB_WORKERS queue that a routeless module registers', async () => {
@@ -247,7 +273,9 @@ describe('refusals before a service boots', () => {
           () =>
             createApp({
               plugins: [...TESTING_ENTRIES, ...plugins],
-              ...(selected ? { service: threeServices().select(selected) } : {}),
+              ...(selected
+                ? { service: threeServices({}, ['money', 'chat']).select(selected) }
+                : {}),
               databaseUrl: db.url,
               cors: false,
               authSchema: { user, session, account, verification, twoFactor },

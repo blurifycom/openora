@@ -77,7 +77,6 @@ export type RegisteredActionType<C extends TokenCatalog> = {
 export type ServiceView = {
   readonly name: string | null;
   serves(id: string): boolean;
-  loads(id: string): boolean;
 };
 
 export type ModuleRegistry<C extends TokenCatalog> = {
