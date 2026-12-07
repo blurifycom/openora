@@ -10,6 +10,7 @@
     "type": "git",
     "url": "https://github.com/blurifycom/openora.git"
   },
+  "type": "module",
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",

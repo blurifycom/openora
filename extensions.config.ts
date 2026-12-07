@@ -1,6 +1,6 @@
-import type { ExtensionEntry } from '@openora/core/server';
+import { defineExtensions, defineServices } from '@openora/core/server';
 
-export const extensions = [
+export const extensions = defineExtensions([
   { id: 'social', path: './packages/core/dist/engagement/social/plugin.js' },
   { id: 'audit', path: './packages/core/dist/audit/plugin.js' },
   { id: 'iam', path: './packages/core/dist/iam/plugin.js' },
@@ -30,4 +30,34 @@ export const extensions = [
   { id: 'cms', path: './packages/core/dist/cms/plugin.js' },
 
   { id: 'player-management', path: './packages/core/dist/pam/player-management/plugin.js' },
-] as const satisfies readonly ExtensionEntry[];
+]);
+
+export const services = defineServices(extensions, {
+  services: ['api'],
+  placement: {
+    social: 'api',
+    audit: 'api',
+    iam: 'api',
+    identity: 'api',
+    mail: 'api',
+    notifications: 'api',
+    compliance: 'api',
+    'exchange-rate': 'api',
+    wallet: 'api',
+    gaming: 'api',
+    betting: 'api',
+    lobby: 'api',
+    chat: 'api',
+    'chat-commands': 'api',
+    'support-chat': 'api',
+    bonus: 'api',
+    gamification: 'api',
+    profile: 'api',
+    tag: 'api',
+    'admin-console': 'api',
+    analytics: 'api',
+    'player-note': 'api',
+    cms: 'api',
+    'player-management': 'api',
+  },
+});

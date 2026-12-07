@@ -54,8 +54,20 @@ function registerExtension(id: string, importPath: string): string {
   if (src.includes(`id: '${id}'`)) {
     return `extensions.config.ts already has '${id}'`;
   }
-  writeFileSync(file, src.replace(/(export const extensions = \[)/, `$1\n${line}`));
-  return `registered '${id}' in extensions.config.ts`;
+  const registered = src.replace(
+    /(export const extensions = (?:defineExtensions\()?\[)/,
+    `$1\n${line}`,
+  );
+  const home = /defineServices\(extensions, \{\s*services: \[\s*'([^']+)'/.exec(registered)?.[1];
+  writeFileSync(
+    file,
+    home === undefined
+      ? registered
+      : registered.replace(/(\n\s*placement: \{)/, `$1\n    '${id}': '${home}',`),
+  );
+  return home === undefined
+    ? `registered '${id}' in extensions.config.ts`
+    : `registered '${id}' in extensions.config.ts, placed on the '${home}' service`;
 }
 
 function appendEventSchema(topic: string): string {

@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const repoRoot = process.cwd();
 
 const [, , rawName] = process.argv;
 if (!rawName) {
@@ -21,6 +20,23 @@ if (!/^[a-z][a-z0-9-]*$/.test(name)) {
 const appDir = join(repoRoot, 'apps', name);
 if (existsSync(appDir)) {
   console.error(`apps/${name} already exists.`);
+  process.exit(1);
+}
+
+const configPath = join(repoRoot, 'extensions.config.ts');
+const servicesList =
+  /(export const services = defineServices\(extensions, \{\s*services: \[)([^\]]*)\]/;
+const config = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
+const declared = servicesList.exec(config);
+if (!declared) {
+  console.error(
+    'extensions.config.ts exports no `services = defineServices(extensions, { services: [...] })` ' +
+      'to add the service to. See docs/guides/split-deployment.md.',
+  );
+  process.exit(1);
+}
+if (declared[2]?.includes(`'${name}'`)) {
+  console.error(`extensions.config.ts already declares the "${name}" service.`);
   process.exit(1);
 }
 
@@ -85,6 +101,14 @@ bootstrap();
 `,
 };
 
+writeFileSync(
+  configPath,
+  config.replace(
+    servicesList,
+    (_, head: string, list: string) => `${head}${list.trimEnd().replace(/,$/, '')}, '${name}']`,
+  ),
+  'utf8',
+);
 mkdirSync(join(appDir, 'src'), { recursive: true });
 for (const [rel, content] of Object.entries(files)) {
   const dest = join(appDir, rel);
@@ -92,15 +116,14 @@ for (const [rel, content] of Object.entries(files)) {
   writeFileSync(dest, content, 'utf8');
 }
 
-console.log(`Created apps/${name} (${pkgName}) booting the "${name}" service.`);
+console.log(
+  `Created apps/${name} (${pkgName}) booting the "${name}" service, declared in extensions.config.ts.`,
+);
 console.log('Next:');
 console.log(
-  `  1. In extensions.config.ts, export \`services\` from defineServices with "${name}" among its`,
+  `  1. In the placement of extensions.config.ts, move to "${name}" every module this service is`,
 );
-console.log(
-  `     services, and place on "${name}" every module this service is home to. A module left out`,
-);
-console.log('     of the placement fails to compile; one placed twice cannot be written.');
+console.log('     home to. It is home to none until you do.');
 console.log('  2. pnpm install');
 console.log(
   `  3. DATABASE_URL=... REDIS_URL=... CORS_ORIGINS=... REALTIME_NAMESPACE=... pnpm -F ${pkgName} dev`,
@@ -110,9 +133,11 @@ console.warn(
   '  - The modules your home modules need load here without routes, derived from dependsOn and',
 );
 console.warn(
-  '    the ports they require, control and optionally read (ADR-0050). Their events, jobs and',
+  '    the binders of the ports they require and control (ADR-0069). Optional ports are not',
 );
-console.warn('    schedules run only in the service each one is home to.');
+console.warn(
+  '    followed: place a module whose optional binder must run beside it on the same service.',
+);
 console.warn(
   '  - REALTIME_NAMESPACE must match across the services that push to the same clients;',
 );
