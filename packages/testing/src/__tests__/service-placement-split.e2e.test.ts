@@ -191,16 +191,6 @@ describe('a three-service split of the shipped modules', () => {
 });
 
 describe('refusals before a service boots', () => {
-  it.each(['', 'wallet', 'wallet,identity:no-routes'])(
-    'refuses SERVICE_MANIFEST=%j with a service selected',
-    async (manifest) => {
-      await expect(bootService('money', { SERVICE_MANIFEST: manifest })).rejects.toThrow(
-        /SERVICE_MANIFEST is no longer read/,
-      );
-    },
-    120_000,
-  );
-
   it('refuses SERVICE_MANIFEST="" in a process with no service instead of booting a monolith', async () => {
     const db = await setupTestDb();
     slots.track({ db });

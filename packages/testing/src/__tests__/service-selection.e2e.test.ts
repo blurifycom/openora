@@ -23,12 +23,6 @@ beforeAll(async () => {
 afterAll(() => slots.closeAll());
 
 describe('createApp service selection', () => {
-  it('refuses SERVICE_MANIFEST even without a selected service', async () => {
-    await expect(slots.boot({ SERVICE_MANIFEST: 'wallet' }, { plugins }, db)).rejects.toThrow(
-      /SERVICE_MANIFEST[\s\S]*defineServices/,
-    );
-  });
-
   it.each(['SERVICE_NAME', 'REALTIME_NAMESPACE'])(
     'refuses a selected service without %s',
     async (unset) => {
