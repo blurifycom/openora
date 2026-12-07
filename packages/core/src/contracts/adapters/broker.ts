@@ -15,6 +15,7 @@ export type BrokerHandler = (envelope: EventEnvelope) => void | Promise<void>;
 
 export type SubscribeOptions = {
   consumerGroup?: string;
+  concurrency?: number;
 };
 
 export type MessageBrokerAdapter = {

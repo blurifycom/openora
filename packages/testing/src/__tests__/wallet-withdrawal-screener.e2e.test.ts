@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { and, eq, like, sql } from 'drizzle-orm';
 import { DRIZZLE, EVENT_BUS, eventOutbox, processedEvents } from '@openora/core/server';
 import type { DomainEventName, DomainEventPayload } from '@openora/core/contracts';
@@ -16,7 +16,11 @@ import {
   type WalletE2e,
 } from './support/wallet.js';
 import { payoutsFor } from './support/test-withdrawal-adapter-plugin.js';
-import { screenAddressAs, screeningsOf } from './support/test-withdrawal-screener-plugin.js';
+import {
+  holdScreeningOf,
+  screenAddressAs,
+  screeningsOf,
+} from './support/test-withdrawal-screener-plugin.js';
 
 let e2e: WalletE2e;
 
@@ -190,6 +194,31 @@ describe('withdrawal screener bound by an overlay', () => {
     expect(await verdictsFor(id)).toEqual([]);
     expect((await transactionById(e2e, id))?.status).toBe('pending');
     expect(payoutsFor(id)).toEqual([]);
+  });
+
+  it('a screening the vendor is slow to answer does not hold another player withdrawal', async () => {
+    const slow = await newFundedPlayer(e2e);
+    const release = holdScreeningOf(slow.destinationAddress);
+    onTestFinished(release);
+    const slowId = await requestWithdrawalId(slow.client, slow, {
+      destinationAddress: slow.destinationAddress,
+    });
+    await waitForScreening(slowId);
+
+    const other = await newFundedPlayer(e2e);
+    const otherId = await requestWithdrawalId(other.client, other, {
+      destinationAddress: other.destinationAddress,
+    });
+    await waitForCompleted(e2e, otherId);
+    expect(await verdictsFor(slowId)).toEqual([]);
+
+    release();
+    expect(await waitForVerdict(slowId)).toEqual(
+      expect.objectContaining({ reviewRequired: false, screenerReviewRequired: false }),
+    );
+    await waitForCompleted(e2e, slowId);
+    expect(screeningsOf(slowId)).toHaveLength(1);
+    expect(payoutsFor(slowId)).toHaveLength(1);
   });
 
   it('a verdict that does not say what the screener answered is not auto-approved', async () => {

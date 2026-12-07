@@ -20,6 +20,7 @@ const RETRY_DELAY_MS = 2_000;
 const PENDING_LAG_THRESHOLD = 100;
 const LAG_LOG_INTERVAL_MS = 60_000;
 const MAX_DELIVERIES = 5;
+const MAX_CONCURRENCY = 64;
 
 export function streamStartIdFromEnv(raw: string | undefined, splitService: boolean): '$' | '0' {
   if (raw === undefined || raw === '' || raw === '$') {
@@ -57,11 +58,55 @@ type RedisStreamsBrokerOptions = {
   reclaim?: { intervalMs: number; minIdleMs: number };
 };
 
+type Lane = { run: (task: () => Promise<void>) => Promise<void> };
+
+type Subscriber = { concurrency: number; lane: Lane | null };
+
+type Subscribers = Map<BrokerHandler, Subscriber>;
+
 type ConsumerLoop = {
-  handlers: Set<BrokerHandler>;
+  subscribers: Subscribers;
   stop: () => void;
   done: Promise<void>;
 };
+
+function subscriptionConcurrency(options?: SubscribeOptions): number {
+  const concurrency = options?.concurrency ?? 1;
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MAX_CONCURRENCY) {
+    throw new Error(
+      `subscription concurrency must be an integer from 1 to ${MAX_CONCURRENCY}, got ${concurrency}`,
+    );
+  }
+  return concurrency;
+}
+
+function createLane(concurrency: number): Lane {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  return {
+    async run(task) {
+      if (active < concurrency) {
+        active += 1;
+      } else {
+        await new Promise<void>((resolve) => waiting.push(resolve));
+      }
+      try {
+        await task();
+      } finally {
+        const next = waiting.shift();
+        if (next) {
+          next();
+        } else {
+          active -= 1;
+        }
+      }
+    },
+  };
+}
+
+function loopCapacity(subscribers: Subscribers): number {
+  return Math.max(1, ...[...subscribers.values()].map((s) => s.concurrency));
+}
 
 export function streamKey(topic: string): string {
   return STREAM_PREFIX + topic;
@@ -126,6 +171,7 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
 
   subscribe(topic: string, handler: BrokerHandler, options?: SubscribeOptions): () => void {
     const group = options?.consumerGroup ?? this.serviceName;
+    const concurrency = subscriptionConcurrency(options);
     const key = streamKey(topic);
     const loopKey = `${key}::${group}`;
 
@@ -134,14 +180,17 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
       loop = this.startLoop(key, group);
       this.loops.set(loopKey, loop);
     }
-    loop.handlers.add(handler);
+    loop.subscribers.set(handler, {
+      concurrency,
+      lane: concurrency > 1 ? createLane(concurrency) : null,
+    });
 
     return () => {
       const current = this.loops.get(loopKey);
-      if (!current || !current.handlers.delete(handler)) {
+      if (!current || !current.subscribers.delete(handler)) {
         return;
       }
-      if (current.handlers.size === 0) {
+      if (current.subscribers.size === 0) {
         this.loops.delete(loopKey);
         current.stop();
       }
@@ -177,7 +226,9 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
   }
 
   private startLoop(key: string, group: string): ConsumerLoop {
-    const handlers = new Set<BrokerHandler>();
+    const subscribers: Subscribers = new Map();
+    const serialLane = createLane(1);
+    const inFlight = new Map<string, Promise<void>>();
     const reader = this.client.duplicate();
     reader.on('error', (err: unknown) =>
       this.logger.error({ err, key, group }, 'stream reader connection error'),
@@ -190,6 +241,22 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
     const stop = (): void => {
       stopped = true;
       reader.destroy();
+    };
+
+    const waitForFreeSlot = async (): Promise<void> => {
+      while (inFlight.size >= loopCapacity(subscribers)) {
+        await Promise.race(inFlight.values());
+      }
+    };
+
+    const start = async (message: StreamMessage, deliveries: number): Promise<void> => {
+      await waitForFreeSlot();
+      const run = this.dispatch(key, group, message, { subscribers, serialLane }, deliveries)
+        .catch((err: unknown) =>
+          this.logger.error({ err, key, group, id: message.id }, 'stream message settle failed'),
+        )
+        .finally(() => inFlight.delete(message.id));
+      inFlight.set(message.id, run);
     };
 
     const done = (async (): Promise<void> => {
@@ -212,8 +279,12 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
           if (Date.now() - lastClaimAt > this.claimIntervalMs) {
             lastClaimAt = Date.now();
             await this.reportLag(reader, key, group);
-            claimCursor = await this.reclaimPending(reader, key, group, handlers, claimCursor);
+            claimCursor = await this.reclaimPending(reader, key, group, claimCursor, {
+              inFlight,
+              start,
+            });
           }
+          await waitForFreeSlot();
           const reply = (await reader.xReadGroup(
             group,
             this.consumerId,
@@ -225,7 +296,7 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
           }
           for (const stream of reply) {
             for (const message of stream.messages) {
-              await this.dispatch(reader, key, group, message, handlers, 1);
+              await start(message, 1);
             }
           }
         } catch (err) {
@@ -237,9 +308,10 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
           await delay(RETRY_DELAY_MS);
         }
       }
+      await Promise.allSettled(inFlight.values());
     })();
 
-    return { handlers, stop, done };
+    return { subscribers, stop, done };
   }
 
   private async reportLag(reader: RedisClient, key: string, group: string): Promise<void> {
@@ -260,11 +332,17 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
     reader: RedisClient,
     key: string,
     group: string,
-    handlers: Set<BrokerHandler>,
     cursor: string,
+    work: {
+      inFlight: ReadonlyMap<string, Promise<void>>;
+      start: (message: StreamMessage, deliveries: number) => Promise<void>;
+    },
   ): Promise<string> {
     let next = cursor;
     try {
+      if (work.inFlight.size > 0) {
+        await reader.xClaimJustId(key, group, this.consumerId, 0, [...work.inFlight.keys()]);
+      }
       do {
         const claimed = (await reader.xAutoClaim(
           key,
@@ -281,13 +359,12 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
           );
         }
         for (const message of claimed.messages) {
-          if (!message) {
+          if (!message || work.inFlight.has(message.id)) {
             continue;
           }
           const deliveries = await this.deliveryCount(reader, key, group, message.id);
           if (streamIdTime(message.id) < Date.now() - EVENT_RETENTION_MS) {
             await this.deadLetter(
-              reader,
               key,
               group,
               message,
@@ -296,7 +373,7 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
             );
             continue;
           }
-          await this.dispatch(reader, key, group, message, handlers, deliveries);
+          await work.start(message, deliveries);
         }
         next = claimed.nextId;
       } while (next !== '0-0');
@@ -318,46 +395,44 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
   }
 
   private async deadLetter(
-    reader: RedisClient,
     key: string,
     group: string,
     message: StreamMessage,
     deliveries: number,
     err: unknown,
   ): Promise<void> {
-    await reader.xAdd(dlqKey(key), '*', {
+    await this.client.xAdd(dlqKey(key), '*', {
       data: message.message['data'] ?? '',
       group,
       streamId: message.id,
       deliveries: String(deliveries),
       error: errorMessage(err),
     });
-    await reader.xAck(key, group, message.id);
+    await this.client.xAck(key, group, message.id);
     this.logger.error({ err, key, group, id: message.id, deliveries }, 'event dead-lettered');
   }
 
   private async dispatch(
-    reader: RedisClient,
     key: string,
     group: string,
     message: StreamMessage,
-    handlers: Set<BrokerHandler>,
+    target: { subscribers: Subscribers; serialLane: Lane },
     deliveries: number,
   ): Promise<void> {
     const raw = message.message['data'];
     if (raw === undefined) {
-      await reader.xAck(key, group, message.id);
+      await this.client.xAck(key, group, message.id);
       return;
     }
     let envelope: EventEnvelope;
     try {
       envelope = JSON.parse(raw);
     } catch (err) {
-      await this.deadLetter(reader, key, group, message, deliveries, err);
+      await this.deadLetter(key, group, message, deliveries, err);
       return;
     }
     let failure: { err: unknown } | undefined;
-    for (const fn of handlers) {
+    const handle = async (fn: BrokerHandler): Promise<void> => {
       try {
         await fn(envelope);
       } catch (err) {
@@ -367,11 +442,21 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
           'message broker handler threw',
         );
       }
-    }
+    };
+    const subscribers = [...target.subscribers];
+    const serial = subscribers.filter(([, s]) => s.lane === null).map(([fn]) => fn);
+    await Promise.all([
+      target.serialLane.run(async () => {
+        for (const fn of serial) {
+          await handle(fn);
+        }
+      }),
+      ...subscribers.flatMap(([fn, s]) => (s.lane ? [s.lane.run(() => handle(fn))] : [])),
+    ]);
     if (!failure) {
-      await reader.xAck(key, group, message.id);
+      await this.client.xAck(key, group, message.id);
     } else if (deliveries >= MAX_DELIVERIES) {
-      await this.deadLetter(reader, key, group, message, deliveries, failure.err);
+      await this.deadLetter(key, group, message, deliveries, failure.err);
     }
   }
 }
