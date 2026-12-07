@@ -11,6 +11,7 @@ import {
   serializeRow,
   mapConcurrent,
   moderateContent,
+  sanitizeUrls,
   pageToOffset,
   isUniqueConstraintViolation,
   uniqueConstraintName,
@@ -289,6 +290,7 @@ type ChatServiceDependencies = {
   audit: AuditWritePort;
   moderation: ChatModeration;
   allowedAttachmentHosts: readonly string[];
+  profanityFilter?: boolean;
   socialCommands?: SocialCommands;
   contextSendPolicy: ChatContextSendPolicy;
 };
@@ -324,7 +326,13 @@ function messagesInRoom(roomId: Uuid | null) {
   return roomId === null ? isNull(chatMessage.roomId) : eq(chatMessage.roomId, roomId);
 }
 
-export function gateContent(content: string): string {
+export function gateContent(
+  content: string,
+  { profanityFilter = true }: { profanityFilter?: boolean } = {},
+): string {
+  if (!profanityFilter) {
+    return sanitizeUrls(content);
+  }
   const result = moderateContent(content);
   if (!result.ok) {
     throw new ChatMessageBlockedError();
@@ -452,6 +460,7 @@ export class ChatService {
   private readonly moderation: ChatModeration;
   private readonly identityReader: Pick<IdentityReader, 'getPlayerIdByUserIdSafe'>;
   private readonly allowedAttachmentHosts: readonly string[];
+  private readonly profanityFilter: boolean;
   private readonly socialCommands?: SocialCommands;
   private readonly contextSendPolicy: ChatContextSendPolicy;
 
@@ -463,6 +472,7 @@ export class ChatService {
     audit,
     moderation,
     allowedAttachmentHosts,
+    profanityFilter = true,
     socialCommands,
     contextSendPolicy,
   }: ChatServiceDependencies) {
@@ -474,6 +484,7 @@ export class ChatService {
     this.moderation = moderation;
     this.identityReader = playerIdsOf(accounts, logger);
     this.allowedAttachmentHosts = allowedAttachmentHosts;
+    this.profanityFilter = profanityFilter;
     this.socialCommands = socialCommands;
     this.contextSendPolicy = contextSendPolicy;
   }
@@ -1926,7 +1937,7 @@ export class ChatService {
     });
 
     assertAttachmentAllowed(attachment, this.allowedAttachmentHosts);
-    const safeContent = gateContent(content);
+    const safeContent = gateContent(content, { profanityFilter: this.profanityFilter });
     const author = await this.resolveAuthor(userId);
     const record = await this.insertUserMessage(
       { roomId, userId, username: author.username, content: safeContent, attachment },
@@ -2037,7 +2048,7 @@ export class ChatService {
     await this.moderation.assertCanSend(userId, null);
     const throttle = await this.sendThrottle({ userId, roomId: null, reach: 'global', slowMode });
     assertAttachmentAllowed(attachment, this.allowedAttachmentHosts);
-    const safeContent = gateContent(content);
+    const safeContent = gateContent(content, { profanityFilter: this.profanityFilter });
     const author = await this.resolveAuthor(userId);
     const record = await this.insertUserMessage(
       { roomId: null, userId, username: author.username, content: safeContent, attachment },
