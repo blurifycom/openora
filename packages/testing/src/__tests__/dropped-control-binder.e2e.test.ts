@@ -20,6 +20,11 @@ const SCREENER: PluginEntry = {
   path: fileURLToPath(new URL('../test-withdrawal-screener-plugin.ts', import.meta.url)),
   kind: 'infra',
 };
+const FAILING_SCREENER: PluginEntry = {
+  id: 'testing-failing-withdrawal-screener',
+  path: fileURLToPath(new URL('../test-failing-withdrawal-screener-plugin.ts', import.meta.url)),
+  kind: 'infra',
+};
 const REMOTE_MONEY_URL = 'http://127.0.0.1:9';
 
 let plugins: PluginEntry[];
@@ -33,14 +38,14 @@ const env = (name: ServiceName | undefined, moneyUrl: string | undefined) => ({
   MONEY_SERVICE_URL: moneyUrl,
 });
 
-function bootPlatform(): Promise<TestApp> {
-  const services = servicesByHome([...TESTING_ENTRIES, ...plugins, SCREENER], {
+function bootPlatform(screener: PluginEntry = SCREENER): Promise<TestApp> {
+  const services = servicesByHome([...TESTING_ENTRIES, ...plugins, screener], {
     services: SERVICES,
     homeOf: (id): ServiceName => (MONEY_HOME.includes(id) ? 'money' : 'platform'),
     remote: ['money'],
   });
   return slots.boot(env('platform', REMOTE_MONEY_URL), {
-    plugins: [...plugins, SCREENER],
+    plugins: [...plugins, screener],
     service: services.select('platform'),
   });
 }
@@ -55,6 +60,12 @@ describe('a withdrawal screener overlay that depends on a remotely reached domai
   it('refuses a service whose tag module loses the screener, naming binder and domain', async () => {
     await expect(bootPlatform()).rejects.toThrow(
       /tag runs without WITHDRAWAL_SCREENER \(bound by testing-withdrawal-screener, which is not loaded because it depends on the money modules this service reaches remotely\)/,
+    );
+  }, 120_000);
+
+  it('refuses the boot, naming the overlay, when the dropped binder also fails to register', async () => {
+    await expect(bootPlatform(FAILING_SCREENER)).rejects.toThrow(
+      /tag runs without WITHDRAWAL_SCREENER[\s\S]*testing-failing-withdrawal-screener/,
     );
   }, 120_000);
 

@@ -172,6 +172,15 @@ describe('a three-service split of the shipped modules', () => {
     expect(platform.container.has(WALLET_COMMANDS)).toBe(false);
   }, 120_000);
 
+  it('boots the platform service reaching only chat remotely, without an unknown-control refusal', async () => {
+    const platform = await bootService(
+      'platform',
+      { CHAT_SERVICE_URL: 'http://127.0.0.1:9' },
+      { services: threeServices({}, ['chat']) },
+    );
+    expect(await status(platform, '/chat/rooms')).toBe(404);
+  }, 120_000);
+
   it('refuses a JOB_WORKERS queue that a routeless module registers', async () => {
     await expect(bootService('chat', { JOB_WORKERS: 'promo-bonus-expiry' })).rejects.toThrow(
       /JOB_WORKERS names queues this process does not register: promo-bonus-expiry[\s\S]*home to/,
