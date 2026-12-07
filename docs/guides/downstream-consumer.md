@@ -92,8 +92,8 @@ and each job reaches one of them.
   service of every domain module in `extensions`. A module left out, misspelled or placed on an
   undeclared service is a compile error; infra overlays take no placement and load everywhere.
   `main.ts` passes `services.parse(process.env['APP_SERVICE'])` (`null` when unset) or
-  `services.select(name)` to `createApp({ service })`; with no service it boots every module, as
-  before. A selected service serves its home modules and loads, without routes, every module they
+  `services.select(name)` to `createApp({ service })`, which requires it; `null` boots every
+  module, as before. A selected service serves its home modules and loads, without routes, every module they
   depend on and the binder of every port they require or enforce as a control, so you never list
   those. Optional ports are not followed: place an optional binder a home module needs beside it.
   `remote` in `defineServices` declares the domains (`chat`, `money`) reached over the internal

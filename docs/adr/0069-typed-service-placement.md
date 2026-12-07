@@ -30,7 +30,8 @@ runtime refusal.
 
 **A process selects one service, or none.** `createApp({ service: services.select(name) })`, or
 `services.parse(raw)` for a name read from the environment, which returns `null` for an unset
-value and throws on a blank or unknown name. No service is the monolith, unchanged. Core reads no
+value and throws on a blank or unknown name. `service` is required, so a host that forgets it
+fails to compile; `null` is the monolith, unchanged. Core reads no
 selection variable itself (no `APP_SERVICE` in `createApp`): where the name comes from is the
 consumer's `main.ts`, and a generated host selects its service by a literal name the compiler
 checks. `SERVICE_MANIFEST` is no longer read: a process that sets it
@@ -45,16 +46,22 @@ skipped for a routeless owner), and of the admin guard's host controls. Optional
 followed: following them pulled modules into services that only wanted a feature when it happened
 to be there, and the derived sets then differed from every hand list they replaced. A home module
 that needs an optional binder in its own service is the consumer's placement call. When several
-plugins bind a port the last one wins, as in the container. A dependency missing from the plugin
+plugins bind a port the last one wins, as in the container. For every port a loaded plugin
+binds, the service also loads the binder the monolith resolves, the last to register it in
+dependency order, without routes when it is homed elsewhere, until nothing new loads: an overlay
+homed on one service that rebinds a wallet port loads on the wallet's home, so a split never
+resolves a port to a different binder than the monolith. A port the reached remote module binds is
+exempt; a port whose resolved binder was dropped for a remote domain refuses the boot. A dependency missing from the plugin
 list fails the boot at once; a required port still unbound after `configure` fails it with the
 module and port.
 
 **Remote domains are declared, not placed.** `remote` lists the domains (`chat`, `money`) a split
-reaches over the internal API. A declared domain's root modules share one home service, which
-refuses the domain's URL (`CHAT_SERVICE_URL`, `MONEY_SERVICE_URL`). Every other selected service
+reaches over the internal API. A domain's root modules share one home service, declared or not,
+and a declared domain's home refuses the domain's URL (`CHAT_SERVICE_URL`, `MONEY_SERVICE_URL`). Every other selected service
 drops the domain's modules and their `dependsOn` dependents before the derivation, loads the
 domain's remote module routeless in their place, and refuses to boot without the URL. A service
-home to a module that depends on a domain it reaches remotely refuses to boot, naming the module.
+home to a module that depends on a domain it reaches remotely, or loading an infra overlay that
+does, refuses to boot, naming the module.
 An undeclared domain is never reached remotely: a selected service refuses to boot while its URL
 is set, and its remote module does not load. The monolith keeps the env-driven drop it had.
 
