@@ -238,11 +238,15 @@ test('a quoted dependsOn key in placement is read as that module service', (t) =
   assert.equal(placementOf(root, "'cmd-overlay'"), 'chat');
 });
 
-test('an overlay whose dependsOn target has no placement lands on the first service', (t) => {
+test('an overlay whose dependsOn target has no placement is refused before any write', (t) => {
   const root = consumerRepo();
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  registerExtension(root, 'kyc-adapter', './extensions/kyc-adapter/plugin.ts', 'kyc');
-  assert.equal(placementOf(root, "'kyc-adapter'"), 'api');
+  const before = readFileSync(configFile(root), 'utf8');
+  assert.throws(
+    () => registerExtension(root, 'kyc-adapter', './extensions/kyc-adapter/plugin.ts', 'kyc'),
+    /has no placement for 'kyc', which the overlay depends on/,
+  );
+  assert.equal(readFileSync(configFile(root), 'utf8'), before);
 });
 
 test('a defineServices config whose first service cannot be read is refused before any write', (t) => {

@@ -177,7 +177,15 @@ function homeService(src: string, dependsOn: string | undefined): string {
   if (dependsOn === undefined || dependsOn === '') {
     return first;
   }
-  return placedService(src, dependsOn) ?? first;
+  const placed = placedService(src, dependsOn);
+  if (placed === undefined) {
+    throw new Error(
+      `extensions.config.ts has no placement for '${dependsOn}', which the overlay depends on, so the ` +
+        'generator cannot tell which service to place it on. Check the dependsOn id against the ' +
+        'plugin list and its placement, or register the overlay by hand.',
+    );
+  }
+  return placed;
 }
 
 export function registerExtension(
