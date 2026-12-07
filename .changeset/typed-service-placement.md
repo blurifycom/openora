@@ -8,7 +8,7 @@ New:
 
 - `defineExtensions(entries)` keeps the literal ids of a plugin list.
 - `defineServices(extensions, { services, placement, remote? })` checks at compile time that every domain module has exactly one home among the declared services, and returns `{ select(name), parse(raw) }`. `parse` returns `null` for an unset value and throws on a blank or undeclared name.
-- `createApp({ service })` takes the selected service, or `null` / nothing for the monolith. Core reads no selection variable of its own; the consumer's `main.ts` passes the name.
+- `createApp({ service })` takes the selected service, or `null` for the monolith. Core reads no selection variable of its own; the consumer's `main.ts` passes the name.
 - Infra overlays take no placement and load in every service. A selected service serves its home modules and derives the rest without routes: `dependsOn`, and the binders of required ports, control ports and the admin guard's controls.
 - `pnpm create:service <name>` adds the name to the `services` of the root `extensions.config.ts` and scaffolds a host that selects it.
 
@@ -25,12 +25,17 @@ Breaking:
 - A service home to a module that depends on a domain it reaches remotely refuses to boot, naming the module.
 - Optional ports are no longer followed when deriving a service's modules. A home module that needs an optional binder in its own service is placed beside it by the consumer.
 - The remote modules `chat-remote` and `money-remote` cannot be placed; `remote` decides where they load.
+- `CreateAppConfig.service` is required (`SelectedService | null`): a host that leaves it out fails to compile instead of booting the monolith.
+- A selected service loads, for every port one of its plugins binds, the binder the monolith resolves (the last to register it), routeless when homed elsewhere; a port whose resolved binder a remote domain dropped refuses the boot.
+- The money modules share one home service, and chat one, whether or not `remote` names the domain.
+- An infra overlay that depends on a domain the service reaches remotely refuses the boot.
 
 Migration:
 
 1. In `extensions.config.ts`, wrap the plugin list in `defineExtensions` and export `services = defineServices(extensions, { services: [...], placement: { ... } })`. Place every module each old manifest selected (named without `:no-routes`) on that service, and every other module on the service that ran it, usually your main API. Remove `chat-remote` and `money-remote` from any placement.
 2. Add `remote: ['chat']` and/or `remote: ['money']` for each domain a service reached through `CHAT_SERVICE_URL` or `MONEY_SERVICE_URL`. Keep the URL on the services that reach the domain, and unset it on the domain's home service.
-3. In `main.ts`, pass `service: services.parse(process.env['APP_SERVICE'])` or `services.select(name)` to `createApp`.
+3. In `main.ts`, pass `service: services.parse(process.env['APP_SERVICE'])` or `services.select(name)` to `createApp`; a monolith host with no services passes `service: null`.
 4. In every deploy file, replace `SERVICE_MANIFEST` with that selection variable, and keep `SERVICE_NAME` and `REALTIME_NAMESPACE` as they are.
-5. Drop the `:no-routes` entries: the boot derives them. Where a home module relied on an optional port's binder being listed beside it, place that binder on the same service.
-6. A hand-written `ModuleRegistry` adds `service`; tests that booted a manifest select a service through `BootTestAppConfig.service` or `splitService`.
+5. Place every money module (`wallet`, `bonus`, `gamification`, `gaming`, `betting`, `exchange-rate`) on one service, and give an infra overlay that depends on one of them a placement on that service instead of `kind: 'infra'`.
+6. Drop the `:no-routes` entries: the boot derives them. Where a home module relied on an optional port's binder being listed beside it, place that binder on the same service.
+7. A hand-written `ModuleRegistry` adds `service`; tests that booted a manifest select a service through `BootTestAppConfig.service` or `splitService`.
