@@ -1,0 +1,1 @@
+ALTER TABLE "user" ADD COLUMN "two_factor_setup_pending" boolean DEFAULT false NOT NULL;

@@ -2226,6 +2226,10 @@ export class IdentityService {
     if (userId) {
       const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
       if (sessionUserId) {
+        await this.drizzle.db
+          .update(user)
+          .set({ twoFactorSetupPending: false })
+          .where(eq(user.id, userId));
         this.events.emit('identity.2fa.enabled', {
           userId,
           playerId,
@@ -2475,7 +2479,7 @@ export class IdentityService {
     await this.sessions?.revokeAllSessions(userId, userId, { ip, userAgent });
     await this.drizzle.db
       .update(user)
-      .set({ requireTwoFactorOnLogin: false })
+      .set({ requireTwoFactorOnLogin: false, twoFactorSetupPending: false })
       .where(eq(user.id, userId));
 
     this.events.emit('identity.2fa.disabled', {

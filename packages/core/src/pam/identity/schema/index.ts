@@ -47,6 +47,7 @@ export const user = pgTable(
     loginWithdrawalAlertsEnabled: boolean().notNull().default(false),
     autoLogoutDuration: autoLogoutDurationEnum().notNull().default('7d'),
     requireTwoFactorOnLogin: boolean().notNull().default(false),
+    twoFactorSetupPending: boolean().notNull().default(false),
     withdrawalPinHash: text(),
     withdrawalPinSetAt: timestamp({ withTimezone: true }),
     withdrawalPinFailedAttempts: integer().notNull().default(0),

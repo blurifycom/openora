@@ -10,11 +10,20 @@ export class TwoFactorSetupPolicyService implements TwoFactorSetupPolicy {
     const [row] = await this.drizzle.db
       .select({
         requireTwoFactorOnLogin: user.requireTwoFactorOnLogin,
+        twoFactorSetupPending: user.twoFactorSetupPending,
         twoFactorEnabled: user.twoFactorEnabled,
       })
       .from(user)
       .where(eq(user.id, userId))
       .limit(1);
-    return Boolean(row?.requireTwoFactorOnLogin && !row.twoFactorEnabled);
+    return row ? isTwoFactorSetupOwed(row) : false;
   }
+}
+
+export function isTwoFactorSetupOwed(row: {
+  requireTwoFactorOnLogin: boolean;
+  twoFactorSetupPending: boolean;
+  twoFactorEnabled: boolean | null;
+}): boolean {
+  return (row.requireTwoFactorOnLogin || row.twoFactorSetupPending) && !row.twoFactorEnabled;
 }

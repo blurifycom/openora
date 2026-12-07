@@ -323,6 +323,7 @@ export const SecurityControlsSchema = z.object({
   withdrawalPinSet: z.boolean(),
   autoLogoutDuration: AutoLogoutDurationSchema,
   requireTwoFactorOnLogin: z.boolean(),
+  twoFactorSetupRequired: z.boolean(),
   trustedDeviceDays: z.number().int().nonnegative(),
   antiPhishingCode: z.string().nullable(),
 });
