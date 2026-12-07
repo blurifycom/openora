@@ -1,5 +1,11 @@
 export { setupTestDb, applyMigrations, type TestDb } from './db.js';
-export { bootTestApp, type TestApp, type BootTestAppConfig } from './app.js';
+export {
+  bootTestApp,
+  splitService,
+  TESTING_ENTRIES,
+  type TestApp,
+  type BootTestAppConfig,
+} from './app.js';
 export { flushAudit } from './audit.js';
 export {
   asPlayer,

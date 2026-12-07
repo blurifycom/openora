@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import {
   createApp,
   createRedisClient,
+  defineExtensions,
+  defineServices,
   BullMqJobQueue,
   RedisCache,
   RedisRateLimiter,
@@ -12,6 +14,8 @@ import {
   type CreateAppConfig,
   type Container,
   type CoreTokenCatalog,
+  type ExtensionEntry,
+  type SelectedService,
 } from '@openora/core/server';
 import {
   MESSAGE_BROKER,
@@ -37,10 +41,43 @@ export type TestApp = {
   close(): Promise<void>;
 };
 
-export type BootTestAppConfig = Pick<CreateAppConfig, 'plugins' | 'igaming'> & {
+export type BootTestAppConfig = Pick<CreateAppConfig, 'plugins' | 'igaming' | 'service'> & {
   databaseUrl: string;
   sharedRedisUrl?: string;
 };
+
+export const TESTING_ENTRIES = defineExtensions([
+  {
+    id: 'testing-registration-config',
+    path: fileURLToPath(new URL('./test-registration-config-plugin.ts', import.meta.url)),
+  },
+  {
+    id: 'testing-email-capture',
+    path: fileURLToPath(new URL('./test-email-capture-plugin.ts', import.meta.url)),
+  },
+]);
+
+const REST_OF_INSTALL = 'platform';
+
+export function splitService(
+  name: string,
+  home: readonly string[],
+  plugins: readonly ExtensionEntry[],
+): SelectedService {
+  const entries: readonly ExtensionEntry[] = [...TESTING_ENTRIES, ...plugins];
+  const unknown = home.filter((id) => !entries.some((e) => e.id === id));
+  if (unknown.length > 0) {
+    throw new Error(`splitService places unknown module(s) on ${name}: ${unknown.join(', ')}`);
+  }
+  return defineServices(entries, {
+    services: [name, REST_OF_INSTALL],
+    placement: Object.fromEntries<string>(
+      entries
+        .filter((e) => e.kind !== 'infra')
+        .map((e) => [e.id, home.includes(e.id) ? name : REST_OF_INSTALL]),
+    ),
+  }).select(name);
+}
 
 export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
   const ownedRedis = config.sharedRedisUrl ? undefined : await acquireTestRedisDatabase();
@@ -55,18 +92,9 @@ export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
   try {
     created = await createApp(
       {
-        plugins: [
-          {
-            id: 'testing-registration-config',
-            path: fileURLToPath(new URL('./test-registration-config-plugin.ts', import.meta.url)),
-          },
-          {
-            id: 'testing-email-capture',
-            path: fileURLToPath(new URL('./test-email-capture-plugin.ts', import.meta.url)),
-          },
-          ...config.plugins,
-        ],
+        plugins: [...TESTING_ENTRIES, ...config.plugins],
         ...(config.igaming ? { igaming: config.igaming } : {}),
+        ...(config.service ? { service: config.service } : {}),
         databaseUrl: config.databaseUrl,
         cors: false,
         authSchema: { user, session, account, verification, twoFactor },

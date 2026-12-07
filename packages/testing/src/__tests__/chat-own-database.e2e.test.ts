@@ -27,6 +27,7 @@ import { player, playerAcquisition } from '@openora/core/pam/schema/profile';
 import {
   bootE2e,
   bootTestApp,
+  splitService,
   closeE2e,
   registerPlayer,
   type E2e,
@@ -38,21 +39,7 @@ const INTERNAL_API_SECRET = 'e2e-internal-api-secret-0123456789abcdef';
 const CHAT_SERVICE_NAME = 'chat';
 const GLOBAL_ROOM = '__global';
 const GLOBAL_CHANNEL = 'chat:global';
-const CHAT_MANIFEST = [
-  'chat',
-  'chat-commands',
-  'social',
-  'identity:no-routes',
-  'audit:no-routes',
-  'iam:no-routes',
-  'mail:no-routes',
-  'compliance:no-routes',
-  'player-management:no-routes',
-  'wallet:no-routes',
-  'exchange-rate:no-routes',
-  'gaming:no-routes',
-  'tag:no-routes',
-].join(',');
+const CHAT_HOME = ['chat', 'chat-commands', 'social'];
 
 const PLATFORM_ENV = {
   INTERNAL_API_SECRETS: INTERNAL_API_SECRET,
@@ -168,14 +155,16 @@ beforeAll(async () => {
       IDENTITY_SERVICE_URL: listening.origin,
       SERVICE_NAME: CHAT_SERVICE_NAME,
       REALTIME_NAMESPACE: 'chat-own-database-e2e',
-      SERVICE_MANIFEST: CHAT_MANIFEST,
     },
-    async () =>
-      bootTestApp({
-        plugins: await loadExtensions(),
+    async () => {
+      const plugins = await loadExtensions();
+      return bootTestApp({
+        plugins,
+        service: splitService(CHAT_SERVICE_NAME, CHAT_HOME, plugins),
         databaseUrl: chatUrl,
         sharedRedisUrl: platform.app.redisUrl,
-      }),
+      });
+    },
   );
 }, 180_000);
 

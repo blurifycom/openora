@@ -9,25 +9,14 @@ import { JOB_QUEUE, queue } from '@openora/core/contracts';
 import {
   bootE2e,
   bootTestApp,
+  splitService,
   registerAndMaterializePlayer,
   uniqueUsername,
   type E2e,
   type TestApp,
 } from '../index.js';
 
-const MONEY_MANIFEST = [
-  'wallet',
-  'identity:no-routes',
-  'compliance:no-routes',
-  'audit:no-routes',
-  'player-management:no-routes',
-  'mail:no-routes',
-  'iam:no-routes',
-  'exchange-rate:no-routes',
-  'tag:no-routes',
-  'chat:no-routes',
-  'gaming:no-routes',
-].join(',');
+const MONEY_HOME = ['wallet'];
 
 const RECONCILIATION_QUEUE = queue('wallet-reconciliation');
 const LEDGER_INVARIANT_QUEUE = queue('wallet-ledger-invariant');
@@ -287,13 +276,15 @@ describe('a money process that loads the platform modules without their routes',
         PLATFORM_CONFIG_PATH: configPath,
         SERVICE_NAME: 'money',
         REALTIME_NAMESPACE: 'monolith',
-        SERVICE_MANIFEST: MONEY_MANIFEST,
       },
-      async () =>
-        bootTestApp({
-          plugins: await loadExtensions(),
+      async () => {
+        const plugins = await loadExtensions();
+        return bootTestApp({
+          plugins,
+          service: splitService('money', MONEY_HOME, plugins),
           databaseUrl: urlAs(e2e.db.url, 'money'),
-        }),
+        });
+      },
     );
     await runWalletJob(LEDGER_INVARIANT_QUEUE);
     platform = await bootPlatform();

@@ -9,6 +9,7 @@ import {
   bootE2e,
   bootTestApp,
   closeE2e,
+  splitService,
   registerAndMaterializePlayer,
   uniqueUsername,
   type E2e,
@@ -22,24 +23,14 @@ const POLL_TIMEOUT_MS = 20_000;
 const SPORTSBOOK_RECONCILE = queue('sportsbook.reconcile');
 const PASSWORD = 'password1234';
 type MoneyCaller = (path: string, init: RequestInit) => Promise<Response>;
+const MONEY_HOME = [
+  'wallet',
+  'betting',
+  'testing-geo-ip',
+  'testing-exchange-rate-provider',
+  'testing-sportsbook-provider',
+];
 const MONEY_PROCESS_ENV = {
-  SERVICE_MANIFEST: [
-    'wallet',
-    'betting',
-    'identity:no-routes',
-    'compliance:no-routes',
-    'audit:no-routes',
-    'iam:no-routes',
-    'exchange-rate:no-routes',
-    'player-management:no-routes',
-    'mail:no-routes',
-    'tag:no-routes',
-    'chat:no-routes',
-    'gaming:no-routes',
-    'testing-geo-ip',
-    'testing-exchange-rate-provider',
-    'testing-sportsbook-provider',
-  ].join(','),
   SERVICE_NAME: 'money',
   REALTIME_NAMESPACE: 'money-sportsbook-e2e',
   MONEY_PORTS_CALLERS: 'platform',
@@ -211,13 +202,15 @@ beforeAll(async () => {
   );
   owner = new Pool({ connectionString: platform.db.url });
   const moneyUrl = await createMoneyLogin();
-  money = await withEnv(MONEY_PROCESS_ENV, async () =>
-    bootTestApp({
-      plugins: [...(await loadExtensions()), ...testPlugins],
+  money = await withEnv(MONEY_PROCESS_ENV, async () => {
+    const plugins = [...(await loadExtensions()), ...testPlugins];
+    return bootTestApp({
+      plugins,
+      service: splitService('money', MONEY_HOME, plugins),
       databaseUrl: moneyUrl,
       sharedRedisUrl: platform.app.redisUrl,
-    }),
-  );
+    });
+  });
   await enableSportsbook();
 }, 180_000);
 
