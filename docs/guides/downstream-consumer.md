@@ -82,32 +82,40 @@ their own `extensions.config.ts`. See `tools/templates/consumer/apps/api/src/mai
 Chat runs as its own service by default: the `compose.prod.yml` a new consumer gets starts the API and
 a `chat` service from one image on one shared database, with a gateway sending the chat paths to it
 (see the [split deployment guide](./split-deployment.md)). A single process that loads every module
-stays supported for local dev, tests and small installs; it is what you get with no `SERVICE_MANIFEST`.
+stays supported for local dev, tests and small installs; it is what you get with no service selected.
 
 Replicas of one API share a `SERVICE_NAME` (unset means `monolith`) and split the work: each event
 and each job reaches one of them.
 
-- **Fewer modules in a process.** `SERVICE_MANIFEST` lists the module ids a process boots, and
-  `createApp` applies it to the `plugins` you pass. List every module your modules depend on and
-  every module that binds a port they require. A module still boots without an optional port, so
-  the boot log also lists each one the manifest leaves unbound and what its module skips without
-  it. A control - an RG limit, a country check, an audit record, the database grants and 2FA
-  checks behind admin routes - is different: while your plugin list has the module that enforces
-  it, a manifest that leaves it out refuses to boot. Whatever is missing, the boot fails once,
-  naming all of it, with one manifest line that adds every module needed and what those need in
-  turn. A process with a manifest needs a `SERVICE_NAME` of its own. Its consumer groups are new
-  and start at the stream tail; set `EVENT_BUS_START_ID=0` for its first boot to replay retained
-  events instead (every handler in it must be safe to run twice), then drop it.
+- **Fewer modules in a process.** `extensions.config.ts` exports `services` from
+  `defineServices(extensions, { services, placement })`: the services you run, and the one home
+  service of every domain module in `extensions`. A module left out, misspelled or placed on an
+  undeclared service is a compile error; infra overlays take no placement and load everywhere.
+  `main.ts` passes `services.parse(process.env['APP_SERVICE'])` (`null` when unset) or
+  `services.select(name)` to `createApp({ service })`, which requires it; `null` boots every
+  module, as before. A selected service serves its home modules and loads, without routes, every module they
+  depend on and the binder of every port they require or enforce as a control, so you never list
+  those. Optional ports are not followed: place an optional binder a home module needs beside it.
+  `remote` in `defineServices` declares the domains (`chat`, `money`) reached over the internal
+  API; only the services that are not the domain's home set its URL. A
+  control - an RG limit, a country check, an audit record, the database grants and 2FA checks
+  behind admin routes - still unbound at boot while your plugin list has the module that enforces
+  it refuses to boot. A module in the plugin list no service is home to fails the boot, and a
+  placed id missing from the list is logged and skipped. `SERVICE_MANIFEST` is gone: a process
+  that sets it refuses to boot. A selected service needs a `SERVICE_NAME` of its own and a
+  `REALTIME_NAMESPACE`. Its consumer groups are new and start at the stream tail; set
+  `EVENT_BUS_START_ID=0` for its first boot to replay retained events instead (every handler in it
+  must be safe to run twice), then drop it. See
+  [ADR-0069](../adr/0069-typed-service-placement.md).
 
-  With the shipped modules a split ends up close to the monolith. Every manifest boot checks
-  AdminGuard's ports, so every split loads iam and identity, and with them audit and mail.
-  Identity's controls pull in compliance, and compliance depends on wallet, gaming,
-  player-management and exchange-rate; player-management requires the `CHAT_BLOCK_READER` port, which
-  the `chat` module binds, or `chat-remote` when chat runs in another service (`CHAT_SERVICE_URL`). A split is those nine
-  modules, `chat` or `chat-remote`, and the ones you meant to move. Name the nine `:no-routes`:
-  the split then only binds their ports, and leaves their events, jobs and schedules to the
-  process that selects them ([ADR-0050](../adr/0050-dependency-only-modules-provide-but-do-not-consume.md)),
-  so nothing is handled twice.
+  With the shipped modules a split still loads most of the platform. AdminGuard's ports pull in
+  iam and identity, and with them audit and mail; identity's controls pull in compliance, which
+  depends on wallet, gaming, player-management and exchange-rate; player-management requires
+  `CHAT_BLOCK_READER`, which `chat` binds, or `chat-remote` when chat runs in another service
+  (`CHAT_SERVICE_URL`). The modules a service loads without being their home only bind their
+  ports, and leave their events, jobs and schedules to their home service
+  ([ADR-0050](../adr/0050-dependency-only-modules-provide-but-do-not-consume.md)), so nothing is
+  handled twice.
 
 - **Chat writes from a process that does not run chat.** A module that writes chat state inside
   its own transaction binds the outbox writers from `@openora/core/engagement/server` over the
@@ -149,8 +157,8 @@ and each job reaches one of them.
   [ADR-0054](../adr/0054-signed-internal-api-for-service-calls.md).
 
 - **Chat on a database of its own.** On the chat service set `IDENTITY_SERVICE_URL` to the
-  identity service's private origin and `IDENTITY_SERVICE_NAME` to its `SERVICE_NAME`, and name
-  `identity:no-routes` in its `SERVICE_MANIFEST`; on the identity service set
+  identity service's private origin and `IDENTITY_SERVICE_NAME` to its `SERVICE_NAME`, and do not
+  make it home to identity; on the identity service set
   `ACCOUNT_READER_CALLERS`, `SESSION_RESOLVER_CALLERS` and `ADMIN_PERMISSION_CALLERS` to the
   chat service's `SERVICE_NAME` (unset refuses every caller; without the last, every admin
   check on chat is refused). Chat reads admin grants from the iam owner through the same
@@ -291,8 +299,12 @@ entry from inside `@openora/core`, so a relative path or a bare package name res
 location, not from the config file. A bare package name works only when core itself can resolve
 that package. An add-on package installed in the consumer (a premium or third-party module
 published on its own scope) therefore fails with a module-not-found error at boot. Resolve such a
-package in the consumer and pass the resulting absolute path. The consumer template's
-`extensions.config.ts` shows both cases: a local overlay and an add-on package.
+package in the consumer and pass the resulting absolute path: a local overlay under
+`src/extensions/<name>/` through `fileURLToPath` of a URL relative to `import.meta.url`, an add-on
+package through `createRequire(import.meta.url).resolve`. Add overlays
+after `corePlugins()`: a later registration of a DI token wins, so an adapter override comes after
+the module it replaces, and an add-on package after the modules it depends on. To opt a core module
+out, filter `corePlugins()` and drop the modules that depend on it too.
 
 ## Keeping the agent files in sync
 

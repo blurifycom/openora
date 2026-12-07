@@ -3,6 +3,8 @@
 **Date**: 2026-11-13
 **Status**: Accepted. Removes `TAG_EVALUATION_COMMANDS`, the port the wallet called inside its withdrawal transaction.
 
+**Superseded in part by [ADR-0069](./0069-typed-service-placement.md) (2026-12-07)**: a service that selects compliance or tag derives the module that binds each port they need; the boot still names a module missing from the plugin list.
+
 **Amended by ADR-0068 (2026-12-03)**: an optional `WITHDRAWAL_SCREENER` port adds its answer to the
 verdict. `reviewRequired` is no longer only this withdrawal's amount against the threshold: it is
 also true when the screener holds the withdrawal, which the verdict records as

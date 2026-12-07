@@ -3,6 +3,8 @@
 **Date**: 2026-07-25
 **Status**: Accepted
 
+**Superseded in part by [ADR-0069](./0069-typed-service-placement.md) (2026-12-07)**: a service that is home to analytics derives the modules it depends on; nothing is listed by hand.
+
 > **Update (2026-10-13)**: `SERVICE_MANIFEST=analytics` alone does not boot: the manifest must also list the modules analytics depends on (wallet, identity, profile, gaming) and theirs. The boot names every missing one ([ADR-0017](./0017-extraction-readiness-manifest-outbox-command-ports.md)).
 
 > **Update (2026-11-04)**: The ledger GGR this ADR names is now the official GGR, which also takes

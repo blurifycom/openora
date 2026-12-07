@@ -3,6 +3,8 @@
 **Date**: 2026-11-13
 **Status**: Accepted. Supersedes in part [ADR-0032](./0032-rg-enforcement-at-wager-time.md): a stake no longer reads `PLAY_ELIGIBILITY` and the identity `user` row.
 
+**Superseded in part by [ADR-0069](./0069-typed-service-placement.md) (2026-12-07)**: identity is routeless in a service that loads it without being its home, rather than through `identity:no-routes`.
+
 ## Context
 
 ADR-0032 put the responsible-gambling gate on the money boundary: a `bet` debit and a sportsbook

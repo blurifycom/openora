@@ -92,7 +92,8 @@
       "outputs": []
     },
     "//#test:tools": {
-      "inputs": ["tools/**"],
+      "dependsOn": ["@openora/core#build"],
+      "inputs": ["tools/**", "extensions.config.ts", "package.json"],
       "outputs": []
     }
   }

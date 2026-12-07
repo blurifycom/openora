@@ -1,4 +1,4 @@
-import { createInternalClient, parseServiceManifest } from '@openora/core/server';
+import { createInternalClient } from '@openora/core/server';
 import type { CoreTokenCatalog, InternalClient, Plugin } from '@openora/core/server';
 import {
   ADMIN_GAME_REPORTING,
@@ -25,15 +25,6 @@ const MONEY_CALL_TIMEOUT_MS = 2_000;
 function moneyClient(): InternalClient | null {
   const url = process.env['MONEY_SERVICE_URL'];
   if (!url) {
-    if (
-      parseServiceManifest(process.env['SERVICE_MANIFEST'])?.some((m) => m.id === 'money-remote')
-    ) {
-      throw new Error(
-        'SERVICE_MANIFEST names money-remote, but MONEY_SERVICE_URL is not set: set ' +
-          'MONEY_SERVICE_URL to the money service, or leave money-remote out and load the money ' +
-          'modules here.',
-      );
-    }
     return null;
   }
   if (

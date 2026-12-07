@@ -27,7 +27,7 @@ export function streamStartIdFromEnv(raw: string | undefined, splitService: bool
   }
   if (raw === '0' && !splitService) {
     throw new Error(
-      'EVENT_BUS_START_ID=0 needs SERVICE_MANIFEST. Only a newly split service starts its consumer ' +
+      'EVENT_BUS_START_ID=0 needs a selected service. Only a newly split service starts its consumer ' +
         'groups at the oldest retained event; the main API would replay every handler it runs.',
     );
   }

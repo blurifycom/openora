@@ -22,11 +22,17 @@ import type {
   EventHandler,
   RegisteredEventHandler,
   EventSubscriptionOptions,
+  ServiceView,
 } from './define-plugin.js';
 import { isSealedToken } from '@openora/core/contracts';
 import { assertValidActionType, assertValidMcpTool } from '../mcp/contract-validation.js';
 
 const UNKNOWN_OWNER = 'unknown';
+
+export const MONOLITH_SERVICE: ServiceView = {
+  name: null,
+  serves: () => true,
+};
 
 export type WithheldRegistration = {
   owner: string;
@@ -48,8 +54,12 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
   private _owner = UNKNOWN_OWNER;
   private _requiredOnly = new Set<string>();
   private _withheld: WithheldRegistration[] = [];
+  private _registrationOrder: string[] = [];
 
-  constructor(private readonly container: Container<C>) {}
+  constructor(
+    private readonly container: Container<C>,
+    readonly service: ServiceView = MONOLITH_SERVICE,
+  ) {}
 
   requireOnly(pluginId: string): void {
     this._requiredOnly.add(pluginId);
@@ -57,6 +67,14 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
 
   withheld(): readonly WithheldRegistration[] {
     return this._withheld;
+  }
+
+  recordRegistration(pluginId: string): void {
+    this._registrationOrder.push(pluginId);
+  }
+
+  registrationOrder(): readonly string[] {
+    return this._registrationOrder;
   }
 
   private withholds(kind: WithheldRegistration['kind'], name: string): boolean {

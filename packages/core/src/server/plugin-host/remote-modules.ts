@@ -2,32 +2,46 @@ import { MONEY_MODULE_IDS, MONEY_TX_BOUND_PORTS, type TokenCatalog } from '@open
 import type { Plugin } from './define-plugin.js';
 import type { PluginEntry } from './load-plugins.js';
 
-const REMOTE_DOMAINS = [
-  { env: 'CHAT_SERVICE_URL', roots: ['chat'] },
-  { env: 'MONEY_SERVICE_URL', roots: MONEY_MODULE_IDS },
-] as const;
+export const REMOTE_DOMAIN_NAMES = ['chat', 'money'] as const;
 
-type RemoteDomainEnv = (typeof REMOTE_DOMAINS)[number]['env'];
+export type RemoteDomain = (typeof REMOTE_DOMAIN_NAMES)[number];
+
+export const REMOTE_DOMAINS = {
+  chat: { env: 'CHAT_SERVICE_URL', module: 'chat-remote', roots: ['chat'] },
+  money: { env: 'MONEY_SERVICE_URL', module: 'money-remote', roots: MONEY_MODULE_IDS },
+} as const satisfies Record<
+  RemoteDomain,
+  { env: string; module: string; roots: readonly string[] }
+>;
+
+export type RemoteModuleId = (typeof REMOTE_DOMAINS)[RemoteDomain]['module'];
+type RemoteDomainEnv = (typeof REMOTE_DOMAINS)[RemoteDomain]['env'];
+
+const REMOTE_MODULE_IDS: ReadonlySet<string> = new Set(
+  REMOTE_DOMAIN_NAMES.map((domain) => REMOTE_DOMAINS[domain].module),
+);
+
+export function isRemoteModule(id: string): boolean {
+  return REMOTE_MODULE_IDS.has(id);
+}
+
+export class RemoteDomainSelfRefusal extends Error {
+  override readonly name = 'RemoteDomainSelfRefusal';
+}
 
 export type RemoteModulesResult = {
-  entries: PluginEntry[];
+  entries: readonly PluginEntry[];
   dropped: { env: RemoteDomainEnv; modules: string[] }[];
 };
 
-export async function withoutRemoteModules<C extends TokenCatalog>(
-  entries: PluginEntry[],
-  readPlugin: (entry: PluginEntry) => Promise<Plugin<C>>,
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<RemoteModulesResult> {
-  const domains = REMOTE_DOMAINS.filter((domain) => env[domain.env]);
-  if (domains.length === 0) {
-    return { entries, dropped: [] };
-  }
-  const plugins = await Promise.all(entries.map(readPlugin));
-  const dropped = new Map<string, RemoteDomainEnv>();
+export function dependentsOf<C extends TokenCatalog>(
+  plugins: readonly Plugin<C>[],
+  domains: readonly RemoteDomain[],
+): Map<string, RemoteDomain> {
+  const dropped = new Map<string, RemoteDomain>();
   for (const domain of domains) {
-    for (const root of domain.roots) {
-      dropped.set(root, domain.env);
+    for (const root of REMOTE_DOMAINS[domain].roots) {
+      dropped.set(root, domain);
     }
   }
   let grew = true;
@@ -44,19 +58,33 @@ export async function withoutRemoteModules<C extends TokenCatalog>(
       }
     }
   }
-  if (env['MONEY_SERVICE_URL']) {
+  return dropped;
+}
+
+export async function withoutRemoteModules<C extends TokenCatalog>(
+  entries: readonly PluginEntry[],
+  readPlugin: (entry: PluginEntry) => Promise<Plugin<C>>,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<RemoteModulesResult> {
+  const domains = REMOTE_DOMAIN_NAMES.filter((domain) => env[REMOTE_DOMAINS[domain].env]);
+  if (domains.length === 0) {
+    return { entries, dropped: [] };
+  }
+  const plugins = await Promise.all(entries.map(readPlugin));
+  const dropped = dependentsOf(plugins, domains);
+  if (domains.includes('money')) {
     refuseTxBoundMoneyPorts(plugins.filter((plugin) => !dropped.has(plugin.id)));
   }
   return {
     entries: entries.filter((entry) => !dropped.has(entry.id)),
     dropped: domains.map((domain) => ({
-      env: domain.env,
-      modules: entries.filter((e) => dropped.get(e.id) === domain.env).map((e) => e.id),
+      env: REMOTE_DOMAINS[domain].env,
+      modules: entries.filter((e) => dropped.get(e.id) === domain).map((e) => e.id),
     })),
   };
 }
 
-function refuseTxBoundMoneyPorts<C extends TokenCatalog>(kept: readonly Plugin<C>[]): void {
+export function refuseTxBoundMoneyPorts<C extends TokenCatalog>(kept: readonly Plugin<C>[]): void {
   const offenders = kept.flatMap((plugin) =>
     (plugin.requiresPorts ?? [])
       .filter((token) => MONEY_TX_BOUND_PORTS.includes(token))

@@ -74,15 +74,17 @@ import {
   resolveSessionChain,
   type RequestSessionResolver,
 } from '../auth/index.js';
-import { loadPlugins, parseServiceManifest, type PluginEntry } from '../plugin-host/index.js';
+import { loadPlugins, type PluginEntry } from '../plugin-host/index.js';
+import { ADMIN_GUARD_CONTROLS } from '../plugin-host/admin-guard-controls.js';
 import { importPlugin } from '../plugin-host/load-plugins.js';
 import { withoutRemoteModules } from '../plugin-host/remote-modules.js';
 import {
   assertServiceComplete,
+  placementDrift,
   selectServiceEntries,
-  type HostControl,
-  type ServiceManifestCheck,
-} from '../plugin-host/service-manifest.js';
+  type SelectedService,
+  type ServiceSelection,
+} from '../plugin-host/service-placement.js';
 import { allowedTriggers, createMcpKernel } from '../mcp/index.js';
 import { authorizeWithAdminGuard } from '../mcp/authorize.js';
 import type { McpHttpTransport } from '../mcp/http-transport.js';
@@ -142,14 +144,25 @@ function resolveCorsOrigins(cors: CreateAppConfig['cors']): string[] | undefined
   return origins;
 }
 
-function resolveServiceName(): string {
+function refuseServiceManifest(): void {
+  if (process.env['SERVICE_MANIFEST'] !== undefined) {
+    throw new Error(
+      '[create-app] SERVICE_MANIFEST is no longer read. Declare the services and the home of each ' +
+        'module with defineServices in extensions.config.ts, pass ' +
+        '`service: services.select(<name>)` to createApp, and unset SERVICE_MANIFEST. See ' +
+        'docs/guides/split-deployment.md.',
+    );
+  }
+}
+
+function resolveServiceName(service: SelectedService | null): string {
   const serviceName = process.env['SERVICE_NAME'];
   if (serviceName) {
     return serviceName;
   }
-  if (parseServiceManifest(process.env['SERVICE_MANIFEST']) !== null) {
+  if (service) {
     throw new Error(
-      '[create-app] SERVICE_MANIFEST is set but SERVICE_NAME is not. A split service needs a stable ' +
+      `[create-app] Service "${service.name}" is selected but SERVICE_NAME is not set. A split service needs a stable ` +
         'name of its own: it becomes the MESSAGE_BROKER consumer group, and every service sharing a ' +
         'group competes for the same events instead of each receiving a copy. Set SERVICE_NAME to a ' +
         'stable identifier for this deployment (eg SERVICE_NAME=wallet).',
@@ -158,14 +171,14 @@ function resolveServiceName(): string {
   return 'monolith';
 }
 
-function resolveRealtimeNamespace(serviceName: string): string {
+function resolveRealtimeNamespace(serviceName: string, service: SelectedService | null): string {
   const namespace = process.env['REALTIME_NAMESPACE'];
   if (namespace) {
     return namespace;
   }
-  if (parseServiceManifest(process.env['SERVICE_MANIFEST']) !== null) {
+  if (service) {
     throw new Error(
-      '[create-app] SERVICE_MANIFEST is set but REALTIME_NAMESPACE is not. A split service would ' +
+      `[create-app] Service "${service.name}" is selected but REALTIME_NAMESPACE is not set. A split service would ` +
         'fall back to its own name, so its channels, signals, presence and session revocation ' +
         'would silently diverge from the other services of the deployment. Set REALTIME_NAMESPACE ' +
         'to the identity shared by every service of this deployment (eg REALTIME_NAMESPACE=casino).',
@@ -175,7 +188,9 @@ function resolveRealtimeNamespace(serviceName: string): string {
 }
 
 export type CreateAppConfig = {
-  plugins: PluginEntry[];
+  plugins: readonly PluginEntry[];
+
+  service: SelectedService | null;
 
   authSchema?: Record<string, unknown>;
 
@@ -225,22 +240,6 @@ function requestMeta(c: Context, trustedProxies: TrustedProxies) {
     traceId: headers['x-trace-id'] ?? randomUUID(),
   };
 }
-
-const ADMIN_GUARD_CONTROLS = [
-  {
-    owner: 'AdminGuard',
-    port: ADMIN_PERMISSION_RESOLVER,
-    boundBy: 'iam',
-    without:
-      'grants come from the static role table, so an admin whose role was revoked still acts',
-  },
-  {
-    owner: 'AdminGuard',
-    port: ADMIN_SECURITY_POLICY,
-    boundBy: 'identity',
-    without: 'admins skip the 2FA enrolment and session-integrity checks',
-  },
-] as const satisfies readonly HostControl<CoreTokenCatalog>[];
 
 const MCP_MAX_BODY_BYTES = 1_048_576;
 const MCP_SDK_PACKAGE = '@modelcontextprotocol/sdk';
@@ -463,6 +462,20 @@ export function reportServerFault(error: unknown) {
   createLogger('orpc').error({ err }, 'unhandled error');
 }
 
+async function monolithEntries(
+  entries: readonly PluginEntry[],
+  logger: ReturnType<typeof createLogger>,
+): Promise<readonly PluginEntry[]> {
+  const { entries: kept, dropped } = await withoutRemoteModules(
+    entries,
+    importPlugin<CoreTokenCatalog>,
+  );
+  for (const { env, modules } of dropped) {
+    logger.info({ modules }, `${env} is set: not loading these modules here`);
+  }
+  return kept;
+}
+
 export async function createApp(
   config: CreateAppConfig,
   configure?: (container: Container<CoreTokenCatalog>) => void | Promise<void>,
@@ -491,7 +504,8 @@ async function bootApp(
   );
   const jobWorkerSelection = parseJobWorkers(process.env['JOB_WORKERS']);
   const internalApiSecrets = parseInternalApiSecrets(process.env['INTERNAL_API_SECRETS']);
-  const manifest = parseServiceManifest(process.env['SERVICE_MANIFEST']);
+  refuseServiceManifest();
+  const { service } = config;
 
   if (config.databaseUrl) {
     process.env['DATABASE_URL'] = config.databaseUrl;
@@ -515,8 +529,8 @@ async function bootApp(
   if (metricsRuntime) {
     container.onDispose(() => metricsRuntime.shutdown());
   }
-  const serviceName = resolveServiceName();
-  const realtimeNamespace = resolveRealtimeNamespace(serviceName);
+  const serviceName = resolveServiceName(service);
+  const realtimeNamespace = resolveRealtimeNamespace(serviceName, service);
   const redisUrl = process.env['REDIS_URL'];
   container.register(SCHEDULED_JOB_OBSERVER, () => noopScheduledJobObserver);
   if (redisUrl) {
@@ -532,10 +546,7 @@ async function bootApp(
     container.register(MESSAGE_BROKER, () => {
       const broker = new RedisStreamsBroker(redis, {
         serviceName,
-        startId: streamStartIdFromEnv(
-          process.env['EVENT_BUS_START_ID'],
-          parseServiceManifest(process.env['SERVICE_MANIFEST']) !== null,
-        ),
+        startId: streamStartIdFromEnv(process.env['EVENT_BUS_START_ID'], service !== null),
       });
       container.onDispose(() => broker.close());
       return broker;
@@ -547,33 +558,6 @@ async function bootApp(
     });
     container.register(REALTIME_CLIENT_AUTHORIZER, () => new SseClientAuthorizer());
   }
-  const identityIsRouteless = manifest?.some((m) => m.id === 'identity' && m.noRoutes) ?? false;
-  container.register(
-    AUTH_SESSION,
-    (c) =>
-      new SessionResolver(c.get(DRIZZLE), {
-        ...(config.authSchema ? { schema: config.authSchema } : {}),
-        readOnly: identityIsRouteless,
-      }),
-  );
-  container.register(
-    LOCAL_SESSION_RESOLVER,
-    (c): RequestSessionResolver => ({
-      resolve: (headers) =>
-        resolveSessionChain(
-          () => ({
-            sessions: c.get(AUTH_SESSION),
-            idlePolicy: c.has(SESSION_IDLE_POLICY) ? c.get(SESSION_IDLE_POLICY) : undefined,
-            twoFactorPolicy: c.has(TWO_FACTOR_SETUP_POLICY)
-              ? c.get(TWO_FACTOR_SETUP_POLICY)
-              : undefined,
-            activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
-            recordsActivity: !identityIsRouteless,
-          }),
-          headers,
-        ),
-    }),
-  );
   container.register(
     ADMIN_GUARD,
     (c) =>
@@ -600,35 +584,75 @@ async function bootApp(
   const corsOrigins = resolveCorsOrigins(config.cors);
 
   const bootLogger = createLogger('create-app');
-  const { entries: registryEntries, dropped: droppedForRemote } = await withoutRemoteModules(
-    config.plugins,
-    importPlugin<CoreTokenCatalog>,
-  );
-  for (const { env, modules } of droppedForRemote) {
-    bootLogger.info({ modules }, `${env} is set: not loading these modules here`);
+  if (service) {
+    const { unplaced, unregistered } = placementDrift(config.plugins, service);
+    if (unplaced.length > 0) {
+      throw new Error(
+        `[create-app] The plugin list has module(s) no service is home to: ${unplaced.join(', ')}. ` +
+          "Place each on a service in defineServices, or mark an infra overlay `kind: 'infra'`.",
+      );
+    }
+    if (unregistered.length > 0) {
+      bootLogger.info(
+        { modules: unregistered },
+        'placed modules missing from the plugin list are not loaded',
+      );
+    }
   }
-  const manifestCheck: ServiceManifestCheck<CoreTokenCatalog> | null =
-    manifest === null
-      ? null
-      : {
-          entries: registryEntries,
-          manifest,
-          readPlugin: (entry) => importPlugin(entry),
-          hostControls: ADMIN_GUARD_CONTROLS,
-          isBound: (port) => container.has(port),
-        };
-  const plugins = manifestCheck ? await selectServiceEntries(manifestCheck) : registryEntries;
-  if (manifestCheck) {
+  const selection: ServiceSelection<CoreTokenCatalog> | null = service
+    ? {
+        entries: config.plugins,
+        service,
+        readPlugin: (entry) => importPlugin(entry),
+        hostControls: ADMIN_GUARD_CONTROLS,
+        isBound: (port) => container.has(port),
+      }
+    : null;
+  const plan = selection ? await selectServiceEntries(selection) : null;
+  const plugins = plan ? plan.entries : await monolithEntries(config.plugins, bootLogger);
+  const identityIsRouteless =
+    service !== null && !plugins.some((entry) => entry.id === 'identity' && !entry.noRoutes);
+  container.register(
+    AUTH_SESSION,
+    (c) =>
+      new SessionResolver(c.get(DRIZZLE), {
+        ...(config.authSchema ? { schema: config.authSchema } : {}),
+        readOnly: identityIsRouteless,
+      }),
+  );
+  container.register(
+    LOCAL_SESSION_RESOLVER,
+    (c): RequestSessionResolver => ({
+      resolve: (headers) =>
+        resolveSessionChain(
+          () => ({
+            sessions: c.get(AUTH_SESSION),
+            idlePolicy: c.has(SESSION_IDLE_POLICY) ? c.get(SESSION_IDLE_POLICY) : undefined,
+            twoFactorPolicy: c.has(TWO_FACTOR_SETUP_POLICY)
+              ? c.get(TWO_FACTOR_SETUP_POLICY)
+              : undefined,
+            activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
+            recordsActivity: !identityIsRouteless,
+          }),
+          headers,
+        ),
+    }),
+  );
+  if (selection) {
     bootLogger.info(
       { modules: plugins.map((e) => (e.noRoutes ? `${e.id} (required only)` : e.id)) },
-      'SERVICE_MANIFEST active',
+      `service "${selection.service.name}" selected`,
     );
+  } else {
+    bootLogger.info({ serviceName }, 'no service selected, booting the monolith');
   }
 
   const registry = await loadPlugins(plugins, container, {
-    requiredPorts: manifestCheck ? 'defer' : 'assert',
+    requiredPorts: selection ? 'defer' : 'assert',
+    ...(service ? { service: service.name } : {}),
+    ...(plan ? { order: plan.order } : {}),
   });
-  if (manifestCheck) {
+  if (selection) {
     const notConsumed: Record<string, Record<string, number>> = {};
     for (const { owner, kind } of registry.withheld()) {
       const counts = (notConsumed[owner] ??= {});
@@ -637,18 +661,15 @@ async function bootApp(
     if (Object.keys(notConsumed).length > 0) {
       bootLogger.warn(
         { notConsumed },
-        'SERVICE_MANIFEST: these handlers run only where another process selects their module',
+        'these handlers run only in the service their module is home to',
       );
     }
   }
   await configure?.(container);
 
   assertDurableSeamsBound(container);
-  if (manifestCheck) {
-    await assertServiceComplete({
-      ...manifestCheck,
-      registered: new Set(plugins.map(({ id }) => id)),
-    });
+  if (plan) {
+    await assertServiceComplete(plan, registry.registrationOrder());
     container.get(ADMIN_GUARD);
   }
 

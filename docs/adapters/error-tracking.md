@@ -54,8 +54,8 @@ the platform stays logs-only. When a DSN is set it provides `ERROR_TRACKING` wit
 and `ErrorContext` live in `packages/core/src/contracts/adapters/error-tracking.ts`.
 
 A vendor SDK init (Sentry's, say) belongs in the factory, which `createApp` resolves once for the container that serves,
-not in `register()`: a failed `SERVICE_MANIFEST` boot registers plugins into a container it then
-drops (ADR-0049). Initialising in a file preloaded with `node --import` works as well.
+not in `register()`: a boot that selects a service registers every plugin into a throwaway container
+to learn which ports it binds (ADR-0069). Initialising in a file preloaded with `node --import` works as well.
 
 Register it last in `extensions.config.ts` (a `kind: 'infra'` overlay). A PostHog/Rollbar shop
 writes the equivalent overlay against the same port - core is unchanged.

@@ -1,0 +1,76 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`derived routeless closure over the shipped plugins > 'chat on its own database' loads every module its hand list loaded 1`] = `
+{
+  "beyondHandList": [
+    "testing-email-capture",
+  ],
+  "routeless": [
+    "testing-email-capture",
+    "audit",
+    "iam",
+    "identity",
+    "mail",
+    "compliance",
+    "exchange-rate",
+    "wallet",
+    "gaming",
+    "tag",
+    "player-management",
+  ],
+}
+`;
+
+exports[`derived routeless closure over the shipped plugins > 'money with identity routeless' loads every module its hand list loaded 1`] = `
+{
+  "beyondHandList": [
+    "testing-email-capture",
+  ],
+  "routeless": [
+    "testing-email-capture",
+    "identity",
+    "mail",
+    "chat",
+    "tag",
+    "player-management",
+  ],
+}
+`;
+
+exports[`derived routeless closure over the shipped plugins > 'money with platform writes' loads every module its hand list loaded 1`] = `
+{
+  "beyondHandList": [
+    "testing-email-capture",
+  ],
+  "routeless": [
+    "testing-email-capture",
+    "audit",
+    "iam",
+    "identity",
+    "mail",
+    "compliance",
+    "chat",
+    "tag",
+    "player-management",
+  ],
+}
+`;
+
+exports[`derived routeless closure over the shipped plugins > 'money with sportsbook' loads every module its hand list loaded 1`] = `
+{
+  "beyondHandList": [
+    "testing-email-capture",
+  ],
+  "routeless": [
+    "testing-email-capture",
+    "audit",
+    "iam",
+    "identity",
+    "mail",
+    "compliance",
+    "chat",
+    "tag",
+    "player-management",
+  ],
+}
+`;
