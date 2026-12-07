@@ -63,6 +63,9 @@ export const RgCoolingOffRefusalSchema = z.object({
   rgBlockedUntil: TimestampSchema,
 });
 
+export const BLOCKED_ACCOUNT_STATUSES = ['suspended', 'closed'] as const;
+export const BlockedAccountStatusSchema = z.enum(BLOCKED_ACCOUNT_STATUSES);
+
 export const PHONE_LOGIN_OTP_INVALID_REASONS = ['expired', 'wrong_code'] as const;
 export const PhoneLoginOtpInvalidReasonSchema = z.enum(PHONE_LOGIN_OTP_INVALID_REASONS);
 
@@ -481,5 +484,6 @@ export type PhoneVerificationRequestOutput = z.infer<typeof PhoneVerificationReq
 export type PhoneVerificationConfirmInput = z.infer<typeof PhoneVerificationConfirmInputSchema>;
 export type PhoneLoginErrorReason = z.infer<typeof PhoneLoginErrorReasonSchema>;
 export type RgCoolingOffRefusal = z.infer<typeof RgCoolingOffRefusalSchema>;
+export type BlockedAccountStatus = z.infer<typeof BlockedAccountStatusSchema>;
 export type PhoneLoginOtpInvalidReason = z.infer<typeof PhoneLoginOtpInvalidReasonSchema>;
 export type RegistrationFailureReason = z.infer<typeof RegistrationFailureReasonSchema>;

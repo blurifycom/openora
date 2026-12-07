@@ -1,7 +1,9 @@
 import { ORPCError } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import type { DrizzleService, EventBus } from '@openora/core/server';
+import { BlockedAccountStatusSchema } from '@openora/core/contracts';
 import type {
+  BlockedAccountStatus,
   ClientMeta,
   GeoCheckCommands,
   RgCoolingOffRefusal,
@@ -73,8 +75,10 @@ export async function assertAccountNotBlocked(
     });
   }
 
-  const blockedPlayerStatus =
-    playerRow && (playerRow.status === 'suspended' || playerRow.status === 'closed')
+  const blockedPlayerStatus: BlockedAccountStatus | null =
+    playerRow &&
+    (playerRow.status === BlockedAccountStatusSchema.enum.suspended ||
+      playerRow.status === BlockedAccountStatusSchema.enum.closed)
       ? playerRow.status
       : null;
 
@@ -112,8 +116,8 @@ export async function assertAccountNotBlocked(
       userAgent,
     });
     throw new ORPCError('FORBIDDEN', {
-      message: 'This account has been suspended and can no longer be used.',
-      data: errorData.suspended,
+      message: `This account has been ${blockedPlayerStatus} and can no longer be used.`,
+      data: { ...errorData.suspended, accountStatus: blockedPlayerStatus },
     });
   }
 
