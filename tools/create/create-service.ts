@@ -4,32 +4,17 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const example = JSON.parse(
-  readFileSync(join(repoRoot, 'tools/create/service-example.json'), 'utf8'),
-) as { name: string; manifest: string[] };
 
-const [, , rawName, rawManifest] = process.argv;
-if (!rawName || !rawManifest) {
-  console.error('Usage: pnpm create:service <name> <module,module,...>');
-  console.error(`Example: pnpm create:service ${example.name} ${example.manifest.join(',')}`);
+const [, , rawName] = process.argv;
+if (!rawName) {
+  console.error('Usage: pnpm create:service <name>');
+  console.error('Example: pnpm create:service payments');
   process.exit(1);
 }
 
 const name = rawName.toLowerCase();
 if (!/^[a-z][a-z0-9-]*$/.test(name)) {
   console.error(`Invalid service name "${rawName}". Use lowercase letters, digits, and dashes.`);
-  process.exit(1);
-}
-const manifest = rawManifest
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
-
-const configSrc = readFileSync(join(repoRoot, 'extensions.config.ts'), 'utf8');
-const knownIds = [...configSrc.matchAll(/id:\s*'([^']+)'/g)].map((m) => m[1]);
-const unknown = manifest.filter((m) => !knownIds.includes(m.split(':')[0] ?? m));
-if (unknown.length > 0) {
-  console.error(`Unknown module id(s): ${unknown.join(', ')}.\nKnown: ${knownIds.join(', ')}`);
   process.exit(1);
 }
 
@@ -55,7 +40,7 @@ const files: Record<string, string> = {
         scripts: {
           build: 'tsc',
           dev: 'node --import tsx --watch src/main.ts',
-          start: 'node dist/main.js',
+          start: `node dist/apps/${name}/src/main.js`,
           'check:types': 'tsc --noEmit',
         },
         dependencies: {
@@ -74,8 +59,8 @@ const files: Record<string, string> = {
     JSON.stringify(
       {
         extends: '@openora/core/tsconfig/node-service.json',
-        compilerOptions: { rootDir: 'src', outDir: 'dist' },
-        include: ['src'],
+        compilerOptions: { rootDir: '../..', outDir: 'dist' },
+        include: ['src', '../../extensions.config.ts'],
       },
       null,
       2,
@@ -83,19 +68,14 @@ const files: Record<string, string> = {
 
   'src/main.ts': `import { createApp, loadExtensions } from '@openora/core/server';
 import { user, session, account, verification, twoFactor } from '@openora/core/pam/schema/identity';
+import { services } from '../../../extensions.config.js';
 
-// ${name} service: boots only the modules it owns. The module code is shared with
-// the monolith (root extensions.config.ts) - createApp narrows it via the
-// SERVICE_MANIFEST seam. Override the defaults at runtime with SERVICE_MANIFEST and
-// SERVICE_NAME; the name is this service's own consumer group.
-process.env['SERVICE_MANIFEST'] ??= '${manifest.join(',')}';
 process.env['SERVICE_NAME'] ??= '${name}';
 
 async function bootstrap() {
-  const plugins = await loadExtensions();
-  // Routes come from the loaded plugins; createApp exposes runtime API docs.
   const { listen } = await createApp({
-    plugins,
+    plugins: await loadExtensions(),
+    service: services.select('${name}'),
     authSchema: { user, session, account, verification, twoFactor },
   });
   await listen();
@@ -112,37 +92,33 @@ for (const [rel, content] of Object.entries(files)) {
   writeFileSync(dest, content, 'utf8');
 }
 
-console.log(`Created apps/${name} (${pkgName}) booting modules: ${manifest.join(', ')}`);
+console.log(`Created apps/${name} (${pkgName}) booting the "${name}" service.`);
 console.log('Next:');
-console.log('  pnpm install');
 console.log(
-  `  DATABASE_URL=... REDIS_URL=... CORS_ORIGINS=... pnpm -F ${pkgName} dev   # boots the baked-in manifest`,
+  `  1. In extensions.config.ts, export \`services\` from defineServices with "${name}" among its`,
 );
-console.log(`  SERVICE_MANIFEST=... pnpm -F ${pkgName} dev   # override at runtime`);
-console.log('To exclude these modules from the monolith, drop them from extensions.config.ts');
 console.log(
-  'and run them only via this host (set REDIS_URL or bind MESSAGE_BROKER in an overlay; AMQP_URL only enables the outbox).',
+  `     services, and place on "${name}" every module this service is home to. A module left out`,
+);
+console.log('     of the placement fails to compile; one placed twice cannot be written.');
+console.log('  2. pnpm install');
+console.log(
+  `  3. DATABASE_URL=... REDIS_URL=... CORS_ORIGINS=... REALTIME_NAMESPACE=... pnpm -F ${pkgName} dev`,
 );
 console.warn('Before you deploy it:');
 console.warn(
-  '  - Flag every module this service only depends on `:no-routes`: it binds its ports here and',
+  '  - The modules your home modules need load here without routes, derived from dependsOn and',
 );
 console.warn(
-  '    leaves its events, jobs and schedules to the one process that selects it (ADR-0050).',
+  '    the ports they require, control and optionally read (ADR-0050). Their events, jobs and',
+);
+console.warn('    schedules run only in the service each one is home to.');
+console.warn(
+  '  - REALTIME_NAMESPACE must match across the services that push to the same clients;',
 );
 console.warn(
-  '  - A manifest that leaves out a module behind a control (RG limits, country checks, audit',
+  '    SERVICE_NAME must differ per service. A selected service refuses to boot without either.',
 );
 console.warn(
-  '    records, admin grants) refuses to boot and prints one manifest line with every module to',
+  '  - The boot logs every optional port left unbound and what its module skips. Read those lines.',
 );
-console.warn(
-  '    add. Every split loads iam and identity for AdminGuard, and identity brings compliance,',
-);
-console.warn(
-  '    which depends on wallet, gaming, player-management and exchange-rate: about ten modules.',
-);
-console.warn(
-  '  - The boot logs each other optional port the manifest leaves unbound and what its module',
-);
-console.warn('    skips without it. Read those lines.');

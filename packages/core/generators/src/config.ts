@@ -454,7 +454,7 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
   });
 
   plop.setGenerator('service', {
-    description: 'Thin single-purpose service host (bakes SERVICE_MANIFEST and SERVICE_NAME)',
+    description: 'Thin single-purpose service host that boots one service of defineServices',
     prompts: [
       {
         type: 'input',
@@ -462,24 +462,17 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
         message: 'Service name (kebab-case):',
         validate: (v: string) => (kebabRe.test(v) ? true : 'use kebab-case'),
       },
-      {
-        type: 'input',
-        name: 'modules',
-        message: 'Module ids (comma-separated):',
-        validate: (v: string) => (v ? true : 'required'),
-      },
     ],
     actions: (data?: Answers): PlopTypes.ActionType[] => {
       ossOnly('service');
       const a = data ?? {};
       return [
         () => {
-          execFileSync(
-            'pnpm',
-            ['exec', 'tsx', 'tools/create/create-service.ts', s(a, 'name'), s(a, 'modules')],
-            { cwd: root(), stdio: 'inherit' },
-          );
-          return `created apps/${toKebab(s(a, 'name'))}/ (SERVICE_MANIFEST=${s(a, 'modules')})`;
+          execFileSync('pnpm', ['exec', 'tsx', 'tools/create/create-service.ts', s(a, 'name')], {
+            cwd: root(),
+            stdio: 'inherit',
+          });
+          return `created apps/${toKebab(s(a, 'name'))}/ (service: services.select('${toKebab(s(a, 'name'))}'))`;
         },
       ];
     },

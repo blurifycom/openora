@@ -9,8 +9,9 @@ Run `pnpm gen plugin $ARGUMENTS` in the repo root. For a vendor swap use
 After the generator finishes, open `apps/api/src/extensions/<name>/plugin.ts` and implement
 `register(ctx)`. It only declares: a timer, connection, file or network read, process listener,
 global or `process.env` write goes in a `provide()` or router factory, closed with
-`c.onDispose()`, because a failed `SERVICE_MANIFEST` boot registers plugins into a container it
-then drops.
+`c.onDispose()`, because a boot that selects a service registers plugins into a throwaway
+container to learn which ports they bind, then drops it. Place the new plugin on a service in
+`defineServices` in `extensions.config.ts`, or the app stops compiling.
 
 - `ctx.provide(TOKEN, factory)` - bind an adapter/service (sealed compliance tokens are rejected at
   compile + runtime).
