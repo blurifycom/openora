@@ -51,7 +51,27 @@ const segmentsOf = (path: string): string[] =>
 const STRING_CONSTANT = /\bconst\s+(\w+)\s*=\s*(?:'([^'\n]*)'|`([^`\n]*)`)/g;
 const PATH_LITERAL = /'(\/[^'\s]*)'|`((?:\/|\$\{\w+\})[^`\s]*)`/g;
 
-function requestedPaths(source: string): string[][] {
+const VERB_CALL = /\.(get|post|put|patch|del|delete)\(\s*$/i;
+const REQUEST_CALL = /(?:\.request|\bfetch)\(\s*$/;
+const METHOD_OPTION = /method:\s*'(\w+)'/;
+const VERBS: Record<string, string> = { del: 'DELETE' };
+
+type Requested = { segments: string[]; method: string | null };
+
+function requestMethod(source: string, index: number): string | null {
+  const prefix = source.slice(Math.max(0, index - 80), index);
+  const verb = prefix.match(VERB_CALL)?.[1]?.toLowerCase();
+  if (verb) {
+    return VERBS[verb] ?? verb.toUpperCase();
+  }
+  if (!REQUEST_CALL.test(prefix)) {
+    return null;
+  }
+  const call = source.slice(index, source.indexOf(');', index) + 1 || index + 400);
+  return call.match(METHOD_OPTION)?.[1]?.toUpperCase() ?? 'GET';
+}
+
+function requestedPaths(source: string): Requested[] {
   const constants = new Map<string, string>();
   for (const [, name = '', quoted, templated] of source.matchAll(STRING_CONSTANT)) {
     constants.set(name, quoted ?? templated ?? '');
@@ -64,14 +84,18 @@ function requestedPaths(source: string): string[][] {
           return value === undefined ? whole : expand(value, depth + 1);
         });
   return [...source.matchAll(PATH_LITERAL)]
-    .map(([, quoted, templated]) => expand(quoted ?? templated ?? ''))
-    .filter((path) => path.startsWith('/'))
-    .map(segmentsOf);
+    .map((match) => ({
+      path: expand(match[1] ?? match[2] ?? ''),
+      method: requestMethod(source, match.index),
+    }))
+    .filter(({ path }) => path.startsWith('/'))
+    .map(({ path, method }) => ({ segments: segmentsOf(path), method }));
 }
 
-const covers = (requested: string[], declared: string[]) =>
-  requested.length === declared.length &&
-  declared.every((segment, index) => segment === PARAM || segment === requested[index]);
+const covers = (requested: Requested, route: Route, declared: string[]) =>
+  (requested.method === null || requested.method === route.method.toUpperCase()) &&
+  requested.segments.length === declared.length &&
+  declared.every((segment, index) => segment === PARAM || segment === requested.segments[index]);
 
 function uncoveredRoutes(routes: Route[]): Route[] {
   const requested = tracked('packages/testing/src/__tests__', (file) =>
@@ -79,7 +103,7 @@ function uncoveredRoutes(routes: Route[]): Route[] {
   ).flatMap((file) => requestedPaths(readFileSync(join(repoRoot, file), 'utf8')));
   return routes.filter((route) => {
     const declared = segmentsOf(route.path);
-    return !requested.some((path) => covers(path, declared));
+    return !requested.some((path) => covers(path, route, declared));
   });
 }
 

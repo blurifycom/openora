@@ -94,7 +94,7 @@ jobs:
       - name: Verify
         run: >-
           pnpm exec turbo run build check:lint check:format check:boundaries check:shape
-          check:hygiene check:refs check:deprecations check:ratchet check:route-coverage check:unused
+          check:hygiene check:refs check:deprecations check:ratchet check:route-coverage check:unused check:migrations
           test:unit test:tools &&
           pnpm check:drift
       # The E2E tier records a span per request, oRPC step and pg query. The latest

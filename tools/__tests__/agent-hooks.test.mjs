@@ -86,7 +86,7 @@ test('guard-generated refuses an edit to a generated file', () => {
     '.claude/skills/review/SKILL.md',
     '.agents/skills/review/SKILL.md',
     'docs/catalog.json',
-    'packages/core/src/wallet/drizzle/migrations/0001_init.sql',
+    'packages/core/src/wallet/drizzle/migrations/0000_shallow_baron_zemo.sql',
     'packages/core/src/wallet/drizzle/migrations/meta/_journal.json',
   ]) {
     assert.equal(
@@ -99,6 +99,7 @@ test('guard-generated refuses an edit to a generated file', () => {
     '.rulesync/rules/overview.md',
     'packages/core/src/wallet/schema/index.ts',
     'docs/standards/money.md',
+    'packages/core/src/wallet/drizzle/migrations/9999_backfill_custom.sql',
   ]) {
     assert.equal(
       runHook('guard-generated.mjs', { file_path: join(root, path) }).status,
@@ -115,7 +116,12 @@ test('guard-generated refuses a shell write to a generated file', () => {
     "sed -i '' 's/a/b/' .claude/agents/builder.md",
     'sed -i.bak -e s/a/b/ CLAUDE.md',
     'rg x | tee -a .agents/skills/a/SKILL.md',
-    `cd ${root} && printf x 1> packages/core/src/wallet/drizzle/migrations/0001_init.sql`,
+    `cd ${root} && printf x 1> packages/core/src/wallet/drizzle/migrations/0000_shallow_baron_zemo.sql`,
+    "sed -i 's|a|b|' AGENTS.md",
+    "sed -i 's/a/b;s/c/d/' AGENTS.md",
+    "sed -i -e 's|a|b|' AGENTS.md",
+    'cp /tmp/x AGENTS.md',
+    'mv -f tmp.json docs/catalog.json',
   ]) {
     assert.equal(runHook('guard-generated.mjs', { command }).status, DENIED, command);
   }
@@ -128,6 +134,8 @@ test('guard-generated refuses a shell write to a generated file', () => {
     "sed -i '' 's#See AGENTS.md > Dependency rules#See the standard#' .dependency-cruiser.cjs",
     "sed -i -e 's/CLAUDE.md/x/' docs/a.md",
     'echo "AGENTS.md > x" > notes.md',
+    'cp AGENTS.md /tmp/agents-copy.md',
+    "sed -i 's|AGENTS.md|x|' docs/a.md",
   ]) {
     assert.equal(runHook('guard-generated.mjs', { command }).status, ALLOWED, command);
   }

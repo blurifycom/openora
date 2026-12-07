@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { deny, extractCommand, extractFilePath, readPayload } from './_shared.mjs';
 
@@ -11,8 +12,13 @@ const GENERATED = [
   { test: /^\.agents\//, source: 'rulesync' },
   { test: /^docs\/catalog\.json$/, source: 'catalog' },
   {
-    test: /^packages\/core\/src\/(?:.+\/)?drizzle\/migrations\/(?:meta\/)?[^/]+\.(?:sql|json)$/,
+    test: /^packages\/core\/src\/(?:.+\/)?drizzle\/migrations\/meta\/[^/]+\.json$/,
     source: 'drizzle',
+  },
+  {
+    test: /^packages\/core\/src\/(?:.+\/)?drizzle\/migrations\/[^/]+\.sql$/,
+    source: 'migration',
+    applies: (repoPath) => isTracked(repoPath),
   },
 ];
 
@@ -22,6 +28,8 @@ const FIX = {
   catalog: 'Edit the module contract, schema or plugin it is read from, then run `pnpm regen`.',
   drizzle:
     'Edit the module `schema/index.ts`, then generate the migration with `pnpm gen:drizzle` (ADR-0027).',
+  migration:
+    'A committed migration is applied and hashed. Change the schema and run `pnpm gen:drizzle`, or add a data migration as a new custom migration per docs/standards/database.md.',
 };
 
 const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
@@ -31,13 +39,19 @@ const toRepoPath = (path, cwd) => {
   return relative(root, absolute).split(sep).join('/');
 };
 
-const generatedBy = (repoPath) => GENERATED.find((entry) => entry.test.test(repoPath));
+const isTracked = (repoPath) =>
+  spawnSync('git', ['ls-files', '--error-unmatch', '--', repoPath], { cwd: root, stdio: 'ignore' })
+    .status === 0;
+
+const generatedBy = (repoPath) =>
+  GENERATED.find((entry) => entry.test.test(repoPath) && (entry.applies?.(repoPath) ?? true));
 
 const HEREDOC = /<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?\n\s*\2(?=\n|$)/g;
 const REDIRECT = /(?:^|[^<>&\d])\d?>>?\|?\s*(['"]?)([^\s'";|&<>()]+)\1/g;
-const SEGMENT = /&&|\|\||[;|\n(){}`]|\$\(/;
+const SEPARATOR = /^(?:&&|\|\||\$\(|[;|\n(){}`])/;
 const SED_IN_PLACE = /^(?:\S*\/)?g?sed\s(?:.*\s)?(?:-[a-zA-Z]*i\S*|--in-place\S*)(?:\s|$)/;
 const TEE = /^(?:\S*\/)?tee\s/;
+const COPY = /^(?:\S*\/)?(?:cp|mv|install)\s/;
 
 const QUOTED = /(>>?\|?\s*)?(['"])(?:(?!\2)[\s\S])*\2/g;
 const WORD = /'[^']*'|"[^"]*"|\S+/g;
@@ -49,6 +63,43 @@ const maskQuotedText = (text) =>
   text.replace(QUOTED, (match, redirect) => (redirect ? match : "''"));
 
 const words = (segment) => segment.trim().match(WORD) ?? [];
+
+const segments = (text) => {
+  const parts = [];
+  let current = '';
+  let quote = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      quote = char === quote ? null : quote;
+      current += char;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      current += char;
+      continue;
+    }
+    const separator = text.slice(index).match(SEPARATOR);
+    if (separator) {
+      parts.push(current);
+      current = '';
+      index += separator[0].length - 1;
+      continue;
+    }
+    current += char;
+  }
+  parts.push(current);
+  return parts.map((part) => part.trim()).filter(Boolean);
+};
+
+const copyTargets = (segment) => {
+  const operands = words(segment)
+    .slice(1)
+    .filter((word) => !word.startsWith('-'))
+    .map(unquote);
+  return operands.length > 1 ? operands.slice(-1) : [];
+};
 
 const teeTargets = (segment) =>
   words(segment)
@@ -77,15 +128,15 @@ const writtenPaths = (command) => {
   const redirected = [...maskQuotedText(flat).matchAll(REDIRECT)]
     .map((match) => match[2])
     .filter((target) => target && !target.startsWith('/dev/'));
-  const edited = flat
-    .split(SEGMENT)
-    .map((segment) => segment.trim())
-    .flatMap((segment) => {
-      if (SED_IN_PLACE.test(segment)) {
-        return sedTargets(segment);
-      }
-      return TEE.test(segment) ? teeTargets(segment) : [];
-    });
+  const edited = segments(flat).flatMap((segment) => {
+    if (SED_IN_PLACE.test(segment)) {
+      return sedTargets(segment);
+    }
+    if (COPY.test(segment)) {
+      return copyTargets(segment);
+    }
+    return TEE.test(segment) ? teeTargets(segment) : [];
+  });
   return [...redirected, ...edited];
 };
 

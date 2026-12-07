@@ -41,6 +41,9 @@
     "//#check:lint": {
       "inputs": [
         "**/*.{ts,tsx,mts,cts,js,mjs,cjs,jsx}",
+        ".oxlintrc.json",
+        "packages/core/oxlint/*.json",
+        "tools/lint/lint-baseline-rules.json",
         "!.turbo/**",
         "!**/node_modules/**",
         "!**/dist/**",
@@ -112,8 +115,29 @@
       "inputs": ["**/*", "!.turbo/**", "!**/node_modules/**", "!**/dist/**", "!**/.next/**"],
       "outputs": []
     },
+    "//#check:migrations": {
+      "inputs": [
+        "packages/core/src/**/schema/**",
+        "packages/core/src/**/drizzle/**",
+        "packages/core/src/**/drizzle.config.ts",
+        "packages/core/scripts/generate-all.mjs",
+        "tools/verify/migration-drift.ts"
+      ],
+      "outputs": []
+    },
     "//#test:tools": {
-      "inputs": ["tools/**"],
+      "inputs": [
+        "tools/**",
+        "packages/*/src/**",
+        "apps/*/src/**",
+        ".rulesync/**",
+        "docs/**",
+        ".oxlintrc.json",
+        "package.json",
+        "turbo.json",
+        "knip.json",
+        ".github/workflows/**"
+      ],
       "outputs": []
     }
   }

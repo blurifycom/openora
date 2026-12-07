@@ -825,14 +825,48 @@ function isCoreRouterFile(file) {
   return /packages\/core\/src\/.+\/router\//.test(file) && !isTestFile(file);
 }
 
+const ADMIN_PROCEDURE_SEGMENT = /^(?:admin|backoffice)/i;
+
+function adminProcedureHandler(node) {
+  const fn = node.arguments?.[0];
+  if (!FUNCTION_NODE_TYPES.has(fn?.type) || !isHandlerCallWith(node, fn)) {
+    return null;
+  }
+  const procedure = memberChainNames(node.callee.object).slice(1);
+  return procedure.some((segment) => ADMIN_PROCEDURE_SEGMENT.test(segment))
+    ? { fn, procedure: procedure.join('.') }
+    : null;
+}
+
 const adminGuardFirst = {
   create(context) {
     if (!isCoreRouterFile(filename(context))) {
       return {};
     }
     const checked = new Set();
+    const adminHandlers = [];
     return {
+      'Program:exit'() {
+        for (const { fn, procedure } of adminHandlers) {
+          if (checked.has(fn)) {
+            continue;
+          }
+          reportUnlessBaselined(context, 'admin-guard-first', procedure, {
+            node: fn,
+            message: cite(
+              `The admin ${procedure} handler does not call adminGuard, so nothing in it shows the caller is authorized. ` +
+                'Make `await adminGuard.assert(context, <resource>, <action>)` (or assertSuperAdmin) ' +
+                'the first statement of the handler.',
+              DOCS.moduleStructure,
+            ),
+          });
+        }
+      },
       CallExpression(node) {
+        const admin = adminProcedureHandler(node);
+        if (admin) {
+          adminHandlers.push(admin);
+        }
         if (!isAdminGuardCall(node)) {
           return;
         }

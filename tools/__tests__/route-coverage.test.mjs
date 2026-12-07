@@ -62,6 +62,26 @@ test('a static prefix alone does not cover a deeper route', () => {
   assert.match(output, /POST \/things\/\{thingId\}\/archive has no e2e test/);
 });
 
+test('a request with another method does not cover the route', () => {
+  const { code, output } = run(
+    {
+      [E2E]:
+        "await client.get(`/things/${id}/archive`);\nawait app.request(`/things/${id}`, { method: 'POST' });\n",
+    },
+    [],
+  );
+  assert.equal(code, 1);
+  assert.match(output, /GET \/things\/\{thingId\} has no e2e test/);
+  assert.match(output, /POST \/things\/\{thingId\}\/archive has no e2e test/);
+});
+
+test('app.request without a method option counts as GET', () => {
+  const { code } = run({ [E2E]: 'await app.request(`/things/${id}`);\n' }, [
+    'POST /things/{thingId}/archive',
+  ]);
+  assert.equal(code, 0);
+});
+
 test('a path in a unit test does not count', () => {
   const { code, output } = run(
     { 'packages/core/src/demo/__tests__/things.unit.test.ts': 'get(`/things/${id}`);\n' },

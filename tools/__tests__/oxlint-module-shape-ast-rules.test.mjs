@@ -64,6 +64,19 @@ test('admin-guard-first flags a guard nested in a branch', () => {
   assert.equal(lint('admin-guard-first', ROUTER, source).length, 1);
 });
 
+test('admin-guard-first flags an admin handler that never calls the guard', () => {
+  const source = `export const r = os.admin.withdrawals.approve.handler(async ({ input }) =>
+  wallet.approve(input),
+);
+export const s = os.backofficeAdjust.handler(async ({ input }) => wallet.adjust(input));
+export const t = os.withdraw.handler(async ({ input }) => wallet.withdraw(input));
+`;
+  const reports = lint('admin-guard-first', ROUTER, source);
+  assert.equal(reports.length, 2);
+  assert.match(reports[0], /admin\.withdrawals\.approve handler does not call adminGuard/);
+  assert.match(reports[1], /backofficeAdjust handler does not call adminGuard/);
+});
+
 test('admin-guard-first accepts the guard as the first awaited statement', () => {
   const source = `export const a = os.withdrawals.list.handler(async ({ input, context }) => {
   await adminGuard.assert(context, 'withdrawal', 'view');

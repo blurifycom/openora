@@ -121,7 +121,9 @@ const requireVerifiedSource = (raw, cwd) => {
 
 const wiresReviewGate = (root) => {
   try {
-    return readFileSync(join(root, '.claude', 'settings.json'), 'utf8').includes('guard-vcs.mjs');
+    return /guard-(?:vcs|review)\.mjs/.test(
+      readFileSync(join(root, '.claude', 'settings.json'), 'utf8'),
+    );
   } catch {
     return false;
   }
@@ -432,12 +434,17 @@ if (process.argv.includes('--stamp')) {
   recordVerifiedHead();
 }
 
-const payload = readPayload();
-const raw = extractCommand(payload);
-const cwd = payload.cwd ?? process.cwd();
-
-requireVerifiedSource(raw, cwd);
-guardReviewAndMerge(raw, cwd);
-refuseStackedBase(raw);
-refuseReviewPosts(raw);
+try {
+  const payload = readPayload();
+  const raw = extractCommand(payload);
+  const cwd = payload.cwd ?? process.cwd();
+  requireVerifiedSource(raw, cwd);
+  guardReviewAndMerge(raw, cwd);
+  refuseStackedBase(raw);
+  refuseReviewPosts(raw);
+} catch (error) {
+  deny(
+    `Blocked: guard-vcs failed (${error instanceof Error ? error.message : String(error)}), so it cannot tell whether this command is safe. Fix the hook or the command and retry.`,
+  );
+}
 process.exit(0);

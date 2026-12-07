@@ -21,8 +21,15 @@ const git = (...gitArgs: string[]): string => {
 
 const lines = (output: string) => output.split('\n').filter(Boolean);
 
-function changedFiles(): string[] {
-  const base = git('merge-base', BASE_REF, 'HEAD').trim();
+function mergeBase(): string | null {
+  const result = spawnSync('git', ['merge-base', BASE_REF, 'HEAD'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  });
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
+function changedFiles(base: string): string[] {
   const files = new Set([
     ...lines(git('diff', '--name-only', '--diff-filter=ACMR', base)),
     ...lines(git('ls-files', '--others', '--exclude-standard')),
@@ -41,7 +48,9 @@ function run(step: Step): boolean {
   return result.status === 0;
 }
 
-function stepsFor(files: string[]): Step[] {
+const WORKSPACE = /^(?:apps|packages)\/[^/]+\//;
+
+function stepsFor(files: string[], base: string): Step[] {
   const lintable = files.filter((file) => LINTABLE.test(file));
   const formattable = files.filter((file) => FORMATTABLE.test(file));
   const core = files.filter((file) => file.startsWith(`${CORE}/`));
@@ -60,11 +69,18 @@ function stepsFor(files: string[]): Step[] {
       args: ['exec', 'oxfmt', '--check', '--no-error-on-unmatched-pattern', ...formattable],
     });
   }
-  if (core.length > 0) {
+  if (files.some((file) => WORKSPACE.test(file))) {
     steps.push({
-      name: 'tsc --noEmit (core)',
+      name: 'check:types (changed packages and their dependents)',
       command: 'pnpm',
-      args: ['-F', '@openora/core', 'check:types'],
+      args: [
+        'exec',
+        'turbo',
+        'run',
+        'check:types',
+        `--filter=...[${base}]`,
+        '--output-logs=errors-only',
+      ],
     });
   }
   if (coreSources.length > 0) {
@@ -88,16 +104,24 @@ function stepsFor(files: string[]): Step[] {
 }
 
 function main(): void {
-  const files = changedFiles();
+  const base = mergeBase();
+  if (base === null) {
+    console.error(
+      `[verify:changed] no merge-base with ${BASE_REF}. Run \`git fetch origin dev\`, or set VERIFY_BASE_REF to a ref you have.`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  const files = changedFiles(base);
   console.log(`[verify:changed] ${files.length} file(s) changed vs merge-base with ${BASE_REF}`);
   if (files.length === 0) {
     return;
   }
-  const failed = stepsFor(files)
+  const failed = stepsFor(files, base)
     .filter((step) => !run(step))
     .map((step) => step.name);
   console.log(
-    '\n[verify:changed] not covered: integration tests of other modules, drift, full build',
+    '\n[verify:changed] not covered: integration tests of other modules, typechecks of tools/ scripts, drift, full build',
   );
   if (failed.length > 0) {
     console.error(`[verify:changed] failed: ${failed.join(', ')}`);
