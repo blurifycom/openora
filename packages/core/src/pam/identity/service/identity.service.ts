@@ -427,7 +427,7 @@ type FakeLoginShadow = {
 };
 
 function usernameLoginThrottleKey(username: string): string {
-  return `username:${username}`;
+  return `username:${username.toLowerCase()}`;
 }
 
 function loginThrottleKey({ email, username }: LoginInput): string {
@@ -1759,7 +1759,7 @@ export class IdentityService {
     const [row] = await this.drizzle.db
       .select({ email: user.email })
       .from(user)
-      .where(sql`lower(${user.username}) = ${username}`)
+      .where(sql`lower(${user.username}) = ${username.toLowerCase()}`)
       .limit(1);
     return row?.email.toLowerCase();
   }

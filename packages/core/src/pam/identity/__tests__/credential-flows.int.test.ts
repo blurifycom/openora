@@ -583,7 +583,8 @@ it('signs in by username in any case and locks only username sign-in after repea
   });
 
   for (let attempt = 0; attempt < 5; attempt++) {
-    await expect(byUsername(player.username, 'wrong-passphrase')).rejects.toMatchObject({
+    const typed = attempt % 2 === 0 ? player.username : player.username.toUpperCase();
+    await expect(byUsername(typed, 'wrong-passphrase')).rejects.toMatchObject({
       code: 'UNAUTHORIZED',
     });
   }
