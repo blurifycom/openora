@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import {
+  BonusForfeitNotAcknowledgedError,
   type AuditWritePort,
   type BonusForfeitHeldArgs,
   type BonusForfeitReason,
@@ -196,7 +197,7 @@ export class GrantLifecycleService {
 
   async forfeitHeld(
     tx: DrizzleTx,
-    { userId, reason, actor, note, meta }: BonusForfeitHeldArgs,
+    { userId, reason, actor, note, meta, acknowledgedGrantIds }: BonusForfeitHeldArgs,
   ): Promise<ClosedGrant[]> {
     const held = await tx
       .select({ id: promoGrant.id })
@@ -209,6 +210,12 @@ export class GrantLifecycleService {
         ),
       )
       .orderBy(asc(promoGrant.createdAt));
+    const unacknowledged = held
+      .map(({ id }) => id)
+      .filter((id) => !acknowledgedGrantIds.includes(id));
+    if (unacknowledged.length > 0) {
+      throw new BonusForfeitNotAcknowledgedError(unacknowledged);
+    }
 
     const closed: ClosedGrant[] = [];
     for (const { id } of held) {

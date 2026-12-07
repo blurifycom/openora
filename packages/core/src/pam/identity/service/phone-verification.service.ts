@@ -24,7 +24,7 @@ import { getSecurityControls } from './security-controls.service.js';
 import { assertFreshReauthentication } from './fresh-reauthentication.service.js';
 import type { TwoFactorLockoutService } from './two-factor-lockout.service.js';
 import { nodeHeadersToHeaders } from '../../shared/headers-mapper.js';
-import { hashCode, generateCode } from '../../shared/otp.js';
+import { hashCode, generateCode, deliverOtp } from '../../shared/otp.js';
 
 const MINUTE_MS = 60 * 1000;
 const OTP_TTL_MS = 5 * MINUTE_MS;
@@ -164,6 +164,11 @@ export class PhoneVerificationService {
     }
 
     const code = generateCode();
+    await deliverOtp(() => this.sms.sendOtp({ to: input.phone, code }), {
+      flow: 'phone_verification',
+      channel: 'sms',
+      userId,
+    });
     const expiresAt = new Date(now.getTime() + OTP_TTL_MS);
     await this.drizzle.db
       .insert(phoneVerificationSession)
@@ -187,7 +192,6 @@ export class PhoneVerificationService {
           createdAt: now,
         },
       });
-    await this.sms.sendOtp({ to: input.phone, code });
     return {
       expiresAt: expiresAt.toISOString(),
       resendAfter: new Date(now.getTime() + RESEND_COOLDOWN_MS).toISOString(),

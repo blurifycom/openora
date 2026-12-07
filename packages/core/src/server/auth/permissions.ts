@@ -22,7 +22,7 @@ const adminRole = ac.newRole({
   sportsbook: ['view', 'configure', 'suspend'],
   affiliate: ['view', 'manage'],
   sessions: ['view', 'revoke'],
-  'player-note': ['view', 'create'],
+  'player-note': ['view', 'create', 'update', 'delete'],
   'tag-rule': ['view', 'update'],
   tag: ['view', 'create', 'delete'],
   'chat-room': ['view', 'create', 'update', 'delete'],
@@ -77,6 +77,14 @@ export type {
 
 export function isRoleName(name: string): name is RoleName {
   return Object.hasOwn(roles, name);
+}
+
+export function userRole(user: object): string | undefined {
+  return 'role' in user && typeof user.role === 'string' ? user.role : undefined;
+}
+
+export function isStaffRole(role: string | undefined): boolean {
+  return role !== undefined && role !== 'player';
 }
 
 export function holdsGrant(

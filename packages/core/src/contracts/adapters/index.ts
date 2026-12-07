@@ -108,6 +108,7 @@ export type {
   BonusGrantArgs,
   BonusGrantOutcome,
   BonusGrantTerms,
+  BonusGrantConversion,
   BonusFundSettings,
 } from './bonus-grants.js';
 export { BONUS_GRANTS } from './bonus-grants.js';
@@ -132,8 +133,9 @@ export type {
   BonusForfeitOutcome,
   BonusForfeitHeldArgs,
   BonusForfeitedGrant,
+  BonusForfeitNotAcknowledgedData,
 } from './bonus-lifecycle.js';
-export { BONUS_LIFECYCLE } from './bonus-lifecycle.js';
+export { BONUS_LIFECYCLE, BonusForfeitNotAcknowledgedError } from './bonus-lifecycle.js';
 
 export type {
   BonusWageringCommands,
@@ -209,6 +211,7 @@ export {
   playerFactsOf,
   playerIdsOfUsers,
   userContactsOf,
+  userDisplayNamesOf,
   userIdOfPlayer,
   userIdsOfPlayers,
   withPlayerIds,
@@ -250,6 +253,16 @@ export { JOB_QUEUE, queue } from './job-queue.js';
 
 export type { ScheduledJobObserver, ScheduledJobSchedule } from './scheduled-job-observer.js';
 export { SCHEDULED_JOB_OBSERVER } from './scheduled-job-observer.js';
+export type {
+  WithdrawalScreener,
+  WithdrawalScreeningInput,
+  WithdrawalScreeningResult,
+} from './withdrawal-screener.js';
+export {
+  WITHDRAWAL_SCREENER,
+  WithdrawalScreeningInputSchema,
+  WithdrawalScreeningResultSchema,
+} from './withdrawal-screener.js';
 
 export type {
   RateLimiterAdapter,
@@ -425,6 +438,7 @@ export type {
   SupportHistoryFailureReason,
   SupportHistoryItem,
   SupportHistoryReader,
+  SupportHistoryUnavailableReason,
 } from './support-history.js';
 export {
   SUPPORT_CHAT_STATUSES,
@@ -436,6 +450,8 @@ export {
   SupportHistoryItemSchema,
   SupportHistoryProviderError,
   SupportHistorySchema,
+  SUPPORT_HISTORY_UNAVAILABLE_REASONS,
+  SupportHistoryUnavailableReasonSchema,
 } from './support-history.js';
 export type { RgExclusionReader } from './rg-exclusion-reader.js';
 export { RG_EXCLUSION_READER } from './rg-exclusion-reader.js';
@@ -540,9 +556,14 @@ export type {
   AdminUserDirectory,
   AdminPlayerSummary,
   AdminUserSortBy,
+  AdminUserStatus,
   PlayerIdSearchOptions,
 } from './admin-user-directory.js';
-export { ADMIN_USER_DIRECTORY, ADMIN_USER_SORT_BY_VALUES } from './admin-user-directory.js';
+export {
+  ADMIN_USER_DIRECTORY,
+  ADMIN_USER_SORT_BY_VALUES,
+  ADMIN_USER_STATUSES,
+} from './admin-user-directory.js';
 
 export type {
   AdminRoleAssignmentSummary,

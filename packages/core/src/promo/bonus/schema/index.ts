@@ -28,6 +28,7 @@ import {
   REFERENCE_EDGE_SCALE,
   WAGER_CONTRIBUTION_MODES,
   type BonusForfeitReason,
+  type BonusGrantConversion,
   type BonusGrantSource,
   type BonusGrantEntryType,
   type BonusGrantStatus,
@@ -107,6 +108,7 @@ export type GrantTermsSnapshot = BonusGrantTerms & {
   contributionMode?: WagerContributionMode;
   referenceEdge?: string;
   weightProfileVersion?: number;
+  convertedFrom?: BonusGrantConversion;
 };
 
 export const promoOfferStatusEnum = pgEnum('promo_offer_status', PROMO_OFFER_STATUSES);
@@ -119,6 +121,7 @@ export const promoOffer = pgTable(
     name: text().notNull(),
     status: promoOfferStatusEnum().$type<PromoOfferStatus>().notNull().default('draft'),
     currency: text().notNull(),
+    allCurrencies: boolean().notNull().default(false),
     matchPercent: decimal({
       precision: CONTRIBUTION_PERCENT_PRECISION,
       scale: CONTRIBUTION_PERCENT_SCALE,
@@ -141,6 +144,10 @@ export const promoOffer = pgTable(
     check(
       'promo_offer_match_percent_positive',
       sql`${t.matchPercent} > 0 AND ${t.maxGrantAmount} > 0 AND ${t.minDeposit} >= 0`,
+    ),
+    check(
+      'promo_offer_all_currencies_denomination',
+      sql`NOT ${t.allCurrencies} OR ${t.currency} = 'USD'`,
     ),
   ],
 );

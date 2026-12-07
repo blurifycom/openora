@@ -168,12 +168,15 @@ export const StakeWagerInputsSchema = z.object({
 
 export type StakeWagerInputs = z.infer<typeof StakeWagerInputsSchema>;
 
+export const ALL_CURRENCIES_DENOMINATION = 'USD';
+
 export const PromoOfferSchema = z.object({
   id: UuidSchema,
   key: z.string().min(1).max(64),
   name: z.string().min(1).max(200),
   status: PromoOfferStatusSchema,
   currency: CurrencyTickerSchema,
+  allCurrencies: z.boolean(),
   matchPercent: ContributionPercentSchema,
   maxGrantAmount: MoneyAmountSchema,
   minDeposit: MoneyAmountSchema,
@@ -194,6 +197,7 @@ export const CreatePromoOfferInputSchema = PromoOfferSchema.omit({
   updatedAt: true,
 }).extend({
   status: PromoOfferStatusSchema.default('draft'),
+  allCurrencies: z.boolean().default(false),
   rules: PromoOfferRulesSchema.default({ firstDepositOnly: false }),
   requiresOptIn: z.boolean().default(true),
   validFrom: TimestampSchema.nullable().default(null),
@@ -218,6 +222,7 @@ export const PublicOfferSchema = PromoOfferSchema.pick({
   key: true,
   name: true,
   currency: true,
+  allCurrencies: true,
   matchPercent: true,
   maxGrantAmount: true,
   minDeposit: true,

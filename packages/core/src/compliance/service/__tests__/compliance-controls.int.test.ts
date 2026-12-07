@@ -30,7 +30,11 @@ import { ComplianceService, CountryRuleConfirmationRequiredError } from '../comp
 import { readExclusionFacts } from '../rg-standing.service.js';
 import { RgMonitoringService } from '../rg-monitoring.service.js';
 import { CooldownNotElapsedError, RgSelfServiceService } from '../rg-self-service.service.js';
-import { LimitRaiseNotAllowedError, RgService } from '../rg.service.js';
+import {
+  LimitRaiseNotAllowedError,
+  RgService,
+  UnpriceableLimitCurrencyError,
+} from '../rg.service.js';
 import { complianceServices, userEvents } from './compliance-fixture.js';
 
 let testDb: TestDb;
@@ -45,7 +49,10 @@ afterAll(async () => {
   await Promise.all([testDb?.drop(), redis?.quit()]);
 });
 
-function rgServices(spendByPeriodCurrency?: Record<string, string>) {
+function rgServices(
+  walletCurrencies: readonly string[] = [],
+  spendByPeriodCurrency?: Record<string, string>,
+) {
   const { drizzle } = testDb;
   const { events, container } = complianceServices(testDb, redis, [
     identityPlugin,
@@ -59,6 +66,8 @@ function rgServices(spendByPeriodCurrency?: Record<string, string>) {
     identityReader: container.get(IDENTITY_READER),
     loginEnforcement: container.get(LOGIN_ENFORCEMENT),
     rates: container.get(EXCHANGE_RATE_READER),
+    pivotCurrency: 'USD',
+    walletCurrencies,
     limitsLedger: container.get(RG_LIMIT_LEDGER),
   });
   const ledger = spendByPeriodCurrency
@@ -293,9 +302,24 @@ it('keeps a player limit in force until an increase and removal are confirmed af
   expect(await userEvents(db, userId, 'rg.limit.change_confirmed')).toHaveLength(2);
 });
 
+it('accepts a limit in a wallet currency without a rate and refuses any other', async () => {
+  const { selfService } = rgServices(['PLN']);
+  const setLimit = (currency: string) =>
+    selfService.upsertLimit(randomUUID(), {
+      type: 'wager',
+      period: 'daily',
+      currency,
+      amount: '10',
+      minutes: null,
+    });
+
+  expect(await setLimit('PLN')).toMatchObject({ currency: 'PLN' });
+  await expect(setLimit('SEK')).rejects.toBeInstanceOf(UnpriceableLimitCurrencyError);
+});
+
 it('re-decides the limit threshold flag from the limits left after one of a type is removed', async () => {
   const { db } = testDb.drizzle;
-  const { selfService, monitoring } = rgServices({ 'daily:USD': '90', 'weekly:USD': '90' });
+  const { selfService, monitoring } = rgServices([], { 'daily:USD': '90', 'weekly:USD': '90' });
   const removeAfterCooldown = async (limitId: UserLimit['id'], userId: User['id']) => {
     await selfService.requestLimitRemoval(limitId, userId);
     await db

@@ -7,6 +7,7 @@ import { organization, admin as adminPlugin, twoFactor, emailOTP } from 'better-
 import type { DrizzleDb, DrizzleTx } from '../db/index.js';
 import { ac, roles } from './permissions.js';
 import { socialBetterAuthOptions, type SocialAuthOptions } from './social.js';
+import { staffHostOnlyCookies } from './staff-cookies.js';
 import { OTP_CODE_LENGTH, OTP_EXPIRES_IN_SEC, type MailTemplate } from '@openora/core/contracts';
 
 function maskEmail(email: string): string {
@@ -186,6 +187,7 @@ export function createAuth(options: AuthOptions): BetterAuthType {
           await dispatchOtpMail({ to: email, template });
         },
       }),
+      ...(cookieDomain ? [staffHostOnlyCookies(cookieDomain)] : []),
     ],
   }) as unknown as BetterAuthType;
   return auth;

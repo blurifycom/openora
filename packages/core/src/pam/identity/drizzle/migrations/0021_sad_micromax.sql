@@ -1,0 +1,1 @@
+DROP INDEX "admin_trusted_device_user_id_idx";

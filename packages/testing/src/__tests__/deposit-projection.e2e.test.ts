@@ -1,38 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { createClient } from 'redis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, isNull, sql } from 'drizzle-orm';
-import { DRIZZLE, eventOutbox } from '@openora/core/server';
-import { user } from '@openora/core/pam/schema/identity';
+import { eq, sql } from 'drizzle-orm';
+import { DRIZZLE } from '@openora/core/server';
 import { promoStreakMilestoneGrant } from '@openora/core/promo/schema/gamification';
 import { ledgerPlayEligibility, ledgerProjectionHeartbeat } from '@openora/core/wallet/schema';
 import {
   bootE2e,
   closeE2e,
   registerAndMaterializePlayer,
-  uniqueUsername,
+  registerEligiblePlayer,
   type E2e,
 } from '../index.js';
 
 type Player = Awaited<ReturnType<typeof registerAndMaterializePlayer>>;
 
 const LOCK_WAIT_MS = 6_000;
-const POLL_MS = 100;
-const POLL_TIMEOUT_MS = 30_000;
-const PLAY_ELIGIBILITY_TOPIC = 'identity.play_eligibility.changed';
-const PLAY_ELIGIBILITY_STREAM = `oss:evt:${PLAY_ELIGIBILITY_TOPIC}`;
-
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-async function eventually(reached: () => Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
-  while (!(await reached())) {
-    if (Date.now() >= deadline) {
-      throw new Error(`condition not met within ${POLL_TIMEOUT_MS}ms`);
-    }
-    await delay(POLL_MS);
-  }
-}
 
 async function bootWith(env: Record<string, string>): Promise<E2e> {
   const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
@@ -52,62 +34,7 @@ async function bootWith(env: Record<string, string>): Promise<E2e> {
 
 const dbOf = (e2e: E2e) => e2e.app.container.get(DRIZZLE).db;
 
-async function streamConsumed(e2e: E2e): Promise<boolean> {
-  const redis = createClient({ url: e2e.app.redisUrl });
-  await redis.connect();
-  try {
-    const stream = await redis.xInfoStream(PLAY_ELIGIBILITY_STREAM);
-    const groups = await redis.xInfoGroups(PLAY_ELIGIBILITY_STREAM);
-    return (
-      groups.length > 0 &&
-      groups.every(
-        (group) =>
-          group.pending === 0 &&
-          String(group['last-delivered-id']) === String(stream['last-generated-id']),
-      )
-    );
-  } finally {
-    redis.destroy();
-  }
-}
-
-async function projectionCaughtUp(e2e: E2e, userId: string): Promise<boolean> {
-  const [account] = await dbOf(e2e)
-    .select({ version: user.playEligibilityVersion })
-    .from(user)
-    .where(eq(user.id, userId))
-    .limit(1);
-  const [projected] = await dbOf(e2e)
-    .select({ version: ledgerPlayEligibility.version })
-    .from(ledgerPlayEligibility)
-    .where(eq(ledgerPlayEligibility.userId, userId))
-    .limit(1);
-  const unrelayed = await dbOf(e2e)
-    .select({ eventId: eventOutbox.eventId })
-    .from(eventOutbox)
-    .where(
-      and(
-        eq(eventOutbox.topic, PLAY_ELIGIBILITY_TOPIC),
-        sql`${eventOutbox.payload}->>'userId' = ${userId}`,
-        isNull(eventOutbox.publishedAt),
-      ),
-    )
-    .limit(1);
-  return (
-    account !== undefined &&
-    projected?.version === account.version &&
-    unrelayed.length === 0 &&
-    (await streamConsumed(e2e))
-  );
-}
-
-async function newPlayer(e2e: E2e): Promise<Player> {
-  const player = await registerAndMaterializePlayer(e2e.app, {
-    email: `${uniqueUsername('dep')}@example.test`,
-  });
-  await eventually(() => projectionCaughtUp(e2e, player.userId));
-  return player;
-}
+const newPlayer = (e2e: E2e): Promise<Player> => registerEligiblePlayer(e2e, 'dep');
 
 const deposit = ({ client }: Player) =>
   client.post('/wallet/deposit', {

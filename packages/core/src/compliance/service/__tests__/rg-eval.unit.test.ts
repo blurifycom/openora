@@ -12,22 +12,47 @@ import {
 describe('thresholdPct', () => {
   it.each([
     [0, 0, 0],
-    [50, 0, 0],
-    [50, -10, 0],
+    [20.7, 0, 100],
+    [0.01, 0, 100],
+    [50, -10, 100],
+    [-5, 0, 0],
+    [0, -10, 0],
     [0, 100, 0],
     [50, 100, 50],
+    [79, 100, 79],
+    [80, 100, 80],
     [100, 100, 100],
     [150, 100, 150],
   ])('thresholdPct(%d, %d) = %d', (actual, limit, expected) => {
     expect(thresholdPct(actual, limit)).toBe(expected);
   });
 
-  it('is always 0 for a non-positive limit', () => {
+  it('is exactly 100 for any usage above 0 against a non-positive limit', () => {
     fc.assert(
       fc.property(
-        fc.double({ min: 0, max: 1e12, noNaN: true }),
+        fc.double({ min: Number.MIN_VALUE, max: 1e12, noNaN: true }),
+        fc.double({ min: -1e12, max: 0, noNaN: true }),
+        (actual, limit) => thresholdPct(actual, limit) === 100,
+      ),
+    );
+  });
+
+  it('is 0 for no usage or a net win against a non-positive limit', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: -1e12, max: 0, noNaN: true }),
         fc.double({ min: -1e12, max: 0, noNaN: true }),
         (actual, limit) => thresholdPct(actual, limit) === 0,
+      ),
+    );
+  });
+
+  it('stays finite so the limit view can serialize it', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -1_000_000, max: 1_000_000 }),
+        fc.integer({ min: -1_000_000, max: 1_000_000 }),
+        (actual, limit) => Number.isFinite(thresholdPct(actual, limit)),
       ),
     );
   });
@@ -36,7 +61,11 @@ describe('thresholdPct', () => {
 describe('isAtThreshold', () => {
   it.each([
     [0, 0, false],
-    [1000, 0, false],
+    [-5, 0, false],
+    [20.7, 0, true],
+    [0.01, 0, true],
+    [1000, 0, true],
+    [0, 10, false],
     [79, 100, false],
     [RG_FLAG_THRESHOLD_PCT, 100, true],
     [81, 100, true],
@@ -47,10 +76,10 @@ describe('isAtThreshold', () => {
     expect(isAtThreshold(actual, limit)).toBe(expected);
   });
 
-  it('is monotonic in spent', () => {
+  it('is monotonic in spent, a limit of 0 included', () => {
     fc.assert(
       fc.property(
-        fc.integer({ min: 1, max: 1_000_000 }),
+        fc.integer({ min: 0, max: 1_000_000 }),
         fc.integer({ min: 0, max: 2_000_000 }),
         fc.integer({ min: 0, max: 2_000_000 }),
         (limit, a, b) => {

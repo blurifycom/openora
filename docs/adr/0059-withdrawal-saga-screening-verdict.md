@@ -3,6 +3,15 @@
 **Date**: 2026-11-13
 **Status**: Accepted. Removes `TAG_EVALUATION_COMMANDS`, the port the wallet called inside its withdrawal transaction.
 
+**Amended by ADR-0068 (2026-12-03)**: an optional `WITHDRAWAL_SCREENER` port adds its answer to the
+verdict. `reviewRequired` is no longer only this withdrawal's amount against the threshold: it is
+also true when the screener holds the withdrawal, which the verdict records as
+`screenerReviewRequired`, and the wallet puts that withdrawal `on_hold`, whatever
+`excludeRiskFlags` says. A screener that throws emits no verdict, like any other screening failure.
+A verdict without `screenerReviewRequired` (a producer older than that field) is not auto-approved at
+all: it waits for a person whatever `excludeRiskFlags` says. This supersedes the "absent" case in
+step 3 below.
+
 ## Context
 
 The wallet is meant to run in its own process later (ADR-0056 to ADR-0058). A withdrawal request

@@ -393,6 +393,13 @@
       "when": 1796242495764,
       "tag": "0055_linked_hold_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796493637461,
+      "tag": "0056_wealthy_nehzno",
+      "breakpoints": true
     }
   ]
 }

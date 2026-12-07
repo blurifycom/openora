@@ -43,6 +43,8 @@ export type { ErrorReporter } from './error-reporter.js';
 export {
   getUserId,
   getSessionId,
+  STAFF_ALLOWED,
+  STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP,
   throwIfSessionUnavailable,
   extractClientMeta,
   internalProcedure,

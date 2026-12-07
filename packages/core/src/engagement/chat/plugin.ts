@@ -97,7 +97,7 @@ const AccountReopenedJobSchema = z.object({ userId: UuidSchema });
 
 const logger = createLogger('chat');
 
-const IDENTITY_CALL_TIMEOUT_MS = 500;
+const IDENTITY_CALL_TIMEOUT_MS = 2_000;
 
 function identityClient(): InternalClient | null {
   const url = process.env['IDENTITY_SERVICE_URL'];

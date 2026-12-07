@@ -43,6 +43,13 @@
       "when": 1795783270715,
       "tag": "0005_jazzy_proudstar",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796493625094,
+      "tag": "0006_dizzy_gorgon",
+      "breakpoints": true
     }
   ]
 }

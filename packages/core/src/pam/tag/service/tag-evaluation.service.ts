@@ -1,6 +1,10 @@
 import {
   domainEventSchemas,
   normalizeKycStatus,
+  WithdrawalScreeningResultSchema,
+  type DomainEventPayload,
+  type WithdrawalScreener,
+  type WithdrawalScreeningInput,
   type WalletReader,
   type IdentityReader,
   type KycStatus,
@@ -18,6 +22,8 @@ import {
   TagAssignmentNotFoundError,
   TagNotFoundError,
   PlayerNotFoundError,
+  AmlSubjectMismatchError,
+  assignedByCountBreachOnly,
 } from './tag.service.js';
 import { TagRuleService, TagRuleNotFoundError } from './tag-rule.service.js';
 import {
@@ -41,12 +47,41 @@ export function isPendingKycStatus(status: KycStatus): boolean {
   return status === 'pending' || status === 'resubmission_requested';
 }
 
+export function withdrawalScreeningInput(
+  event: DomainEventPayload<'wallet.withdrawal.requested'>,
+): WithdrawalScreeningInput | null {
+  if (!event.rail) {
+    return null;
+  }
+  return {
+    userId: event.userId,
+    playerId: event.playerId,
+    transactionId: event.transactionId,
+    amount: event.amount,
+    currency: event.currency,
+    rail: event.rail,
+    network: event.network ?? null,
+    destinationAddress: event.destinationAddress ?? null,
+    destinationTag: event.destinationTag ?? null,
+  };
+}
+
+export function amlHighRiskReason(riskScore: string | null, category: string | null): string {
+  const details = [
+    riskScore === null ? null : `score ${riskScore}`,
+    category === null ? null : `category ${category}`,
+  ].filter((detail) => detail !== null);
+  const suffix = details.length > 0 ? ` (${details.join(', ')})` : '';
+  return `AML screening flagged a high-risk transfer${suffix}`;
+}
+
 export type TagEvaluationServiceDeps = {
   tag: TagService;
   rule: TagRuleService;
   walletReader: WalletReader;
   identityReader: IdentityReader;
   adminUserDirectory: AdminUserDirectory;
+  withdrawalScreener?: WithdrawalScreener;
 };
 
 export class TagEvaluationService {
@@ -55,6 +90,7 @@ export class TagEvaluationService {
   private readonly walletReader: WalletReader;
   private readonly identityReader: IdentityReader;
   private readonly adminUserDirectory: AdminUserDirectory;
+  private readonly withdrawalScreener: WithdrawalScreener | undefined;
   private warnedNoLastDepositAts = false;
 
   constructor(deps: TagEvaluationServiceDeps) {
@@ -63,6 +99,7 @@ export class TagEvaluationService {
     this.walletReader = deps.walletReader;
     this.identityReader = deps.identityReader;
     this.adminUserDirectory = deps.adminUserDirectory;
+    this.withdrawalScreener = deps.withdrawalScreener;
   }
 
   private async getEnabledRule(tagKey: TagKey): Promise<TagRule | null> {
@@ -118,7 +155,12 @@ export class TagEvaluationService {
     }
   }
 
-  private async tryRemoveTag(args: { userId: User['id']; tagKey: TagKey; reason: string }) {
+  private async tryRemoveTag(args: {
+    userId: User['id'];
+    tagKey: TagKey;
+    reason: string;
+    onlyIf?: (active: PlayerTagAssignMetadata | null) => boolean;
+  }) {
     const { userId, ...removal } = args;
     const playerId = await this.identityReader.getPlayerIdByUserId(userId);
     if (!playerId) {
@@ -131,16 +173,20 @@ export class TagEvaluationService {
     playerId: Player['id'];
     tagKey: TagKey;
     reason: string;
+    onlyIf?: (active: PlayerTagAssignMetadata | null) => boolean;
   }) {
-    const { playerId, tagKey, reason } = args;
+    const { playerId, tagKey, reason, onlyIf = () => true } = args;
     try {
-      await this.tag.removePlayerTag({
-        playerId,
-        tagKey,
-        removalReason: reason,
-        removalActor: 'scheduled',
-        removalActorUserId: SYSTEM_ACTOR_ID,
-      });
+      await this.tag.removePlayerTagIf(
+        {
+          playerId,
+          tagKey,
+          removalReason: reason,
+          removalActor: 'scheduled',
+          removalActorUserId: SYSTEM_ACTOR_ID,
+        },
+        onlyIf,
+      );
     } catch (e) {
       if (e instanceof TagAssignmentNotFoundError || e instanceof TagNotFoundError) {
         return;
@@ -224,6 +270,7 @@ export class TagEvaluationService {
     }
     const { userId, amount, transactionId } = parsed.data;
     const reviewRequired = await this._withdrawalReviewThresholdCrossed(amount);
+    const screenerReviewRequired = await this._screenerReviewRequired(parsed.data);
     const playerId = reviewRequired
       ? (parsed.data.playerId ?? (await this.identityReader.getPlayerIdByUserId(userId)))
       : null;
@@ -237,6 +284,7 @@ export class TagEvaluationService {
     const tagged = await this.tag.screenWithdrawal({
       userId,
       transactionId,
+      screenerReviewRequired,
       review: playerId
         ? {
             playerId,
@@ -250,6 +298,24 @@ export class TagEvaluationService {
     if (tagged) {
       await this.evaluateBasicKycNeededOnDeposit(userId);
     }
+  }
+
+  private async _screenerReviewRequired(
+    event: DomainEventPayload<'wallet.withdrawal.requested'>,
+  ): Promise<boolean> {
+    if (!this.withdrawalScreener) {
+      return false;
+    }
+    const input = withdrawalScreeningInput(event);
+    if (!input) {
+      logger.warn(
+        { transactionId: event.transactionId },
+        'withdrawal event carries no rail; held for review without screening',
+      );
+      return true;
+    }
+    const result = await this.withdrawalScreener.screen(input);
+    return WithdrawalScreeningResultSchema.parse(result).reviewRequired;
   }
 
   private async evaluateBasicKycNeededOnDeposit(userId: User['id']) {
@@ -499,6 +565,32 @@ export class TagEvaluationService {
     });
   }
 
+  async onAmlHighRiskDetected(payload: unknown) {
+    const { userId, referenceId, source, riskScore, category, ...named } =
+      domainEventSchemas['compliance.aml.high_risk_detected'].parse(payload);
+    const playerId = await this.identityReader.getPlayerIdByUserId(userId);
+    if (!playerId) {
+      throw new PlayerNotFoundError(userId);
+    }
+    if (named.playerId !== null && named.playerId !== playerId) {
+      logger.error(
+        { userId, playerId, namedPlayerId: named.playerId, referenceId },
+        'AML high-risk transfer names another player; left untagged',
+      );
+      throw new AmlSubjectMismatchError();
+    }
+    await this.tryAssignPlayerTag({
+      playerId,
+      tagKey: 'high_risk',
+      reason: amlHighRiskReason(riskScore, category),
+      assignMetadata: {
+        amountBreach: null,
+        countBreach: null,
+        amlScreening: { source, referenceId, riskScore, category },
+      },
+    });
+  }
+
   async onKycUnderageDetected(payload: unknown) {
     const { userId } = domainEventSchemas['compliance.kyc.underage_detected'].parse(payload);
     const playerId = await this.identityReader.getPlayerIdByUserId(userId);
@@ -630,8 +722,7 @@ export class TagEvaluationService {
         );
 
     await mapConcurrent(holderUserIds, EVAL_CHUNK_SIZE, async (userId) => {
-      const metadata = metadataByUser.get(userId) ?? null;
-      if (!metadata || metadata.amountBreach) {
+      if (!assignedByCountBreachOnly(metadataByUser.get(userId) ?? null)) {
         return;
       }
       const countInWindow = countsByUser.get(userId) ?? 0;
@@ -640,6 +731,7 @@ export class TagEvaluationService {
           userId,
           tagKey: 'high_risk',
           reason: 'withdrawal frequency dropped below threshold within window',
+          onlyIf: assignedByCountBreachOnly,
         });
       }
     });

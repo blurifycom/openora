@@ -3,6 +3,7 @@ import { populateContractRouterPaths } from '@orpc/contract';
 import {
   assertRateLimit,
   getUserId,
+  STAFF_ALLOWED,
   upstreamDownAs503,
   type OssContext,
   type AdminGuard,
@@ -52,7 +53,7 @@ export function createChatCommandsRouter(
     }),
 
     mentionSearch: os.mentionSearch.handler(async ({ input, context }) => {
-      const viewerId = getUserId(context);
+      const viewerId = getUserId(context, STAFF_ALLOWED);
       await assertRateLimit(
         limiter,
         makeRateLimitKey(RATE_LIMIT_KEYS.CHAT_MENTION_SEARCH, viewerId),

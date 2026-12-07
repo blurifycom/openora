@@ -66,6 +66,10 @@ export const TagRemovalReasonRequiredError = makeConflictError(
   'A removal reason is required for sticky tags',
 );
 export const PlayerNotFoundError = makeNotFoundError('Player');
+export const AmlSubjectMismatchError = makeConflictError(
+  'AmlSubjectMismatchError',
+  'The AML result names a player that does not belong to its user',
+);
 export const PlayerNotEligibleForTagError = makeConflictError(
   'PlayerNotEligibleForTagError',
   'Player is not eligible for this tag',
@@ -91,6 +95,10 @@ export function resolveRemovalReason(reason: string | undefined, isSticky: boole
   return normalized || DEFAULT_MANUAL_REMOVAL_REASON;
 }
 
+export function assignedByCountBreachOnly(metadata: PlayerTagAssignMetadata | null): boolean {
+  return Boolean(metadata?.countBreach && !metadata.amountBreach && !metadata.amlScreening);
+}
+
 export function mergeAssignMetadata(
   existing: PlayerTagAssignMetadata | null,
   incoming: PlayerTagAssignMetadata | null | undefined,
@@ -99,15 +107,19 @@ export function mergeAssignMetadata(
     return existing;
   }
   if (!existing) {
-    return incoming;
+    return assignedByCountBreachOnly(incoming) ? existing : incoming;
   }
-  if (existing.amountBreach && existing.countBreach) {
+  const amountBreach = existing.amountBreach ?? incoming.amountBreach;
+  const countBreach = existing.countBreach ?? incoming.countBreach;
+  const amlScreening = existing.amlScreening ?? incoming.amlScreening;
+  if (
+    amountBreach === existing.amountBreach &&
+    countBreach === existing.countBreach &&
+    amlScreening === existing.amlScreening
+  ) {
     return existing;
   }
-  return {
-    amountBreach: existing.amountBreach ?? incoming.amountBreach,
-    countBreach: existing.countBreach ?? incoming.countBreach,
-  };
+  return { amountBreach, countBreach, ...(amlScreening ? { amlScreening } : {}) };
 }
 
 type TagPlayerChange = DomainEventPayload<'tag.player.assigned'>;
@@ -221,12 +233,15 @@ export class TagService implements PlayerTags {
 
   public async listPlayerTags({
     playerId,
+    includeRemoved = false,
     page,
     limit,
     sortBy,
     sortOrder,
-  }: PaginationOptions<{ playerId: Player['id'] }, PlayerTagSortBy>) {
-    const where = and(eq(playerTag.playerId, playerId), isNull(playerTag.removedAt));
+  }: PaginationOptions<{ playerId: Player['id']; includeRemoved?: boolean }, PlayerTagSortBy>) {
+    const where = includeRemoved
+      ? eq(playerTag.playerId, playerId)
+      : and(eq(playerTag.playerId, playerId), isNull(playerTag.removedAt));
     const db = this.drizzle.db;
     const dir = (sortOrder ?? 'desc') === 'asc' ? asc : desc;
     const TAG_SORT_COLS = {
@@ -243,7 +258,7 @@ export class TagService implements PlayerTags {
         .from(playerTag)
         .innerJoin(tag, eq(playerTag.tagId, tag.id))
         .where(where)
-        .orderBy(dir(tagSortCol), desc(playerTag.id))
+        .orderBy(sql`(${playerTag.removedAt} is not null)`, dir(tagSortCol), desc(playerTag.id))
         .limit(limit)
         .offset(pageToOffset(page, limit)),
       db.select({ n: count() }).from(playerTag).where(where),
@@ -282,14 +297,7 @@ export class TagService implements PlayerTags {
     const foundTag = await this._findTagByKeyOrThrow(tagKey, trx);
     const [existing] = await this._findActiveAssignment(trx, foundTag.id, args.playerId);
     if (existing) {
-      const merged = mergeAssignMetadata(existing.assignMetadata, args.assignMetadata);
-      if (merged !== existing.assignMetadata) {
-        await trx
-          .update(playerTag)
-          .set({ assignMetadata: merged })
-          .where(eq(playerTag.id, existing.id));
-      }
-      return { status: 'already_active' };
+      return this._mergeOntoActive(trx, existing, args.assignMetadata);
     }
     const [created] = await trx
       .insert(playerTag)
@@ -300,9 +308,27 @@ export class TagService implements PlayerTags {
       })
       .returning();
     if (!created) {
-      return { status: 'already_active' };
+      const [winner] = await this._findActiveAssignment(trx, foundTag.id, args.playerId);
+      return winner
+        ? this._mergeOntoActive(trx, winner, args.assignMetadata)
+        : { status: 'already_active' };
     }
     return { status: 'created', row: toPlayerTagWithTag(created, foundTag.key) };
+  }
+
+  private async _mergeOntoActive(
+    trx: DrizzleTx,
+    active: typeof playerTag.$inferSelect,
+    incoming: PlayerTagAssignMetadata | null | undefined,
+  ): Promise<{ status: 'already_active' }> {
+    const merged = mergeAssignMetadata(active.assignMetadata, incoming);
+    if (merged !== active.assignMetadata) {
+      await trx
+        .update(playerTag)
+        .set({ assignMetadata: merged })
+        .where(eq(playerTag.id, active.id));
+    }
+    return { status: 'already_active' };
   }
 
   public async assignPlayerTag(args: AssignPlayerTagArgs, meta?: ClientMeta) {
@@ -337,10 +363,12 @@ export class TagService implements PlayerTags {
     userId,
     transactionId,
     review,
+    screenerReviewRequired,
   }: {
     userId: User['id'];
     transactionId: Uuid;
     review: AssignPlayerTagArgs | null;
+    screenerReviewRequired: boolean;
   }): Promise<boolean> {
     return this.drizzle.db.transaction(async (trx) => {
       const assigned = review ? await this._assignPlayerTagOnTx(trx, review) : null;
@@ -356,7 +384,8 @@ export class TagService implements PlayerTags {
       await this.event.emitInTransaction(trx, 'tag.withdrawal.screened', {
         userId,
         transactionId,
-        reviewRequired: review !== null,
+        reviewRequired: review !== null || screenerReviewRequired,
+        screenerReviewRequired,
       });
       return assigned?.status === 'created';
     });
@@ -373,16 +402,24 @@ export class TagService implements PlayerTags {
           isNull(playerTag.removedAt),
         ),
       )
-      .limit(1);
+      .limit(1)
+      .for('update');
   }
 
-  private async _removePlayerTagOnTx(trx: DrizzleTx, args: RemovePlayerTagInput) {
+  private async _removePlayerTagOnTx(
+    trx: DrizzleTx,
+    args: RemovePlayerTagInput,
+    onlyIf: (active: PlayerTagAssignMetadata | null) => boolean = () => true,
+  ) {
     const foundTag = await this._findTagByKeyOrThrow(args.tagKey, trx);
     const removalReason = resolveRemovalReason(args.removalReason, foundTag.isSticky);
     const active = findOneOrThrow(
       await this._findActiveAssignment(trx, foundTag.id, args.playerId),
       new TagAssignmentNotFoundError(args.playerId),
     );
+    if (!onlyIf(active.assignMetadata)) {
+      return null;
+    }
     const [updated] = await trx
       .update(playerTag)
       .set({
@@ -397,10 +434,25 @@ export class TagService implements PlayerTags {
   }
 
   public async removePlayerTag(args: RemovePlayerTagInput, meta?: ClientMeta) {
+    const removed = await this.removePlayerTagIf(args, () => true, meta);
+    if (!removed) {
+      throw new TagAssignmentNotFoundError(args.playerId);
+    }
+    return removed;
+  }
+
+  public async removePlayerTagIf(
+    args: RemovePlayerTagInput,
+    onlyIf: (active: PlayerTagAssignMetadata | null) => boolean,
+    meta?: ClientMeta,
+  ) {
     try {
       const db = this.drizzle.db;
       const result = await db.transaction(async (trx) => {
-        const removed = await this._removePlayerTagOnTx(trx, args);
+        const removed = await this._removePlayerTagOnTx(trx, args, onlyIf);
+        if (!removed) {
+          return null;
+        }
         const recorded = await this._recordTagChange(trx, 'tag.player.removed', {
           playerId: args.playerId,
           tagKey: args.tagKey,
@@ -411,6 +463,9 @@ export class TagService implements PlayerTags {
         });
         return { row: removed, event: recorded };
       });
+      if (!result) {
+        return null;
+      }
       void this.event.emit('tag.player.removed', result.event);
       return result.row;
     } catch (e) {

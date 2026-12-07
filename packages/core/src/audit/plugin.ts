@@ -129,6 +129,22 @@ export async function mapEventToRecord(
     };
   }
 
+  if (topic === 'compliance.aml.high_risk_detected') {
+    return {
+      ...base,
+      actorType: 'system',
+      resourceType: 'user',
+      resourceId: str(p['userId']),
+      after: {
+        playerId: p['playerId'] ?? null,
+        referenceId: p['referenceId'] ?? null,
+        source: p['source'] ?? null,
+        riskScore: p['riskScore'] ?? null,
+        category: p['category'] ?? null,
+      },
+    };
+  }
+
   if (
     topic === 'compliance.kyc.underage_detected' ||
     topic === 'compliance.kyc.dob_mismatch_detected'
@@ -739,7 +755,8 @@ export async function mapEventToRecord(
     topic === 'cms.banner.configuration.set_default' ||
     topic === 'cms.banner.configuration.unset_default' ||
     topic === 'cms.banner.image.set' ||
-    topic === 'cms.banner.image.deleted'
+    topic === 'cms.banner.image.deleted' ||
+    topic === 'cms.banner.slots.reordered'
   ) {
     const isBanner = topic.startsWith('cms.banner.');
     const bannerResourceId =
@@ -752,6 +769,7 @@ export async function mapEventToRecord(
       actorId: str(p['actorId']),
       resourceType: isBanner ? 'banner' : 'page',
       resourceId: isBanner ? bannerResourceId : str(p['pageId']),
+      ...(topic === 'cms.banner.slots.reordered' ? { after: { changes: p['changes'] } } : {}),
     };
   }
 

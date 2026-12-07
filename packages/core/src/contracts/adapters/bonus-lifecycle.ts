@@ -18,7 +18,23 @@ export type BonusForfeitHeldArgs = Pick<ForfeitedEvent, 'userId' | 'reason'> & {
   actor: { id: ForfeitedEvent['userId']; isAdmin: boolean };
   note: string;
   meta?: ClientMeta | undefined;
+  acknowledgedGrantIds: readonly string[];
 };
+
+export type BonusForfeitNotAcknowledgedData = {
+  reason: 'bonus_forfeit_not_acknowledged';
+  grantIds: string[];
+};
+
+export class BonusForfeitNotAcknowledgedError extends Error {
+  readonly data: BonusForfeitNotAcknowledgedData;
+
+  constructor(grantIds: string[]) {
+    super('This withdrawal would forfeit a bonus the player has not seen');
+    this.name = 'BonusForfeitNotAcknowledgedError';
+    this.data = { reason: 'bonus_forfeit_not_acknowledged', grantIds };
+  }
+}
 
 export type BonusLifecycleCommands = {
   forfeit(grantId: string, reason: BonusForfeitReason, note: string): Promise<BonusForfeitOutcome>;

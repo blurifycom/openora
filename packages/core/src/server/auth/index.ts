@@ -16,7 +16,15 @@ export type {
   SessionOutcome,
 } from './request-session.js';
 export { signSessionCookie, type SessionCookieConfig } from './sign-session-cookie.js';
-export { ac, roles, statement, isRoleName, holdsGrant } from './permissions.js';
+export {
+  ac,
+  roles,
+  statement,
+  isRoleName,
+  isStaffRole,
+  userRole,
+  holdsGrant,
+} from './permissions.js';
 export type { RoleName, ResourceName, ActionOf } from './permissions.js';
 export {
   PERMISSION_LEVELS,

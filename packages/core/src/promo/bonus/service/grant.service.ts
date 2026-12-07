@@ -4,6 +4,7 @@ import {
   BonusGrantSourceSchema,
   CurrencyTickerInputSchema,
   MoneyAmountSchema,
+  TimestampSchema,
   UuidSchema,
   GrantSlotTakenPolicySchema,
   WagerProductSchema,
@@ -102,6 +103,15 @@ const grantArgsSchema = z
         }
       })
       .default(DEFAULT_GRANT_TERMS),
+    convertedFrom: z
+      .object({
+        currency: CurrencyTickerInputSchema,
+        rate: MoneyAmountSchema.refine(isPositiveMoney, 'must be greater than zero'),
+        asOf: TimestampSchema,
+        minDeposit: MoneyAmountSchema,
+        maxGrantAmount: MoneyAmountSchema,
+      })
+      .optional(),
     onSlotTaken: GrantSlotTakenPolicySchema.default('pending'),
     buckets: z.object({ linked: MoneyAmountSchema, unlinked: MoneyAmountSchema }).optional(),
     wageringRequired: MoneyAmountSchema.refine(
@@ -158,6 +168,7 @@ export class GrantService implements BonusGrantCommands {
     const terms = {
       ...(await this.snapshotTerms(tx, args.terms, args.amount)),
       dustThreshold: await this.dustThreshold(tx, args.terms.funds, args.currency),
+      ...(args.convertedFrom === undefined ? {} : { convertedFrom: args.convertedFrom }),
     };
     const buckets = args.buckets ?? { linked: '0', unlinked: '0' };
 
@@ -223,6 +234,7 @@ export class GrantService implements BonusGrantCommands {
         ...(args.terms.allowPlayerForfeit === undefined
           ? {}
           : { allowPlayerForfeit: args.terms.allowPlayerForfeit }),
+        ...(args.convertedFrom === undefined ? {} : { convertedFrom: args.convertedFrom }),
       },
     });
 

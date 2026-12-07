@@ -6,6 +6,8 @@ export type DrizzleTx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 
 const DEFAULT_POOL_MAX = 10;
 const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS = 5_000;
+const DEFAULT_POOL_IDLE_TIMEOUT_MS = 5 * 60_000;
+const WARM_POOL_CONNECTIONS = 2;
 
 function positiveIntegerEnv(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -24,9 +26,15 @@ export type PoolSizeEnv = { env: string; fallback: number };
 const MAIN_POOL_SIZE_ENV: PoolSizeEnv = { env: 'DATABASE_POOL_MAX', fallback: DEFAULT_POOL_MAX };
 
 export function createPool(connectionString: string, size: PoolSizeEnv = MAIN_POOL_SIZE_ENV): Pool {
+  const max = positiveIntegerEnv(size.env, size.fallback);
   return new Pool({
     connectionString,
-    max: positiveIntegerEnv(size.env, size.fallback),
+    max,
+    min: Math.min(WARM_POOL_CONNECTIONS, max),
+    idleTimeoutMillis: positiveIntegerEnv(
+      'DATABASE_POOL_IDLE_TIMEOUT_MS',
+      DEFAULT_POOL_IDLE_TIMEOUT_MS,
+    ),
     connectionTimeoutMillis: positiveIntegerEnv(
       'DATABASE_POOL_ACQUIRE_TIMEOUT_MS',
       DEFAULT_POOL_ACQUIRE_TIMEOUT_MS,

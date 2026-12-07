@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/crates/oxc_linter/src/options/oxlintrc.json",
   "plugins": ["typescript", "import", "unicorn", "oxc"],
-  "jsPlugins": ["./no-comments-plugin.mjs"],
+  "jsPlugins": ["./no-comments-plugin.mjs", "./test-quality-plugin.mjs"],
   "rules": {
     "no-unused-vars": "error",
     "no-console": "warn",
@@ -28,7 +28,16 @@
       "files": ["*.test.ts", "*.spec.ts", "**/__tests__/**"],
       "rules": {
         "typescript/no-explicit-any": "off",
-        "typescript/no-non-null-assertion": "off"
+        "typescript/no-non-null-assertion": "off",
+        "openora-tests/no-wait-for-timeout": "warn",
+        "openora-tests/no-unasserted-screenshot": "warn",
+        "openora-tests/no-fallback-in-expect": "warn"
+      }
+    },
+    {
+      "files": ["*.spec.ts"],
+      "rules": {
+        "openora-tests/no-focus-for-keyboard": "warn"
       }
     }
   ]

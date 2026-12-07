@@ -204,6 +204,13 @@
       "when": 1796295219798,
       "tag": "0028_rank_net_loss_share",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796493635611,
+      "tag": "0029_oval_runaways",
+      "breakpoints": true
     }
   ]
 }

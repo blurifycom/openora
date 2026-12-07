@@ -229,7 +229,11 @@ What a reader must guarantee:
   - `not_found`: the vendor did not know the customer or requester.
   - `bad_response`: the vendor answered something unexpected.
 
-  The code goes to the log only. A JavaScript adapter can still pass any text; core logs it as
+  The route hands that code to the back office: an unavailable section carries `reason` (the
+  listed code, `bad_response` for an off-contract answer, `unexpected` for anything else), and
+  `null` otherwise. With no reader bound the route answers 503 with the reason `not_configured`.
+
+  The code also goes to the log. A JavaScript adapter can still pass any text; core logs it as
   `unlisted reason`. Any other error that escapes, or a provider error whose `reason` throws when
   read, is logged as `unexpected adapter error`, nothing of it kept, not even its name.
 

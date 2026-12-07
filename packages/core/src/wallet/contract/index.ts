@@ -194,6 +194,7 @@ export type WalletReferenceConversion = z.infer<typeof WalletReferenceConversion
 
 export const AdminWalletTransactionSchema = WalletTransactionSchema.extend({
   reviewedBy: UuidSchema.nullable(),
+  reviewedByName: z.string().nullable(),
   reviewedAt: TimestampSchema.nullable(),
   balanceAfter: MoneyAmountSchema.nullable(),
   reference: WalletReferenceConversionSchema.nullable(),
@@ -210,6 +211,8 @@ export const DepositInputSchema = z.object({
 
 export const DestinationTagInputSchema = z.string().trim().min(1).max(64);
 
+const MAX_ACKNOWLEDGED_BONUS_GRANTS = 500;
+
 export const WithdrawInputSchema = z
   .object({
     amount: PositiveMoneyAmountSchema,
@@ -220,6 +223,7 @@ export const WithdrawInputSchema = z
     destinationAddress: WalletAddressInputSchema.optional(),
     destinationTag: DestinationTagInputSchema.optional(),
     withdrawalPin: WithdrawalPinSchema.optional(),
+    acknowledgedBonusGrantIds: z.array(UuidSchema).max(MAX_ACKNOWLEDGED_BONUS_GRANTS).optional(),
   })
   .superRefine((data, ctx) => {
     if (
@@ -654,6 +658,13 @@ export const WalletReconciliationFindingSchema = z.object({
 });
 export type WalletReconciliationFinding = z.infer<typeof WalletReconciliationFindingSchema>;
 
+export const WalletReconciliationFindingListItemSchema = WalletReconciliationFindingSchema.extend({
+  playerId: UuidSchema.nullable(),
+});
+export type WalletReconciliationFindingListItem = z.infer<
+  typeof WalletReconciliationFindingListItemSchema
+>;
+
 export const ListReconciliationFindingsInputSchema = PageQuerySchema.extend({
   status: WalletReconciliationFindingStatusSchema.optional(),
   kind: WalletReconciliationFindingKindSchema.optional(),
@@ -1046,7 +1057,7 @@ export const walletContract = {
         summary: 'List reconciliation findings',
       })
       .input(ListReconciliationFindingsInputSchema)
-      .output(paginated(WalletReconciliationFindingSchema)),
+      .output(paginated(WalletReconciliationFindingListItemSchema)),
 
     resolve: oc
       .route({

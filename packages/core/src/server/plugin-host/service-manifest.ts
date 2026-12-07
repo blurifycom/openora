@@ -175,8 +175,11 @@ function shortfall<C extends TokenCatalog>(
       load(boundBy);
     }
   };
-  const requireControl = (owner: string, { port, without, boundBy }: ControlPort<C>) => {
-    if (bound(port) || !plugins.has(boundBy)) {
+  const requireControl = (
+    owner: string,
+    { port, without, boundBy = binders.get(port)?.at(-1) }: ControlPort<C>,
+  ) => {
+    if (boundBy === undefined || bound(port) || !plugins.has(boundBy)) {
       return;
     }
     findings.push({ kind: 'control', owner, port: portName(port), boundBy, without });
@@ -272,6 +275,20 @@ export async function selectServiceEntries<C extends TokenCatalog>(check: Servic
   return selected;
 }
 
+async function anyListedBinder<C extends TokenCatalog>(
+  check: ServiceManifestCheck<C>,
+  ports: readonly C[keyof C][],
+) {
+  if (ports.length === 0) {
+    return false;
+  }
+  const unregistered = await Promise.all(
+    check.entries.filter(({ id }) => !check.registered?.has(id)).map((e) => check.readPlugin(e)),
+  );
+  const { binders } = await portBinders(unregistered, ports);
+  return ports.some((port) => binders.has(port));
+}
+
 export async function assertServiceComplete<C extends TokenCatalog>(
   check: ServiceManifestCheck<C>,
 ) {
@@ -284,9 +301,14 @@ export async function assertServiceComplete<C extends TokenCatalog>(
     ),
     ...check.hostControls,
   ];
+  const unbound = controls.filter(({ port }) => !check.isBound(port));
   const refused =
     selected.some((plugin) => (plugin.requiresPorts ?? []).some((port) => !check.isBound(port))) ||
-    controls.some(({ port, boundBy }) => !check.isBound(port) && listed.has(boundBy));
+    unbound.some(({ boundBy }) => boundBy !== undefined && listed.has(boundBy)) ||
+    (await anyListedBinder(
+      check,
+      unbound.filter(({ boundBy }) => boundBy === undefined).map(({ port }) => port),
+    ));
   if (refused) {
     throw await shortfallError(check);
   }

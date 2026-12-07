@@ -14,6 +14,7 @@ import {
   type SessionEndedReason,
 } from '../kernel/router-utils.js';
 import type { SessionResolver } from './session-resolver.js';
+import { isStaffRole } from './permissions.js';
 
 export type SessionOutcome = {
   auth?: AuthContext;
@@ -48,7 +49,7 @@ export async function resolveSessionChain(
   if (!resolved) {
     return {};
   }
-  const { userId, sessionId } = resolved;
+  const { userId, sessionId, role } = resolved;
 
   if (sessionId && idlePolicy) {
     let state: 'active' | 'expired' | 'idle';
@@ -81,7 +82,14 @@ export async function resolveSessionChain(
       );
   }
 
-  return { auth: twoFactorSetupRequired ? { ...resolved, twoFactorSetupRequired } : resolved };
+  return {
+    auth: {
+      userId,
+      ...(sessionId ? { sessionId } : {}),
+      ...(twoFactorSetupRequired ? { twoFactorSetupRequired } : {}),
+      ...(isStaffRole(role) ? { staff: true } : {}),
+    },
+  };
 }
 
 export const SESSION_RESOLVER_ROUTE = '/identity/session';

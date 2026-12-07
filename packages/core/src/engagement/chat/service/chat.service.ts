@@ -125,7 +125,7 @@ import {
   JOIN_CODE_LENGTH,
   MAX_PRIVATE_ROOMS_PER_PLAYER,
   PRIVATE_ROOM_SLUG_PREFIX,
-  isStaffRole,
+  isChatStaffRole,
   UNKNOWN_PLAYER_USERNAME,
 } from '../contract/constants.js';
 import { platformScopesFor, roomReach, validateAttachment } from '../moderation/index.js';
@@ -157,7 +157,7 @@ export function visibleInRoster(
 ) {
   return (
     canSeeAdminUsers ||
-    !isStaffRole(accounts.get(member.userId)?.role) ||
+    !isChatStaffRole(accounts.get(member.userId)?.role) ||
     member.role === 'owner' ||
     member.userId === creatorId
   );
@@ -563,7 +563,9 @@ export class ChatService {
   async getOnlineCount(roomId: ChatRoom['id'] | null) {
     const onlineUserIds = await this.transport.getOnlineUserIds(chatChannel(roomId));
     const onlineUsers = await this.accounts.getAccounts(onlineUserIds);
-    const playerCount = [...onlineUsers.values()].filter(({ role }) => !isStaffRole(role)).length;
+    const playerCount = [...onlineUsers.values()].filter(
+      ({ role }) => !isChatStaffRole(role),
+    ).length;
     return { count: playerCount };
   }
 
@@ -630,7 +632,7 @@ export class ChatService {
       return false;
     }
     const viewer = (await this.accounts.getAccounts([viewerId], { fresh: true })).get(viewerId);
-    return isStaffRole(viewer?.role);
+    return isChatStaffRole(viewer?.role);
   }
 
   private rosterUsername(accounts: Map<string, Account>, userId: User['id']) {

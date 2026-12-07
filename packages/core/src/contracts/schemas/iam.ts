@@ -30,7 +30,7 @@ export const adminStatement = {
   sportsbook: ['view', 'configure', 'suspend'] as const,
   affiliate: ['view', 'manage'] as const,
   sessions: ['view', 'revoke'] as const,
-  'player-note': ['view', 'create'] as const,
+  'player-note': ['view', 'create', 'update', 'delete'] as const,
   'tag-rule': ['view', 'update'] as const,
   tag: ['view', 'create', 'delete'] as const,
   'chat-room': ['view', 'create', 'update', 'delete'] as const,

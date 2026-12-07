@@ -38,7 +38,7 @@ A feature or fix PR carries its own tests (`docs/standards/testing.md`). Your de
 4. No videos in this pass: the code can still change after review, and a clip recorded now gets thrown away. The one exception is a bug's "before" clip, recorded once when you reproduce it on the unfixed code.
 5. A **verdict table**: one row per case and AC - `case | PASS / FAIL / UNCHECKED | what happened, evidence (spec run, trace, screenshot)`. Never PASS because a screen exists - the outcome the case names must be observed, and the row names where: the test that ran it, the response, or the screenshot path. A browser case checked only through the API, or a case nothing ran, is UNCHECKED, saying why.
 6. **Mutation check** on a money, KYC, responsible-gambling or authz change (`docs/standards/testing.md`, "Tests that catch the bug"): the repo's `test:mutation` script scoped to the changed files where it has one, otherwise break each changed check by hand (flip a condition, move a boundary by one, drop an owner check, change the sign of an amount), run the tests that cover it, and restore the file with `git checkout -- <file>`. One row per break in the verdict table: `mutation <file:line> <break> | KILLED / SURVIVED / UNCHECKED | the test that failed`. A break no test catches: write the test that catches it, run the break again. Still SURVIVED, or a break you could not run, stays in the table as such.
-7. The tests that pass exercised, committed in this branch (section below) - only those that catch a regression no other test catches (`docs/standards/testing.md`). List them in your report; the MR names them by the behaviour they prove, never as a file list.
+7. The tests that pass exercised, committed in this branch (section below) - only those that catch a regression no other test catches (`docs/standards/testing.md`). Each one was red first: run it on the base commit (or with the changed line reverted) and watch it fail. One row per test: `red-first <test title> | RED / GREEN-ON-BASE | command, commit, failing assertion`. GREEN-ON-BASE means the test checks nothing: rewrite it or delete it. List them in your report; the MR names them by the behaviour they prove, never as a file list.
 8. Clean up: drop the scratch data you made (rows, a database or Redis db you created for the pass, `apps/e2e/.auth` files you regenerated) and stop what you started. Say what you could not remove.
 
 A broken flow is a FAIL row with the exact steps, expected vs actual and the file:line if you found it - the orchestrator sends it to `builder`. A failing spec you did not write: run it on the base commit too and name that run in the row; failing there as well is pre-existing, it is not this change's FAIL. Never call a spec pre-existing from reading code: unrun on the base, it is a FAIL.
@@ -58,6 +58,23 @@ After the happy path, attack the change the way a player, a bored tester and a f
 They live in the change's own branch and follow the `conventions` tier: a route -> API E2E in `apps/e2e/tests/api/**` (happy + one hostile path); a screen -> browser spec; pure logic -> unit. An in-process test that mocks the database or a service is a defect - delete it and cover the behaviour with the API E2E.
 
 E2E specs live in `apps/e2e/tests/<app>/<domain>/<scenario>.spec.ts` (Playwright projects `api`, `web` and `backoffice`) and follow the `e2e-conventions` rule: real seeded stack by default (that run blocks merge; `USE_MOCKS` only for a state you cannot produce for real), import `test`/`expect` from `fixtures.ts` (never `@playwright/test`), typed fixtures in `mocks/`, `data-testid` selectors, functional page objects. If `apps/e2e` is missing, scaffold it: `mkdir -p apps/e2e && cd apps/e2e && pnpm init && pnpm add -D @playwright/test && npx playwright install chromium`.
+
+What goes where (`docs/standards/testing.md`, "Where a check lives"): boundaries, matrices and number formatting go to the pure function's unit test, branch-complete; a browser spec takes one happy path and the refusal the user sees; layout and overflow go to the visual-regression baselines, never bounding-box arithmetic in a spec.
+
+**Self-review before you commit.** Read every test you added against this list and fix each miss; the report says the list was run.
+
+- It failed on the base commit for the reason its title names (red-first row).
+- One behaviour; no "and" in the title; the assertions prove exactly what the title says.
+- No boundary, matrix, rounding or format check in a browser spec that a unit test covers or should.
+- No layout maths in a spec: no `boundingBox()` arithmetic, viewport loops or magic tolerances.
+- Exact matchers for known values: `toBe`, `toEqual`, `toHaveText`; no range, regex or `toContainText` stand-in.
+- No `??` or `||` fallback on a value an assertion needs, and no assertion that cannot fail (`not.toBe` against a value derived from the other side).
+- No `waitForTimeout`, no unasserted `page.screenshot`, no `locator.focus()` for keyboard claims (Tab instead).
+- No environment probe as an `expect`; a precondition is a fixture or `test.skip` with its reason.
+- No unused setup: every player, row and helper call is read by an assertion.
+- A unit test covers every branch of its function, each guard and each side of each boundary.
+- The desktop spec does not repeat what the mobile spec asserts on the same component.
+- `pnpm check:lint` shows no `openora-tests/*` warning in a file you touched.
 
 Debug and verify with the **Playwright CLI** first (`pnpm -F {{scope}}/e2e test <spec>`, `npx playwright screenshot <url> <file>`, or a throwaway spec with `page.screenshot`) - it costs a fraction of the tokens a browser MCP does. Reach for the **chrome-devtools** MCP only for a live console or network read the CLI cannot give you: navigate, reproduce the action, read console messages (JS errors, unhandled rejections), inspect network requests (status codes, response shapes), evaluate a script for DOM state, screenshot the failure.
 

@@ -4,7 +4,7 @@ import {
   SupportChatProviderError,
   SupportHistoryProviderError,
 } from '@openora/core/contracts';
-import { reasonOf } from '../provider-reason.service.js';
+import { reasonOf, unavailableReasonOf } from '../provider-reason.service.js';
 
 describe('reasonOf', () => {
   it.each([
@@ -71,4 +71,24 @@ describe('reasonOf', () => {
     err.message = 'sk_live_secret';
     expect(reasonOf(err)).toBe('timeout');
   });
+});
+
+describe('unavailableReasonOf', () => {
+  it.each(SUPPORT_HISTORY_FAILURE_REASONS)('passes the listed reason %s through', (reason) => {
+    expect(unavailableReasonOf(reason)).toBe(reason);
+  });
+
+  it.each(['unlisted reason', 'unexpected adapter error'] as const)(
+    'reports %s as unexpected',
+    (cause) => {
+      expect(unavailableReasonOf(cause)).toBe('unexpected');
+    },
+  );
+
+  it.each(['malformed answer', 'answered an item that is not a ticket'] as const)(
+    'reports %s as a bad response',
+    (cause) => {
+      expect(unavailableReasonOf(cause)).toBe('bad_response');
+    },
+  );
 });
