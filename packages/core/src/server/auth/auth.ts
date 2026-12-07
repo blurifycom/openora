@@ -21,6 +21,7 @@ export type DispatchOtpMail = (args: {
   template: MailTemplate;
   recipientName?: string | null;
   antiPhishingCode?: string | null;
+  ownerUserId?: string;
 }) => Promise<void> | void;
 
 type SendTwoFactorOtp = (args: {
@@ -173,6 +174,7 @@ export function createAuth(options: AuthOptions): BetterAuthType {
                 key: 'emailChangeConfirmation',
                 data: { otp, oldEmail: maskEmail(session.user.email), newEmail: email },
               },
+              ownerUserId: session.user.id,
             });
             return;
           }
