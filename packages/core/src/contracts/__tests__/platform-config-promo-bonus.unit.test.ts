@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LOCKED_FUNDS_MESSAGE, PromoConfigSchema } from '../schemas/platform-config.js';
+import {
+  DEFAULT_LOCKED_FUNDS_MESSAGE,
+  PromoConfigSchema,
+  definePlatformConfig,
+  resolvePromoConfig,
+} from '../schemas/platform-config.js';
+import type { WagerProduct } from '../adapters/wager-context.js';
+
+const bootWith = (excludedProducts: string): unknown =>
+  definePlatformConfig(JSON.parse(`{"promo":{"bonus":{"excludedProducts":${excludedProducts}}}}`));
 
 describe('promo.bonus withdrawal config', () => {
   it('forfeits by default and refuses with the generic message', () => {
@@ -25,5 +34,37 @@ describe('promo.bonus withdrawal config', () => {
 
   it.each(['hold', '', 'BLOCK', null, 1])('rejects the unknown mode %j', (mode) => {
     expect(() => PromoConfigSchema.parse({ bonus: { withdrawalWhileActive: mode } })).toThrow();
+  });
+});
+
+describe('promo.bonus.excludedProducts config', () => {
+  it('excludes nothing by default', () => {
+    expect(PromoConfigSchema.parse({}).bonus.excludedProducts).toEqual([]);
+    expect(resolvePromoConfig(undefined).bonus.excludedProducts).toEqual([]);
+  });
+
+  it.each<[WagerProduct[]]>([[['pvp', 'live-casino']], [['sportsbook']]])(
+    'takes the wager products %j',
+    (list) => {
+      expect(
+        definePlatformConfig({ promo: { bonus: { excludedProducts: list } } }).promo?.bonus
+          .excludedProducts,
+      ).toEqual(list);
+    },
+  );
+
+  it('resolves the operator list for an integration to read', () => {
+    const config = definePlatformConfig({ promo: { bonus: { excludedProducts: ['pvp'] } } });
+    expect(resolvePromoConfig(config).bonus.excludedProducts).toEqual(['pvp']);
+  });
+
+  it('fails boot on an unknown product and names the field and the allowed values', () => {
+    expect(() => bootWith('["poker"]')).toThrow(
+      /promo\.bonus\.excludedProducts\.0:.*"casino"\|"live-casino"\|"sportsbook"\|"pvp"/,
+    );
+  });
+
+  it.each(['"pvp"', '[null]'])('fails boot on the malformed list %s', (excludedProducts) => {
+    expect(() => bootWith(excludedProducts)).toThrow(/promo\.bonus\.excludedProducts/);
   });
 });

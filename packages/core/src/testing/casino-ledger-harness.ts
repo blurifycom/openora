@@ -5,9 +5,12 @@ import {
   BONUS_GRANTS,
   IDENTITY_READER,
   LEDGER_API_V1,
+  PLATFORM_CONFIG,
   PLAY_ELIGIBILITY,
   WAGER_TRACKING,
   type MessageBrokerAdapter,
+  type PlatformConfig,
+  type WagerProduct,
   type WagerTrackingCommands,
 } from '@openora/core/contracts';
 import {
@@ -45,7 +48,12 @@ export function createCasinoLedger(
   {
     broker = inertBroker,
     wagerTracking,
-  }: { broker?: MessageBrokerAdapter; wagerTracking?: WagerTrackingCommands } = {},
+    config,
+  }: {
+    broker?: MessageBrokerAdapter;
+    wagerTracking?: WagerTrackingCommands;
+    config?: PlatformConfig;
+  } = {},
 ) {
   const events = createEventBus({
     broker,
@@ -63,6 +71,9 @@ export function createCasinoLedger(
   if (wagerTracking) {
     container.register(WAGER_TRACKING, () => wagerTracking);
   }
+  if (config) {
+    container.register(PLATFORM_CONFIG, () => config);
+  }
   const registry = new ModuleRegistryImpl<CoreTokenCatalog>(container);
   walletPlugin.register(registry);
   gamingPlugin.register(registry);
@@ -70,7 +81,11 @@ export function createCasinoLedger(
   return { api: container.get(LEDGER_API_V1), grants: container.get(BONUS_GRANTS), events, audit };
 }
 
-export async function seedCasinoRound(testDb: TestDb, amount: string) {
+export async function seedCasinoRound(
+  testDb: TestDb,
+  amount: string,
+  product: WagerProduct = 'casino',
+) {
   const { db } = testDb.drizzle;
   const providerName = `studio-${randomUUID()}`;
   const [providerRows, { account }] = await Promise.all([
@@ -91,7 +106,7 @@ export async function seedCasinoRound(testDb: TestDb, amount: string) {
         providerId: provider.id,
         aggregator: 'direct',
         isActive: true,
-        wagerProduct: 'casino',
+        wagerProduct: product,
         rtp: '0.96',
       })
       .returning(),
@@ -111,7 +126,7 @@ export async function seedCasinoRound(testDb: TestDb, amount: string) {
       gameId: row.id,
       providerId: row.providerId,
       gameType: row.gameType,
-      wagerProduct: 'casino',
+      wagerProduct: product,
       rtp: '0.96',
       version: 1,
     },

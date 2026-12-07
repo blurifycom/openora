@@ -11,6 +11,7 @@ import {
   type BonusWageringCommands,
   isWagerRtp,
   type Uuid,
+  type WagerProduct,
   type WagerTrackingCommands,
 } from '@openora/core/contracts';
 import {
@@ -69,14 +70,17 @@ type RoundStake = {
 export class WageringService implements BonusWageringCommands {
   constructor(
     private readonly audit: AuditWritePort,
-    private readonly wagerTracking?: WagerTrackingCommands,
+    private readonly wagerTracking: WagerTrackingCommands | undefined,
+    private readonly bonusExcludedProducts: readonly WagerProduct[],
   ) {}
 
   async wager(tx: DrizzleTx, args: BonusWagerArgs): Promise<BonusWagerOutcome> {
     const realOnly = isRealMoneyOnlyProduct(args.context.product);
     const locked = await this.lockLiveGrants(tx, args.userId, args.currency);
     const round = { providerName: args.providerName, externalRoundId: args.externalRoundId };
-    const grants = locked.map((grant) => planGrant(grant, args, realOnly));
+    const grants = locked.map((grant) =>
+      planGrant(grant, args, realOnly, this.bonusExcludedProducts),
+    );
     const [primary] = grants;
 
     if (!primary) {
@@ -930,8 +934,16 @@ const EMPTY_COUNTERS = { unlinked: ZERO, linked: ZERO };
 
 const GRANT_SPEND_ORDER = ['unlinked', 'linked', 'bonus'] as const;
 
-function planGrant(grant: LiveGrant, args: BonusWagerArgs, realOnly: boolean) {
-  const excluded = grant.terms.excludedProducts?.includes(args.context.product) === true;
+function planGrant(
+  grant: LiveGrant,
+  args: BonusWagerArgs,
+  realOnly: boolean,
+  bonusExcludedProducts: readonly WagerProduct[],
+) {
+  const { product } = args.context;
+  const excluded =
+    grant.terms.excludedProducts?.includes(product) === true ||
+    bonusExcludedProducts.includes(product);
   const settings = grant.terms.funds ?? DEFAULT_FUND_SETTINGS;
   const mode = grant.terms.contributionMode ?? 'flat';
   const contribution = effectiveContribution({

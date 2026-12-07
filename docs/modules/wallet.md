@@ -169,6 +169,16 @@ is `SPORTSBOOK_LEDGER` unchanged.
   the funds the class may use, real money included, not the whole real and bonus balance. Nothing
   moves and no audit row is written (ADR-0063).
 
+- **An excluded product never spends bonus, from any live grant.** A product is excluded when a
+  grant's terms list it in `excludedProducts` or the operator's `promo.bonus.excludedProducts`
+  setting does (`casino`, `live-casino`, `sportsbook`, `pvp`; default none). The setting applies
+  to every live grant as stored, those granted before it was set included. Real money still pays
+  the stake and still counts toward wagering; a stake real money cannot cover alone is refused
+  `insufficient_funds` and nothing moves. An integration that hides bonus balance from those
+  products reads the list with
+  `resolvePromoConfig(c.get(PLATFORM_CONFIG)).bonus.excludedProducts` from
+  `@openora/core/contracts`. The setting is read at boot, so a change takes effect on restart.
+
 - **A bet reversal always leaves an audit row, written in the credit's transaction.** A bet or win
   at or above `wallet.significantAmountThresholds[currency]` does too (a decimal string per
   currency; a currency without an entry, or no map, records nothing). The threshold is compared per

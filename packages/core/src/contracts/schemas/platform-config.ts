@@ -234,6 +234,7 @@ export const PromoConfigSchema = z
         grantConcurrency: z.enum(GRANT_CONCURRENCY_MODES).default('multiple'),
         withdrawalWhileActive: z.enum(BONUS_WITHDRAWAL_MODES).default('forfeit'),
         lockedFundsMessage: z.string().min(1).default(DEFAULT_LOCKED_FUNDS_MESSAGE),
+        excludedProducts: z.array(WagerProductSchema).default([]),
       })
       .strict()
       .prefault({}),

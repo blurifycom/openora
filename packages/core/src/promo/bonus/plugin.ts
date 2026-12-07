@@ -145,6 +145,8 @@ export default {
         new WageringService(
           c.get(AUDIT_WRITER),
           c.has(WAGER_TRACKING) ? c.get(WAGER_TRACKING) : undefined,
+          resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined).bonus
+            .excludedProducts,
         ),
     );
     ctx.provide(BONUS_DEPOSITS, (c): BonusDepositCommands => {
