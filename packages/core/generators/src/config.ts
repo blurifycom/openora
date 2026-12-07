@@ -31,7 +31,7 @@ const root = (): string => process.cwd();
 const coreSrc = (): string => join(root(), 'packages', 'core', 'src');
 const isOssRepo = (): boolean => existsSync(join(coreSrc(), 'contracts'));
 
-function overlayActions(id: string, template: string): PlopTypes.ActionType[] {
+function overlayActions(id: string, template: string, dependsOn?: string): PlopTypes.ActionType[] {
   assertExtensionList(readFileSync(extensionsConfigFile(root()), 'utf8'));
   return [
     {
@@ -39,7 +39,7 @@ function overlayActions(id: string, template: string): PlopTypes.ActionType[] {
       path: join(extensionsDir(root()), id, 'plugin.ts'),
       templateFile: tpl(template),
     },
-    () => registerExtension(root(), id, `./extensions/${id}/plugin.ts`),
+    () => registerExtension(root(), id, `./extensions/${id}/plugin.ts`, dependsOn),
   ];
 }
 
@@ -340,7 +340,7 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
       },
     ],
     actions: (data?: Answers): PlopTypes.ActionType[] =>
-      overlayActions(toKebab(s(data ?? {}, 'name')), 'adapter.hbs'),
+      overlayActions(toKebab(s(data ?? {}, 'name')), 'adapter.hbs', s(data ?? {}, 'dependsOn')),
   });
 
   plop.setGenerator('config', {

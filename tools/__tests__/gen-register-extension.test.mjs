@@ -161,27 +161,34 @@ test('a config without a literal list is refused before anything is written', ()
   );
 });
 
-const consumerRepo = () => {
+const consumerConfig = (services = "  services: ['api', 'chat'],") =>
+  [
+    "import { corePlugins, defineExtensions, defineServices } from '@openora/core/server';",
+    '',
+    'export const extensions = defineExtensions([...corePlugins()]);',
+    '',
+    'export const services = defineServices(extensions, {',
+    services,
+    '  placement: {',
+    "    audit: 'api',",
+    "    wallet: 'money',",
+    "    'chat-commands': 'chat',",
+    '  },',
+    '});',
+    '',
+  ].join('\n');
+
+const consumerRepo = (config = consumerConfig()) => {
   const root = mkdtempSync(join(tmpdir(), 'gen-register-extension-'));
   mkdirSync(join(root, 'apps', 'api', 'src', 'extensions'), { recursive: true });
-  writeFileSync(
-    join(root, 'apps', 'api', 'src', 'extensions.config.ts'),
-    [
-      "import { corePlugins, defineExtensions, defineServices } from '@openora/core/server';",
-      '',
-      'export const extensions = defineExtensions([...corePlugins()]);',
-      '',
-      'export const services = defineServices(extensions, {',
-      "  services: ['api', 'chat'],",
-      '  placement: {',
-      "    audit: 'api',",
-      '  },',
-      '});',
-      '',
-    ].join('\n'),
-  );
+  writeFileSync(join(root, 'apps', 'api', 'src', 'extensions.config.ts'), config);
   return root;
 };
+
+const configFile = (root) => join(root, 'apps', 'api', 'src', 'extensions.config.ts');
+
+const placementOf = (root, key) =>
+  new RegExp(`\\n    ${key}: '([^']+)',`).exec(readFileSync(configFile(root), 'utf8'))?.[1];
 
 test('a consumer overlay lands in the api app config, next to its extensions dir', (t) => {
   const root = consumerRepo();
@@ -205,10 +212,56 @@ test('a consumer overlay lands in the api app config, next to its extensions dir
       '  placement: {',
       "    'kyc-overlay': 'api',",
       "    audit: 'api',",
+      "    wallet: 'money',",
+      "    'chat-commands': 'chat',",
       '  },',
       '});',
       '',
     ].join('\n'),
+  );
+});
+
+test('an overlay that depends on a placed module lands on that module service', (t) => {
+  const root = consumerRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(
+    registerExtension(root, 'psp-adapter', './extensions/psp-adapter/plugin.ts', 'wallet'),
+    `registered 'psp-adapter' in ${configFile(root)}, placed on the 'money' service`,
+  );
+  assert.equal(placementOf(root, "'psp-adapter'"), 'money');
+});
+
+test('a quoted dependsOn key in placement is read as that module service', (t) => {
+  const root = consumerRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  registerExtension(root, 'cmd-overlay', './extensions/cmd-overlay/plugin.ts', 'chat-commands');
+  assert.equal(placementOf(root, "'cmd-overlay'"), 'chat');
+});
+
+test('an overlay whose dependsOn target has no placement lands on the first service', (t) => {
+  const root = consumerRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  registerExtension(root, 'kyc-adapter', './extensions/kyc-adapter/plugin.ts', 'kyc');
+  assert.equal(placementOf(root, "'kyc-adapter'"), 'api');
+});
+
+test('a defineServices config whose first service cannot be read is refused before any write', (t) => {
+  const config = consumerConfig('  services: ["api", "chat"],');
+  const root = consumerRepo(config);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const refusal = /calls defineServices\( but the generator cannot read its first service/;
+  assert.throws(() => assertExtensionList(config), refusal);
+  assert.throws(() => registerExtension(root, 'x', './extensions/x/plugin.ts', 'wallet'), refusal);
+  assert.equal(readFileSync(configFile(root), 'utf8'), config);
+});
+
+test('a defineServices config without a placement object is refused', () => {
+  assert.throws(
+    () =>
+      assertExtensionList(
+        "export const extensions = [];\nexport const services = defineServices(extensions, { services: ['api'] });\n",
+      ),
+    /cannot read its first service or its placement object/,
   );
 });
 

@@ -79,10 +79,6 @@ function listBounds(src: string): { open: number; close: number } {
   return { open, close: closingBracket(src, open) };
 }
 
-export function assertExtensionList(src: string): void {
-  listBounds(src);
-}
-
 function codeIndices(src: string, from: number, to: number): number[] {
   const indices: number[] = [];
   for (const { index, quoted } of codeChars(src.slice(0, to), from)) {
@@ -140,21 +136,70 @@ export function extensionsConfigFile(root: string): string {
 export const extensionsDir = (root: string): string =>
   relative(root, join(dirname(extensionsConfigFile(root)), 'extensions'));
 
-export function registerExtension(root: string, id: string, importPath: string): string {
+const homeServiceRe = /defineServices\(\s*extensions\s*,\s*\{\s*services:\s*\[\s*'([^']+)'/;
+const placementOpenRe = /(\n\s*placement:\s*\{)/;
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function placedService(src: string, id: string): string | undefined {
+  const open = placementOpenRe.exec(src);
+  if (open === null) {
+    return undefined;
+  }
+  const start = open.index + open[0].length;
+  const body = src.slice(start, src.indexOf('}', start));
+  const key = escapeRe(id);
+  return new RegExp(`(?:^|[\\s,])(?:${key}|'${key}'|"${key}")\\s*:\\s*['"]([^'"]+)['"]`).exec(
+    body,
+  )?.[1];
+}
+
+function firstService(src: string): string {
+  const first = homeServiceRe.exec(src)?.[1];
+  if (first === undefined || !placementOpenRe.test(src)) {
+    throw new Error(
+      'extensions.config.ts calls defineServices( but the generator cannot read its first service or its ' +
+        "placement object. Write it as `defineServices(extensions, { services: ['<name>', ...], " +
+        'placement: { ... } })` with single-quoted names, or register the overlay by hand.',
+    );
+  }
+  return first;
+}
+
+export function assertExtensionList(src: string): void {
+  listBounds(src);
+  if (src.includes('defineServices(')) {
+    firstService(src);
+  }
+}
+
+function homeService(src: string, dependsOn: string | undefined): string {
+  const first = firstService(src);
+  if (dependsOn === undefined || dependsOn === '') {
+    return first;
+  }
+  return placedService(src, dependsOn) ?? first;
+}
+
+export function registerExtension(
+  root: string,
+  id: string,
+  importPath: string,
+  dependsOn?: string,
+): string {
   const file = extensionsConfigFile(root);
   const src = readFileSync(file, 'utf8');
   if (src.includes(`id: '${id}'`)) {
     return `${file} already has '${id}'`;
   }
+  if (!src.includes('defineServices(')) {
+    writeFileSync(file, appendExtension(src, id, importPath));
+    return `registered '${id}' in ${file}`;
+  }
+  const home = homeService(src, dependsOn);
   const registered = appendExtension(src, id, importPath);
-  const home = /defineServices\(extensions, \{\s*services: \[\s*'([^']+)'/.exec(registered)?.[1];
   writeFileSync(
     file,
-    home === undefined
-      ? registered
-      : registered.replace(/(\n\s*placement: \{)/, `$1\n    ${placementKey(id)}: '${home}',`),
+    registered.replace(placementOpenRe, `$1\n    ${placementKey(id)}: '${home}',`),
   );
-  return home === undefined
-    ? `registered '${id}' in ${file}`
-    : `registered '${id}' in ${file}, placed on the '${home}' service`;
+  return `registered '${id}' in ${file}, placed on the '${home}' service`;
 }
