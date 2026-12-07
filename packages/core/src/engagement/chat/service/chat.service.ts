@@ -290,7 +290,7 @@ type ChatServiceDependencies = {
   audit: AuditWritePort;
   moderation: ChatModeration;
   allowedAttachmentHosts: readonly string[];
-  profanityFilter?: boolean;
+  profanityFilter: boolean;
   socialCommands?: SocialCommands;
   contextSendPolicy: ChatContextSendPolicy;
 };
@@ -472,7 +472,7 @@ export class ChatService {
     audit,
     moderation,
     allowedAttachmentHosts,
-    profanityFilter = true,
+    profanityFilter,
     socialCommands,
     contextSendPolicy,
   }: ChatServiceDependencies) {

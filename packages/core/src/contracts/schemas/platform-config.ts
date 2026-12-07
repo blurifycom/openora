@@ -353,7 +353,7 @@ export const PlatformConfigSchema = z
     supportedLanguages: z.array(z.string().min(1)).optional(),
     displayCurrencies: z.array(z.string().min(1)).optional(),
     reservedUsernames: z.array(z.string().min(1)).optional(),
-    chat: ChatConfigSchema.default({ allowedAttachmentHosts: [], profanityFilter: true }),
+    chat: ChatConfigSchema.prefault({}),
     adminSecurity: AdminSecurityConfigSchema.prefault({}),
     cms: CmsConfigSchema.prefault({}),
     gaming: GamingConfigSchema.default({ allowedThumbnailHosts: [] }),
