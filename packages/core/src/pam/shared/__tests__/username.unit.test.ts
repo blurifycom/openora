@@ -110,6 +110,12 @@ describe('isUsernameAllowed letter case', () => {
     'officiaITeam',
     'ADMINTeam',
     'VIPSupport',
+    'SUPPORTteam',
+    'ADMINbot',
+    'STAFFmember',
+    'MODERATORjan',
+    'CASHIERdesk',
+    'SECURITYcheck',
   ])('blocks %s, which reads as a reserved name', (name) => {
     expect(isUsernameAllowed(name)).toBe(false);
   });

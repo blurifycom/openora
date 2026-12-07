@@ -59,6 +59,10 @@ function splitJoinedWords(value: string) {
   return value.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu})(\p{Lu}\p{Ll})/gu, '$1 $2');
 }
 
+function splitAfterCapitals(value: string) {
+  return value.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2').replace(/(\p{Lu}{2,})(?=\p{Ll})/gu, '$1 ');
+}
+
 function asDisplayed(value: string) {
   return value.replace(/(?<=\p{Lu}l*)l(?=l*\p{Lu})/gu, 'I').replace(/(?<=\p{Ll}I*)I/gu, 'l');
 }
@@ -70,9 +74,15 @@ function readingsOf(username: string) {
   ]);
 }
 
+function capitalRunReadingsOf(username: string) {
+  return [username, asDisplayed(username)].map((reading) => toWords(splitAfterCapitals(reading)));
+}
+
 export function isUsernameAllowed(username: string, operatorReserved: readonly string[] = []) {
-  return readingsOf(username).every(
-    (words) => !hasProfanity(words) && !isReserved(words, operatorReserved),
+  return (
+    readingsOf(username).every(
+      (words) => !hasProfanity(words) && !isReserved(words, operatorReserved),
+    ) && capitalRunReadingsOf(username).every((words) => !isReserved(words, operatorReserved))
   );
 }
 
