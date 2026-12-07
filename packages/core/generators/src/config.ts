@@ -2,8 +2,12 @@ import { dirname, join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { PlopTypes } from '@turbo/gen';
-import { placementKey } from './placement-key.js';
-import { appendExtension, newExtensionsConfig } from './register-extension.js';
+import {
+  assertExtensionList,
+  extensionsConfigFile,
+  extensionsDir,
+  registerExtension,
+} from './register-extension.js';
 
 declare const require: NodeJS.Require;
 const pkgDir = dirname(require.resolve('@openora/core/package.json'));
@@ -26,7 +30,19 @@ const toCamel = (v: string): string =>
 const root = (): string => process.cwd();
 const coreSrc = (): string => join(root(), 'packages', 'core', 'src');
 const isOssRepo = (): boolean => existsSync(join(coreSrc(), 'contracts'));
-const extensionsConfigPath = (): string => join(root(), 'extensions.config.ts');
+
+function overlayActions(id: string, template: string): PlopTypes.ActionType[] {
+  assertExtensionList(readFileSync(extensionsConfigFile(root()), 'utf8'));
+  return [
+    {
+      type: 'add',
+      path: join(extensionsDir(root()), id, 'plugin.ts'),
+      templateFile: tpl(template),
+    },
+    () => registerExtension(root(), id, `./extensions/${id}/plugin.ts`),
+  ];
+}
+
 const ossOnly = (gen: string): void => {
   if (!isOssRepo()) {
     throw new Error(
@@ -35,29 +51,6 @@ const ossOnly = (gen: string): void => {
     );
   }
 };
-
-function registerExtension(id: string, importPath: string): string {
-  const file = extensionsConfigPath();
-  if (!existsSync(file)) {
-    writeFileSync(file, newExtensionsConfig(id, importPath));
-    return `created ${file}`;
-  }
-  const src = readFileSync(file, 'utf8');
-  if (src.includes(`id: '${id}'`)) {
-    return `extensions.config.ts already has '${id}'`;
-  }
-  const registered = appendExtension(src, id, importPath);
-  const home = /defineServices\(extensions, \{\s*services: \[\s*'([^']+)'/.exec(registered)?.[1];
-  writeFileSync(
-    file,
-    home === undefined
-      ? registered
-      : registered.replace(/(\n\s*placement: \{)/, `$1\n    ${placementKey(id)}: '${home}',`),
-  );
-  return home === undefined
-    ? `registered '${id}' in extensions.config.ts`
-    : `registered '${id}' in extensions.config.ts, placed on the '${home}' service`;
-}
 
 function appendEventSchema(topic: string): string {
   const file = join(coreSrc(), 'contracts', 'schemas', 'events.ts');
@@ -238,6 +231,7 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
     ],
     actions: (data?: Answers): PlopTypes.ActionType[] => {
       ossOnly('module');
+      assertExtensionList(readFileSync(extensionsConfigFile(root()), 'utf8'));
       const a = data ?? {};
       const domain = toKebab(s(a, 'domain'));
       const name = toKebab(s(a, 'name'));
@@ -259,7 +253,7 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
         file('drizzle.config.ts', 'module/drizzle.config.hbs'),
         () => wireDomainBarrels(domain, name),
         () => wireCoreExports(domain, name),
-        () => registerExtension(name, `./packages/core/dist/${domain}/${name}/plugin.js`),
+        () => registerExtension(root(), name, `./packages/core/dist/${domain}/${name}/plugin.js`),
         () =>
           `next: pnpm gen:drizzle (this module's migration history) && pnpm regen && pnpm verify`,
       ];
@@ -311,15 +305,8 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
         validate: (v: string) => (kebabRe.test(v) ? true : 'use kebab-case'),
       },
     ],
-    actions: [
-      {
-        type: 'add',
-        path: 'extensions/{{kebabCase name}}/plugin.ts',
-        templateFile: tpl('plugin.hbs'),
-      },
-      (a: Answers) =>
-        registerExtension(toKebab(s(a, 'name')), `./extensions/${toKebab(s(a, 'name'))}/plugin.ts`),
-    ],
+    actions: (data?: Answers): PlopTypes.ActionType[] =>
+      overlayActions(toKebab(s(data ?? {}, 'name')), 'plugin.hbs'),
   });
 
   plop.setGenerator('adapter', {
@@ -352,15 +339,8 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
         default: 'wallet',
       },
     ],
-    actions: [
-      {
-        type: 'add',
-        path: 'extensions/{{kebabCase name}}/plugin.ts',
-        templateFile: tpl('adapter.hbs'),
-      },
-      (a: Answers) =>
-        registerExtension(toKebab(s(a, 'name')), `./extensions/${toKebab(s(a, 'name'))}/plugin.ts`),
-    ],
+    actions: (data?: Answers): PlopTypes.ActionType[] =>
+      overlayActions(toKebab(s(data ?? {}, 'name')), 'adapter.hbs'),
   });
 
   plop.setGenerator('config', {
@@ -412,18 +392,8 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
         validate: (v: string) => (kebabRe.test(v) ? true : 'use kebab-case'),
       },
     ],
-    actions: [
-      {
-        type: 'add',
-        path: 'extensions/{{kebabCase name}}-worker/plugin.ts',
-        templateFile: tpl('job-worker.hbs'),
-      },
-      (a: Answers) =>
-        registerExtension(
-          `${toKebab(s(a, 'name'))}-worker`,
-          `./extensions/${toKebab(s(a, 'name'))}-worker/plugin.ts`,
-        ),
-    ],
+    actions: (data?: Answers): PlopTypes.ActionType[] =>
+      overlayActions(`${toKebab(s(data ?? {}, 'name'))}-worker`, 'job-worker.hbs'),
   });
 
   plop.setGenerator('adr', {

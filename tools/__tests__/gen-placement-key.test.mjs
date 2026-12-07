@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { placementKey } from '../../packages/core/generators/src/placement-key.ts';
+import { placementKey } from '../../packages/core/generators/src/register-extension.ts';
 
 test('a module id that is a valid identifier is written unquoted', () => {
   assert.equal(placementKey('foo'), 'foo');
