@@ -274,7 +274,6 @@ export type PromoConfig = z.infer<typeof PromoConfigSchema>;
 export const ChatConfigSchema = z
   .object({
     allowedAttachmentHosts: z.array(HostAllowlistEntrySchema).default([]),
-    // Refuse player messages that trip the built-in profanity word list. URL defanging runs either way.
     profanityFilter: z.boolean().default(true),
     moderationExpiry: z
       .object({
