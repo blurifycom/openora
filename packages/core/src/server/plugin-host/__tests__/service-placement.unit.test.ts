@@ -398,6 +398,48 @@ describe('selectServiceEntries with a domain reached remotely', () => {
     );
   });
 
+  it('refuses a control when a module dropped for a remote domain failed to register', async () => {
+    const install = moneyInstall();
+    const sel = selection({
+      ...install,
+      plugins: [
+        ...install.plugins,
+        module('tag', { controlPorts: [{ port: CONTROL, without: 'withdrawals unscreened' }] }),
+        module('screener', {
+          dependsOn: ['wallet'],
+          register: () => {
+            throw new Error('screener needs a secret');
+          },
+        }),
+      ],
+      home: [...install.home, 'tag'],
+      infra: ['screener'],
+      bound: [REQUIRED],
+    });
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+      /tag runs without CONTROL, and a module that failed to register may bind it: withdrawals unscreened[\s\S]*failed to register[\s\S]*screener: screener needs a secret/,
+    );
+  });
+
+  it('boots a control without a binder when only a domain module reached remotely refused to register', async () => {
+    const install = moneyInstall();
+    const sel = selection({
+      ...install,
+      plugins: [
+        ...install.plugins.filter((p) => p.id !== 'wallet'),
+        module('wallet', {
+          register: () => {
+            throw new Error('MONEY_SERVICE_URL is set, but this process loads wallet itself');
+          },
+        }),
+        module('tag', { controlPorts: [{ port: CONTROL, without: 'withdrawals unscreened' }] }),
+      ],
+      home: [...install.home, 'tag'],
+      bound: [REQUIRED],
+    });
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).resolves.toBeUndefined();
+  });
+
   it('refuses a control whose named binder depends on a module reached remotely', async () => {
     const install = moneyInstall();
     const sel = selection({

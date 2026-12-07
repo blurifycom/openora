@@ -21,6 +21,14 @@ export function isRemoteModule(id: string): boolean {
   return REMOTE_MODULE_IDS.has(id);
 }
 
+const REMOTE_DOMAIN_ROOT_IDS: ReadonlySet<string> = new Set(
+  REMOTE_DOMAIN_NAMES.flatMap((domain): readonly string[] => REMOTE_DOMAINS[domain].roots),
+);
+
+export function isRemoteDomainRoot(id: string): boolean {
+  return REMOTE_DOMAIN_ROOT_IDS.has(id);
+}
+
 export type RemoteModulesResult = {
   entries: readonly PluginEntry[];
   dropped: { env: RemoteDomainEnv; modules: string[] }[];

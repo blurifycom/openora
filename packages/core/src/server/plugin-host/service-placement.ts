@@ -5,6 +5,7 @@ import { portName, serviceView, validateEntries, type PluginEntry } from './load
 import { ModuleRegistryImpl } from './module-registry.js';
 import {
   dependentsOf,
+  isRemoteDomainRoot,
   isRemoteModule,
   refuseTxBoundMoneyPorts,
   REMOTE_DOMAIN_NAMES,
@@ -328,7 +329,7 @@ async function portBinders<C extends TokenCatalog>(
     try {
       await plugin.register(registry);
     } catch (err) {
-      if (!isDropped) {
+      if (!(isDropped && isRemoteDomainRoot(plugin.id))) {
         failed.push(` - ${plugin.id}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
