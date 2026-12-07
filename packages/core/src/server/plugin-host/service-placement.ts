@@ -396,12 +396,8 @@ function closure<C extends TokenCatalog>({
   };
 
   const read = new Set<string>();
-  let hostRead = false;
   for (;;) {
     const unread = [...loaded].filter((id) => !read.has(id));
-    if (unread.length === 0 && hostRead) {
-      return { routeless, missing };
-    }
     for (const id of unread) {
       read.add(id);
       const plugin = plugins.get(id);
@@ -422,7 +418,7 @@ function closure<C extends TokenCatalog>({
       }
     }
     if (unread.length === 0) {
-      hostRead = true;
+      const before = loaded.size;
       for (const control of selection.hostControls) {
         bindIfUnbound(control.port, control.boundBy ?? lastBinder(control.port));
       }
@@ -431,6 +427,9 @@ function closure<C extends TokenCatalog>({
         if (bindsHere && !replaced.has(port) && plugins.has(resolved)) {
           load(resolved);
         }
+      }
+      if (loaded.size === before) {
+        return { routeless, missing };
       }
     }
   }

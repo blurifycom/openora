@@ -273,6 +273,20 @@ describe('selectServiceEntries', () => {
     ).toEqual(['wallet', 'payments (routeless)', 'screening (routeless)']);
   });
 
+  it('follows a binder the resolved-binder pass pulls in to the binders of its own ports', async () => {
+    expect(
+      await loaded({
+        plugins: [
+          binder('x', REQUIRED),
+          binder('wallet', PAYMENT),
+          module('payments', { dependsOn: ['wallet'], register: binds(PAYMENT, REQUIRED) }),
+          binder('screening', REQUIRED),
+        ],
+        home: ['wallet'],
+      }),
+    ).toEqual(['wallet', 'payments (routeless)', 'screening (routeless)']);
+  });
+
   it('refuses a dependency the plugin list does not have and names who needs it', async () => {
     await expect(
       loaded({ plugins: [module('wallet', { dependsOn: ['ghost'] })], home: ['wallet'] }),
@@ -340,6 +354,20 @@ describe('assertServiceComplete', () => {
         plugins: [
           binder('wallet', PAYMENT),
           module('payments', { dependsOn: ['wallet'], register: binds(PAYMENT) }),
+        ],
+        home: ['wallet'],
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('boots a binder the resolved-binder pass pulls in with the binders of its own ports', async () => {
+    await expect(
+      complete({
+        plugins: [
+          binder('x', REQUIRED),
+          binder('wallet', PAYMENT),
+          module('payments', { dependsOn: ['wallet'], register: binds(PAYMENT, REQUIRED) }),
+          binder('screening', REQUIRED),
         ],
         home: ['wallet'],
       }),
