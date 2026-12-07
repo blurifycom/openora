@@ -2,6 +2,7 @@ import { dirname, join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { PlopTypes } from '@turbo/gen';
+import { placementKey } from './placement-key.js';
 
 declare const require: NodeJS.Require;
 const pkgDir = dirname(require.resolve('@openora/core/package.json'));
@@ -63,7 +64,7 @@ function registerExtension(id: string, importPath: string): string {
     file,
     home === undefined
       ? registered
-      : registered.replace(/(\n\s*placement: \{)/, `$1\n    '${id}': '${home}',`),
+      : registered.replace(/(\n\s*placement: \{)/, `$1\n    ${placementKey(id)}: '${home}',`),
   );
   return home === undefined
     ? `registered '${id}' in extensions.config.ts`
