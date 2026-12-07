@@ -21,6 +21,7 @@ import {
   userRole,
   normalizeSocialRedirect,
   startSocialSignIn,
+  type DispatchOtpMail,
   type DrizzleTx,
   type SocialAuthConfig,
   type SocialServerContext,
@@ -634,21 +635,7 @@ export class IdentityService {
         : {}),
       ...(mailDispatch
         ? {
-            dispatchOtpMail: async ({ to, template, recipientName, antiPhishingCode }) => {
-              const idempotencyKey = `otp:${template.key}:${randomUUID()}`;
-              const recipient = await this.findUserByEmail(to);
-              if (recipient) {
-                await mailDispatch.toUser({ userId: recipient.id, template, idempotencyKey });
-                return;
-              }
-              await mailDispatch.toAddress({
-                email: to,
-                template,
-                idempotencyKey,
-                ...(recipientName !== undefined ? { recipientName } : {}),
-                ...(antiPhishingCode !== undefined ? { antiPhishingCode } : {}),
-              });
-            },
+            dispatchOtpMail: (args) => this.dispatchOtpMail(mailDispatch, args),
           }
         : {}),
       twoFactor: { sendOtp: (args) => twoFactorDelivery.deliver(args) },
@@ -702,6 +689,45 @@ export class IdentityService {
     } catch (err) {
       identityLogger.error({ err, userId }, 'MCP token revocation after a password change failed');
     }
+  }
+
+  private async dispatchOtpMail(
+    mail: MailDispatchPort,
+    { to, template, recipientName, antiPhishingCode, ownerUserId }: Parameters<DispatchOtpMail>[0],
+  ) {
+    const idempotencyKey = `otp:${template.key}:${randomUUID()}`;
+    if (ownerUserId) {
+      const [owner] = await this.drizzle.db
+        .select({
+          name: user.username,
+          antiPhishingCode: user.antiPhishingCode,
+          language: user.language,
+        })
+        .from(user)
+        .where(eq(user.id, ownerUserId))
+        .limit(1);
+      await mail.toAddress({
+        email: to,
+        template,
+        idempotencyKey,
+        recipientName: owner?.name ?? null,
+        antiPhishingCode: owner?.antiPhishingCode ?? null,
+        ...(owner?.language ? { locale: owner.language } : {}),
+      });
+      return;
+    }
+    const recipient = await this.findUserByEmail(to);
+    if (recipient) {
+      await mail.toUser({ userId: recipient.id, template, idempotencyKey });
+      return;
+    }
+    await mail.toAddress({
+      email: to,
+      template,
+      idempotencyKey,
+      ...(recipientName !== undefined ? { recipientName } : {}),
+      ...(antiPhishingCode !== undefined ? { antiPhishingCode } : {}),
+    });
   }
 
   private async findUserByEmail(email: string): Promise<{ id: User['id'] } | undefined> {

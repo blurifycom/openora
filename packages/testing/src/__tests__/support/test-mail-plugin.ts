@@ -8,6 +8,8 @@ import {
   MAIL_RECIPIENT_DIRECTORY,
   PLAY_ELIGIBILITY,
   type MailDispatchPort,
+  type MailToAddressInput,
+  type MailToUserInput,
 } from '@openora/core/contracts';
 import { MailService } from '@openora/core/mail';
 import { globalStore } from './global-store.js';
@@ -15,15 +17,22 @@ import { globalStore } from './global-store.js';
 type MailState = {
   attempts: Map<string, number>;
   down: Set<string>;
+  toAddress: MailToAddressInput[];
+  toUser: MailToUserInput[];
 };
 
 const MAIL_STORE = Symbol.for('openora.testing.mail-dispatch');
 const isMailState = (value: unknown): value is MailState =>
-  typeof value === 'object' && value !== null && 'attempts' in value && 'down' in value;
+  typeof value === 'object' &&
+  value !== null &&
+  'attempts' in value &&
+  'down' in value &&
+  'toAddress' in value &&
+  'toUser' in value;
 const state = globalStore(
   MAIL_STORE,
   isMailState,
-  (): MailState => ({ attempts: new Map(), down: new Set() }),
+  (): MailState => ({ attempts: new Map(), down: new Set(), toAddress: [], toUser: [] }),
 );
 
 export const mailDispatchDownFor = (userId: string) => {
@@ -37,7 +46,15 @@ export const mailDispatchUp = (userId: string) => {
 export const resetMail = () => {
   state.attempts.clear();
   state.down.clear();
+  state.toAddress.length = 0;
+  state.toUser.length = 0;
 };
+
+export const mailSentToAddress = (template: MailToAddressInput['template']['key']) =>
+  state.toAddress.filter((input) => input.template.key === template);
+
+export const mailSentToUser = (template: MailToUserInput['template']['key']) =>
+  state.toUser.filter((input) => input.template.key === template);
 
 export const mailAttempts = (userId: string) => state.attempts.get(userId) ?? 0;
 
@@ -61,9 +78,13 @@ export default {
           if (state.down.has(input.userId)) {
             throw new Error(`mail queue rejected ${input.userId}: vendor outage`);
           }
+          state.toUser.push(input);
           await service.enqueueToUser(input);
         },
-        toAddress: (input) => service.enqueueToAddress(input),
+        toAddress: (input) => {
+          state.toAddress.push(input);
+          return service.enqueueToAddress(input);
+        },
       } satisfies MailDispatchPort;
     });
   },

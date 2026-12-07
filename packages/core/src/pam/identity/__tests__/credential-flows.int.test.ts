@@ -3,7 +3,7 @@ import { hashPassword } from 'better-auth/crypto';
 import { eq } from 'drizzle-orm';
 import { call } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import profilePlugin from '@openora/core/pam/plugins/profile';
 import { player as playerTable } from '@openora/core/pam/schema/profile';
 import { AuditService } from '@openora/core/audit/server';
@@ -20,6 +20,8 @@ import {
   LoginInputSchema,
   RegisterInputSchema,
   type MailDispatchPort,
+  type MailToAddressInput,
+  type MailToUserInput,
   type MailTemplate,
   type SmsAdapter,
 } from '@openora/core/contracts';
@@ -98,12 +100,16 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
   });
   const identityReader = new IdentityReaderService(drizzle);
   const mail: MailTemplate[] = [];
+  const toUserMail: MailToUserInput[] = [];
+  const toAddressMail: MailToAddressInput[] = [];
   const mailDispatch: MailDispatchPort = {
-    async toUser({ template }) {
-      mail.push(template);
+    async toUser(input) {
+      toUserMail.push(input);
+      mail.push(input.template);
     },
-    async toAddress({ template }) {
-      mail.push(template);
+    async toAddress(input) {
+      toAddressMail.push(input);
+      mail.push(input.template);
     },
   };
   const audit = new AuditService(drizzle, events, identityReader);
@@ -197,6 +203,9 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     identity,
     player,
     mail,
+    mailDispatch,
+    toUserMail,
+    toAddressMail,
     phoneLogin,
     smsCodes,
     registrationIp,
@@ -672,4 +681,100 @@ it('refuses a login that names both or neither of email and username', () => {
   expect(
     LoginInputSchema.safeParse({ email: 'a@test.dev', username: 'abc', password }).success,
   ).toBe(false);
+});
+
+describe('the change-email code mail', () => {
+  const requestChange = async (
+    world: Awaited<ReturnType<typeof credentialWorld>>,
+    newEmail: string,
+  ) => {
+    const headers = new Headers();
+    await world.identity.login(
+      { email: world.player.email, password },
+      world.requestHeaders,
+      headers,
+    );
+    await world.identity.requestEmailChange(
+      { newEmail, currentPassword: password },
+      { ...world.requestHeaders, cookie: cookie(headers) },
+      new Headers(),
+    );
+    return world.toAddressMail.filter(({ template }) => template.key === 'emailChangeConfirmation');
+  };
+
+  it('carries the requester own code, name and language, read when the mail is sent', async () => {
+    const world = await credentialWorld();
+    const { db, player } = world;
+    const setAccount = (values: Partial<typeof user.$inferInsert>) =>
+      db.update(user).set(values).where(eq(user.id, player.id));
+    await setAccount({ antiPhishingCode: 'Kp2-Falcon', language: 'de' });
+
+    const firstEmail = `first-${randomUUID()}@test.dev`;
+    const [first] = await requestChange(world, firstEmail);
+    expect(first).toMatchObject({
+      email: firstEmail,
+      antiPhishingCode: 'Kp2-Falcon',
+      recipientName: player.username,
+      locale: 'de',
+    });
+
+    await setAccount({ antiPhishingCode: 'Nu7-Heron' });
+    const secondEmail = `second-${randomUUID()}@test.dev`;
+    const sent = await requestChange(world, secondEmail);
+    expect(sent.at(-1)).toMatchObject({ email: secondEmail, antiPhishingCode: 'Nu7-Heron' });
+
+    await setAccount({ antiPhishingCode: null });
+    const thirdEmail = `third-${randomUUID()}@test.dev`;
+    const bare = await requestChange(world, thirdEmail);
+    expect(bare.at(-1)).toMatchObject({ email: thirdEmail, antiPhishingCode: null });
+    expect(world.toUserMail).toEqual([]);
+  });
+
+  it('never routes through, or shows the code of, the account that owns the address it is sent to', async () => {
+    const world = await credentialWorld();
+    const { player: requester, identity } = world;
+    await world.db
+      .update(user)
+      .set({ antiPhishingCode: 'Kp2-Falcon' })
+      .where(eq(user.id, requester.id));
+    const other = await seedUser(testDb, { antiPhishingCode: 'Zz9-Owner', language: 'fr' });
+    const template: MailTemplate = {
+      key: 'emailChangeConfirmation',
+      data: { otp: '123456', oldEmail: 'a***@test.dev', newEmail: other.email },
+    };
+
+    await identity['dispatchOtpMail'](world.mailDispatch, {
+      to: other.email,
+      template,
+      ownerUserId: requester.id,
+    });
+
+    expect(world.toUserMail).toEqual([]);
+    expect(world.toAddressMail).toHaveLength(1);
+    expect(world.toAddressMail[0]).toMatchObject({
+      email: other.email,
+      antiPhishingCode: 'Kp2-Falcon',
+    });
+    expect(world.toAddressMail[0]?.locale).toBe('en');
+  });
+
+  it('sends without a code when the requesting account is gone, never with the code of the address owner', async () => {
+    const world = await credentialWorld();
+    const other = await seedUser(testDb, { antiPhishingCode: 'Zz9-Owner', language: 'fr' });
+    const template: MailTemplate = {
+      key: 'emailChangeConfirmation',
+      data: { otp: '123456', oldEmail: 'a***@test.dev', newEmail: other.email },
+    };
+
+    await world.identity['dispatchOtpMail'](world.mailDispatch, {
+      to: other.email,
+      template,
+      ownerUserId: randomUUID(),
+    });
+
+    expect(world.toUserMail).toEqual([]);
+    expect(world.toAddressMail).toEqual([
+      expect.objectContaining({ email: other.email, antiPhishingCode: null }),
+    ]);
+  });
 });
