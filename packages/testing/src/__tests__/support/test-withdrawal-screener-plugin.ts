@@ -23,11 +23,16 @@ const state = globalStore(
 );
 
 export const holdScreeningOf = (address: string) => {
-  const released = Promise.withResolvers<void>();
-  state.holds.set(address, released.promise);
+  let release = (): void => undefined;
+  state.holds.set(
+    address,
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
   return () => {
     state.holds.delete(address);
-    released.resolve();
+    release();
   };
 };
 

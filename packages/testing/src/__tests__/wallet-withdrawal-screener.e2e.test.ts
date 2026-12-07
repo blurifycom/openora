@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { and, eq, like, sql } from 'drizzle-orm';
 import { DRIZZLE, EVENT_BUS, eventOutbox, processedEvents } from '@openora/core/server';
 import type { DomainEventName, DomainEventPayload } from '@openora/core/contracts';
@@ -199,6 +199,7 @@ describe('withdrawal screener bound by an overlay', () => {
   it('a screening the vendor is slow to answer does not hold another player withdrawal', async () => {
     const slow = await newFundedPlayer(e2e);
     const release = holdScreeningOf(slow.destinationAddress);
+    onTestFinished(release);
     const slowId = await requestWithdrawalId(slow.client, slow, {
       destinationAddress: slow.destinationAddress,
     });

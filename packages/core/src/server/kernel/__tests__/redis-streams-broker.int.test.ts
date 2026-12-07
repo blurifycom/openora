@@ -26,7 +26,7 @@ function envelope(topic: string, payload: string): EventEnvelope {
 
 describe('RedisStreamsBroker subscription concurrency', () => {
   let redis: TestRedis;
-  let broker: RedisStreamsBroker;
+  let broker: RedisStreamsBroker | undefined;
   let topic: string;
   let slow: Gate;
 
@@ -38,9 +38,15 @@ describe('RedisStreamsBroker subscription concurrency', () => {
 
   afterEach(async () => {
     slow.open();
-    await broker.close();
+    await broker?.close();
+    broker = undefined;
     await redis.quit();
   });
+
+  const boot = (options: ConstructorParameters<typeof RedisStreamsBroker>[1]) => {
+    broker = new RedisStreamsBroker(redis.client, options);
+    return broker;
+  };
 
   const recordingHandler = (started: string[], finished: string[]) => async (e: EventEnvelope) => {
     started.push(String(e.payload));
@@ -51,13 +57,13 @@ describe('RedisStreamsBroker subscription concurrency', () => {
   };
 
   it('a slow message does not hold a later one when the subscription allows concurrency', async () => {
-    broker = new RedisStreamsBroker(redis.client, { serviceName: 'svc', startId: '0' });
+    const subject = boot({ serviceName: 'svc', startId: '0' });
     const started: string[] = [];
     const finished: string[] = [];
-    broker.subscribe(topic, recordingHandler(started, finished), { concurrency: 2 });
+    subject.subscribe(topic, recordingHandler(started, finished), { concurrency: 2 });
 
-    await broker.publish(envelope(topic, 'slow'));
-    await broker.publish(envelope(topic, 'fast'));
+    await subject.publish(envelope(topic, 'slow'));
+    await subject.publish(envelope(topic, 'fast'));
 
     await vi.waitFor(() => expect(finished).toEqual(['fast']), { timeout: 2_000, interval: 20 });
     slow.open();
@@ -69,12 +75,12 @@ describe('RedisStreamsBroker subscription concurrency', () => {
   });
 
   it('a subscriber that did not opt in sees the stream in order and does not hold one that did', async () => {
-    broker = new RedisStreamsBroker(redis.client, { serviceName: 'svc', startId: '0' });
+    const subject = boot({ serviceName: 'svc', startId: '0' });
     const serialStarted: string[] = [];
     const serialFinished: string[] = [];
     const concurrent: string[] = [];
-    broker.subscribe(topic, recordingHandler(serialStarted, serialFinished));
-    broker.subscribe(
+    subject.subscribe(topic, recordingHandler(serialStarted, serialFinished));
+    subject.subscribe(
       topic,
       (e) => {
         concurrent.push(String(e.payload));
@@ -82,8 +88,8 @@ describe('RedisStreamsBroker subscription concurrency', () => {
       { concurrency: 4 },
     );
 
-    await broker.publish(envelope(topic, 'slow'));
-    await broker.publish(envelope(topic, 'fast'));
+    await subject.publish(envelope(topic, 'slow'));
+    await subject.publish(envelope(topic, 'fast'));
 
     await vi.waitFor(() => expect(concurrent).toEqual(['slow', 'fast']), { timeout: 2_000 });
     expect(serialStarted).toEqual(['slow']);
@@ -92,30 +98,32 @@ describe('RedisStreamsBroker subscription concurrency', () => {
     expect(serialStarted).toEqual(['slow', 'fast']);
   });
 
-  it('a message still in flight is not reclaimed and dispatched a second time', async () => {
-    broker = new RedisStreamsBroker(redis.client, {
+  it('a message still in flight is neither dispatched again nor counted as redelivered', async () => {
+    const subject = boot({
       serviceName: 'svc',
       startId: '0',
       reclaim: { intervalMs: 20, minIdleMs: 20 },
     });
     const started: string[] = [];
     const finished: string[] = [];
-    broker.subscribe(topic, recordingHandler(started, finished), { concurrency: 2 });
+    subject.subscribe(topic, recordingHandler(started, finished), { concurrency: 2 });
 
-    await broker.publish(envelope(topic, 'slow'));
+    await subject.publish(envelope(topic, 'slow'));
     await vi.waitFor(() => expect(started).toEqual(['slow']), { timeout: 2_000 });
     await new Promise((resolve) => setTimeout(resolve, 300));
+    const [pending] = await redis.client.xPendingRange(streamKey(topic), 'svc', '-', '+', 1);
     slow.open();
 
+    expect(pending?.deliveriesCounter).toBe(1);
     await vi.waitFor(() => expect(finished).toEqual(['slow']), { timeout: 2_000 });
     expect(started).toEqual(['slow']);
   });
 
-  it('refuses a concurrency that is not a positive integer', () => {
-    broker = new RedisStreamsBroker(redis.client, { serviceName: 'svc' });
-    for (const concurrency of [0, -1, 1.5, Number.NaN]) {
-      expect(() => broker.subscribe(topic, () => undefined, { concurrency })).toThrow(
-        /positive integer/,
+  it('refuses a concurrency outside 1 to 64', () => {
+    const subject = boot({ serviceName: 'svc' });
+    for (const concurrency of [0, -1, 1.5, Number.NaN, 65]) {
+      expect(() => subject.subscribe(topic, () => undefined, { concurrency })).toThrow(
+        /integer from 1 to 64/,
       );
     }
   });

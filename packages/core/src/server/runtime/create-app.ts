@@ -678,7 +678,7 @@ async function bootApp(
         ...(consumerGroup
           ? { consumer, consumerGroup: `${realtimeNamespace}/${consumerGroup}` }
           : { consumer: `${serviceName}/${consumer}` }),
-        ...(concurrency ? { concurrency } : {}),
+        ...(concurrency !== undefined ? { concurrency } : {}),
       });
     }
   }

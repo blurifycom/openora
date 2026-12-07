@@ -136,7 +136,8 @@ export function createEventBus({
 
     on(event: string, handler: EventHandler, options?: SubscribeHandlerOptions): () => void {
       const consumer = options?.consumer;
-      const onEnvelope = async (envelope: EventEnvelope) => {
+      const running = new Map<string, Promise<void>>();
+      const deliver = async (envelope: EventEnvelope) => {
         if (consumer && (await processedEvents.has(envelope.eventId, consumer))) {
           return;
         }
@@ -155,9 +156,18 @@ export function createEventBus({
           await processedEvents.record(envelope.eventId, consumer);
         }
       };
+      const onEnvelope = (envelope: EventEnvelope): Promise<void> => {
+        const current = running.get(envelope.eventId);
+        if (current) {
+          return current;
+        }
+        const run = deliver(envelope).finally(() => running.delete(envelope.eventId));
+        running.set(envelope.eventId, run);
+        return run;
+      };
       return broker.subscribe(event, onEnvelope, {
         ...(options?.consumerGroup ? { consumerGroup: options.consumerGroup } : {}),
-        ...(options?.concurrency ? { concurrency: options.concurrency } : {}),
+        ...(options?.concurrency !== undefined ? { concurrency: options.concurrency } : {}),
       });
     },
   };

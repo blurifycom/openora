@@ -145,7 +145,7 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
         handler,
         consumer: ordinal === 0 ? consumer : `${consumer}#${ordinal}`,
         ...(options?.consumerGroup ? { consumerGroup: options.consumerGroup } : {}),
-        ...(options?.concurrency ? { concurrency: options.concurrency } : {}),
+        ...(options?.concurrency !== undefined ? { concurrency: options.concurrency } : {}),
       });
       this._events.set(event, handlers);
     },

@@ -20,6 +20,7 @@ const RETRY_DELAY_MS = 2_000;
 const PENDING_LAG_THRESHOLD = 100;
 const LAG_LOG_INTERVAL_MS = 60_000;
 const MAX_DELIVERIES = 5;
+const MAX_CONCURRENCY = 64;
 
 export function streamStartIdFromEnv(raw: string | undefined, splitService: boolean): '$' | '0' {
   if (raw === undefined || raw === '' || raw === '$') {
@@ -69,10 +70,12 @@ type ConsumerLoop = {
   done: Promise<void>;
 };
 
-export function subscriptionConcurrency(options?: SubscribeOptions): number {
+function subscriptionConcurrency(options?: SubscribeOptions): number {
   const concurrency = options?.concurrency ?? 1;
-  if (!Number.isInteger(concurrency) || concurrency < 1) {
-    throw new Error(`subscription concurrency must be a positive integer, got ${concurrency}`);
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MAX_CONCURRENCY) {
+    throw new Error(
+      `subscription concurrency must be an integer from 1 to ${MAX_CONCURRENCY}, got ${concurrency}`,
+    );
   }
   return concurrency;
 }
@@ -337,6 +340,9 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
   ): Promise<string> {
     let next = cursor;
     try {
+      if (work.inFlight.size > 0) {
+        await reader.xClaimJustId(key, group, this.consumerId, 0, [...work.inFlight.keys()]);
+      }
       do {
         const claimed = (await reader.xAutoClaim(
           key,
