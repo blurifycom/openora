@@ -50,7 +50,10 @@ plugins bind a port the last one wins, as in the container. For every port a loa
 binds, the service also loads the binder the monolith resolves, the last to register it in
 dependency order, without routes when it is homed elsewhere, until nothing new loads: an overlay
 homed on one service that rebinds a wallet port loads on the wallet's home, so a split never
-resolves a port to a different binder than the monolith. A port the reached remote module binds is
+resolves a port to a different binder than the monolith. The service registers what it loads in
+the install's own dependency order, the order the monolith registers in, not an order sorted from
+its subset alone, and refuses the boot when a port it loaded resolves to another binder than the
+install's. A port the reached remote module binds is
 exempt; a port whose resolved binder was dropped for a remote domain refuses the boot. A dependency missing from the plugin
 list fails the boot at once; a required port still unbound after `configure` fails it with the
 module and port.

@@ -54,6 +54,7 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
   private _owner = UNKNOWN_OWNER;
   private _requiredOnly = new Set<string>();
   private _withheld: WithheldRegistration[] = [];
+  private _registrationOrder: string[] = [];
 
   constructor(
     private readonly container: Container<C>,
@@ -66,6 +67,14 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
 
   withheld(): readonly WithheldRegistration[] {
     return this._withheld;
+  }
+
+  recordRegistration(pluginId: string): void {
+    this._registrationOrder.push(pluginId);
+  }
+
+  registrationOrder(): readonly string[] {
+    return this._registrationOrder;
   }
 
   private withholds(kind: WithheldRegistration['kind'], name: string): boolean {

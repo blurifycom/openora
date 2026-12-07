@@ -1,8 +1,12 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { TokenCatalog } from '@openora/core/contracts';
+import { Container } from '../../kernel/index.js';
 import type { Plugin } from '../define-plugin.js';
-import { topoSort } from '../load-plugins.js';
+import { loadPlugins, topoSort, type PluginEntry } from '../load-plugins.js';
 
 const plugin = (id: string, dependsOn: string[] = []): Plugin<TokenCatalog> => ({
   id,
@@ -94,5 +98,39 @@ describe('topoSort', () => {
         }
       }),
     );
+  });
+});
+
+const PORT = Symbol.for('load-plugins-test.PORT');
+const dir = mkdtempSync(join(tmpdir(), 'load-plugins-'));
+
+function binderOf(id: string): PluginEntry {
+  const path = join(dir, `${id}.mjs`);
+  writeFileSync(
+    path,
+    `export default { id: '${id}', register: (ctx) => ctx.provide(Symbol.for('load-plugins-test.PORT'), () => '${id}') };`,
+  );
+  return { id, path };
+}
+
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe('loadPlugins with an install order', () => {
+  const loaded = [binderOf('w'), binderOf('z')];
+
+  it('registers the loaded modules in the install order it is given', async () => {
+    const container = new Container();
+    const registry = await loadPlugins(loaded, container, {
+      requiredPorts: 'defer',
+      order: ['z', 'y', 'w'],
+    });
+    expect(registry.registrationOrder()).toEqual(['z', 'w']);
+    expect(container.get(PORT as never)).toBe('w');
+  });
+
+  it('refuses an install order that leaves out a loaded module', async () => {
+    await expect(
+      loadPlugins(loaded, new Container(), { requiredPorts: 'defer', order: ['z'] }),
+    ).rejects.toThrow(/registration order has no w/);
   });
 });

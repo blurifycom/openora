@@ -98,6 +98,14 @@ function selection({
   };
 }
 
+const assertComplete = async (sel: ReturnType<typeof selection>) => {
+  const plan = await selectServiceEntries(sel);
+  return assertServiceComplete(
+    plan,
+    plan.order.filter((id) => plan.entries.some((e) => e.id === id)),
+  );
+};
+
 const loaded = async (scenario: Scenario) =>
   (await selectServiceEntries(selection(scenario))).entries.map((e) =>
     e.noRoutes ? `${e.id} (routeless)` : e.id,
@@ -296,8 +304,7 @@ describe('selectServiceEntries', () => {
 
 describe('assertServiceComplete', () => {
   const complete = async (scenario: Scenario) => {
-    const sel = selection(scenario);
-    await assertServiceComplete(await selectServiceEntries(sel));
+    await assertComplete(selection(scenario));
   };
 
   it('refuses a required port that no module in the plugin list binds', async () => {
@@ -372,6 +379,29 @@ describe('assertServiceComplete', () => {
         home: ['wallet'],
       }),
     ).resolves.toBeUndefined();
+  });
+
+  describe('with two binders of a port whose order a module homed elsewhere decides', () => {
+    const plugins = [module('y', { dependsOn: ['z'] }), binder('w', PAYMENT), binder('z', PAYMENT)];
+
+    it('plans the install order the monolith registers in', async () => {
+      const plan = await selectServiceEntries(selection({ plugins, home: ['w', 'z'] }));
+      expect(plan.order).toEqual(['z', 'y', 'w']);
+      expect(plan.resolvedBinders.get(PAYMENT)).toBe('w');
+    });
+
+    it('boots a service that registered its modules in the install order', async () => {
+      await expect(
+        assertComplete(selection({ plugins, home: ['w', 'z'] })),
+      ).resolves.toBeUndefined();
+    });
+
+    it('refuses a service that registered its modules out of the install order', async () => {
+      const plan = await selectServiceEntries(selection({ plugins, home: ['w', 'z'] }));
+      await expect(assertServiceComplete(plan, ['w', 'z'])).rejects.toThrow(
+        /PAYMENT resolves to z here, but the install resolves it to w/,
+      );
+    });
   });
 
   it('boots a control without a binder in the plugin list', async () => {
@@ -474,7 +504,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
       ],
       home: [...install.home, 'tag'],
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+    await expect(assertComplete(sel)).rejects.toThrow(
       /tag runs without CONTROL \(bound by screener, which is not loaded because it depends on the money modules this service reaches remotely\): withdrawals unscreened/,
     );
   });
@@ -496,7 +526,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
       home: [...install.home, 'tag'],
       bound: [REQUIRED],
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+    await expect(assertComplete(sel)).rejects.toThrow(
       /tag runs without CONTROL, and a module that failed to register may bind it: withdrawals unscreened[\s\S]*failed to register[\s\S]*screener: screener needs a secret/,
     );
   });
@@ -519,7 +549,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
       remote: ['chat'],
       env: { CHAT_SERVICE_URL: 'http://chat.internal' },
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).resolves.toBeUndefined();
+    await expect(assertComplete(sel)).resolves.toBeUndefined();
   });
 
   it('refuses a control without a binder when a domain module reached remotely failed on its config', async () => {
@@ -538,7 +568,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
       home: [...install.home, 'tag'],
       bound: [REQUIRED],
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+    await expect(assertComplete(sel)).rejects.toThrow(
       /tag runs without CONTROL, and a module that failed to register may bind it: withdrawals unscreened[\s\S]*wallet: WALLET_SIGNING_KEY is not set/,
     );
   });
@@ -555,7 +585,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
       ],
       home: [...install.home, 'tag'],
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+    await expect(assertComplete(sel)).rejects.toThrow(
       /tag runs without CONTROL \(bound by promo, which is not loaded because it depends on the money modules/,
     );
   });
@@ -570,7 +600,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
         module('promo', { dependsOn: ['wallet'], register: binds(PAYMENT) }),
       ],
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+    await expect(assertComplete(sel)).rejects.toThrow(
       /identity binds PAYMENT, but the install resolves it to promo, which is not loaded because it depends on the money modules this service reaches remotely/,
     );
   });
@@ -585,7 +615,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
       ],
       bound: [REQUIRED],
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).resolves.toBeUndefined();
+    await expect(assertComplete(sel)).resolves.toBeUndefined();
   });
 
   it('refuses an infra overlay that depends on a module reached remotely', async () => {
@@ -619,7 +649,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
       remote: ['chat'],
       env: { CHAT_SERVICE_URL: 'http://chat.internal' },
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+    await expect(assertComplete(sel)).rejects.toThrow(
       /tag runs without CONTROL, and a module that failed to register may bind it[\s\S]*chat-commands: CHAT_SERVICE_URL is set/,
     );
   });
@@ -636,7 +666,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
       ],
       home: ['identity', 'tag'],
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+    await expect(assertComplete(sel)).rejects.toThrow(
       /a module that failed to register may bind it[\s\S]*identity: IDENTITY refused/,
     );
   });

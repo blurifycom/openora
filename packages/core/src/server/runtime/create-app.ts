@@ -650,6 +650,7 @@ async function bootApp(
   const registry = await loadPlugins(plugins, container, {
     requiredPorts: selection ? 'defer' : 'assert',
     ...(service ? { service: service.name } : {}),
+    ...(plan ? { order: plan.order } : {}),
   });
   if (selection) {
     const notConsumed: Record<string, Record<string, number>> = {};
@@ -668,7 +669,7 @@ async function bootApp(
 
   assertDurableSeamsBound(container);
   if (plan) {
-    await assertServiceComplete(plan);
+    await assertServiceComplete(plan, registry.registrationOrder());
     container.get(ADMIN_GUARD);
   }
 

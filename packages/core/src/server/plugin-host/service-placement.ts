@@ -220,6 +220,7 @@ type ServicePlan<C extends TokenCatalog> = {
   binders: ReadonlyMap<symbol, readonly string[]>;
   droppedBinders: ReadonlyMap<symbol, readonly string[]>;
   resolvedBinders: ReadonlyMap<symbol, string>;
+  order: readonly string[];
   replaced: ReadonlySet<symbol>;
   dropped: ReadonlyMap<string, RemoteDomain>;
   failed: readonly string[];
@@ -322,6 +323,7 @@ function registrationOrder<C extends TokenCatalog>(plugins: readonly Plugin<C>[]
 }
 
 async function portBinders<C extends TokenCatalog>(
+  listed: readonly PluginEntry[],
   entries: readonly PluginEntry[],
   plugins: ReadonlyMap<string, Plugin<C>>,
   droppedPlugins: ReadonlyMap<string, Plugin<C>>,
@@ -338,7 +340,10 @@ async function portBinders<C extends TokenCatalog>(
   const droppedBinders = new Map<symbol, string[]>();
   const resolvedBinders = new Map<symbol, string>();
   const failed: string[] = [];
-  for (const plugin of registrationOrder([...plugins.values(), ...droppedPlugins.values()])) {
+  const order = registrationOrder(
+    listed.flatMap((e) => plugins.get(e.id) ?? droppedPlugins.get(e.id) ?? []),
+  );
+  for (const plugin of order) {
     const isDropped = droppedPlugins.has(plugin.id);
     const container = new Container<C>();
     const registry = new ModuleRegistryImpl<C>(container, view);
@@ -356,7 +361,7 @@ async function portBinders<C extends TokenCatalog>(
       resolvedBinders.set(port, plugin.id);
     }
   }
-  return { binders, droppedBinders, resolvedBinders, failed };
+  return { binders, droppedBinders, resolvedBinders, order: order.map((p) => p.id), failed };
 }
 
 function closure<C extends TokenCatalog>({
@@ -441,7 +446,8 @@ export async function selectServiceEntries<C extends TokenCatalog>(
   validateEntries(selection.entries);
   const { entries, plugins, droppedPlugins, dropped, remoteModules, reached } =
     await candidatesFor(selection);
-  const { binders, droppedBinders, resolvedBinders, failed } = await portBinders(
+  const { binders, droppedBinders, resolvedBinders, order, failed } = await portBinders(
+    selection.entries,
     entries,
     plugins,
     droppedPlugins,
@@ -483,6 +489,7 @@ export async function selectServiceEntries<C extends TokenCatalog>(
     binders,
     droppedBinders,
     resolvedBinders,
+    order,
     replaced,
     dropped,
     failed,
@@ -501,6 +508,7 @@ type Finding =
       without: string;
     }
   | { kind: 'unknown-control'; owner: string; port: string; without: string }
+  | { kind: 'reordered'; port: string; resolved: string; registeredLast: string }
   | {
       kind: 'overridden';
       owners: readonly string[];
@@ -521,6 +529,8 @@ function findingLine(finding: Finding) {
       return ` - ${finding.owner} runs without ${finding.port} (bound by ${finding.boundBy}, which is not loaded because it depends on the ${finding.domain} modules this service reaches remotely): ${finding.without}`;
     case 'unknown-control':
       return ` - ${finding.owner} runs without ${finding.port}, and a module that failed to register may bind it: ${finding.without}`;
+    case 'reordered':
+      return ` - ${finding.port} resolves to ${finding.registeredLast} here, but the install resolves it to ${finding.resolved}: the service registered its modules out of the install's order`;
     case 'overridden':
       return finding.domain === undefined
         ? ` - ${finding.owners.join(', ')} binds ${finding.port}, but the install resolves it to ${finding.resolved}, which is not loaded`
@@ -528,7 +538,10 @@ function findingLine(finding: Finding) {
   }
 }
 
-export async function assertServiceComplete<C extends TokenCatalog>(plan: ServicePlan<C>) {
+export async function assertServiceComplete<C extends TokenCatalog>(
+  plan: ServicePlan<C>,
+  registered: readonly string[],
+) {
   const {
     selection,
     plugins,
@@ -551,6 +564,15 @@ export async function assertServiceComplete<C extends TokenCatalog>(plan: Servic
         resolved,
         domain: dropped.get(resolved),
       });
+    }
+    const registeredLast = registered.filter((id) => owners.includes(id)).at(-1);
+    if (
+      !replaced.has(port) &&
+      loadedIds.has(resolved) &&
+      registeredLast !== undefined &&
+      registeredLast !== resolved
+    ) {
+      findings.push({ kind: 'reordered', port: portName(port), resolved, registeredLast });
     }
   }
   for (const entry of plan.entries) {

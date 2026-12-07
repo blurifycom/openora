@@ -85,6 +85,21 @@ export function topoSort<C extends TokenCatalog>(plugins: Plugin<C>[]): Plugin<C
   return sorted;
 }
 
+function inInstallOrder<C extends TokenCatalog>(
+  plugins: readonly Plugin<C>[],
+  order: readonly string[],
+): Plugin<C>[] {
+  const unordered = plugins.filter((p) => !order.includes(p.id)).map((p) => p.id);
+  if (unordered.length > 0) {
+    throw new Error(
+      `The install's registration order has no ${unordered.join(', ')}, so the service cannot ` +
+        'register its modules in the order the monolith does.',
+    );
+  }
+  const byId = new Map(plugins.map((p) => [p.id, p]));
+  return order.flatMap((id) => byId.get(id) ?? []);
+}
+
 export async function importPlugin<C extends TokenCatalog>(entry: PluginEntry): Promise<Plugin<C>> {
   const mod = (await import(entry.path)) as { default?: Plugin<C> };
   const plugin = mod.default;
@@ -112,7 +127,8 @@ export async function loadPlugins<C extends TokenCatalog>(
   {
     requiredPorts = 'assert',
     service,
-  }: { requiredPorts?: 'assert' | 'defer'; service?: string } = {},
+    order,
+  }: { requiredPorts?: 'assert' | 'defer'; service?: string; order?: readonly string[] } = {},
 ): Promise<ModuleRegistryImpl<C>> {
   validateEntries(entries);
   const plugins: Plugin<C>[] = [];
@@ -121,7 +137,7 @@ export async function loadPlugins<C extends TokenCatalog>(
     plugins.push(await importPlugin<C>(entry));
   }
 
-  const ordered = topoSort(plugins);
+  const ordered = order === undefined ? topoSort(plugins) : inInstallOrder(plugins, order);
   const registry = new ModuleRegistryImpl<C>(container, serviceView(service, entries));
   for (const entry of entries) {
     if (entry.noRoutes) {
@@ -133,6 +149,7 @@ export async function loadPlugins<C extends TokenCatalog>(
     registry.setOwner(plugin.id);
     await plugin.register(registry);
     registry.setOwner(null);
+    registry.recordRegistration(plugin.id);
   }
 
   if (requiredPorts === 'assert') {
