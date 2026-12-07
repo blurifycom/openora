@@ -8,10 +8,6 @@ import { fileURLToPath } from 'node:url';
 // later registration of a DI token wins, so an adapter override must come after
 // the module it replaces. Opt a core module out with a filter that also drops the modules
 // depending on it, eg `corePlugins().filter((p) => !['chat', 'chat-commands', 'social'].includes(p.id))`.
-// Chat runs as its own service in
-// compose.prod.yml, from this same registry: createApp drops the chat modules from the API
-// when CHAT_SERVICE_URL is set. `services` below gives every module one home service; a
-// module missing from it, or placed twice, fails to compile. See docs/guides/split-deployment.md.
 //
 // Every `path` must be absolute: the plugin host imports it from inside
 // @openora/core, where a relative path or a bare package name resolves from
@@ -49,8 +45,6 @@ export const services = defineServices(extensions, {
     chat: 'chat',
     'chat-commands': 'chat',
     social: 'chat',
-    'chat-remote': 'api',
-    'money-remote': 'api',
     profile: 'api',
     tag: 'api',
     'player-management': 'api',
@@ -60,6 +54,7 @@ export const services = defineServices(extensions, {
     'player-note': 'api',
     cms: 'api',
   },
+  remote: ['chat'],
 });
 
 void LOCAL;

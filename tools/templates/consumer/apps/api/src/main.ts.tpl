@@ -71,12 +71,10 @@ process.env['EXTENSIONS_CONFIG'] ??= resolve(
   'extensions.config.ts',
 );
 
-const appService = process.env['APP_SERVICE'];
-
 async function bootstrap() {
   const { listen } = await createApp({
     plugins: await loadExtensions(),
-    ...(appService ? { service: services.parse(appService) } : {}),
+    service: services.parse(process.env['APP_SERVICE']),
     contract,
     authSchema: { user, session, account, verification, twoFactor },
     igaming,

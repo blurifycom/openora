@@ -3,9 +3,7 @@
 # database), behind a small gateway on API_PORT (default 3001) that sends the chat paths to
 # the chat service. Secrets come from .env: set AUTH_SECRET, WITHDRAWAL_PIN_HMAC_SECRET,
 # INTERNAL_API_SECRETS and POSTGRES_PASSWORD (letters and digits only, it goes into a URL).
-# No demo data is seeded here. To run chat inside the API instead, see
-# docs/guides/split-deployment.md: drop the `chat` and `gateway` services, publish `api`,
-# and remove CHAT_SERVICE_URL from it.
+# No demo data is seeded here. See docs/guides/split-deployment.md.
 x-runtime: &runtime
   build: .
   env_file: .env
@@ -54,15 +52,13 @@ services:
       postgres:
         condition: service_healthy
 
-  # Everything but chat, from the same registry: with CHAT_SERVICE_URL set, createApp drops the
-  # chat modules and `chat-remote` binds the chat ports to the chat service's internal API.
-  # Pinned to the names a monolith already uses.
   api:
     <<: *runtime
     environment:
       <<: *runtime-env
       SERVICE_NAME: monolith
       REALTIME_NAMESPACE: monolith
+      APP_SERVICE: api
       CHAT_SERVICE_URL: http://chat:3001
       CHAT_SERVICE_ALLOW_HTTP: 'true' # the compose network is private; use https across hosts
     depends_on:
@@ -72,8 +68,6 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Chat on its own, on the shared database: the `chat` service of extensions.config.ts. Identity,
-  # iam and the rest load for their ports only.
   chat:
     <<: *runtime
     environment:
