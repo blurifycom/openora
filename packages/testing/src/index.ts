@@ -50,3 +50,4 @@ export {
   type Chatter,
   type NamedAccount,
 } from './helpers.js';
+export { bootSlots, withEnv, type BootSlot, type BootSlots, type EnvVars } from './boot-slots.js';

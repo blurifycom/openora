@@ -12,12 +12,14 @@ import { servicesByHome } from '@openora/core/testing';
 import { auditLog } from '@openora/core/audit/schema';
 import { user, session, account, verification, twoFactor } from '@openora/core/pam/schema/identity';
 import {
+  bootSlots,
   bootTestApp,
   flushAudit,
   registerPlayer,
   setupTestDb,
   TESTING_ENTRIES,
   uniqueUsername,
+  withEnv,
   type TestApp,
   type TestDb,
 } from '../index.js';
@@ -44,7 +46,7 @@ const SHARED_DB_PLACEMENT = {
 const CHAT_HOME = ['chat', 'chat-commands', 'social', 'support-chat'];
 
 let plugins: PluginEntry[];
-const opened: { app?: TestApp; db?: TestDb }[] = [];
+const slots = bootSlots();
 
 function threeServices(
   overrides: Partial<Record<string, ServiceName>> = {},
@@ -54,28 +56,6 @@ function threeServices(
     overrides[id] ??
     (MONEY_HOME.includes(id) ? 'money' : CHAT_HOME.includes(id) ? 'chat' : 'platform');
   return servicesByHome([...TESTING_ENTRIES, ...plugins], { services: SERVICES, homeOf, remote });
-}
-
-async function withEnv<T>(
-  vars: Record<string, string | undefined>,
-  run: () => Promise<T>,
-): Promise<T> {
-  const previous = Object.fromEntries(Object.keys(vars).map((key) => [key, process.env[key]]));
-  const apply = (values: Record<string, string | undefined>) => {
-    for (const [key, value] of Object.entries(values)) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
-    }
-  };
-  apply(vars);
-  try {
-    return await run();
-  } finally {
-    apply(previous);
-  }
 }
 
 const serviceEnv = (name: string, extra: Record<string, string | undefined> = {}) => ({
@@ -98,19 +78,15 @@ async function bootService(
     services?: ReturnType<typeof threeServices>;
   } = {},
 ): Promise<TestApp> {
-  const slot: { app?: TestApp; db?: TestDb } = {};
-  opened.push(slot);
-  const db = config.db ?? (await setupTestDb());
-  slot.db = db;
-  slot.app = await withEnv(serviceEnv(name, extra), () =>
-    bootTestApp({
+  return slots.boot(
+    serviceEnv(name, extra),
+    {
       plugins,
       service: (config.services ?? threeServices()).select(name),
-      databaseUrl: db.url,
       ...(config.sharedRedisUrl ? { sharedRedisUrl: config.sharedRedisUrl } : {}),
-    }),
+    },
+    config.db,
   );
-  return slot.app;
 }
 
 const status = async (app: TestApp, path: string) => (await app.app.request(path)).status;
@@ -119,15 +95,7 @@ beforeAll(async () => {
   plugins = await loadExtensions();
 }, 120_000);
 
-afterEach(async () => {
-  const slots = opened.splice(0);
-  for (const { app } of slots) {
-    await app?.close();
-  }
-  for (const db of new Set(slots.map(({ db }) => db))) {
-    await db?.dispose();
-  }
-});
+afterEach(() => slots.closeAll());
 
 describe('a three-service split of the shipped modules', () => {
   it('serves the home routes of the money service only', async () => {
@@ -226,7 +194,7 @@ describe('refusals before a service boots', () => {
 
   it('refuses SERVICE_MANIFEST="" in a process with no service instead of booting a monolith', async () => {
     const db = await setupTestDb();
-    opened.push({ db });
+    slots.track({ db });
     await expect(
       withEnv({ SERVICE_MANIFEST: '' }, () => bootTestApp({ plugins, databaseUrl: db.url })),
     ).rejects.toThrow(/SERVICE_MANIFEST is no longer read/);
@@ -234,7 +202,7 @@ describe('refusals before a service boots', () => {
 
   it('refuses chat with IDENTITY_SERVICE_URL in a monolith', async () => {
     const db = await setupTestDb();
-    opened.push({ db });
+    slots.track({ db });
     await expect(
       withEnv({ IDENTITY_SERVICE_URL: 'http://127.0.0.1:9', INTERNAL_API_SECRETS: SECRET }, () =>
         bootTestApp({ plugins, databaseUrl: db.url }),
@@ -257,7 +225,7 @@ describe('refusals before a service boots', () => {
     async (_label, selected, refusal) => {
       const db = await setupTestDb();
       const probe = await bootTestApp({ plugins, databaseUrl: db.url });
-      opened.push({ db, app: probe });
+      slots.track({ db, app: probe });
       const boot = () =>
         withEnv(
           {
@@ -295,7 +263,7 @@ describe('refusals before a service boots', () => {
 describe('two services sharing one database and redis', () => {
   it('writes each audit row once while the money service loads audit routeless', async () => {
     const db = await setupTestDb();
-    opened.push({ db });
+    slots.track({ db });
     const platform = await bootService(
       'platform',
       {
