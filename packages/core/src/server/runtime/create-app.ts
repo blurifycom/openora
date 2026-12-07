@@ -673,14 +673,13 @@ async function bootApp(
 
   const bus = container.get(EVENT_BUS);
   for (const [event, handlers] of registry.events.getAll()) {
-    for (const { handler, consumer, consumerGroup } of handlers) {
-      bus.on(
-        event,
-        handler,
-        consumerGroup
+    for (const { handler, consumer, consumerGroup, concurrency } of handlers) {
+      bus.on(event, handler, {
+        ...(consumerGroup
           ? { consumer, consumerGroup: `${realtimeNamespace}/${consumerGroup}` }
-          : { consumer: `${serviceName}/${consumer}` },
-      );
+          : { consumer: `${serviceName}/${consumer}` }),
+        ...(concurrency ? { concurrency } : {}),
+      });
     }
   }
   const triggerListeners = registry.triggers.getAll();

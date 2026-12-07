@@ -44,6 +44,8 @@ import {
   sendToManualReviewAction,
 } from './contract/agent-tools.js';
 
+const WITHDRAWAL_SCREENING_CONCURRENCY = 8;
+
 type ProposedAssignment = {
   playerId: Player['id'];
   tagKey: TagKey;
@@ -140,8 +142,10 @@ export default {
     ctx.events.on('wallet.withdrawal.completed', (p) =>
       requireEvaluation().onWithdrawalCompleted(p),
     );
-    ctx.events.on('wallet.withdrawal.requested', (p) =>
-      requireEvaluation().onWithdrawalRequested(p),
+    ctx.events.on(
+      'wallet.withdrawal.requested',
+      (p) => requireEvaluation().onWithdrawalRequested(p),
+      { concurrency: WITHDRAWAL_SCREENING_CONCURRENCY },
     );
     ctx.events.on('identity.user.login', (p) => requireEvaluation().onUserLogin(p));
     ctx.events.on('identity.user.phone_login', (p) => requireEvaluation().onUserPhoneLogin(p));

@@ -28,6 +28,7 @@ export type EventHandler<T = unknown> = (
 export type SubscribeHandlerOptions = {
   consumer?: string;
   consumerGroup?: string;
+  concurrency?: number;
 };
 
 export type ProcessedEventLog = {
@@ -135,7 +136,6 @@ export function createEventBus({
 
     on(event: string, handler: EventHandler, options?: SubscribeHandlerOptions): () => void {
       const consumer = options?.consumer;
-      const consumerGroup = options?.consumerGroup;
       const onEnvelope = async (envelope: EventEnvelope) => {
         if (consumer && (await processedEvents.has(envelope.eventId, consumer))) {
           return;
@@ -155,9 +155,10 @@ export function createEventBus({
           await processedEvents.record(envelope.eventId, consumer);
         }
       };
-      return consumerGroup
-        ? broker.subscribe(event, onEnvelope, { consumerGroup })
-        : broker.subscribe(event, onEnvelope);
+      return broker.subscribe(event, onEnvelope, {
+        ...(options?.consumerGroup ? { consumerGroup: options.consumerGroup } : {}),
+        ...(options?.concurrency ? { concurrency: options.concurrency } : {}),
+      });
     },
   };
 }

@@ -45,11 +45,12 @@ export type RegisteredTriggerListener = {
   listener: TriggerListener;
 };
 
-export type EventSubscriptionOptions = Pick<SubscribeOptions, 'consumerGroup'>;
+export type EventSubscriptionOptions = Pick<SubscribeOptions, 'consumerGroup' | 'concurrency'>;
 export type RegisteredEventHandler = {
   handler: EventHandler;
   consumer: string;
   consumerGroup?: string;
+  concurrency?: number;
 };
 
 export type McpToolFactory<
