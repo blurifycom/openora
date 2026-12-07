@@ -75,13 +75,13 @@ import {
   type RequestSessionResolver,
 } from '../auth/index.js';
 import { loadPlugins, type PluginEntry } from '../plugin-host/index.js';
+import { ADMIN_GUARD_CONTROLS } from '../plugin-host/admin-guard-controls.js';
 import { importPlugin } from '../plugin-host/load-plugins.js';
 import { withoutRemoteModules } from '../plugin-host/remote-modules.js';
 import {
   assertServiceComplete,
   placementDrift,
   selectServiceEntries,
-  type HostControl,
   type SelectedService,
   type ServiceSelection,
 } from '../plugin-host/service-placement.js';
@@ -190,7 +190,7 @@ function resolveRealtimeNamespace(serviceName: string, service: SelectedService 
 export type CreateAppConfig = {
   plugins: readonly PluginEntry[];
 
-  service?: SelectedService | null;
+  service: SelectedService | null;
 
   authSchema?: Record<string, unknown>;
 
@@ -240,22 +240,6 @@ function requestMeta(c: Context, trustedProxies: TrustedProxies) {
     traceId: headers['x-trace-id'] ?? randomUUID(),
   };
 }
-
-export const ADMIN_GUARD_CONTROLS = [
-  {
-    owner: 'AdminGuard',
-    port: ADMIN_PERMISSION_RESOLVER,
-    boundBy: 'iam',
-    without:
-      'grants come from the static role table, so an admin whose role was revoked still acts',
-  },
-  {
-    owner: 'AdminGuard',
-    port: ADMIN_SECURITY_POLICY,
-    boundBy: 'identity',
-    without: 'admins skip the 2FA enrolment and session-integrity checks',
-  },
-] as const satisfies readonly HostControl<CoreTokenCatalog>[];
 
 const MCP_MAX_BODY_BYTES = 1_048_576;
 const MCP_SDK_PACKAGE = '@modelcontextprotocol/sdk';
@@ -521,7 +505,7 @@ async function bootApp(
   const jobWorkerSelection = parseJobWorkers(process.env['JOB_WORKERS']);
   const internalApiSecrets = parseInternalApiSecrets(process.env['INTERNAL_API_SECRETS']);
   refuseServiceManifest();
-  const service = config.service ?? null;
+  const { service } = config;
 
   if (config.databaseUrl) {
     process.env['DATABASE_URL'] = config.databaseUrl;

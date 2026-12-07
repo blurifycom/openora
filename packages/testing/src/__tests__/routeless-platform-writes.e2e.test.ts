@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { loadExtensions } from '@openora/core/server';
-import { JOB_QUEUE, queue } from '@openora/core/contracts';
+import { JOB_QUEUE, MONEY_MODULE_IDS, queue } from '@openora/core/contracts';
 import {
   bootE2e,
   bootTestApp,
@@ -16,7 +16,7 @@ import {
   type TestApp,
 } from '../index.js';
 
-const MONEY_HOME = ['wallet'];
+const MONEY_HOME = MONEY_MODULE_IDS;
 
 const RECONCILIATION_QUEUE = queue('wallet-reconciliation');
 const LEDGER_INVARIANT_QUEUE = queue('wallet-ledger-invariant');

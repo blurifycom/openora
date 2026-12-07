@@ -17,7 +17,9 @@ const REQUIRED = Symbol('REQUIRED');
 const CONTROL = Symbol('CONTROL');
 const OPTIONAL = Symbol('OPTIONAL');
 const HOST = Symbol('HOST');
+const PAYMENT = Symbol('PAYMENT');
 type Catalog = TokenCatalog & {
+  PAYMENT: typeof PAYMENT;
   REQUIRED: typeof REQUIRED;
   CONTROL: typeof CONTROL;
   OPTIONAL: typeof OPTIONAL;
@@ -37,14 +39,16 @@ const module = (id: string, over: Partial<Plugin<Catalog>> = {}): Plugin<Catalog
   ...over,
 });
 
+const binds =
+  (...ports: Port[]): Plugin<Catalog>['register'] =>
+  (ctx) => {
+    for (const port of ports) {
+      ctx.provide(port, () => ({}));
+    }
+  };
+
 const binder = (id: string, ...ports: Port[]): Plugin<Catalog> =>
-  module(id, {
-    register: (ctx) => {
-      for (const port of ports) {
-        ctx.provide(port, () => ({}));
-      }
-    },
-  });
+  module(id, { register: binds(...ports) });
 
 type Scenario = {
   plugins: Plugin<Catalog>[];
@@ -151,7 +155,7 @@ describe('selectServiceEntries', () => {
     ).toEqual(['wallet', 'second (routeless)']);
   });
 
-  it('loads the module a control port names, not the last binder', async () => {
+  it('loads the module a control port names and the later binder the monolith resolves', async () => {
     expect(
       await loaded({
         plugins: [
@@ -163,7 +167,7 @@ describe('selectServiceEntries', () => {
         ],
         home: ['wallet'],
       }),
-    ).toEqual(['wallet', 'named (routeless)']);
+    ).toEqual(['wallet', 'named (routeless)', 'later (routeless)']);
   });
 
   it('loads no binder for an optional port', async () => {
@@ -218,7 +222,7 @@ describe('selectServiceEntries', () => {
     ).toEqual(['wallet']);
   });
 
-  it('loads no binder for a port a home module binds', async () => {
+  it('loads the later binder of a port a home module binds, as the monolith resolves it', async () => {
     expect(
       await loaded({
         plugins: [
@@ -228,7 +232,45 @@ describe('selectServiceEntries', () => {
         ],
         home: ['wallet', 'compliance'],
       }),
-    ).toEqual(['wallet', 'compliance']);
+    ).toEqual(['wallet', 'compliance', 'local (routeless)']);
+  });
+
+  it('loads an overlay homed elsewhere that rebinds a port of a home module, routeless', async () => {
+    expect(
+      await loaded({
+        plugins: [
+          binder('wallet', PAYMENT),
+          module('payments', { dependsOn: ['wallet'], register: binds(PAYMENT) }),
+          module('casino'),
+        ],
+        home: ['wallet'],
+      }),
+    ).toEqual(['wallet', 'payments (routeless)']);
+  });
+
+  it('loads the binder the monolith registers last, not the last one listed', async () => {
+    expect(
+      await loaded({
+        plugins: [
+          module('payments', { dependsOn: ['wallet'], register: binds(PAYMENT) }),
+          binder('wallet', PAYMENT),
+        ],
+        home: ['wallet'],
+      }),
+    ).toEqual(['payments (routeless)', 'wallet']);
+  });
+
+  it('follows a pulled-in overlay to the last binders of the ports it binds', async () => {
+    expect(
+      await loaded({
+        plugins: [
+          binder('wallet', PAYMENT),
+          module('payments', { dependsOn: ['wallet'], register: binds(PAYMENT, REQUIRED) }),
+          binder('screening', REQUIRED),
+        ],
+        home: ['wallet'],
+      }),
+    ).toEqual(['wallet', 'payments (routeless)', 'screening (routeless)']);
   });
 
   it('refuses a dependency the plugin list does not have and names who needs it', async () => {
@@ -290,6 +332,18 @@ describe('assertServiceComplete', () => {
     ).rejects.toThrow(
       /wallet runs without CONTROL, and a module that failed to register may bind it: unchecked[\s\S]*failed to register[\s\S]*broken: broken needs a secret/,
     );
+  });
+
+  it('boots an overlay homed elsewhere that rebinds a port of a home module', async () => {
+    await expect(
+      complete({
+        plugins: [
+          binder('wallet', PAYMENT),
+          module('payments', { dependsOn: ['wallet'], register: binds(PAYMENT) }),
+        ],
+        home: ['wallet'],
+      }),
+    ).resolves.toBeUndefined();
   });
 
   it('boots a control without a binder in the plugin list', async () => {
@@ -391,7 +445,6 @@ describe('selectServiceEntries with a domain reached remotely', () => {
         }),
       ],
       home: [...install.home, 'tag'],
-      infra: ['screener'],
     });
     await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
       /tag runs without CONTROL \(bound by screener, which is not loaded because it depends on the money modules this service reaches remotely\): withdrawals unscreened/,
@@ -413,7 +466,6 @@ describe('selectServiceEntries with a domain reached remotely', () => {
         }),
       ],
       home: [...install.home, 'tag'],
-      infra: ['screener'],
       bound: [REQUIRED],
     });
     await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
@@ -477,6 +529,87 @@ describe('selectServiceEntries with a domain reached remotely', () => {
     });
     await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
       /tag runs without CONTROL \(bound by promo, which is not loaded because it depends on the money modules/,
+    );
+  });
+
+  it('refuses a port a loaded module binds whose last binder depends on a module reached remotely', async () => {
+    const install = moneyInstall();
+    const sel = selection({
+      ...install,
+      plugins: [
+        binder('identity', PAYMENT),
+        ...install.plugins.filter((p) => p.id !== 'identity' && p.id !== 'promo'),
+        module('promo', { dependsOn: ['wallet'], register: binds(PAYMENT) }),
+      ],
+    });
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+      /identity binds PAYMENT, but the install resolves it to promo, which is not loaded because it depends on the money modules this service reaches remotely/,
+    );
+  });
+
+  it('boots a port a loaded module binds when the remote module replaces its dropped binder', async () => {
+    const install = moneyInstall();
+    const sel = selection({
+      ...install,
+      plugins: [
+        binder('identity', REQUIRED),
+        ...install.plugins.filter((p) => p.id !== 'identity'),
+      ],
+      bound: [REQUIRED],
+    });
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).resolves.toBeUndefined();
+  });
+
+  it('refuses an infra overlay that depends on a module reached remotely', async () => {
+    const install = moneyInstall();
+    await expect(
+      loaded({
+        ...install,
+        plugins: [...install.plugins, module('ledger-mirror', { dependsOn: ['wallet'] })],
+        infra: ['ledger-mirror'],
+      }),
+    ).rejects.toThrow(
+      /loads the infra overlay ledger-mirror, which depends on the money modules it reaches remotely/,
+    );
+  });
+
+  it('refuses a control when a dropped dependent, not the domain root, throws the self-refusal', async () => {
+    const sel = selection({
+      plugins: [
+        module('identity'),
+        module('chat'),
+        module('chat-commands', {
+          dependsOn: ['chat'],
+          register: () => {
+            throw new RemoteDomainSelfRefusal('CHAT_SERVICE_URL is set');
+          },
+        }),
+        binder('chat-remote', REQUIRED),
+        module('tag', { controlPorts: [{ port: CONTROL, without: 'withdrawals unscreened' }] }),
+      ],
+      home: ['identity', 'tag'],
+      remote: ['chat'],
+      env: { CHAT_SERVICE_URL: 'http://chat.internal' },
+    });
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+      /tag runs without CONTROL, and a module that failed to register may bind it[\s\S]*chat-commands: CHAT_SERVICE_URL is set/,
+    );
+  });
+
+  it('refuses a control when a loaded module throws the self-refusal', async () => {
+    const sel = selection({
+      plugins: [
+        module('identity', {
+          register: () => {
+            throw new RemoteDomainSelfRefusal('IDENTITY refused');
+          },
+        }),
+        module('tag', { controlPorts: [{ port: CONTROL, without: 'withdrawals unscreened' }] }),
+      ],
+      home: ['identity', 'tag'],
+    });
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+      /a module that failed to register may bind it[\s\S]*identity: IDENTITY refused/,
     );
   });
 
@@ -577,6 +710,21 @@ describe('defineServices', () => {
       }),
     ).toThrow(/reaches chat remotely, but the extension list has no chat-remote/);
   });
+
+  it.each([[[] as RemoteDomain[]], [['money'] as RemoteDomain[]]])(
+    'refuses money modules placed on more than one service with remote %j',
+    (remote) => {
+      expect(() =>
+        createServiceDefinition([...entries, entry('bonus')], {
+          services: ['money', 'main'],
+          placement: { wallet: 'money', bonus: 'main', chat: 'main' },
+          remote,
+        }),
+      ).toThrow(
+        /money modules \(wallet, bonus\) need one home service; they are placed on money, main/,
+      );
+    },
+  );
 
   it('refuses a remote domain whose modules live on more than one service', () => {
     expect(() =>

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MONEY_MODULE_IDS } from '@openora/core/contracts';
 import { DRIZZLE, EVENT_BUS, loadExtensions } from '@openora/core/server';
 import { session } from '@openora/core/pam/schema/identity';
 import { player } from '@openora/core/pam/schema/profile';
@@ -17,7 +18,7 @@ import {
 } from '../index.js';
 
 const PASSWORD = 'password1234';
-const MONEY_HOME = ['audit', 'iam', 'compliance', 'exchange-rate', 'wallet'];
+const MONEY_HOME = ['audit', 'iam', 'compliance', ...MONEY_MODULE_IDS];
 const MONEY_PROCESS_ENV = {
   SERVICE_NAME: 'money',
   REALTIME_NAMESPACE: 'session-routeless-e2e',

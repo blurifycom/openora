@@ -40,7 +40,8 @@ export type TestApp = {
   close(): Promise<void>;
 };
 
-export type BootTestAppConfig = Pick<CreateAppConfig, 'plugins' | 'igaming' | 'service'> & {
+export type BootTestAppConfig = Pick<CreateAppConfig, 'plugins' | 'igaming'> & {
+  service?: SelectedService | null;
   databaseUrl: string;
   sharedRedisUrl?: string;
 };
@@ -89,7 +90,7 @@ export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
       {
         plugins: [...TESTING_ENTRIES, ...config.plugins],
         ...(config.igaming ? { igaming: config.igaming } : {}),
-        ...(config.service ? { service: config.service } : {}),
+        service: config.service ?? null,
         databaseUrl: config.databaseUrl,
         cors: false,
         authSchema: { user, session, account, verification, twoFactor },

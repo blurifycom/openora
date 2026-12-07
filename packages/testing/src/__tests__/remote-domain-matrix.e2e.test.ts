@@ -82,7 +82,7 @@ describe('a money domain reached remotely', () => {
         ['testing-wallet-dependent'],
       ),
     ).rejects.toThrow(
-      /Service "platform" is home to testing-wallet-dependent, which depends on the money modules it reaches remotely\. Place each on the home service of the domain it depends on\./,
+      /Service "platform" is home to testing-wallet-dependent, which depends on the money modules it reaches remotely\. Place each as a module on the home service of the domain it depends on\./,
     );
   }, 120_000);
 });

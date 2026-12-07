@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MONEY_MODULE_IDS } from '@openora/core/contracts';
 import { loadExtensions, type PluginEntry } from '@openora/core/server';
 import { bootSlots, setupTestDb, splitService, type TestDb } from '../index.js';
 
@@ -34,7 +35,7 @@ describe('createApp service selection', () => {
       await expect(
         slots.boot(
           { ...SPLIT_ENV, [unset]: undefined },
-          { plugins, service: splitService('money', ['wallet'], plugins) },
+          { plugins, service: splitService('money', MONEY_MODULE_IDS, plugins) },
           db,
         ),
       ).rejects.toThrow(new RegExp(`Service "money" is selected but ${unset}`));
@@ -45,7 +46,10 @@ describe('createApp service selection', () => {
     await expect(
       slots.boot(
         SPLIT_ENV,
-        { plugins: [...plugins, GEO_IP], service: splitService('money', ['wallet'], plugins) },
+        {
+          plugins: [...plugins, GEO_IP],
+          service: splitService('money', MONEY_MODULE_IDS, plugins),
+        },
         db,
       ),
     ).rejects.toThrow(/no service is home to: testing-geo-ip/);
@@ -54,7 +58,7 @@ describe('createApp service selection', () => {
   it('boots a placed module missing from the plugin list and serves only its home routes', async () => {
     const app = await slots.boot(
       SPLIT_ENV,
-      { plugins, service: splitService('money', ['wallet'], [...plugins, GEO_IP]) },
+      { plugins, service: splitService('money', MONEY_MODULE_IDS, [...plugins, GEO_IP]) },
       db,
     );
     expect((await app.app.request('/wallet/balance')).status).toBe(401);

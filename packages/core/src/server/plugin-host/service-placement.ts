@@ -1,7 +1,13 @@
 import type { TokenCatalog } from '@openora/core/contracts';
 import { Container } from '../kernel/index.js';
 import type { ControlPort, Plugin } from './define-plugin.js';
-import { portName, serviceView, validateEntries, type PluginEntry } from './load-plugins.js';
+import {
+  portName,
+  serviceView,
+  topoSort,
+  validateEntries,
+  type PluginEntry,
+} from './load-plugins.js';
 import { ModuleRegistryImpl } from './module-registry.js';
 import {
   dependentsOf,
@@ -16,11 +22,7 @@ import {
 
 const selectedService: unique symbol = Symbol('SelectedService');
 
-export type ExtensionEntry = {
-  readonly id: string;
-  readonly path: string;
-  readonly kind?: 'module' | 'infra';
-};
+export type ExtensionEntry = Readonly<Omit<PluginEntry, 'noRoutes'>>;
 
 export function defineExtensions<const E extends readonly ExtensionEntry[]>(entries: E): E {
   return entries;
@@ -31,7 +33,7 @@ export type ModuleIdOf<E extends readonly ExtensionEntry[]> = Exclude<
   RemoteModuleId
 >;
 
-export type Placement<Id extends string, S extends string> = { readonly [K in Id]: S };
+type Placement<Id extends string, S extends string> = { readonly [K in Id]: S };
 
 type LiteralIds<E extends readonly ExtensionEntry[]> = string extends E[number]['id']
   ? {
@@ -123,6 +125,9 @@ export function createServiceDefinition(
         `Remote domains: ${REMOTE_DOMAIN_NAMES.join(', ')}.`,
     );
   }
+  for (const domain of REMOTE_DOMAIN_NAMES) {
+    domainHomes(domain, home);
+  }
   const remote = new Map<RemoteDomain, string>(
     [...new Set(spec.remote ?? [])].map((domain) => [domain, remoteHome(domain, listed, home)]),
   );
@@ -163,15 +168,26 @@ function remoteHome(
         `${module} to the extension list, or drop '${domain}' from \`remote\`.`,
     );
   }
-  const homes = [...new Set(roots.flatMap((root) => home.get(root) ?? []))];
-  const [only] = homes;
-  if (only === undefined || homes.length > 1) {
+  const [only] = domainHomes(domain, home);
+  if (only === undefined) {
     throw new Error(
       `defineServices reaches ${domain} remotely, so its modules (${roots.join(', ')}) need one ` +
-        `home service; they are placed on ${homes.length === 0 ? 'none' : homes.join(', ')}.`,
+        'home service; they are placed on none.',
     );
   }
   return only;
+}
+
+function domainHomes(domain: RemoteDomain, home: ReadonlyMap<string, string>): string[] {
+  const placed = REMOTE_DOMAINS[domain].roots.filter((root) => home.has(root));
+  const homes = [...new Set(placed.flatMap((root) => home.get(root) ?? []))];
+  if (homes.length > 1) {
+    throw new Error(
+      `defineServices places the ${domain} modules apart: the ${domain} modules ` +
+        `(${placed.join(', ')}) need one home service; they are placed on ${homes.join(', ')}.`,
+    );
+  }
+  return homes;
 }
 
 export function placementDrift(entries: readonly PluginEntry[], service: SelectedService) {
@@ -203,6 +219,8 @@ type ServicePlan<C extends TokenCatalog> = {
   plugins: ReadonlyMap<string, Plugin<C>>;
   binders: ReadonlyMap<symbol, readonly string[]>;
   droppedBinders: ReadonlyMap<symbol, readonly string[]>;
+  resolvedBinders: ReadonlyMap<symbol, string>;
+  replaced: ReadonlySet<symbol>;
   dropped: ReadonlyMap<string, RemoteDomain>;
   failed: readonly string[];
 };
@@ -262,17 +280,19 @@ async function candidatesFor<C extends TokenCatalog>(selection: ServiceSelection
   }
   const dropped = dependentsOf([...read.values()], reached);
   const stranded = selection.entries.filter(
-    (e) => dropped.has(e.id) && service.home.get(e.id) === service.name,
+    (e) => dropped.has(e.id) && (e.kind === 'infra' || service.home.get(e.id) === service.name),
   );
   if (stranded.length > 0) {
     throw new Error(
-      `Service "${service.name}" is home to ` +
+      `Service "${service.name}" ` +
         stranded
           .map(
-            (e) => `${e.id}, which depends on the ${dropped.get(e.id)} modules it reaches remotely`,
+            (e) =>
+              `${e.kind === 'infra' ? 'loads the infra overlay' : 'is home to'} ${e.id}, which ` +
+              `depends on the ${dropped.get(e.id)} modules it reaches remotely`,
           )
           .join('; ') +
-        '. Place each on the home service of the domain it depends on.',
+        '. Place each as a module on the home service of the domain it depends on.',
     );
   }
   const remoteModules = new Set<string>(reached.map((domain) => REMOTE_DOMAINS[domain].module));
@@ -293,24 +313,19 @@ async function candidatesFor<C extends TokenCatalog>(selection: ServiceSelection
   return { entries, plugins, droppedPlugins, dropped, remoteModules, reached };
 }
 
-function portsOf<C extends TokenCatalog>(
-  plugins: Iterable<Plugin<C>>,
-  hostControls: readonly HostControl<C>[],
-) {
-  return [
-    ...[...plugins].flatMap((plugin) => [
-      ...(plugin.requiresPorts ?? []),
-      ...(plugin.controlPorts ?? []).map(({ port }) => port),
-    ]),
-    ...hostControls.map(({ port }) => port),
-  ];
+function registrationOrder<C extends TokenCatalog>(plugins: readonly Plugin<C>[]) {
+  const ids = new Set(plugins.map((p) => p.id));
+  const byId = new Map(plugins.map((p) => [p.id, p]));
+  return topoSort(
+    plugins.map((p) => ({ ...p, dependsOn: (p.dependsOn ?? []).filter((id) => ids.has(id)) })),
+  ).flatMap((p) => byId.get(p.id) ?? []);
 }
 
 async function portBinders<C extends TokenCatalog>(
   entries: readonly PluginEntry[],
   plugins: ReadonlyMap<string, Plugin<C>>,
   droppedPlugins: ReadonlyMap<string, Plugin<C>>,
-  ports: readonly Port<C>[],
+  reached: readonly RemoteDomain[],
   service: SelectedService,
 ) {
   const home = homeIds(entries, service);
@@ -318,10 +333,12 @@ async function portBinders<C extends TokenCatalog>(
     service.name,
     entries.map((e) => (home.has(e.id) ? e : { ...e, noRoutes: true })),
   );
+  const selfRefusing = new Set<string>(reached.flatMap((d) => REMOTE_DOMAINS[d].roots));
   const binders = new Map<symbol, string[]>();
   const droppedBinders = new Map<symbol, string[]>();
+  const resolvedBinders = new Map<symbol, string>();
   const failed: string[] = [];
-  for (const plugin of [...plugins.values(), ...droppedPlugins.values()]) {
+  for (const plugin of registrationOrder([...plugins.values(), ...droppedPlugins.values()])) {
     const isDropped = droppedPlugins.has(plugin.id);
     const container = new Container<C>();
     const registry = new ModuleRegistryImpl<C>(container, view);
@@ -329,16 +346,17 @@ async function portBinders<C extends TokenCatalog>(
     try {
       await plugin.register(registry);
     } catch (err) {
-      if (!(isDropped && err instanceof RemoteDomainSelfRefusal)) {
+      if (!(isDropped && selfRefusing.has(plugin.id) && err instanceof RemoteDomainSelfRefusal)) {
         failed.push(` - ${plugin.id}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     const into = isDropped ? droppedBinders : binders;
-    for (const port of ports.filter((p) => container.has(p))) {
+    for (const port of container.boundTokens()) {
       into.set(port, [...(into.get(port) ?? []), plugin.id]);
+      resolvedBinders.set(port, plugin.id);
     }
   }
-  return { binders, droppedBinders, failed };
+  return { binders, droppedBinders, resolvedBinders, failed };
 }
 
 function closure<C extends TokenCatalog>({
@@ -346,12 +364,16 @@ function closure<C extends TokenCatalog>({
   routeless: seeded,
   plugins,
   binders,
+  resolvedBinders,
+  replaced,
   selection,
 }: {
   home: ReadonlySet<string>;
   routeless: ReadonlySet<string>;
   plugins: ReadonlyMap<string, Plugin<C>>;
   binders: ReadonlyMap<symbol, readonly string[]>;
+  resolvedBinders: ReadonlyMap<symbol, string>;
+  replaced: ReadonlySet<symbol>;
   selection: Pick<ServiceSelection<C>, 'hostControls' | 'isBound'>;
 }) {
   const loaded = new Set([...home, ...seeded]);
@@ -404,6 +426,12 @@ function closure<C extends TokenCatalog>({
       for (const control of selection.hostControls) {
         bindIfUnbound(control.port, control.boundBy ?? lastBinder(control.port));
       }
+      for (const [port, resolved] of resolvedBinders) {
+        const bindsHere = (binders.get(port) ?? []).some((id) => loaded.has(id));
+        if (bindsHere && !replaced.has(port) && plugins.has(resolved)) {
+          load(resolved);
+        }
+      }
     }
   }
 }
@@ -414,12 +442,15 @@ export async function selectServiceEntries<C extends TokenCatalog>(
   validateEntries(selection.entries);
   const { entries, plugins, droppedPlugins, dropped, remoteModules, reached } =
     await candidatesFor(selection);
-  const { binders, droppedBinders, failed } = await portBinders(
+  const { binders, droppedBinders, resolvedBinders, failed } = await portBinders(
     entries,
     plugins,
     droppedPlugins,
-    portsOf(plugins.values(), selection.hostControls),
+    reached,
     selection.service,
+  );
+  const replaced = new Set(
+    [...binders].filter(([, ids]) => ids.some((id) => remoteModules.has(id))).map(([port]) => port),
   );
   const home = homeIds(entries, selection.service);
   const { routeless, missing } = closure({
@@ -427,6 +458,8 @@ export async function selectServiceEntries<C extends TokenCatalog>(
     routeless: remoteModules,
     plugins,
     binders,
+    resolvedBinders,
+    replaced,
     selection,
   });
   if (missing.size > 0) {
@@ -444,7 +477,17 @@ export async function selectServiceEntries<C extends TokenCatalog>(
   if (reached.includes('money')) {
     refuseTxBoundMoneyPorts(loaded.flatMap((e) => plugins.get(e.id) ?? []));
   }
-  return { selection, entries: loaded, plugins, binders, droppedBinders, dropped, failed };
+  return {
+    selection,
+    entries: loaded,
+    plugins,
+    binders,
+    droppedBinders,
+    resolvedBinders,
+    replaced,
+    dropped,
+    failed,
+  };
 }
 
 type Finding =
@@ -458,7 +501,14 @@ type Finding =
       domain: RemoteDomain;
       without: string;
     }
-  | { kind: 'unknown-control'; owner: string; port: string; without: string };
+  | { kind: 'unknown-control'; owner: string; port: string; without: string }
+  | {
+      kind: 'overridden';
+      owners: readonly string[];
+      port: string;
+      resolved: string;
+      domain: RemoteDomain | undefined;
+    };
 
 function findingLine(finding: Finding) {
   switch (finding.kind) {
@@ -472,12 +522,38 @@ function findingLine(finding: Finding) {
       return ` - ${finding.owner} runs without ${finding.port} (bound by ${finding.boundBy}, which is not loaded because it depends on the ${finding.domain} modules this service reaches remotely): ${finding.without}`;
     case 'unknown-control':
       return ` - ${finding.owner} runs without ${finding.port}, and a module that failed to register may bind it: ${finding.without}`;
+    case 'overridden':
+      return finding.domain === undefined
+        ? ` - ${finding.owners.join(', ')} binds ${finding.port}, but the install resolves it to ${finding.resolved}, which is not loaded`
+        : ` - ${finding.owners.join(', ')} binds ${finding.port}, but the install resolves it to ${finding.resolved}, which is not loaded because it depends on the ${finding.domain} modules this service reaches remotely`;
   }
 }
 
 export async function assertServiceComplete<C extends TokenCatalog>(plan: ServicePlan<C>) {
-  const { selection, plugins, binders, droppedBinders, dropped, failed } = plan;
+  const {
+    selection,
+    plugins,
+    binders,
+    droppedBinders,
+    resolvedBinders,
+    replaced,
+    dropped,
+    failed,
+  } = plan;
   const findings: Finding[] = [];
+  const loadedIds = new Set(plan.entries.map((e) => e.id));
+  for (const [port, resolved] of resolvedBinders) {
+    const owners = (binders.get(port) ?? []).filter((id) => loadedIds.has(id));
+    if (owners.length > 0 && !replaced.has(port) && !loadedIds.has(resolved)) {
+      findings.push({
+        kind: 'overridden',
+        owners,
+        port: portName(port),
+        resolved,
+        domain: dropped.get(resolved),
+      });
+    }
+  }
   for (const entry of plan.entries) {
     for (const port of plugins.get(entry.id)?.requiresPorts ?? []) {
       if (!selection.isBound(port)) {

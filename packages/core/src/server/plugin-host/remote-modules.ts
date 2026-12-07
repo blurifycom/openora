@@ -2,16 +2,20 @@ import { MONEY_MODULE_IDS, MONEY_TX_BOUND_PORTS, type TokenCatalog } from '@open
 import type { Plugin } from './define-plugin.js';
 import type { PluginEntry } from './load-plugins.js';
 
+export const REMOTE_DOMAIN_NAMES = ['chat', 'money'] as const;
+
+export type RemoteDomain = (typeof REMOTE_DOMAIN_NAMES)[number];
+
 export const REMOTE_DOMAINS = {
   chat: { env: 'CHAT_SERVICE_URL', module: 'chat-remote', roots: ['chat'] },
   money: { env: 'MONEY_SERVICE_URL', module: 'money-remote', roots: MONEY_MODULE_IDS },
-} as const;
+} as const satisfies Record<
+  RemoteDomain,
+  { env: string; module: string; roots: readonly string[] }
+>;
 
-export type RemoteDomain = keyof typeof REMOTE_DOMAINS;
 export type RemoteModuleId = (typeof REMOTE_DOMAINS)[RemoteDomain]['module'];
 type RemoteDomainEnv = (typeof REMOTE_DOMAINS)[RemoteDomain]['env'];
-
-export const REMOTE_DOMAIN_NAMES = ['chat', 'money'] as const satisfies readonly RemoteDomain[];
 
 const REMOTE_MODULE_IDS: ReadonlySet<string> = new Set(
   REMOTE_DOMAIN_NAMES.map((domain) => REMOTE_DOMAINS[domain].module),

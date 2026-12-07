@@ -250,9 +250,7 @@ describe('refusals before a service boots', () => {
           () =>
             createApp({
               plugins: [...TESTING_ENTRIES, ...plugins],
-              ...(selected
-                ? { service: threeServices({}, ['money', 'chat']).select(selected) }
-                : {}),
+              service: selected ? threeServices({}, ['money', 'chat']).select(selected) : null,
               databaseUrl: db.url,
               cors: false,
               authSchema: { user, session, account, verification, twoFactor },

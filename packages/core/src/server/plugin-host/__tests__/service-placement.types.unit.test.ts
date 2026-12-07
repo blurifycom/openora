@@ -8,6 +8,7 @@ import {
   type ModuleIdOf,
   type SelectedService,
 } from '../service-placement.js';
+import type { CreateAppConfig } from '../../runtime/create-app.js';
 
 const extensions = defineExtensions([
   { id: 'wallet', path: './wallet.js' },
@@ -35,6 +36,12 @@ describe('defineServices types', () => {
     expectTypeOf<ModuleIdOf<ReturnType<typeof withOverlay>>>().toEqualTypeOf<
       Exclude<CorePluginId, 'chat-remote' | 'money-remote'> | 'overlay'
     >();
+  });
+
+  it('requires createApp to name its service, null for the monolith', () => {
+    expectTypeOf<CreateAppConfig['service']>().toEqualTypeOf<SelectedService | null>();
+    expectTypeOf<{ plugins: [] }>().not.toExtend<CreateAppConfig>();
+    expectTypeOf<{ plugins: []; service: null }>().toExtend<CreateAppConfig>();
   });
 
   it('refuses a misspelled id', () => {

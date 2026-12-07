@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { JOB_QUEUE, SPORTSBOOK_LEDGER, queue } from '@openora/core/contracts';
+import { JOB_QUEUE, MONEY_MODULE_IDS, SPORTSBOOK_LEDGER, queue } from '@openora/core/contracts';
 import { loadExtensions } from '@openora/core/server';
 import {
   asAdmin,
@@ -24,8 +24,7 @@ const SPORTSBOOK_RECONCILE = queue('sportsbook.reconcile');
 const PASSWORD = 'password1234';
 type MoneyCaller = (path: string, init: RequestInit) => Promise<Response>;
 const MONEY_HOME = [
-  'wallet',
-  'betting',
+  ...MONEY_MODULE_IDS,
   'testing-geo-ip',
   'testing-exchange-rate-provider',
   'testing-sportsbook-provider',

@@ -14,16 +14,16 @@ const MONEY_HOME = [
   'lobby',
   'gamification',
   'exchange-rate',
+  'testing-withdrawal-screener',
+  'testing-failing-withdrawal-screener',
 ];
 const SCREENER: PluginEntry = {
   id: 'testing-withdrawal-screener',
   path: fileURLToPath(new URL('../test-withdrawal-screener-plugin.ts', import.meta.url)),
-  kind: 'infra',
 };
 const FAILING_SCREENER: PluginEntry = {
   id: 'testing-failing-withdrawal-screener',
   path: fileURLToPath(new URL('../test-failing-withdrawal-screener-plugin.ts', import.meta.url)),
-  kind: 'infra',
 };
 const REMOTE_MONEY_URL = 'http://127.0.0.1:9';
 

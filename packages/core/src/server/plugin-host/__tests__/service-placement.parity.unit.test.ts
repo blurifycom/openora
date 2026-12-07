@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  MONEY_MODULE_IDS,
   CACHE,
   IGAMING_CONFIG,
   JOB_QUEUE,
@@ -14,9 +15,9 @@ import {
 } from '@openora/core/contracts';
 import { EVENT_BUS } from '../../kernel/index.js';
 import type { CoreTokenCatalog } from '../../runtime/core-token-catalog.js';
-import { ADMIN_GUARD, AUTH_SESSION, LOCAL_SESSION_RESOLVER } from '../../auth/index.js';
+import { ADMIN_GUARD } from '../../auth/index.js';
 import { DRIZZLE } from '../../db/index.js';
-import { ADMIN_GUARD_CONTROLS } from '../../runtime/create-app.js';
+import { ADMIN_GUARD_CONTROLS } from '../admin-guard-controls.js';
 import { loadExtensions } from '../load-extensions.js';
 import { importPlugin, type PluginEntry } from '../load-plugins.js';
 import { selectServiceEntries } from '../service-placement.js';
@@ -33,8 +34,6 @@ const HOST_BOUND: ReadonlySet<symbol> = new Set([
   MESSAGE_BROKER,
   REALTIME_TRANSPORT,
   REALTIME_CLIENT_AUTHORIZER,
-  AUTH_SESSION,
-  LOCAL_SESSION_RESOLVER,
   ADMIN_GUARD,
   IGAMING_CONFIG,
   PLATFORM_CONFIG,
@@ -65,14 +64,13 @@ type Scenario = {
 const SCENARIOS: readonly Scenario[] = [
   {
     name: 'money with identity routeless',
-    home: ['audit', 'iam', 'compliance', 'exchange-rate', 'wallet'],
-    handListRouteless: ['identity', 'player-management', 'mail', 'tag', 'chat', 'gaming'],
+    home: ['audit', 'iam', 'compliance', ...MONEY_MODULE_IDS],
+    handListRouteless: ['identity', 'player-management', 'mail', 'tag', 'chat'],
   },
   {
     name: 'money with sportsbook',
     home: [
-      'wallet',
-      'betting',
+      ...MONEY_MODULE_IDS,
       'testing-geo-ip',
       'testing-exchange-rate-provider',
       'testing-sportsbook-provider',
@@ -82,18 +80,16 @@ const SCENARIOS: readonly Scenario[] = [
       'compliance',
       'audit',
       'iam',
-      'exchange-rate',
       'player-management',
       'mail',
       'tag',
       'chat',
-      'gaming',
     ],
     extraEntries: SPORTSBOOK_ENTRIES,
   },
   {
     name: 'money with platform writes',
-    home: ['wallet'],
+    home: [...MONEY_MODULE_IDS],
     handListRouteless: [
       'identity',
       'compliance',
@@ -101,10 +97,8 @@ const SCENARIOS: readonly Scenario[] = [
       'player-management',
       'mail',
       'iam',
-      'exchange-rate',
       'tag',
       'chat',
-      'gaming',
     ],
   },
   {

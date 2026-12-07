@@ -26,7 +26,6 @@ export { RemoteDomainSelfRefusal } from './remote-modules.js';
 export type {
   ExtensionEntry,
   ModuleIdOf,
-  Placement,
   SelectedService,
   ServiceDefinition,
 } from './service-placement.js';
