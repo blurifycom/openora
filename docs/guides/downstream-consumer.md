@@ -300,7 +300,11 @@ location, not from the config file. A bare package name works only when core its
 that package. An add-on package installed in the consumer (a premium or third-party module
 published on its own scope) therefore fails with a module-not-found error at boot. Resolve such a
 package in the consumer and pass the resulting absolute path. The consumer template's
-`extensions.config.ts` shows both cases: a local overlay and an add-on package.
+`extensions.config.ts` defines `LOCAL`, the absolute directory of local overlays under
+`src/extensions/<name>/`, and `fromApp`, which resolves an add-on package from the app. Add overlays
+after `corePlugins()`: a later registration of a DI token wins, so an adapter override comes after
+the module it replaces, and an add-on package after the modules it depends on. To opt a core module
+out, filter `corePlugins()` and drop the modules that depend on it too.
 
 ## Keeping the agent files in sync
 

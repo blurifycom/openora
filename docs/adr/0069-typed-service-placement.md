@@ -29,8 +29,8 @@ modules (`chat-remote`, `money-remote`) are not placeable: placing one is a comp
 runtime refusal.
 
 **A process selects one service, or none.** `createApp({ service: services.select(name) })`, or
-`services.parse(raw)` for a name read from the environment, which returns `null` for an unset or
-blank value and throws on an unknown name. No service is the monolith, unchanged. Core reads no
+`services.parse(raw)` for a name read from the environment, which returns `null` for an unset
+value and throws on a blank or unknown name. No service is the monolith, unchanged. Core reads no
 selection variable itself (no `APP_SERVICE` in `createApp`): where the name comes from is the
 consumer's `main.ts`, and a generated host selects its service by a literal name the compiler
 checks. `SERVICE_MANIFEST` is no longer read: a process that sets it

@@ -1,9 +1,3 @@
-# The whole app on one server: `docker compose -f compose.prod.yml up -d --build`.
-# Migrations run first, then the API and the chat service start (one image, one shared
-# database), behind a small gateway on API_PORT (default 3001) that sends the chat paths to
-# the chat service. Secrets come from .env: set AUTH_SECRET, WITHDRAWAL_PIN_HMAC_SECRET,
-# INTERNAL_API_SECRETS and POSTGRES_PASSWORD (letters and digits only, it goes into a URL).
-# No demo data is seeded here. See docs/guides/split-deployment.md.
 x-runtime: &runtime
   build: .
   env_file: .env
@@ -12,8 +6,6 @@ x-runtime: &runtime
     PORT: 3001
     DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/oss_igaming
     REDIS_URL: redis://redis:6379
-    # The gateway reaches api and chat from the compose network; trust its X-Forwarded-For so
-    # geo checks, throttles and audit rows see the player's address. api and chat publish no port.
     TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
     INTERNAL_API_SECRETS: ${INTERNAL_API_SECRETS:?set INTERNAL_API_SECRETS in .env}
 
@@ -60,7 +52,7 @@ services:
       REALTIME_NAMESPACE: monolith
       APP_SERVICE: api
       CHAT_SERVICE_URL: http://chat:3001
-      CHAT_SERVICE_ALLOW_HTTP: 'true' # the compose network is private; use https across hosts
+      CHAT_SERVICE_ALLOW_HTTP: 'true'
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -86,8 +78,6 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # The one public entry: chat paths to the chat service, the rest to the API. Put a TLS reverse
-  # proxy (Caddy, nginx) in front of it for the public domain.
   gateway:
     image: caddy:2-alpine
     volumes:
