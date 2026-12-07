@@ -10,8 +10,9 @@ After the generator finishes, open `apps/api/src/extensions/<name>/plugin.ts` an
 `register(ctx)`. It only declares: a timer, connection, file or network read, process listener,
 global or `process.env` write goes in a `provide()` or router factory, closed with
 `c.onDispose()`, because a boot that selects a service registers plugins into a throwaway
-container to learn which ports they bind, then drops it. Place the new plugin on a service in
-`defineServices` in `extensions.config.ts`, or the app stops compiling.
+container to learn which ports they bind, then drops it. The generator places the new plugin on the
+first service declared in `defineServices` in `extensions.config.ts`; move it to its home service
+there, or mark it `kind: 'infra'` to load it in every service.
 
 - `ctx.provide(TOKEN, factory)` - bind an adapter/service (sealed compliance tokens are rejected at
   compile + runtime).

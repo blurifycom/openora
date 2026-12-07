@@ -7,7 +7,7 @@
 New:
 
 - `defineExtensions(entries)` keeps the literal ids of a plugin list.
-- `defineServices(extensions, { services, placement, remote? })` checks at compile time that every domain module has exactly one home among the declared services, and returns `{ select(name), parse(raw) }`. `parse` returns `null` for an unset or blank value and throws on an undeclared name.
+- `defineServices(extensions, { services, placement, remote? })` checks at compile time that every domain module has exactly one home among the declared services, and returns `{ select(name), parse(raw) }`. `parse` returns `null` for an unset value and throws on a blank or undeclared name.
 - `createApp({ service })` takes the selected service, or `null` / nothing for the monolith. Core reads no selection variable of its own; the consumer's `main.ts` passes the name.
 - Infra overlays take no placement and load in every service. A selected service serves its home modules and derives the rest without routes: `dependsOn`, and the binders of required ports, control ports and the admin guard's controls.
 - `pnpm create:service <name>` adds the name to the `services` of the root `extensions.config.ts` and scaffolds a host that selects it.
@@ -18,7 +18,7 @@ Breaking:
 - `createApp` refuses to boot while `SERVICE_MANIFEST` is set.
 - `ModuleRegistry` has a required `service` member (`{ name, serves }`); a hand-written registry must provide it.
 - `loadPlugins` takes a `service` option, the selected service's name, which sets the `ctx.service` its plugins see.
-- `selectServiceEntries` and `assertServiceComplete` take a `ServiceSelection` with the selected service, and the plan they share is the `ServicePlan` shape (`entries`, `plugins`, `binders`, `failed`).
+- `selectServiceEntries` and `assertServiceComplete` take a `ServiceSelection` with the selected service, and the plan they share is the `ServicePlan` shape (`selection`, `entries`, `plugins`, `binders`, `droppedBinders`, `dropped`, `failed`).
 - Test harness: `BootTestAppConfig.service` selects a service, `TESTING_ENTRIES` lists the platform entries and `splitService` builds a split in the private `@openora/testing`; `@openora/core/testing` exports `servicesByHome` and `serviceViewFor`.
 - `remote` declares the domains (`chat`, `money`) a split reaches over the internal API. The domain's home service refuses its URL (`CHAT_SERVICE_URL`, `MONEY_SERVICE_URL`).
 - A service that reaches a declared domain remotely refuses to boot without its URL.
