@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WALLET_COMMANDS, type TokenCatalog } from '@openora/core/contracts';
 import type { Plugin } from '../define-plugin.js';
 import type { PluginEntry } from '../load-plugins.js';
-import type { RemoteDomain } from '../remote-modules.js';
+import { RemoteDomainSelfRefusal, type RemoteDomain } from '../remote-modules.js';
 import {
   assertServiceComplete,
   createServiceDefinition,
@@ -421,7 +421,28 @@ describe('selectServiceEntries with a domain reached remotely', () => {
     );
   });
 
-  it('boots a control without a binder when only a domain module reached remotely refused to register', async () => {
+  it('boots a control without a binder when only chat refused its own remote URL', async () => {
+    const sel = selection({
+      plugins: [
+        module('identity'),
+        module('chat', {
+          register: () => {
+            throw new RemoteDomainSelfRefusal(
+              'CHAT_SERVICE_URL is set, but this process loads chat',
+            );
+          },
+        }),
+        binder('chat-remote', REQUIRED),
+        module('tag', { controlPorts: [{ port: CONTROL, without: 'withdrawals unscreened' }] }),
+      ],
+      home: ['identity', 'tag'],
+      remote: ['chat'],
+      env: { CHAT_SERVICE_URL: 'http://chat.internal' },
+    });
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).resolves.toBeUndefined();
+  });
+
+  it('refuses a control without a binder when a domain module reached remotely failed on its config', async () => {
     const install = moneyInstall();
     const sel = selection({
       ...install,
@@ -429,7 +450,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
         ...install.plugins.filter((p) => p.id !== 'wallet'),
         module('wallet', {
           register: () => {
-            throw new Error('MONEY_SERVICE_URL is set, but this process loads wallet itself');
+            throw new Error('WALLET_SIGNING_KEY is not set');
           },
         }),
         module('tag', { controlPorts: [{ port: CONTROL, without: 'withdrawals unscreened' }] }),
@@ -437,7 +458,9 @@ describe('selectServiceEntries with a domain reached remotely', () => {
       home: [...install.home, 'tag'],
       bound: [REQUIRED],
     });
-    await expect(assertServiceComplete(await selectServiceEntries(sel))).resolves.toBeUndefined();
+    await expect(assertServiceComplete(await selectServiceEntries(sel))).rejects.toThrow(
+      /tag runs without CONTROL, and a module that failed to register may bind it: withdrawals unscreened[\s\S]*wallet: WALLET_SIGNING_KEY is not set/,
+    );
   });
 
   it('refuses a control whose named binder depends on a module reached remotely', async () => {

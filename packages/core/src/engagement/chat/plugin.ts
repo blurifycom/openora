@@ -10,6 +10,7 @@ import {
   AuthContextSchema,
   mapErrors,
   parseInternalCallers,
+  RemoteDomainSelfRefusal,
 } from '@openora/core/server';
 import type {
   CoreTokenCatalog,
@@ -145,7 +146,7 @@ export default {
   dependsOn: ['identity', 'audit', 'iam'],
   register(ctx) {
     if (process.env['CHAT_SERVICE_URL']) {
-      throw new Error(
+      throw new RemoteDomainSelfRefusal(
         'CHAT_SERVICE_URL is set, but this process loads the chat module itself, so the chat ' +
           'ports would be bound twice. Unset it here, or leave chat out of this process and load ' +
           'chat-remote instead.',
