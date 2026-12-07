@@ -31,6 +31,9 @@ AUTH_SECRET=
 # generates it, otherwise: openssl rand -base64 32
 WITHDRAWAL_PIN_HMAC_SECRET=
 
+# Shared secret (32+ chars, openssl rand -base64 32) the services of a split sign their internal
+# API calls with, the same value on each; compose.prod.yml runs chat as one. Local dev runs every
+# module in one process and ignores it. See docs/guides/split-deployment.md.
 # INTERNAL_API_SECRETS=
 
 # Backoffice super-admin that `pnpm db:seed` creates (local only). Re-seeding resets the password.
