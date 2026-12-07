@@ -99,8 +99,8 @@ export async function assertAccountNotBlocked(
       userAgent,
     });
     throw new ORPCError('FORBIDDEN', {
-      message: 'This account has been suspended and can no longer be used.',
-      data: errorData.suspended,
+      message: `This account has been ${blockedPlayerStatus} and can no longer be used.`,
+      data: { ...errorData.suspended, accountStatus: blockedPlayerStatus },
     });
   }
 
