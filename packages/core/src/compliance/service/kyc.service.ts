@@ -36,7 +36,7 @@ import {
   ClientMeta,
   resolveExchangeRatePivot,
 } from '@openora/core/contracts';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import * as z from 'zod';
 import { kycVerification, type KycVerification } from '../schema/index.js';
 import { player } from '@openora/core/pam/schema/profile';
@@ -683,7 +683,10 @@ export class KycVerificationService {
       return false;
     }
     const latest = await this.latestVerification(userId, 'basic', tx);
-    return latest?.triggeredBy !== 'exemption';
+    if (latest?.triggeredBy === 'exemption') {
+      return false;
+    }
+    return !(latest?.triggeredBy === 'manual' && latest.status === 'approved');
   }
 
   async handleDeposit(userId: User['id']) {
@@ -692,16 +695,6 @@ export class KycVerificationService {
       .from(player)
       .where(eq(player.userId, userId));
     if (!(await this.isReverifyCandidate(userId, standing, this.drizzle.db))) {
-      return;
-    }
-
-    const [latestBasic] = await this.drizzle.db
-      .select({ status: kycVerification.status, triggeredBy: kycVerification.triggeredBy })
-      .from(kycVerification)
-      .where(and(eq(kycVerification.userId, userId), eq(kycVerification.tier, 'basic')))
-      .orderBy(desc(sql`coalesce(${kycVerification.decidedAt}, ${kycVerification.createdAt})`))
-      .limit(1);
-    if (latestBasic?.triggeredBy === 'manual' && latestBasic.status === 'approved') {
       return;
     }
 
