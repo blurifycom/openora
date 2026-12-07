@@ -598,7 +598,50 @@ it('asks a player to set up 2FA again after a staff reset, without requiring it 
     twoFactorSetupRequired: true,
   });
 
-  await signInAndEnrolByEmail(world);
+  const headers = new Headers();
+  await world.identity.login({ email: player.email, password }, world.requestHeaders, headers);
+  const signedIn = { cookie: cookie(headers) };
+  const { backupCodes } = await world.identity.enableTwoFactor(
+    { password, method: 'email' },
+    signedIn,
+    new Headers(),
+  );
+  const code = backupCodes[0];
+  if (!code) {
+    throw new Error('Missing backup code');
+  }
+  const emit = vi.spyOn(world.events, 'emit');
+  await world.identity.verifyTwoFactor(
+    { code, method: 'backup_code', trustDevice: false },
+    signedIn,
+    new Headers(),
+  );
+  await expect(policy.isSetupRequired(player.id)).resolves.toBe(true);
+  expect(emit.mock.calls.filter(([topic]) => topic === 'identity.2fa.enabled')).toEqual([]);
+
+  const secondCode = backupCodes[1];
+  if (!secondCode) {
+    throw new Error('Missing second backup code');
+  }
+  await expect(
+    world.identity.disableTwoFactor(
+      { password, method: 'backup_code', code: secondCode },
+      signedIn,
+      new Headers(),
+    ),
+  ).rejects.toMatchObject({ code: 'UNPROCESSABLE_CONTENT' });
+  await expect(policy.isSetupRequired(player.id)).resolves.toBe(true);
+
+  const enrolment = world.mail.at(-1);
+  if (enrolment?.key !== 'twoFactorOtp') {
+    throw new Error('Missing enrolment code');
+  }
+  await world.identity.verifyTwoFactor(
+    { code: enrolment.data.otp, method: 'otp', trustDevice: false },
+    signedIn,
+    new Headers(),
+  );
+  expect(emit.mock.calls.filter(([topic]) => topic === 'identity.2fa.enabled')).toHaveLength(1);
 
   await expect(policy.isSetupRequired(player.id)).resolves.toBe(false);
   await expect(controls()).resolves.toMatchObject({

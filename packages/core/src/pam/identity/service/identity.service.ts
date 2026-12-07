@@ -2225,11 +2225,14 @@ export class IdentityService {
     let trustGranted = false;
     if (userId) {
       const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
-      if (sessionUserId) {
-        await this.drizzle.db
+      const enrolled =
+        sessionUserId &&
+        (await this.drizzle.db
           .update(user)
           .set({ twoFactorSetupPending: false })
-          .where(eq(user.id, userId));
+          .where(and(eq(user.id, userId), eq(user.twoFactorEnabled, true)))
+          .returning({ id: user.id }));
+      if (enrolled && enrolled.length > 0) {
         this.events.emit('identity.2fa.enabled', {
           userId,
           playerId,
@@ -2455,6 +2458,12 @@ export class IdentityService {
     if (!userId) {
       throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in' });
     }
+    const controls = await this.securityControlsFor(userId);
+    if (!controls.twoFactorEnabled) {
+      throw new ORPCError('UNPROCESSABLE_CONTENT', {
+        message: 'Two-factor authentication is not enabled.',
+      });
+    }
     const stepUpMethod = await this.assertFreshSecondFactor({
       userId,
       headers,
@@ -2479,7 +2488,7 @@ export class IdentityService {
     await this.sessions?.revokeAllSessions(userId, userId, { ip, userAgent });
     await this.drizzle.db
       .update(user)
-      .set({ requireTwoFactorOnLogin: false, twoFactorSetupPending: false })
+      .set({ requireTwoFactorOnLogin: false })
       .where(eq(user.id, userId));
 
     this.events.emit('identity.2fa.disabled', {
@@ -2760,7 +2769,7 @@ export class IdentityService {
       ip,
       userAgent,
     });
-    return { ...before, requireTwoFactorOnLogin: input.enabled };
+    return this.securityControlsFor(userId);
   }
 
   async setAntiPhishingCode(
