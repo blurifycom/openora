@@ -91,10 +91,13 @@ and each job reaches one of them.
   `defineServices(extensions, { services, placement })`: the services you run, and the one home
   service of every domain module in `extensions`. A module left out, misspelled or placed on an
   undeclared service is a compile error; infra overlays take no placement and load everywhere.
-  `main.ts` passes `services.parse(process.env['APP_SERVICE'])` (or `services.select(name)`) to
-  `createApp({ service })`; with no service it boots every module, as before. A selected service
-  serves its home modules and loads, without routes, every module they depend on and the binder of
-  every port they require, read optionally or enforce as a control, so you never list those. A
+  `main.ts` passes `services.parse(process.env['APP_SERVICE'])` (`null` when unset) or
+  `services.select(name)` to `createApp({ service })`; with no service it boots every module, as
+  before. A selected service serves its home modules and loads, without routes, every module they
+  depend on and the binder of every port they require or enforce as a control, so you never list
+  those. Optional ports are not followed: place an optional binder a home module needs beside it.
+  `remote` in `defineServices` declares the domains (`chat`, `money`) reached over the internal
+  API; only the services that are not the domain's home set its URL. A
   control - an RG limit, a country check, an audit record, the database grants and 2FA checks
   behind admin routes - still unbound at boot while your plugin list has the module that enforces
   it refuses to boot. A module in the plugin list no service is home to fails the boot, and a

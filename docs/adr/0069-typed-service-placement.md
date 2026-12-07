@@ -20,45 +20,63 @@ without player provisioning.
 ## Decision
 
 **Each domain module has exactly one home service, declared in code.** `defineExtensions` keeps
-the literal ids of the plugin list, and `defineServices(extensions, { services, placement })`
+the literal ids of the plugin list, and `defineServices(extensions, { services, placement, remote })`
 (`packages/core/src/server/plugin-host/service-placement.ts`) takes a placement object with one key
 per domain module. A missing, misspelled or extra key, a value outside the declared services and
 an infra overlay in the placement are compile errors, with the same checks at runtime for lists
-that lose their literal types. Infra overlays are not placed and load in every service.
+that lose their literal types. Infra overlays are not placed and load in every service. The remote
+modules (`chat-remote`, `money-remote`) are not placeable: placing one is a compile error and a
+runtime refusal.
 
 **A process selects one service, or none.** `createApp({ service: services.select(name) })`, or
-`services.parse(raw)` for a name read from the environment, which throws on an unknown name. No
-service is the monolith, unchanged. `SERVICE_MANIFEST` is no longer read: a process that sets it
+`services.parse(raw)` for a name read from the environment, which returns `null` for an unset or
+blank value and throws on an unknown name. No service is the monolith, unchanged. Core reads no
+selection variable itself (no `APP_SERVICE` in `createApp`): where the name comes from is the
+consumer's `main.ts`, and a generated host selects its service by a literal name the compiler
+checks. `SERVICE_MANIFEST` is no longer read: a process that sets it
 refuses to boot and points at `defineServices`. A selected service needs `SERVICE_NAME` and
 `REALTIME_NAMESPACE`, and `EVENT_BUS_START_ID=0` and the job-worker hints key off a selected
 service.
 
 **The routeless set is derived.** A selected service loads its home modules and every infra
 overlay with routes, then, without routes, every module a loaded one `dependsOn`, the binder of
-each port it requires, each control port it declares (`boundBy` when named, `routesOnly` skipped
-for a routeless owner), each optional port it reads, and the admin guard's host controls. When
-several plugins bind a port the last one wins, as in the container, and `withoutRemoteModules`
-runs first, so a module dropped for `CHAT_SERVICE_URL` or `MONEY_SERVICE_URL` is never pulled back
-and the remote plugin that binds its ports is. A dependency missing from the plugin list fails the
-boot at once; a required port still unbound after `configure` fails it with the module and port.
+each port it requires, of each control port it declares (`boundBy` when named, `routesOnly`
+skipped for a routeless owner), and of the admin guard's host controls. Optional ports are not
+followed: following them pulled modules into services that only wanted a feature when it happened
+to be there, and the derived sets then differed from every hand list they replaced. A home module
+that needs an optional binder in its own service is the consumer's placement call. When several
+plugins bind a port the last one wins, as in the container. A dependency missing from the plugin
+list fails the boot at once; a required port still unbound after `configure` fails it with the
+module and port.
+
+**Remote domains are declared, not placed.** `remote` lists the domains (`chat`, `money`) a split
+reaches over the internal API. A declared domain's root modules share one home service, which
+refuses the domain's URL (`CHAT_SERVICE_URL`, `MONEY_SERVICE_URL`). Every other selected service
+drops the domain's modules and their `dependsOn` dependents before the derivation, loads the
+domain's remote module routeless in their place, and refuses to boot without the URL. A service
+home to a module that depends on a domain it reaches remotely refuses to boot, naming the module.
+An undeclared domain is never reached remotely: a selected service refuses to boot while its URL
+is set, and its remote module does not load. The monolith keeps the env-driven drop it had.
 
 **The plugin list and the placement must agree.** A non-infra entry no service is home to fails
 the boot. A placed id missing from the plugin list is logged at info and skipped, so one placement
 can serve a plugin list that varies by environment.
 
-**Plugins read the process's service from `ctx.service`.** `name` is `null` in a monolith,
-`serves(id)` says whether a module is home here, and `loads(id)` whether it is loaded at all. Chat
-refuses `IDENTITY_SERVICE_URL` where identity is served. `money-remote` and `chat-remote` are placed
-like any module: on the service they are home to, a missing URL fails the boot; elsewhere they
-bind nothing without it.
+**Plugins read the process's service from `ctx.service`.** `name` is `null` in a monolith and
+`serves(id)` says whether a module is served with routes here. Chat refuses `IDENTITY_SERVICE_URL`
+where identity is served.
 
 ### Alternatives considered
 
 - A `kind: 'remote'` entry loaded in every service, like an overlay. It would make the remote
   plugins' missing-URL check meaningless, since they could not tell a service that must reach the
   money service from one that runs it.
-- Remote plugins only ever derived, never placed. Same loss, and the intent of the deployment
-  would live nowhere in code.
+- Remote plugins placed like any module. A placement could then put `money-remote` on the money
+  service itself, or leave a service that needs it without it, and the env URL, not the code,
+  still decided what loaded.
+- Core reading a selection variable (eg `APP_SERVICE`) in `createApp`. A host that boots one
+  service would then depend on its environment for what the compiler can check, so the name stays
+  the consumer's to pass.
 - A `routes: false` override per placement. The derivation matched every hand list it replaced, so
   nothing needs one.
 
@@ -68,15 +86,15 @@ bind nothing without it.
 
 - A split cannot forget a module, place one twice, or name one that does not exist; the compiler
   says so before a deploy.
-- The routeless set follows the code. A new required or optional port pulls its binder in without
-  an edit to any deploy file.
+- The routeless set follows the code. A new dependency, required port or control pulls its binder
+  in without an edit to any deploy file.
+- What a service reaches remotely is in code next to the placement, and the URL is checked
+  against it in both directions.
 
 **Negative / trade-offs:**
 
 - Breaking for every consumer that set `SERVICE_MANIFEST`. The changeset carries the migration.
-- A consumer that selects services without splitting money must not place `money-remote` on a
-  selected service that lacks `MONEY_SERVICE_URL`, or must drop it from its list. The same holds for
-  `chat-remote`.
+- An optional binder a home module wants beside it must be placed there by hand.
 - The derivation registers every plugin into a throwaway container at boot to learn which ports
   it binds, so `register()` must stay declarative.
 

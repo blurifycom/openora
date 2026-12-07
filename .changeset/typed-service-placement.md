@@ -2,21 +2,36 @@
 '@openora/core': minor
 ---
 
-**Breaking:** `SERVICE_MANIFEST` is removed. A split deployment now declares its services and the one home service of every domain module in code, and a process selects one of them. `createApp` refuses to boot while `SERVICE_MANIFEST` is set.
+**Breaking:** `SERVICE_MANIFEST` is replaced by typed service placement. A split deployment declares its services, the one home service of every domain module and the domains it reaches remotely in code, and a process selects one of them. No service selected is the monolith, unchanged. See `docs/guides/split-deployment.md` and ADR-0069.
 
-- `defineExtensions(entries)` keeps the literal ids of a plugin list, and `defineServices(extensions, { services, placement })` checks at compile time that every domain module has exactly one home among the declared services. Infra overlays take no placement and load everywhere.
-- `createApp({ service: services.select(name) })`, or `services.parse(raw)` for a name read from the environment. No service selected is the monolith, unchanged.
-- A selected service serves its home modules and derives the rest without routes: dependencies and the binders of required, optional and control ports. No more `:no-routes` lists.
-- A module in the plugin list that no service is home to fails the boot; a placed id missing from the list is logged and skipped.
-- A selected service needs `SERVICE_NAME` and `REALTIME_NAMESPACE`.
-- Plugins read the process's service from `ctx.service` (`name`, `serves(id)`, `loads(id)`). `money-remote` and `chat-remote` refuse to boot without their URL on the service they are home to.
-- `pnpm create:service <name>` takes a service name only and scaffolds a host that selects it.
+New:
+
+- `defineExtensions(entries)` keeps the literal ids of a plugin list.
+- `defineServices(extensions, { services, placement, remote? })` checks at compile time that every domain module has exactly one home among the declared services, and returns `{ select(name), parse(raw) }`. `parse` returns `null` for an unset or blank value and throws on an undeclared name.
+- `createApp({ service })` takes the selected service, or `null` / nothing for the monolith. Core reads no selection variable of its own; the consumer's `main.ts` passes the name.
+- Infra overlays take no placement and load in every service. A selected service serves its home modules and derives the rest without routes: `dependsOn`, and the binders of required ports, control ports and the admin guard's controls.
+- `pnpm create:service <name>` adds the name to the `services` of the root `extensions.config.ts` and scaffolds a host that selects it.
+
+Breaking:
+
+- `parseServiceManifest` and `applyServiceManifest` are no longer exported from `@openora/core/server`.
+- `createApp` refuses to boot while `SERVICE_MANIFEST` is set.
+- `ModuleRegistry` has a required `service` member (`{ name, serves }`); a hand-written registry must provide it.
+- `loadPlugins` takes a `service` option, the selected service's name, which sets the `ctx.service` its plugins see.
+- `selectServiceEntries` and `assertServiceComplete` take a `ServiceSelection` with the selected service, and the plan they share is the `ServicePlan` shape (`entries`, `plugins`, `binders`, `failed`).
+- Test harness: `BootTestAppConfig.service` selects a service, `TESTING_ENTRIES` lists the platform entries and `splitService` builds a split in the private `@openora/testing`; `@openora/core/testing` exports `servicesByHome` and `serviceViewFor`.
+- `remote` declares the domains (`chat`, `money`) a split reaches over the internal API. The domain's home service refuses its URL (`CHAT_SERVICE_URL`, `MONEY_SERVICE_URL`).
+- A service that reaches a declared domain remotely refuses to boot without its URL.
+- A selected service refuses a domain URL when that domain is not in `remote`.
+- A service home to a module that depends on a domain it reaches remotely refuses to boot, naming the module.
+- Optional ports are no longer followed when deriving a service's modules. A home module that needs an optional binder in its own service is placed beside it by the consumer.
+- The remote modules `chat-remote` and `money-remote` cannot be placed; `remote` decides where they load.
 
 Migration:
 
-1. In `extensions.config.ts`, wrap the plugin list in `defineExtensions` and export `services = defineServices(extensions, { services: [...], placement: { ... } })`, placing every module each old manifest selected (named without `:no-routes`) on that service, and every other module on the service that ran it, usually your main API.
-2. In `main.ts`, pass `service: services.parse(process.env['APP_SERVICE'])` (or `services.select(name)`) to `createApp` when a service is configured, and nothing for the monolith.
-3. Replace `SERVICE_MANIFEST` with that variable in every deploy file, and keep `SERVICE_NAME` and `REALTIME_NAMESPACE` as they are.
-4. Drop the `:no-routes` entries: the boot derives them.
-
-See `docs/guides/split-deployment.md` and ADR-0069.
+1. In `extensions.config.ts`, wrap the plugin list in `defineExtensions` and export `services = defineServices(extensions, { services: [...], placement: { ... } })`. Place every module each old manifest selected (named without `:no-routes`) on that service, and every other module on the service that ran it, usually your main API. Remove `chat-remote` and `money-remote` from any placement.
+2. Add `remote: ['chat']` and/or `remote: ['money']` for each domain a service reached through `CHAT_SERVICE_URL` or `MONEY_SERVICE_URL`. Keep the URL on the services that reach the domain, and unset it on the domain's home service.
+3. In `main.ts`, pass `service: services.parse(process.env['APP_SERVICE'])` or `services.select(name)` to `createApp`.
+4. In every deploy file, replace `SERVICE_MANIFEST` with that selection variable, and keep `SERVICE_NAME` and `REALTIME_NAMESPACE` as they are.
+5. Drop the `:no-routes` entries: the boot derives them. Where a home module relied on an optional port's binder being listed beside it, place that binder on the same service.
+6. A hand-written `ModuleRegistry` adds `service`; tests that booted a manifest select a service through `BootTestAppConfig.service` or `splitService`.

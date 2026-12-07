@@ -285,8 +285,9 @@ flowchart TB
 
 `defineServices` gives every domain module one home service; `createApp({ service })` boots the
 selected service's home modules with routes and derives the rest without routes: what they depend
-on and the binders of the ports they require, read optionally or enforce as controls
-([ADR-0069](../adr/0069-typed-service-placement.md)). It logs each optional port still unbound,
+on and the binders of the ports they require or enforce as controls, never of optional ports
+([ADR-0069](../adr/0069-typed-service-placement.md)). Infra overlays load in every service, and
+`remote` declares the domains a split reaches over the internal API. It logs each optional port still unbound,
 with what the module skips without it, and refuses to boot over a control port (an RG limit, a
 geo check, an audit record, AdminGuard's database grants) left unbound while the plugin list has
 the module that binds it. A split service

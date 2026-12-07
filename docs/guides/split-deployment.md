@@ -6,9 +6,13 @@ Nothing below needs a fork. It is a typed placement in the plugin list you alrea
 
 ## Services and placement
 
-`extensions.config.ts` exports the plugin list through `defineExtensions`, which keeps every id as a literal type, and a `services` value from `defineServices(extensions, { services, placement })` (`packages/core/src/server/plugin-host/service-placement.ts`). `services` names the services you run; `placement` gives every domain module in the list exactly one home service. A module left out, a misspelled or unknown id, a service that is not declared, or an infra overlay in the placement is a compile error, and the same checks run again at boot for a list that lost its literal types. Infra overlays take no placement and load in every service. The consumer template places `chat`, `chat-commands` and `social` on a `chat` service and every other module on `api`.
+`extensions.config.ts` exports the plugin list through `defineExtensions`, which keeps every id as a literal type, and a `services` value from `defineServices(extensions, { services, placement, remote })` (`packages/core/src/server/plugin-host/service-placement.ts`). `services` names the services you run; `placement` gives every domain module in the list exactly one home service. A module left out, a misspelled or unknown id, a service that is not declared, or an infra overlay in the placement is a compile error, and the same checks run again at boot for a list that lost its literal types. Infra overlays take no placement and load in every service. The remote modules, `chat-remote` and `money-remote`, take no placement either: `remote` decides where they load (see Remote domains below). The consumer template places `chat`, `chat-commands` and `social` on a `chat` service and every other module on `api`, and declares `remote: ['chat']`.
 
-A process picks its service in `main.ts`: `createApp({ service: services.select('chat') })`, or `services.parse(raw)` for a name read from the environment, which throws on a name that is not declared. The template reads `APP_SERVICE` and passes nothing when it is unset. No service selected is the monolith: every module, as before, and nothing in this guide applies. `pnpm create:service <name>` scaffolds a thin host that selects one service.
+A process picks its service in `main.ts`: `createApp({ service: services.select('chat') })`, or `services.parse(raw)` for a name read from the environment. `parse` returns `null` for an unset or blank value, which selects no service, and throws on a name that is not declared. Core reads no selection variable of its own: the consumer's `main.ts` decides where the name comes from, and the template reads `APP_SERVICE`. No service selected is the monolith: every module, as before, and nothing in this guide applies. `pnpm create:service <name>` scaffolds a thin host that selects one service and adds the name to the `services` of the root `extensions.config.ts`; the new service is home to no module until you move some to it in the placement.
+
+### Remote domains
+
+`remote` lists the domains a split reaches over the internal API: `chat` (the `chat` module) and `money` (`wallet`, `bonus`, `gamification`, `gaming`, `betting`, `exchange-rate`). A declared domain's modules must share one home service. That home loads them as usual and refuses to boot when the domain's URL (`CHAT_SERVICE_URL`, `MONEY_SERVICE_URL`) is set. Every other service drops the domain's modules and every module that `dependsOn` one, loads the domain's remote module (`chat-remote`, `money-remote`) in their place, and refuses to boot without the URL. A service that is home to a module depending on a domain it reaches remotely refuses to boot and names the module: place it on the domain's home. A domain not in `remote` is never reached remotely: a selected service refuses to boot while its URL is set, and the remote module does not load. The remote modules must be in the plugin list (`corePlugins()` includes both).
 
 `SERVICE_MANIFEST` is no longer read. A process that sets it refuses to boot and points at `defineServices`.
 
@@ -21,11 +25,13 @@ A process that selects a service must set both or the boot throws. With no servi
 
 ## What a service loads
 
-A selected service loads its home modules with their routes, and every infra overlay. It then derives, without routes, every module those need: each module a loaded one `dependsOn`, the binder of each port it requires, each control port it declares and each optional port it reads, and the binder of the admin guard's permission resolver and security policy, repeated until nothing new is pulled in. When several plugins bind one port, the last in the list is pulled in, as the container resolves it. A module dropped by `CHAT_SERVICE_URL` or `MONEY_SERVICE_URL` is dropped before this and never pulled back; the remote plugin that binds its ports is pulled in instead.
+A selected service loads its home modules with their routes, and every infra overlay. It then derives, without routes, every module those need: each module a loaded one `dependsOn`, the binder of each port it requires and of each control port it declares, and the binder of the admin guard's permission resolver and security policy, repeated until nothing new is pulled in. When several plugins bind one port, the last in the list is pulled in, as the container resolves it. A module dropped for a remote domain is dropped before this and never pulled back; the remote module that binds its ports loads instead.
+
+Optional ports are not followed. A port in a module's `optionalPorts` is bound only when its binder loads for another reason, and the boot logs each one left unbound with what its module skips. When a home module needs an optional binder in its own service (a feature that should not quietly switch off there), that is the consumer's placement call: place the binder on the same service, or make the module require the port.
 
 The plugin list and the placement must agree. A non-infra module in the list that no service is home to fails the boot with its id. A placed id missing from the list (a plugin loaded only in some environments) is logged at info and skipped. A `dependsOn` id missing from the list fails the boot. A required port still unbound after every plugin registered fails the boot with the module and the port, and so does a control (a geo check, an RG limit, the admin guard's permission resolver) left unbound while the plugin list contains the module that binds it.
 
-Plugins see the selection through `ctx.service`: `name` (`null` in the monolith), `serves(id)` for a module whose home this is, and `loads(id)` for any module this process loads.
+Plugins see the selection through `ctx.service`: `name` (`null` in the monolith) and `serves(id)`, true for a module whose home this is and for every module in the monolith.
 
 ### Loading a module for its ports only
 
@@ -75,18 +81,18 @@ Decide this per module, later. Splitting the process does not force it.
 
 ## Worked example: chat next to the main API
 
-The consumer template's `compose.prod.yml` is this example on one server, with the shared database and a Caddy gateway for the path prefixes. Both run one image: the `api` service selects no service, and the `chat` service sets `APP_SERVICE=chat`, so it serves `chat`, `chat-commands` and `social` and loads what they need routeless. Both share `REALTIME_NAMESPACE=monolith` and `INTERNAL_API_SECRETS`. To run one process instead, remove `CHAT_SERVICE_URL` from `api` and drop `chat` and `gateway`.
+The consumer template's `compose.prod.yml` is this example on one server, with the shared database and a Caddy gateway for the path prefixes. Both run one image and differ only in environment. The `api` container sets `APP_SERVICE=api` and `CHAT_SERVICE_URL`, the chat service's private origin: it serves every module but chat's, and reaches chat through `chat-remote`. The `chat` container sets `APP_SERVICE=chat` and no `CHAT_SERVICE_URL`, being chat's home: it serves `chat`, `chat-commands` and `social` and loads identity, iam and the rest they need routeless. Both share `REALTIME_NAMESPACE=monolith` and `INTERNAL_API_SECRETS`. To run one process instead, remove `APP_SERVICE` and `CHAT_SERVICE_URL` from `api`, publish its port, and drop the `chat` and `gateway` containers.
 
 Chat's HTTP routes sit under `/chat/*` (player, realtime streams included) and `/backoffice/chat/*` (staff), and its handlers and jobs (room purge, moderation expiry) run wherever the module is selected.
 
-The main API can drop chat. Of the modules it keeps, only `player-management` needs a chat port (`CHAT_BLOCK_READER`, for player search), and it requires the port, not the `chat` module. Set `CHAT_SERVICE_URL` and `createApp` drops `chat` and every plugin that `dependsOn` it, directly or through another dropped one (`social`, `chat-commands`), before it selects the service's modules. The `chat-remote` plugin, part of `corePlugins()` (a hand-written registry lists it itself), then binds `CHAT_BLOCK_READER` and `CHAT_TRANSFER_CHECK` to the chat service's internal API (ADR-0054, ADR-0060). A module of your own that needs chat's tables must `dependsOn` chat to be dropped with it:
+The main API can drop chat. Of the modules it keeps, only `player-management` needs a chat port (`CHAT_BLOCK_READER`, for player search), and it requires the port, not the `chat` module. With `remote: ['chat']`, a service that is not chat's home drops `chat` and every plugin that `dependsOn` it, directly or through another dropped one (`social`, `chat-commands`), before it derives its modules. The `chat-remote` plugin, part of `corePlugins()` (a hand-written registry lists it itself), then binds `CHAT_BLOCK_READER` and `CHAT_TRANSFER_CHECK` to the chat service's internal API (ADR-0054, ADR-0060). A module of your own that needs chat's tables must `dependsOn` chat to be dropped with it:
 
 - `SERVICE_NAME` and `REALTIME_NAMESPACE`: both `monolith`.
 - `CHAT_SERVICE_URL`: the chat service's private origin.
 - `CHAT_SERVICE_NAME`: the chat service's `SERVICE_NAME`; the default is `chat`.
 - `INTERNAL_API_SECRETS`: the shared secret, the same value on every service.
 
-The main API then has no chat tables to migrate and serves no chat route. A placement may still give the dropped modules a home: a placed id missing from the list is only logged. It also fails in the other direction: the chat plugin refuses to boot while `CHAT_SERVICE_URL` is set, so one process never binds the ports twice. In production the URL must be https unless `CHAT_SERVICE_ALLOW_HTTP=true` (a mesh that encrypts the hop).
+The main API then has no chat tables to migrate and serves no chat route. It also fails in the other direction: chat's home service refuses to boot while `CHAT_SERVICE_URL` is set, and the chat plugin refuses it too, so one process never binds the ports twice. In production the URL must be https unless `CHAT_SERVICE_ALLOW_HTTP=true` (a mesh that encrypts the hop).
 
 The chat service serves the two routes only to the callers it names, and refuses every caller while the lists are unset:
 
@@ -129,7 +135,7 @@ A main API that does not load chat runs none of chat's handlers or jobs. The cha
 
 ## Worked example: money apart from the platform
 
-The money modules (`wallet`, `bonus`, `gamification`, `gaming`, `betting`, `exchange-rate`) can run in a `money` service while a `platform` service runs the rest (ADR-0067). Set `MONEY_SERVICE_URL` on the platform and `createApp` drops the money modules and every plugin that `dependsOn` one, directly or through another dropped one, before it selects the service's modules, as `CHAT_SERVICE_URL` does for chat. A platform module that should stay must require money ports, not `dependsOn` a money module. The `money-remote` plugin, part of `corePlugins()`, then binds these ports to the money service's internal API:
+The money modules (`wallet`, `bonus`, `gamification`, `gaming`, `betting`, `exchange-rate`) can run in a `money` service while a `platform` service runs the rest (ADR-0067). Place the money modules on `money`, declare `remote: ['money']`, and set `MONEY_SERVICE_URL` on the platform only: the platform drops the money modules and every plugin that `dependsOn` one, directly or through another dropped one, before it derives its modules, as for chat. A platform module that should stay must require money ports, not `dependsOn` a money module. The `money-remote` plugin, part of `corePlugins()`, then binds these ports to the money service's internal API:
 
 | Port                                             | Remote methods                                                                      |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------- |
@@ -202,11 +208,11 @@ The account closed and account reopened jobs read the account fresh from the ide
 
 1. Deploy the chat service with the new `SERVICE_NAME`, taking no traffic, and set `CHAT_BLOCK_READER_CALLERS` and `CHAT_TRANSFER_CHECK_CALLERS` to the main API's `SERVICE_NAME`.
 2. Move the chat prefixes above to the chat service at the load balancer.
-3. Deploy the main API with `CHAT_SERVICE_URL` set, which drops chat from it.
+3. Deploy the main API selecting its service, with `CHAT_SERVICE_URL` set, which drops chat from it.
 
 Until step 3 the main API still loads chat, so chat handlers run in both services, idempotently. Its consumer group does not move, so step 3 loses nothing. The chat service's group is new: it starts at the stream tail, so deploy it (step 1) before you depend on it, or set `EVENT_BUS_START_ID=0` on it so the new group starts at the oldest retained event instead and a one-step rollout (as in `compose.prod.yml`) misses nothing. Every handler in that process, infra overlays included, then replays up to seven days of retained events once, so each must be safe to run twice; the chat handlers are. The setting applies whenever the process first creates a group, which includes a topic a later release starts consuming, and an existing group keeps its cursor. It is a first-rollout switch: drop it once the chat service has booted. `createApp` refuses it on a process that selects no service, so the main API never replays.
 
-Rollback is routing and that variable. Redeploy the main API with `CHAT_SERVICE_URL` unset, and point the prefixes back at it.
+Rollback is routing and those variables. Redeploy the main API with neither its service selection nor `CHAT_SERVICE_URL`, and point the prefixes back at it.
 
 ## Redis loss
 
