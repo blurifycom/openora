@@ -237,6 +237,9 @@ export const rgFlag = pgTable(
     index('rg_flag_status_flagged_at_idx').on(t.status, t.flaggedAt),
     index('rg_flag_user_id_idx').on(t.userId),
     index('rg_flag_flag_type_idx').on(t.flagType),
+    uniqueIndex('rg_flag_active_user_id_flag_type_limit_type_key')
+      .on(t.userId, t.flagType, sql`coalesce(${t.limitType}, '')`)
+      .where(sql`${t.status} = 'active'`),
   ],
 );
 

@@ -295,24 +295,12 @@ export class RgMonitoringService {
     limitType: string | null,
     detail: RgFlagDetail,
   ): Promise<void> {
-    const [existing] = await this.drizzle.db
-      .select({ id: rgFlag.id })
-      .from(rgFlag)
-      .where(
-        and(
-          eq(rgFlag.userId, userId),
-          eq(rgFlag.flagType, flagType),
-          eq(rgFlag.status, 'active'),
-          limitType === null ? isNull(rgFlag.limitType) : eq(rgFlag.limitType, limitType),
-        ),
-      )
-      .limit(1);
-
-    if (existing) {
-      await this.drizzle.db.update(rgFlag).set({ detail }).where(eq(rgFlag.id, existing.id));
-      return;
-    }
-    await this.drizzle.db.insert(rgFlag).values({ userId, flagType, limitType, detail });
+    await this.drizzle.db.execute(sql`
+      insert into ${rgFlag} (user_id, flag_type, limit_type, detail)
+      values (${userId}, ${flagType}, ${limitType}, ${JSON.stringify(detail)}::jsonb)
+      on conflict (user_id, flag_type, coalesce(limit_type, '')) where status = 'active'
+      do update set detail = excluded.detail
+    `);
   }
 
   private async clearFlag(

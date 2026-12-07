@@ -223,3 +223,31 @@ describe('limit threshold flag with several limits of one type', () => {
     expect(await activeFlagsOf(userId)).toHaveLength(1);
   });
 });
+
+describe('concurrent limit threshold raises', () => {
+  it('keeps one active flag when several evaluations raise it at once', async () => {
+    const userId = await withDepositLimits([DAILY_NEAR]);
+    const monitor = monitorWithSpend(SPEND);
+
+    await Promise.all(
+      Array.from({ length: 8 }, () => monitor.evaluateUser(userId, 'wallet.deposit.completed')),
+    );
+
+    const flags = await activeFlagsOf(userId);
+    expect(flags).toHaveLength(1);
+    expect(flags[0]?.limitType).toBe('deposit');
+  });
+
+  it('keeps one active flag without a limit type when several raises land at once', async () => {
+    const monitor = monitorWithSpend({});
+    const userId = randomUUID();
+
+    await Promise.all(
+      Array.from({ length: 8 }, () => monitor.evaluateUser(userId, 'rg.exclusion.login_blocked')),
+    );
+
+    const flags = await activeFlagsOf(userId);
+    expect(flags).toHaveLength(1);
+    expect(flags[0]?.flagType).toBe('self_excluded_login');
+  });
+});

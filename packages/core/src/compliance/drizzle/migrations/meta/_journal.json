@@ -134,6 +134,13 @@
       "when": 1796493626452,
       "tag": "0018_remarkable_earthquake",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796658123176,
+      "tag": "0019_typical_moonstone",
+      "breakpoints": true
     }
   ]
 }
