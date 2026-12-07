@@ -709,20 +709,24 @@ describe('the change-email code mail', () => {
       db.update(user).set(values).where(eq(user.id, player.id));
     await setAccount({ antiPhishingCode: 'Kp2-Falcon', language: 'de' });
 
-    const [first] = await requestChange(world, `first-${randomUUID()}@test.dev`);
+    const firstEmail = `first-${randomUUID()}@test.dev`;
+    const [first] = await requestChange(world, firstEmail);
     expect(first).toMatchObject({
+      email: firstEmail,
       antiPhishingCode: 'Kp2-Falcon',
       recipientName: player.username,
       locale: 'de',
     });
 
     await setAccount({ antiPhishingCode: 'Nu7-Heron' });
-    const sent = await requestChange(world, `second-${randomUUID()}@test.dev`);
-    expect(sent.at(-1)?.antiPhishingCode).toBe('Nu7-Heron');
+    const secondEmail = `second-${randomUUID()}@test.dev`;
+    const sent = await requestChange(world, secondEmail);
+    expect(sent.at(-1)).toMatchObject({ email: secondEmail, antiPhishingCode: 'Nu7-Heron' });
 
     await setAccount({ antiPhishingCode: null });
-    const bare = await requestChange(world, `third-${randomUUID()}@test.dev`);
-    expect(bare.at(-1)?.antiPhishingCode).toBeNull();
+    const thirdEmail = `third-${randomUUID()}@test.dev`;
+    const bare = await requestChange(world, thirdEmail);
+    expect(bare.at(-1)).toMatchObject({ email: thirdEmail, antiPhishingCode: null });
     expect(world.toUserMail).toEqual([]);
   });
 
