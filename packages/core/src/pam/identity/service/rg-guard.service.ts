@@ -1,7 +1,13 @@
 import { ORPCError } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import type { DrizzleService, EventBus } from '@openora/core/server';
-import type { ClientMeta, GeoCheckCommands, User } from '@openora/core/contracts';
+import { BlockedAccountStatusSchema } from '@openora/core/contracts';
+import type {
+  BlockedAccountStatus,
+  ClientMeta,
+  GeoCheckCommands,
+  User,
+} from '@openora/core/contracts';
 import { player } from '@openora/core/pam/schema/profile';
 import { session } from '../schema/index.js';
 
@@ -60,8 +66,10 @@ export async function assertAccountNotBlocked(
     });
   }
 
-  const blockedPlayerStatus =
-    playerRow && (playerRow.status === 'suspended' || playerRow.status === 'closed')
+  const blockedPlayerStatus: BlockedAccountStatus | null =
+    playerRow &&
+    (playerRow.status === BlockedAccountStatusSchema.enum.suspended ||
+      playerRow.status === BlockedAccountStatusSchema.enum.closed)
       ? playerRow.status
       : null;
 
