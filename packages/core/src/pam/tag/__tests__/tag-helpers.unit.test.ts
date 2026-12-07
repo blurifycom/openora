@@ -1,12 +1,18 @@
 import { DatabaseError } from 'pg';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { tagKeys } from '@openora/core/contracts';
+import { tagKeys, WITHDRAWAL_SCREENER } from '@openora/core/contracts';
+import type { ControlPort, CoreTokenCatalog } from '@openora/core/server';
 import { PlayerTagAssignMetadataSchema, SYSTEM_ACTOR_ID } from '../contract/index.js';
-import { manualReviewRefusal } from '../plugin.js';
+import tagPlugin, { manualReviewRefusal } from '../plugin.js';
 import { tagKeysOf } from '../adapters/player-segment-reader.service.js';
-import { isPendingKycStatus } from '../service/tag-evaluation.service.js';
 import {
+  amlHighRiskReason,
+  isPendingKycStatus,
+  withdrawalScreeningInput,
+} from '../service/tag-evaluation.service.js';
+import {
+  assignedByCountBreachOnly,
   mergeAssignMetadata,
   pgErrorCode,
   resolveRemovalReason,
@@ -37,6 +43,12 @@ describe('mergeAssignMetadata', () => {
   it('adopts incoming when nothing was recorded', () => {
     const incoming = { amountBreach: amountBreach('500.00'), countBreach: null };
     expect(mergeAssignMetadata(null, incoming)).toBe(incoming);
+  });
+
+  it('never turns an assignment made for another reason into a count-only one', () => {
+    expect(
+      mergeAssignMetadata(null, { amountBreach: null, countBreach: countBreach(4) }),
+    ).toBeNull();
   });
 
   it('never overwrites a recorded amount breach with fresher numbers', () => {
@@ -100,6 +112,123 @@ describe('mergeAssignMetadata', () => {
         expect(merged?.countBreach).toEqual(existing.countBreach ?? incoming.countBreach);
       }),
     );
+  });
+});
+
+describe('mergeAssignMetadata with an AML screening', () => {
+  const aml = (referenceId: string) => ({
+    source: 'screening-provider',
+    referenceId,
+    riskScore: '8.5',
+    category: 'sanctions',
+  });
+
+  it('adds an AML screening to a count breach so the tag outlives the count', () => {
+    const merged = mergeAssignMetadata(
+      { amountBreach: null, countBreach: countBreach(4) },
+      { amountBreach: null, countBreach: null, amlScreening: aml('tx-1') },
+    );
+    expect(merged).toEqual({
+      amountBreach: null,
+      countBreach: countBreach(4),
+      amlScreening: aml('tx-1'),
+    });
+  });
+
+  it('keeps the first AML screening and the same reference when nothing new arrives', () => {
+    const existing = { amountBreach: null, countBreach: null, amlScreening: aml('tx-1') };
+    expect(
+      mergeAssignMetadata(existing, {
+        amountBreach: null,
+        countBreach: null,
+        amlScreening: aml('tx-2'),
+      }),
+    ).toBe(existing);
+  });
+});
+
+describe('assignedByCountBreachOnly', () => {
+  const aml = { source: 's', referenceId: 'r', riskScore: null, category: null };
+
+  it('is true only for a count breach with no amount breach and no AML screening', () => {
+    expect(assignedByCountBreachOnly({ amountBreach: null, countBreach: countBreach(3) })).toBe(
+      true,
+    );
+    expect(assignedByCountBreachOnly(null)).toBe(false);
+    expect(assignedByCountBreachOnly({ amountBreach: null, countBreach: null })).toBe(false);
+    expect(
+      assignedByCountBreachOnly({
+        amountBreach: amountBreach('1.00'),
+        countBreach: countBreach(3),
+      }),
+    ).toBe(false);
+    expect(
+      assignedByCountBreachOnly({ amountBreach: null, countBreach: null, amlScreening: aml }),
+    ).toBe(false);
+    expect(
+      assignedByCountBreachOnly({
+        amountBreach: null,
+        countBreach: countBreach(3),
+        amlScreening: aml,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('amlHighRiskReason', () => {
+  it('names the score and category it was given', () => {
+    expect(amlHighRiskReason('8.5', 'sanctions')).toBe(
+      'AML screening flagged a high-risk transfer (score 8.5, category sanctions)',
+    );
+    expect(amlHighRiskReason('8.5', null)).toBe(
+      'AML screening flagged a high-risk transfer (score 8.5)',
+    );
+    expect(amlHighRiskReason(null, 'mixer')).toBe(
+      'AML screening flagged a high-risk transfer (category mixer)',
+    );
+    expect(amlHighRiskReason(null, null)).toBe('AML screening flagged a high-risk transfer');
+  });
+});
+
+describe('withdrawalScreeningInput', () => {
+  const event = {
+    userId: '6b1f5c1e-4c55-4c7a-9b1a-8f9e6b0c2d11',
+    playerId: null,
+    amount: '10',
+    currency: 'USDT',
+    transactionId: '0d4f7f0e-1d0e-4f43-8d4d-3c2b1a0f9e8d',
+  };
+
+  it('maps a withdrawal event to the screener input', () => {
+    expect(
+      withdrawalScreeningInput({
+        ...event,
+        rail: 'crypto',
+        network: 'TRON',
+        destinationAddress: 'T-address',
+        destinationTag: null,
+      }),
+    ).toEqual({
+      ...event,
+      rail: 'crypto',
+      network: 'TRON',
+      destinationAddress: 'T-address',
+      destinationTag: null,
+    });
+  });
+
+  it('fills absent destination fields with null', () => {
+    expect(withdrawalScreeningInput({ ...event, rail: 'fiat' })).toEqual({
+      ...event,
+      rail: 'fiat',
+      network: null,
+      destinationAddress: null,
+      destinationTag: null,
+    });
+  });
+
+  it('has no input for an event from a wallet that predates the rail field', () => {
+    expect(withdrawalScreeningInput(event)).toBeNull();
   });
 });
 
@@ -234,5 +363,18 @@ describe('tagKeysOf', () => {
 
   it('accepts every catalog key', () => {
     expect(tagKeysOf([...tagKeys])).toEqual([...tagKeys]);
+  });
+});
+
+describe('tag plugin ports', () => {
+  it('declares the withdrawal screener a control, so a split boot cannot skip it', () => {
+    const controls: readonly ControlPort<CoreTokenCatalog>[] = tagPlugin.controlPorts;
+    expect(
+      controls.map(({ port, boundBy, routesOnly }) => ({
+        port,
+        boundBy,
+        routesOnly,
+      })),
+    ).toContainEqual({ port: WITHDRAWAL_SCREENER, boundBy: undefined, routesOnly: true });
   });
 });

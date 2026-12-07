@@ -1,0 +1,1 @@
+DROP INDEX "player_tag_tag_id_idx";

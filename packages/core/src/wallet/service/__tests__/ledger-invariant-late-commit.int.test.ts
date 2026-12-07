@@ -61,6 +61,7 @@ function makeReconciliation() {
     wallet: walletService,
     paymentProviders,
     audit,
+    identityReader: makeIdentityReader(),
     ledgerBaselineGraceSeconds: NO_GRACE,
   });
 }

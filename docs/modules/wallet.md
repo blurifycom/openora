@@ -250,8 +250,15 @@ is `SPORTSBOOK_LEDGER` unchanged.
   assigns `withdrawal_review` when it is due, and emits `tag.withdrawal.screened` in the same
   transaction. The verdict carries `reviewRequired` for this withdrawal's own amount. A
   withdrawal whose verdict never arrives stays in the manual queue, and so does one whose verdict
-  asks for a review or lacks the field while `withdrawal_review` is in the effective
-  `excludeRiskFlags` (the default). A redelivered verdict changes nothing.
+  asks for a review while `withdrawal_review` is in the effective `excludeRiskFlags` (the default).
+  A verdict without `screenerReviewRequired` waits for a person whatever `excludeRiskFlags` says.
+  A redelivered verdict changes nothing.
+- **A consumer's withdrawal screener can hold a withdrawal (ADR-0068).** The requested event
+  carries the rail, network and destination, which the tag module hands to the optional
+  `WITHDRAWAL_SCREENER` before it emits the verdict. A hold moves the withdrawal to `on_hold` with a
+  system `wallet.withdrawal.held` audit row before any config gate, so no later verdict pays it. A
+  screener that throws emits no verdict, so the withdrawal waits for a human. See
+  `docs/adapters/withdrawal-screener.md`.
 - **A withdrawal stuck in one state is reported, never refunded (ADR-0059).** Reconciliation
   files `stuck_withdrawal_requested` for one still `pending` or `on_hold` after 24 hours,
   `stuck_withdrawal_approved` for one approved past `reconciliation.stuckAfterMinutes` with no
@@ -264,6 +271,15 @@ is `SPORTSBOOK_LEDGER` unchanged.
   withdrawal with no provider also goes back to the queue as `pending` with reason
   `never_dispatched`, so a person approves it again; a dispatch still running for it never
   reaches the vendor.
+- **The staff list of reconciliation findings names the player each one is about.** Each item of
+  `reconciliation.list` carries `playerId`: the player who owns the wallet of the finding's
+  transaction; otherwise the single owner of the issued deposit address matching the finding's
+  address, tag and network, by the same rule deposit crediting uses
+  (`WalletService.depositAddressOwners`); otherwise `null`. A `ledger_request_mismatch` names the
+  owner of the transaction the ledger answered with, which can differ from the player the request
+  was for, and names no one when the ledger does not hold that transaction. The list needs the
+  bound `IDENTITY_READER` to implement its optional `getPlayerIdsByUserIds`: without it, a page
+  holding a finding with an owner to name answers an internal error, and the wallet warns at boot.
 - **Reconciliation holds the ledger against what other services said it should hold.** Each cycle
   runs these checks one by one, so one that fails is logged and named in `failedChecks`, and the
   rest, the vendor diff and the completed run still go ahead; the run's own alert names it, so a
@@ -326,6 +342,11 @@ is `SPORTSBOOK_LEDGER` unchanged.
   the operator's `promo.bonus.lockedFundsMessage`) and rolls back. A withdrawal does this only
   when `promo.bonus.withdrawalWhileActive` is `block`; under the default `forfeit` it forfeits
   every live grant instead, through `BONUS_LIFECYCLE.forfeitHeld` when no module binds the lock.
+  A withdrawal request may carry `acknowledgedBonusGrantIds`, the grants the player was warned
+  about: a live grant missing from it refuses the whole withdrawal with
+  `BonusForfeitNotAcknowledgedError` (CONFLICT, `data.reason` `bonus_forfeit_not_acknowledged`,
+  `data.grantIds` the grants nobody acknowledged) before any grant closes, so a grant created
+  after the warning is never forfeited unseen. Without the field every live grant is forfeited.
   The optional `WALLET_COMMANDS.movableFunds` reports the same figure under the same locks, for a
   transfer's own transaction (ADR-0064), and the whole balance as locked while a turnover
   requirement is unmet. For display, `GET /wallet/balance`, `GET /wallet/balances` and the

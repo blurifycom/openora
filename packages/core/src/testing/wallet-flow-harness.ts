@@ -166,6 +166,7 @@ export function walletWorld(
     wallet: service,
     paymentProviders,
     audit,
+    identityReader,
     platformConfig,
   });
   const commands = new WalletCommandsService(playEligibility, audit, {

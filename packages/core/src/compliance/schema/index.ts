@@ -74,7 +74,6 @@ export const userLimit = pgTable(
       t.period,
       t.currency,
     ),
-    index('user_limit_user_id_idx').on(t.userId),
     index('user_limit_pending_expires_at_idx').on(t.pendingExpiresAt),
     index('user_limit_updated_at_idx').on(t.updatedAt),
   ],
@@ -129,7 +128,6 @@ export const gameGeoRule = pgTable(
   },
   (t) => [
     uniqueIndex('game_geo_rule_game_id_country_code_key').on(t.gameId, t.countryCode),
-    index('game_geo_rule_game_id_idx').on(t.gameId),
     index('game_geo_rule_country_code_idx').on(t.countryCode),
   ],
 );
@@ -149,7 +147,6 @@ export const providerGeoRule = pgTable(
   },
   (t) => [
     uniqueIndex('provider_geo_rule_provider_id_country_code_key').on(t.providerId, t.countryCode),
-    index('provider_geo_rule_provider_id_idx').on(t.providerId),
     index('provider_geo_rule_country_code_idx').on(t.countryCode),
   ],
 );
@@ -213,7 +210,6 @@ export const rgExclusion = pgTable(
       .$onUpdateFn(() => new Date()),
   },
   (t) => [
-    index('rg_exclusion_user_id_idx').on(t.userId),
     index('rg_exclusion_user_id_status_idx').on(t.userId, t.status),
     index('rg_exclusion_kind_status_idx').on(t.kind, t.status),
     uniqueIndex('rg_exclusion_active_kind_key')

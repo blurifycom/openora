@@ -24,6 +24,8 @@ Each check goes to the cheapest kind that still sees it:
 
 - **Browser spec** - what a player or admin sees: the balance updating live after a money action, a saved option still there after a reload, the journey itself. One happy path plus the refusal the user must see. Every money, KYC and responsible-gambling journey keeps at least one browser spec; API specs add to it, never replace it.
 - **API spec** - rule matrices: every status, limit and refusal reason the browser spec does not show, and the ledger and audit effects a follow-up request reports. A browser spec never loops over these.
+- **Unit test** - boundaries, rounding, number formatting and option lists a pure function decides. A spec never walks them through the UI; it takes one happy path and the refusal the user sees.
+- **Visual regression** - layout, overflow and spacing, through the repo's screen baselines. A spec measures a bounding box only for one deterministic relation a screenshot cannot show (A above B), with no magic tolerance.
 - **Desktop and mobile** (player app) - a behaviour both layouts render with the same component is tested once, at the mobile viewport. A difference in CSS only counts as the same component; a separate component or a branch per viewport gets a spec on each. Back-office specs stay desktop.
 
 ## Real stack by default
@@ -47,7 +49,14 @@ used it.
 - A mock that stays is typed: fixture shapes in `mocks/<domain>.ts` mirror the response contract - type platform-endpoint fixtures with the `z.infer` contract type from `@openora/*` so a contract change fails typecheck. No loose hand-written JSON.
 - Selectors use `data-testid` - kebab-case, domain-prefixed (`chat-message`, `chat-input`). Never assert on CSS classes or component-library structure; shared UI components spread props so `data-testid` passes through.
 - Page objects in `pages/<name>.page.ts` are functional factories - no classes, no `this`; locators + actions returned as a plain object.
-- Test names are behavioural: "shows masked standings", not "table renders".
+- Test names are behavioural: "shows masked standings", not "table renders". One behaviour per test: an "and" in the title means two tests, and the assertions prove exactly what the title claims.
+- Assert exactly what is known: `toHaveText` and `toBe` for a known string or number, never `toContainText`, a regex or a range as a stand-in.
+- A value an assertion needs is never defaulted: no `?? 0`, `?? ''` or fallback object after a `boundingBox()` or a lookup. A missing element fails the test.
+- Wait on state, never on time: no `waitForTimeout`. A screenshot is a `toHaveScreenshot` baseline, never a `page.screenshot({ path })` nobody asserts.
+- Keyboard access is proven with `keyboard.press('Tab')` from the previous control, never `locator.focus()`.
+- A stack precondition (seeded inventory, a feature flag) goes in a fixture or `test.skip` with its reason, never an `expect`.
+- Every setup call is used: no player, row or helper call the assertions never read.
+- Lint warns on the mechanical bans (`openora-tests/*`); a warning in a spec you touch is fixed, not left.
 - `cleanup(fn)` reverses any data a test creates (runs in reverse order) - the suite shares one database, so a spec that leaks rows breaks the next one.
 - Layout: `tests/<app>/<domain>/<scenario>.spec.ts` (one Playwright project per app, sharing fixtures/mocks/pages; run one with `--project=<app>`), `mocks/<domain>.ts`, `pages/<name>.page.ts`.
 

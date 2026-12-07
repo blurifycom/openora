@@ -10,6 +10,7 @@ export const SUPER_ADMIN_MANAGEMENT_LOCK_KEY = 'iam:super-admin-management';
 
 export type AdminRoleAssignmentDirectory = {
   listByUserIds(userIds: readonly string[]): Promise<AdminRoleAssignmentSummary[]>;
+  listUserIdsByRole(roleIdOrKey: string): Promise<string[]>;
   keepsAnotherActiveSuperAdmin(userId: string, tx: unknown): Promise<boolean>;
 };
 

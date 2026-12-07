@@ -14,7 +14,13 @@ import {
   diffDeposit,
 } from '../reconciliation.service.js';
 import type { WalletService } from '../wallet.service.js';
-import { makeAuditWriter, makeEventBus, makePaymentProviderRegistry, mock } from './mock.js';
+import {
+  makeAuditWriter,
+  makeEventBus,
+  makeIdentityReader,
+  makePaymentProviderRegistry,
+  mock,
+} from './mock.js';
 
 type DepositEvent = Extract<PaymentWebhookEvent, { kind: 'deposit' }>;
 type Ledger = Parameters<typeof diffDeposit>[1];
@@ -187,6 +193,7 @@ describe('ReconciliationService ledger baseline grace', () => {
       wallet: mock<WalletService>(),
       paymentProviders: makePaymentProviderRegistry(),
       audit: makeAuditWriter(),
+      identityReader: makeIdentityReader(),
       ledgerBaselineGraceSeconds,
     });
 

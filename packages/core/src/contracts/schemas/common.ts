@@ -63,6 +63,7 @@ export const AUTH_GUARD_REASONS = [
   'session_fingerprint_mismatch',
   'two_factor_setup_required',
   'session_idle_timeout',
+  'staff_session_not_allowed',
 ] as const;
 export const AuthGuardReasonSchema = z.enum(AUTH_GUARD_REASONS);
 export type AuthGuardReason = z.infer<typeof AuthGuardReasonSchema>;

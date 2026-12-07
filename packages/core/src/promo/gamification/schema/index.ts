@@ -492,7 +492,6 @@ export const promoRacePayout = pgTable(
   },
   (t) => [
     uniqueIndex('promo_race_payout_race_id_user_id_idx').on(t.raceId, t.userId),
-    index('promo_race_payout_race_id_idx').on(t.raceId),
     check('promo_race_payout_position_positive', sql`${t.position} > 0`),
     check('promo_race_payout_amount_non_negative', sql`${t.amount} >= 0`),
   ],

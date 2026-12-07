@@ -17,6 +17,8 @@ import {
   completeSocialSignIn,
   enabledSocialProviders,
   isTrustedSocialRedirect,
+  isStaffRole,
+  userRole,
   normalizeSocialRedirect,
   startSocialSignIn,
   type DrizzleTx,
@@ -25,6 +27,7 @@ import {
   type SocialSessionVerdict,
 } from '@openora/core/server';
 import { parseCookies } from 'better-auth/cookies';
+import { hashPassword } from 'better-auth/crypto';
 import { and, eq, inArray, isNull, like, lte, ne, sql } from 'drizzle-orm';
 import * as z from 'zod';
 import { user, session, account, verification, twoFactor, type Session } from '../schema/index.js';
@@ -47,6 +50,7 @@ import type {
   RateLimitKey,
   MailDispatchPort,
   LoginInput,
+  LoginAudience,
   RegisterInput,
   RegistrationAcquisition,
   Enable2faInput,
@@ -422,6 +426,27 @@ type FakeLoginShadow = {
   lastFailedLoginAt: string | null;
 };
 
+function usernameLoginThrottleKey(username: string): string {
+  return `username:${username}`;
+}
+
+function loginThrottleKey({ email, username }: LoginInput): string {
+  if (username !== undefined) {
+    return usernameLoginThrottleKey(username);
+  }
+  if (email === undefined) {
+    throw new ORPCError('BAD_REQUEST', { message: 'Provide either an email or a username.' });
+  }
+  return email.toLowerCase();
+}
+
+function createInvalidCredentialsError() {
+  return new ORPCError('UNAUTHORIZED', {
+    message: 'Invalid email or password',
+    data: { code: 'INVALID_EMAIL_OR_PASSWORD' },
+  });
+}
+
 export function loginShadowKey(email: string): string {
   return `login-shadow:${email}`;
 }
@@ -429,8 +454,8 @@ export function loginShadowKey(email: string): string {
 const loginShadowLogger = createLogger('login-shadow');
 const identityLogger = createLogger('identity');
 
-function matchesAudience(role: string, audience: 'staff' | 'player'): boolean {
-  return (role === 'player') === (audience === 'player');
+function matchesAudience(role: string, audience: LoginAudience): boolean {
+  return isStaffRole(role) === (audience === 'staff');
 }
 
 const NO_ROLE = { role: 'player' };
@@ -1326,8 +1351,6 @@ export class IdentityService {
   async login(input: LoginInput, reqHeaders: NodeHeaders, resHeaders: Headers) {
     const { ip, userAgent } = extractClientMeta(reqHeaders);
     const headers = nodeHeadersToHeaders(reqHeaders);
-    const email = input.email.toLowerCase();
-
     const ipRateLimitOptions = this.options?.loginIpRateLimit;
     if (ipRateLimitOptions?.enabled ?? true) {
       await assertRateLimit(this.limiter, makeLoginIpRateLimitKey(ip ?? 'unknown'), {
@@ -1339,12 +1362,17 @@ export class IdentityService {
       });
     }
 
-    await assertRateLimit(this.limiter, makeLoginRateLimitKey(email), LOGIN_RATE_LIMIT);
+    const { username } = input;
+    const byUsername = username !== undefined;
+    const throttleKey = loginThrottleKey(input);
+    await assertRateLimit(this.limiter, makeLoginRateLimitKey(throttleKey), LOGIN_RATE_LIMIT);
+    const email = await this.resolveLoginEmail(input);
 
     const configLockoutEnabled = this.options?.lockout?.enabled ?? true;
     const [existingUserRow] = await this.drizzle.db
       .select({
         id: user.id,
+        email: user.email,
         isActive: user.isActive,
         failedLoginAttempts: user.failedLoginAttempts,
         lockoutUntil: user.lockoutUntil,
@@ -1357,12 +1385,13 @@ export class IdentityService {
         requireTwoFactorOnLogin: user.requireTwoFactorOnLogin,
       })
       .from(user)
-      .where(eq(user.email, email))
+      .where(eq(user.email, email ?? ''))
       .limit(1);
     let existingUser:
       | Pick<
           typeof user.$inferSelect,
           | 'id'
+          | 'email'
           | 'isActive'
           | 'failedLoginAttempts'
           | 'lockoutUntil'
@@ -1379,12 +1408,18 @@ export class IdentityService {
     const isAdmin = existingUser?.role === 'admin';
     const bypassForAdmins = this.options?.lockout?.bypassForAdmins ?? false;
     const lockoutEnabled = configLockoutEnabled && !(isAdmin && bypassForAdmins);
+    const accountLockout = lockoutEnabled && !byUsername;
+    const shadowLockout = lockoutEnabled && (byUsername || !existingUser);
 
     const nowMs = Date.now();
+    let isAccountLockHeld = false;
     if (lockoutEnabled && existingUser?.lockoutUntil) {
-      if (new Date(existingUser.lockoutUntil) > new Date(nowMs)) {
+      isAccountLockHeld = new Date(existingUser.lockoutUntil) > new Date(nowMs);
+      if (isAccountLockHeld && !byUsername) {
         throw createAccountLockedError(new Date(existingUser.lockoutUntil));
       }
+    }
+    if (lockoutEnabled && existingUser?.lockoutUntil && !isAccountLockHeld) {
       await this.clearLockout(existingUser.id);
       existingUser = { ...existingUser, failedLoginAttempts: 0, lockoutUntil: null };
     }
@@ -1392,6 +1427,7 @@ export class IdentityService {
     if (
       lockoutEnabled &&
       existingUser &&
+      !isAccountLockHeld &&
       hasFailedLoginWindowExpired(existingUser.lastFailedLoginAt, existingUser.lastLockoutAt, nowMs)
     ) {
       await this.resetLockoutTier(existingUser.id);
@@ -1406,8 +1442,8 @@ export class IdentityService {
     }
 
     let fakeLoginShadow: FakeLoginShadow | undefined;
-    if (lockoutEnabled && !existingUser) {
-      fakeLoginShadow = await this.loginShadowGet(loginShadowKey(email));
+    if (shadowLockout) {
+      fakeLoginShadow = await this.loginShadowGet(loginShadowKey(throttleKey));
       if (fakeLoginShadow?.lastFailedLoginAt) {
         const lastFailedLoginAt = new Date(fakeLoginShadow.lastFailedLoginAt);
         if (hasFailedLoginWindowExpired(lastFailedLoginAt, null, nowMs)) {
@@ -1439,6 +1475,10 @@ export class IdentityService {
     }
 
     try {
+      if (email === undefined || isAccountLockHeld) {
+        await hashPassword(input.password);
+        throw createInvalidCredentialsError();
+      }
       const authResponse = await this.auth.api.signInEmail({
         body: { email, password: input.password, rememberMe: input.rememberMe },
         headers: signInHeaders,
@@ -1499,8 +1539,17 @@ export class IdentityService {
         };
       }
 
-      if (lockoutEnabled && existingUser) {
+      if (accountLockout && existingUser) {
         await this.clearLockout(existingUser.id);
+      }
+      if (shadowLockout && fakeLoginShadow) {
+        await this.loginShadowSet(loginShadowKey(throttleKey), {
+          failedAttempts: 0,
+          lockoutUntil: null,
+          lockoutCount: 0,
+          lastLockoutAt: null,
+          lastFailedLoginAt: null,
+        });
       }
 
       await this.drizzle.db
@@ -1555,7 +1604,7 @@ export class IdentityService {
         error instanceof ORPCError && error.code === 'UNAUTHORIZED' && !isAccountLocked;
 
       let attemptsRemaining: number | undefined;
-      if (lockoutEnabled && existingUser && isCredentialFailure) {
+      if (accountLockout && existingUser && isCredentialFailure) {
         const maxAttempts = this.options?.lockout?.maxAttempts ?? DEFAULT_MAX_LOGIN_ATTEMPTS;
         const fallbackDurationMs = this.options?.lockout?.durationMs ?? DEFAULT_LOCKOUT_DURATION_MS;
         const [row] = await this.drizzle.db
@@ -1605,11 +1654,11 @@ export class IdentityService {
             });
           }
 
-          await this.limiter?.reset(makeLoginRateLimitKey(email));
+          await this.limiter?.reset(makeLoginRateLimitKey(throttleKey));
 
           this.events.emit('identity.user.lockout.triggered', {
             userId: existingUser.id,
-            email,
+            email: existingUser.email,
             tier,
             lockoutUntil: lockoutUntil.toISOString(),
             ip,
@@ -1618,7 +1667,7 @@ export class IdentityService {
 
           throw createAccountLockedError(lockoutUntil);
         }
-      } else if (lockoutEnabled && !existingUser && isCredentialFailure) {
+      } else if (shadowLockout && isCredentialFailure) {
         const maxAttempts = this.options?.lockout?.maxAttempts ?? DEFAULT_MAX_LOGIN_ATTEMPTS;
         const fallbackDurationMs = this.options?.lockout?.durationMs ?? DEFAULT_LOCKOUT_DURATION_MS;
         const newAttempts = (fakeLoginShadow?.failedAttempts ?? 0) + 1;
@@ -1644,7 +1693,7 @@ export class IdentityService {
             fallbackDurationMs,
           });
           const lockoutUntil = new Date(nowMs + durationMs);
-          await this.loginShadowSet(loginShadowKey(email), {
+          await this.loginShadowSet(loginShadowKey(throttleKey), {
             failedAttempts: newAttempts,
             lockoutUntil: lockoutUntil.toISOString(),
             lockoutCount: tier,
@@ -1652,12 +1701,23 @@ export class IdentityService {
             lastFailedLoginAt: new Date(nowMs).toISOString(),
           });
 
-          await this.limiter?.reset(makeLoginRateLimitKey(email));
+          await this.limiter?.reset(makeLoginRateLimitKey(throttleKey));
+
+          if (existingUser) {
+            this.events.emit('identity.user.lockout.triggered', {
+              userId: existingUser.id,
+              email: existingUser.email,
+              tier,
+              lockoutUntil: lockoutUntil.toISOString(),
+              ip,
+              userAgent,
+            });
+          }
 
           throw createAccountLockedError(lockoutUntil);
         }
 
-        await this.loginShadowSet(loginShadowKey(email), {
+        await this.loginShadowSet(loginShadowKey(throttleKey), {
           failedAttempts: newAttempts,
           lockoutUntil: null,
           lockoutCount: fakeLoginShadow?.lockoutCount ?? 0,
@@ -1668,7 +1728,8 @@ export class IdentityService {
 
       const reason = isCredentialFailure ? 'invalid_credentials' : 'error';
       this.events.emit('identity.user.login.failed', {
-        email,
+        ...(email === undefined ? {} : { email }),
+        ...(username === undefined ? {} : { username }),
         reason,
         ip,
         userAgent,
@@ -1689,6 +1750,18 @@ export class IdentityService {
       }
       throw error;
     }
+  }
+
+  private async resolveLoginEmail({ email, username }: LoginInput): Promise<string | undefined> {
+    if (username === undefined) {
+      return email?.toLowerCase();
+    }
+    const [row] = await this.drizzle.db
+      .select({ email: user.email })
+      .from(user)
+      .where(sql`lower(${user.username}) = ${username}`)
+      .limit(1);
+    return row?.email.toLowerCase();
   }
 
   private clearLockout(userId: User['id']) {
@@ -1806,6 +1879,7 @@ export class IdentityService {
         .select({
           id: user.id,
           email: user.email,
+          username: user.username,
           failedLoginAttempts: user.failedLoginAttempts,
           lockoutUntil: user.lockoutUntil,
         })
@@ -1817,6 +1891,17 @@ export class IdentityService {
 
     await this.clearLockout(userId);
     await this.limiter?.reset(makeLoginRateLimitKey(existingUser.email));
+    if (existingUser.username) {
+      const usernameKey = usernameLoginThrottleKey(existingUser.username.toLowerCase());
+      await this.limiter?.reset(makeLoginRateLimitKey(usernameKey));
+      await this.loginShadowSet(loginShadowKey(usernameKey), {
+        failedAttempts: 0,
+        lockoutUntil: null,
+        lockoutCount: 0,
+        lastLockoutAt: null,
+        lastFailedLoginAt: null,
+      });
+    }
 
     this.events.emit('identity.user.unlocked', {
       userId,
@@ -1851,13 +1936,15 @@ export class IdentityService {
     return SUCCESS;
   }
 
-  async me(reqHeaders: NodeHeaders) {
+  async me(reqHeaders: NodeHeaders, audience: LoginAudience) {
     const headers = nodeHeadersToHeaders(reqHeaders);
     const session = await this.auth.api.getSession({ headers });
     if (!session?.user) {
       return null;
     }
-    return toUser(session.user as BetterAuthUser);
+    return matchesAudience(userRole(session.user) ?? 'player', audience)
+      ? toUser(session.user as BetterAuthUser)
+      : null;
   }
 
   async enableTwoFactor(
@@ -2021,10 +2108,7 @@ export class IdentityService {
     await ensureOk(res);
     const failure = this.twoFactorDelivery.takeFailure(userId);
     if (failure) {
-      throw new ORPCError('SERVICE_UNAVAILABLE', {
-        message: 'Could not send your verification code. Please try again.',
-        cause: failure,
-      });
+      throw failure;
     }
     this.forwardCookies(res, resHeaders);
     return destination.masked;

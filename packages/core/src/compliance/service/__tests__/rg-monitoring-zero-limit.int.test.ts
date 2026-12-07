@@ -1,0 +1,119 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { User } from '@openora/core/contracts';
+import { migrate as migrateServer } from '@openora/core/server/migrate';
+import { createTestDb, type TestDb } from '@openora/core/testing';
+import { LimitThresholdDetailSchema } from '../../contract/index.js';
+import { migrate } from '../../migrate.js';
+import { rgFlag, userLimit } from '../../schema/index.js';
+import { RgMonitoringService } from '../rg-monitoring.service.js';
+
+let db: TestDb;
+
+beforeEach(async () => {
+  db = await createTestDb([migrateServer, migrate]);
+});
+
+afterEach(async () => {
+  await db.drop();
+});
+
+const MONEY_LIMIT_TYPES = ['deposit', 'loss', 'wager'] as const;
+
+function monitorWithSpend(spend: string) {
+  return new RgMonitoringService({
+    drizzle: db.drizzle,
+    ledger: { spendFor: async () => spend },
+  });
+}
+
+async function insertLimit(
+  userId: User['id'],
+  type: (typeof MONEY_LIMIT_TYPES)[number],
+  amount: string,
+) {
+  const [row] = await db.drizzle.db
+    .insert(userLimit)
+    .values({ userId, type, amount, currency: 'EUR', period: 'daily' })
+    .returning({ id: userLimit.id });
+  return row?.id ?? '';
+}
+
+async function flagsOf(userId: User['id']) {
+  return db.drizzle.db
+    .select()
+    .from(rgFlag)
+    .where(and(eq(rgFlag.userId, userId), eq(rgFlag.flagType, 'limit_threshold')));
+}
+
+describe('limit threshold flag on a limit of 0', () => {
+  it.each(MONEY_LIMIT_TYPES)(
+    'keeps the active %s flag, updated in place at pct 100, after the limit drops to 0',
+    async (type) => {
+      const userId = randomUUID();
+      const limitId = await insertLimit(userId, type, '25.00');
+      const monitor = monitorWithSpend('20.70');
+
+      await monitor.evaluateUser(userId, 'rg.limit.set');
+      const [raised] = await flagsOf(userId);
+      expect(raised?.status).toBe('active');
+
+      await db.drizzle.db.update(userLimit).set({ amount: '0' }).where(eq(userLimit.id, limitId));
+      await monitor.evaluateUser(userId, 'rg.limit.set');
+
+      const flags = await flagsOf(userId);
+      expect(flags).toHaveLength(1);
+      expect(flags[0]?.id).toBe(raised?.id);
+      expect(flags[0]?.status).toBe('active');
+      expect(flags[0]?.limitType).toBe(type);
+      const detail = LimitThresholdDetailSchema.parse(flags[0]?.detail);
+      expect(detail.pct).toBe(100);
+      expect(detail.actual).toBe('20.70');
+      expect(Number(detail.limit)).toBe(0);
+    },
+  );
+
+  it('raises the flag when a limit is set straight to 0 with usage in the period', async () => {
+    const userId = randomUUID();
+    await insertLimit(userId, 'wager', '0');
+
+    await monitorWithSpend('0.01').evaluateUser(userId, 'rg.limit.set');
+
+    const flags = await flagsOf(userId);
+    expect(flags).toHaveLength(1);
+    expect(flags[0]?.status).toBe('active');
+    expect(LimitThresholdDetailSchema.parse(flags[0]?.detail).pct).toBe(100);
+  });
+
+  it('raises no flag for a limit of 0 with no usage', async () => {
+    const userId = randomUUID();
+    await insertLimit(userId, 'deposit', '0');
+
+    await monitorWithSpend('0').evaluateUser(userId, 'rg.limit.set');
+
+    expect(await flagsOf(userId)).toHaveLength(0);
+  });
+
+  it('raises no flag for a loss limit of 0 while the player is net up', async () => {
+    const userId = randomUUID();
+    await insertLimit(userId, 'loss', '0');
+
+    await monitorWithSpend('-5.00').evaluateUser(userId, 'rg.limit.set');
+
+    expect(await flagsOf(userId)).toHaveLength(0);
+  });
+
+  it('leaves exactly one active flag after two evaluations in a row', async () => {
+    const userId = randomUUID();
+    await insertLimit(userId, 'loss', '0');
+    const monitor = monitorWithSpend('3.50');
+
+    await monitor.evaluateUser(userId, 'rg.limit.set');
+    await monitor.evaluateUser(userId, 'rg.limit.set');
+
+    const flags = await flagsOf(userId);
+    expect(flags).toHaveLength(1);
+    expect(flags[0]?.status).toBe('active');
+  });
+});

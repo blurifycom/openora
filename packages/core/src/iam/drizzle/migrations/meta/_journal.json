@@ -43,6 +43,13 @@
       "when": 1793104034775,
       "tag": "0005_drop_invitation_plaintext_token",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796493631737,
+      "tag": "0006_amazing_thena",
+      "breakpoints": true
     }
   ]
 }

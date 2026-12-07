@@ -17,6 +17,7 @@ import {
   USER_COMMANDS,
   WALLET_READER,
   definePlatformConfig,
+  LoginInputSchema,
   RegisterInputSchema,
   type MailDispatchPort,
   type MailTemplate,
@@ -566,4 +567,109 @@ it('returns the same error for bad credentials and keeps IP throttling separate 
     code: 'UNAUTHORIZED',
   });
   expect(await strikes()).toBe(2);
+});
+
+it('signs in by username in any case and locks only username sign-in after repeated failures', async () => {
+  const { db, identity, player, requestHeaders } = await credentialWorld();
+  const byUsername = (username: string, attempt: string) =>
+    identity.login(
+      LoginInputSchema.parse({ username, password: attempt }),
+      requestHeaders,
+      new Headers(),
+    );
+
+  await expect(byUsername(player.username.toUpperCase(), password)).resolves.toMatchObject({
+    user: { id: player.id },
+  });
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await expect(byUsername(player.username, 'wrong-passphrase')).rejects.toMatchObject({
+      code: 'UNAUTHORIZED',
+    });
+  }
+  await expect(byUsername(player.username, password)).rejects.toMatchObject({
+    data: { code: 'ACCOUNT_LOCKED' },
+  });
+
+  const [row] = await db.select().from(user).where(eq(user.id, player.id));
+  expect(row).toMatchObject({ failedLoginAttempts: 0, lockoutUntil: null });
+  await expect(
+    identity.login({ email: player.email, password }, requestHeaders, new Headers()),
+  ).resolves.toMatchObject({ user: { id: player.id } });
+});
+
+it('refuses username sign-in while email sign-in failures hold the account locked, without naming the lock', async () => {
+  const { identity, player, requestHeaders } = await credentialWorld();
+  const byEmail = () =>
+    identity.login(
+      { email: player.email, password: 'wrong-passphrase' },
+      requestHeaders,
+      new Headers(),
+    );
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await byEmail().catch(() => undefined);
+  }
+  await expect(byEmail()).rejects.toMatchObject({ data: { code: 'ACCOUNT_LOCKED' } });
+  const byUsername = (username: string, attempt: string) =>
+    identity
+      .login(LoginInputSchema.parse({ username, password: attempt }), requestHeaders, new Headers())
+      .catch((error: unknown) => error);
+
+  const [locked, unknown] = await Promise.all([
+    byUsername(player.username, password),
+    byUsername(uniqueUsername(), 'wrong-passphrase'),
+  ]);
+  expect(locked).toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(locked).toEqual(unknown);
+});
+
+it('records a username lockout against the account and lets staff unlock it', async () => {
+  const { events, identity, player, requestHeaders } = await credentialWorld();
+  const emit = vi.spyOn(events, 'emit');
+  const byUsername = (attempt: string) =>
+    identity.login(
+      LoginInputSchema.parse({ username: player.username, password: attempt }),
+      requestHeaders,
+      new Headers(),
+    );
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await byUsername('wrong-passphrase').catch(() => undefined);
+  }
+  await expect(byUsername(password)).rejects.toMatchObject({ data: { code: 'ACCOUNT_LOCKED' } });
+  expect(emit).toHaveBeenCalledWith(
+    'identity.user.lockout.triggered',
+    expect.objectContaining({ userId: player.id, email: player.email }),
+  );
+
+  await identity.unlockUser(player.id, player.id);
+
+  await expect(byUsername(password)).resolves.toMatchObject({ user: { id: player.id } });
+});
+
+it('answers a wrong password for a known username like one for an unknown username', async () => {
+  const { identity, player, requestHeaders } = await credentialWorld();
+  const failure = (input: { username: string } | { email: string }) =>
+    identity
+      .login(
+        LoginInputSchema.parse({ ...input, password: 'wrong-passphrase' }),
+        requestHeaders,
+        new Headers(),
+      )
+      .catch((error: unknown) => error);
+
+  const [known, unknownUsername, unknownEmail] = await Promise.all([
+    failure({ username: player.username }),
+    failure({ username: uniqueUsername() }),
+    failure({ email: `${randomUUID()}@test.dev` }),
+  ]);
+  expect(known).toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(unknownUsername).toEqual(known);
+  expect(unknownEmail).toEqual(known);
+});
+
+it('refuses a login that names both or neither of email and username', () => {
+  expect(LoginInputSchema.safeParse({ password }).success).toBe(false);
+  expect(
+    LoginInputSchema.safeParse({ email: 'a@test.dev', username: 'abc', password }).success,
+  ).toBe(false);
 });

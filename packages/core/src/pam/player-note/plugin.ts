@@ -1,20 +1,25 @@
 import { DRIZZLE, ADMIN_GUARD } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
-import { AUDIT_WRITER, McpToolError, runActorAdminId } from '@openora/core/contracts';
+import {
+  AUDIT_WRITER,
+  IDENTITY_READER,
+  McpToolError,
+  runActorAdminId,
+} from '@openora/core/contracts';
 import { PlayerNoteService, PlayerNotFoundError } from './service/player-note.service.js';
 import { createPlayerNoteRouter } from './router/index.js';
 import { addNoteAction } from './contract/agent-tools.js';
 
 function makePlayerNoteService(c: TypedContainer<CoreTokenCatalog>) {
-  return new PlayerNoteService(c.get(DRIZZLE), c.get(AUDIT_WRITER));
+  return new PlayerNoteService(c.get(DRIZZLE), c.get(AUDIT_WRITER), c.get(IDENTITY_READER));
 }
 
 export default {
   id: 'player-note',
-  dependsOn: ['audit'],
+  dependsOn: ['audit', 'identity'],
   register(ctx) {
     ctx.routers.add('player-note', (c) =>
-      createPlayerNoteRouter(makePlayerNoteService(c), c.get(ADMIN_GUARD), c.get(AUDIT_WRITER)),
+      createPlayerNoteRouter(makePlayerNoteService(c), c.get(ADMIN_GUARD)),
     );
     ctx.actions.register(addNoteAction, (c) => {
       const notes = makePlayerNoteService(c);

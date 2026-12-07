@@ -2,8 +2,9 @@ import type {
   AdminRoleAssignmentDirectory,
   AdminRoleAssignmentSummary,
 } from '@openora/core/contracts';
+import { UuidSchema } from '@openora/core/contracts';
 import { DrizzleService, type DrizzleTx } from '@openora/core/server';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, or } from 'drizzle-orm';
 import { adminRole, adminRoleAssignment } from '../schema/index.js';
 import {
   activeSuperAdminHoldings,
@@ -26,6 +27,20 @@ export class DrizzleAdminRoleAssignmentDirectory implements AdminRoleAssignmentD
       .from(adminRoleAssignment)
       .innerJoin(adminRole, eq(adminRole.id, adminRoleAssignment.roleId))
       .where(inArray(adminRoleAssignment.userId, userIds));
+  }
+
+  async listUserIdsByRole(roleIdOrKey: string): Promise<string[]> {
+    const rows = await this.drizzle.db
+      .selectDistinct({ userId: adminRoleAssignment.userId })
+      .from(adminRoleAssignment)
+      .innerJoin(adminRole, eq(adminRole.id, adminRoleAssignment.roleId))
+      .where(
+        or(
+          eq(adminRole.key, roleIdOrKey),
+          UuidSchema.safeParse(roleIdOrKey).success ? eq(adminRole.id, roleIdOrKey) : undefined,
+        ),
+      );
+    return rows.map((r) => r.userId);
   }
 
   async keepsAnotherActiveSuperAdmin(userId: string, tx: unknown): Promise<boolean> {

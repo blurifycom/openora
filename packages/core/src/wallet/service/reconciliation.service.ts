@@ -36,6 +36,7 @@ import {
   DEFAULT_PAYMENT_PROVIDER,
   type AuditWritePort,
   type ClientMeta,
+  type IdentityReader,
   type MessageBrokerAdapter,
   type PaymentProviderRegistry,
   type PaymentWebhookEvent,
@@ -45,6 +46,7 @@ import {
   type WalletJobRunStatus,
   type WalletDepositStatusEventStatus,
   type WalletReconciliationFindingKind,
+  playerIdsOfUsers,
   queue,
   UuidSchema,
 } from '@openora/core/contracts';
@@ -66,6 +68,7 @@ import type {
   ListReconciliationFindingsInput,
   ReconciliationResolution,
   WalletReconciliationFinding as WalletReconciliationFindingDto,
+  WalletReconciliationFindingListItem,
 } from '../contract/index.js';
 import {
   DepositAlreadyOnLedgerError,
@@ -490,6 +493,7 @@ export type ReconciliationServiceDeps = {
   wallet: WalletService;
   paymentProviders: PaymentProviderRegistry;
   audit: AuditWritePort;
+  identityReader: IdentityReader;
   platformConfig?: PlatformConfig;
   rgLimits?: RgLimitsPort;
   projectionChecks?: readonly ProjectionDriftCheck[];
@@ -503,6 +507,7 @@ export class ReconciliationService {
   private readonly wallet: WalletService;
   private readonly paymentProviders: PaymentProviderRegistry;
   private readonly audit: AuditWritePort;
+  private readonly identityReader: IdentityReader;
   private readonly platformConfig?: PlatformConfig;
   private readonly rgLimits?: RgLimitsPort;
   private readonly projectionChecks: readonly ProjectionDriftCheck[];
@@ -515,6 +520,7 @@ export class ReconciliationService {
     wallet,
     paymentProviders,
     audit,
+    identityReader,
     platformConfig,
     rgLimits,
     projectionChecks = [],
@@ -526,6 +532,7 @@ export class ReconciliationService {
     this.wallet = wallet;
     this.paymentProviders = paymentProviders;
     this.audit = audit;
+    this.identityReader = identityReader;
     this.platformConfig = platformConfig;
     this.rgLimits = rgLimits;
     this.projectionChecks = projectionChecks;
@@ -583,8 +590,13 @@ export class ReconciliationService {
 
     const [rows, [{ n } = { n: 0 }]] = await Promise.all([
       db
-        .select()
+        .select({ finding: walletReconciliationFinding, transactionOwner: wallet.userId })
         .from(walletReconciliationFinding)
+        .leftJoin(
+          walletTransaction,
+          eq(walletTransaction.id, walletReconciliationFinding.transactionId),
+        )
+        .leftJoin(wallet, eq(wallet.id, walletTransaction.walletId))
         .where(where)
         .orderBy(desc(walletReconciliationFinding.createdAt), desc(walletReconciliationFinding.id))
         .limit(filter.limit)
@@ -592,8 +604,36 @@ export class ReconciliationService {
       db.select({ n: count() }).from(walletReconciliationFinding).where(where),
     ]);
 
+    const byAddress = rows.flatMap(({ finding, transactionOwner }) =>
+      transactionOwner === null && finding.address !== null
+        ? [{ id: finding.id, address: finding.address, tag: finding.tag, network: finding.network }]
+        : [],
+    );
+    const addressOwners = await this.wallet.depositAddressOwners(
+      byAddress.map(({ address, tag, network }) => ({
+        address,
+        tag: tag ?? undefined,
+        network: network ?? undefined,
+      })),
+    );
+    const addressOwnerOf = new Map(byAddress.map(({ id }, i) => [id, addressOwners[i] ?? null]));
+    const owners = rows.map(
+      ({ finding, transactionOwner }) => transactionOwner ?? addressOwnerOf.get(finding.id) ?? null,
+    );
+    const playerIds = await playerIdsOfUsers(
+      this.identityReader,
+      owners.filter((owner) => owner !== null),
+    );
+    const items: WalletReconciliationFindingListItem[] = rows.map(({ finding }, i) => {
+      const owner = owners[i];
+      return {
+        ...toFindingDto(finding),
+        playerId: owner ? (playerIds.get(owner) ?? null) : null,
+      };
+    });
+
     return {
-      items: rows.map(toFindingDto),
+      items,
       total: Number(n),
       page: filter.page,
       limit: filter.limit,

@@ -81,6 +81,21 @@ const EmptyJobPayloadSchema = z.object({});
 const playEligibilityOf = (c: TypedContainer<CoreTokenCatalog>) =>
   c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : c.get(PLAY_ELIGIBILITY);
 
+const exchangeRates = (c: TypedContainer<CoreTokenCatalog>) =>
+  c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined;
+
+const offerServiceOf = (c: TypedContainer<CoreTokenCatalog>) =>
+  new OfferService({
+    drizzle: c.get(DRIZZLE),
+    audit: c.get(AUDIT_WRITER),
+    grants: c.get(BONUS_GRANTS),
+    wallet: c.get(WALLET_READER),
+    playEligibility: playEligibilityOf(c),
+    logger,
+    concurrency: grantConcurrency(c),
+    rates: exchangeRates(c),
+  });
+
 const grantConcurrency = (c: TypedContainer<CoreTokenCatalog>) =>
   resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined).bonus
     .grantConcurrency;
@@ -99,7 +114,8 @@ export default {
   optionalPorts: [
     {
       port: EXCHANGE_RATE_READER,
-      without: 'a grant in a currency other than USD has no dust threshold',
+      without:
+        'a grant in a currency other than USD has no dust threshold, and an all-currencies offer grants only on USD deposits',
     },
   ],
   controlPorts: [
@@ -112,12 +128,7 @@ export default {
   register(ctx) {
     ctx.provide(
       BONUS_GRANTS,
-      (c) =>
-        new GrantService(
-          c.get(AUDIT_WRITER),
-          grantConcurrency(c),
-          c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
-        ),
+      (c) => new GrantService(c.get(AUDIT_WRITER), grantConcurrency(c), exchangeRates(c)),
     );
     ctx.provide(BONUS_GRANT_LEDGER, () => bonusGrantLedger);
     ctx.mcp.tool(grantsSummaryTool, (c) => {
@@ -137,14 +148,7 @@ export default {
         ),
     );
     ctx.provide(BONUS_DEPOSITS, (c): BonusDepositCommands => {
-      const service = new OfferService(
-        c.get(DRIZZLE),
-        c.get(AUDIT_WRITER),
-        c.get(BONUS_GRANTS),
-        c.get(WALLET_READER),
-        playEligibilityOf(c),
-        logger,
-      );
+      const service = offerServiceOf(c);
       const bus = c.get(EVENT_BUS);
       return {
         async applyDeposit(tx: DrizzleTx, deposit) {
@@ -290,15 +294,7 @@ export default {
     );
 
     ctx.routers.add('promo-bonus', (c, options) => {
-      offers = new OfferService(
-        c.get(DRIZZLE),
-        c.get(AUDIT_WRITER),
-        c.get(BONUS_GRANTS),
-        c.get(WALLET_READER),
-        playEligibilityOf(c),
-        logger,
-        grantConcurrency(c),
-      );
+      offers = offerServiceOf(c);
       jobs = c.get(JOB_QUEUE);
       realtime = c.get(REALTIME_TRANSPORT);
       if (options?.mounted !== false) {

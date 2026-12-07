@@ -53,7 +53,6 @@ export const playerTag = pgTable(
   },
   (table) => [
     index('player_tag_player_tag_idx').on(table.playerId, table.tagId),
-    index('player_tag_tag_id_idx').on(table.tagId).where(isNull(table.removedAt)),
     uniqueIndex('player_tag_active_key')
       .on(table.tagId, table.playerId)
       .where(isNull(table.removedAt)),

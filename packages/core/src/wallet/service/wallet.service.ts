@@ -76,6 +76,7 @@ import {
   type BonusLifecycleCommands,
   wagerProductOfProviderName,
   wagerProductProviderPrefix,
+  userDisplayNamesOf,
   withTurnoverLock,
 } from '@openora/core/contracts';
 import {
@@ -96,6 +97,7 @@ import {
   notExists,
   type SQL,
 } from 'drizzle-orm';
+import { unionAll } from 'drizzle-orm/pg-core';
 import { createHash } from 'node:crypto';
 import type { TurnoverService } from './turnover.service.js';
 import {
@@ -813,6 +815,15 @@ type DepositEvent = Extract<PaymentWebhookEvent, { kind: 'deposit' }>;
 type DepositStatusEvent = Extract<PaymentWebhookEvent, { kind: 'deposit_status' }>;
 type DepositAddressTarget = Pick<DepositEvent, 'address' | 'network' | 'tag'> &
   Partial<Pick<DepositEvent, 'currency'>>;
+
+const depositAddressMatch = ({ address, network, tag }: DepositAddressTarget) =>
+  and(
+    eq(walletDepositAddress.address, address),
+    tag === undefined ? isNull(walletDepositAddress.tag) : eq(walletDepositAddress.tag, tag),
+    network === undefined
+      ? undefined
+      : or(eq(walletDepositAddress.network, network), isNull(walletDepositAddress.network)),
+  );
 type DepositOutcome = {
   event: Pick<DepositEvent, 'externalId' | 'amount' | 'currency'>;
   network: string | null;
@@ -977,6 +988,7 @@ const hoursIn = (ms: number) => Math.round((Math.max(0, ms) / HOUR_MS) * 10) / 1
 const DAILY_CAP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const AUTO_APPROVED_REASON = 'auto-approved';
+const SCREENER_HOLD_REASON = 'withdrawal screener asked for a review';
 
 function assertWithdrawalIn(
   row: WalletTransaction,
@@ -2531,6 +2543,7 @@ export class WalletService {
     destinationAddress,
     destinationTag,
     withdrawalPin,
+    acknowledgedBonusGrantIds,
     ip,
     userAgent,
   }: {
@@ -2542,6 +2555,7 @@ export class WalletService {
     destinationAddress?: string;
     destinationTag?: string;
     withdrawalPin?: string;
+    acknowledgedBonusGrantIds?: readonly string[] | undefined;
   } & ClientMeta): Promise<TransactionResult> {
     await this.rateLimit(userId);
     const committed = await this.findCommittedWithdrawal({
@@ -2556,7 +2570,8 @@ export class WalletService {
     await this.assertWithdrawalPin(userId, withdrawalPin, { ip, userAgent });
     await this.assertWithdrawalsNotLocked(userId);
     await this.assertKycForWithdrawal(userId, { amount, currency }, { ip, userAgent });
-    if (this.resolveRail(currency) === 'crypto' && !destinationAddress) {
+    const rail = this.resolveRail(currency);
+    if (rail === 'crypto' && !destinationAddress) {
       throw new DestinationAddressRequiredError();
     }
     const assets = await this.assetsForCurrency(currency);
@@ -2624,7 +2639,7 @@ export class WalletService {
           currency,
           status: 'pending',
           direction: 'debit',
-          rail: this.resolveRail(currency),
+          rail,
           network: settlementNetwork,
           destinationAddress: destinationAddress ?? null,
           destinationTag: destinationTag ?? null,
@@ -2649,6 +2664,7 @@ export class WalletService {
         actor: { id: userId, isAdmin: false },
         note: `withdrawal ${row.id}`,
         meta: { ip: ip ?? null, userAgent: userAgent ?? null },
+        acknowledgedGrantIds: acknowledgedBonusGrantIds ?? [],
       };
       await (this.bonusFundLocks
         ? this.bonusFundLocks.onOutflow(txn, {
@@ -2672,6 +2688,10 @@ export class WalletService {
         amount,
         currency,
         transactionId: row.id,
+        rail,
+        network: settlementNetwork,
+        destinationAddress: destinationAddress ?? null,
+        destinationTag: destinationTag ?? null,
         ip: ip ?? null,
         userAgent: userAgent ?? null,
       });
@@ -2684,10 +2704,12 @@ export class WalletService {
     userId,
     transactionId,
     reviewRequired,
+    screenerReviewRequired,
   }: {
     userId: User['id'];
     transactionId: WalletTransaction['id'];
     reviewRequired?: boolean;
+    screenerReviewRequired?: boolean;
   }): Promise<TransactionResult | undefined> {
     const [row] = await this.drizzle.db
       .select({
@@ -2707,9 +2729,65 @@ export class WalletService {
         ),
       );
     if (!row?.rail) {
+      if (screenerReviewRequired === true) {
+        this.warnScreenerHoldUnapplied(userId, transactionId);
+      }
+      return undefined;
+    }
+    if (screenerReviewRequired === true) {
+      await this.holdScreenedWithdrawal(userId, transactionId, row.walletId);
+      return undefined;
+    }
+    if (screenerReviewRequired === undefined) {
+      logger.info({ userId, transactionId, gate: 'screener_unknown' }, 'auto-withdrawal skipped');
       return undefined;
     }
     return this.maybeAutoApprove({ userId, transactionId, reviewRequired, ...row, rail: row.rail });
+  }
+
+  private async holdScreenedWithdrawal(
+    userId: User['id'],
+    transactionId: WalletTransaction['id'],
+    walletId: Wallet['id'],
+  ) {
+    const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
+    await this.drizzle.db.transaction(async (txn) => {
+      const [held] = await txn
+        .update(walletTransaction)
+        .set({
+          status: 'on_hold',
+          reviewedBy: null,
+          reviewedAt: new Date(),
+          reviewReason: SCREENER_HOLD_REASON,
+        })
+        .where(
+          and(
+            eq(walletTransaction.id, transactionId),
+            eq(walletTransaction.walletId, walletId),
+            eq(walletTransaction.type, 'withdrawal'),
+            eq(walletTransaction.status, 'pending'),
+          ),
+        )
+        .returning({ id: walletTransaction.id });
+      if (!held) {
+        this.warnScreenerHoldUnapplied(userId, transactionId);
+        return;
+      }
+      await this.audit.recordInTransaction(txn, {
+        actorType: 'system',
+        action: 'wallet.withdrawal.held',
+        ...withdrawalAuditSubject(playerId, transactionId),
+        before: { status: 'pending' },
+        after: { userId, transactionId, status: 'on_hold', reason: SCREENER_HOLD_REASON },
+      });
+    });
+  }
+
+  private warnScreenerHoldUnapplied(userId: User['id'], transactionId: WalletTransaction['id']) {
+    logger.warn(
+      { userId, transactionId },
+      'withdrawal screener asked for a review of a withdrawal no longer pending',
+    );
   }
 
   private async withdrawalSearchCondition(search: string): Promise<SQL> {
@@ -4302,6 +4380,12 @@ export class WalletService {
         limit ${limit} offset ${pageToOffset(page, limit)}`),
       db.execute<{ n: number }>(sql`select count(*)::int as n from ${history} ${where}`),
     ]);
+    const reviewerNames = includeInternal
+      ? await userDisplayNamesOf(
+          this.identityReader,
+          rows.flatMap((tx) => (tx.reviewed_by ? [tx.reviewed_by] : [])),
+        )
+      : new Map<string, string>();
     return {
       items: rows.map((tx) => ({
         id: tx.id,
@@ -4315,6 +4399,8 @@ export class WalletService {
         balanceAfter: includeInternal ? tx.balance_after : null,
         createdAt: new Date(tx.created_at).toISOString(),
         reviewedBy: includeInternal ? tx.reviewed_by : null,
+        reviewedByName:
+          includeInternal && tx.reviewed_by ? (reviewerNames.get(tx.reviewed_by) ?? null) : null,
         reviewedAt:
           includeInternal && tx.reviewed_at ? new Date(tx.reviewed_at).toISOString() : null,
         reviewReason:
@@ -5045,21 +5131,39 @@ export class WalletService {
   }
 
   private depositAddressRows(
-    { address, network, tag }: DepositAddressTarget,
+    target: DepositAddressTarget,
     db: DrizzleDb | DrizzleTx = this.drizzle.db,
   ) {
-    return db
-      .select()
-      .from(walletDepositAddress)
-      .where(
-        and(
-          eq(walletDepositAddress.address, address),
-          tag === undefined ? isNull(walletDepositAddress.tag) : eq(walletDepositAddress.tag, tag),
-          network === undefined
-            ? undefined
-            : or(eq(walletDepositAddress.network, network), isNull(walletDepositAddress.network)),
-        ),
-      );
+    return db.select().from(walletDepositAddress).where(depositAddressMatch(target));
+  }
+
+  async depositAddressOwners(
+    targets: readonly Omit<DepositAddressTarget, 'currency'>[],
+  ): Promise<(User['id'] | null)[]> {
+    const keyOf = ({ address, tag, network }: Omit<DepositAddressTarget, 'currency'>) =>
+      JSON.stringify([address, tag ?? null, network ?? null]);
+    const unique = [...new Map(targets.map((target) => [keyOf(target), target])).values()];
+    const [first, second, ...rest] = unique.map((target, index) =>
+      this.drizzle.db
+        .select({
+          index: sql<number>`${index}::int`.as('index'),
+          userId: walletDepositAddress.userId,
+        })
+        .from(walletDepositAddress)
+        .where(depositAddressMatch(target)),
+    );
+    const rows = !first ? [] : !second ? await first : await unionAll(first, second, ...rest);
+    const users = unique.map(() => new Set<User['id']>());
+    for (const { index, userId } of rows) {
+      users[index]?.add(userId);
+    }
+    const ownerByKey = new Map(
+      unique.map((target, index) => {
+        const [owner, ...others] = users[index] ?? [];
+        return [keyOf(target), owner !== undefined && others.length === 0 ? owner : null];
+      }),
+    );
+    return targets.map((target) => ownerByKey.get(keyOf(target)) ?? null);
   }
 
   private async findDepositAddressByAddress(target: DepositAddressTarget) {

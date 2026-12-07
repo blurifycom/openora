@@ -39,7 +39,9 @@ does not repeat it.
   needs exactly 1, `grid` needs exactly 3, `carousel` needs 2-6. `setDefaultConfiguration` checks
   the configuration's slot count (distinct `sortOrder` among its default-locale images) against
   its layout's bounds before promoting it, and refuses with `BannerConfigurationImageCountError`
-  otherwise - a placement can never go live half-built.
+  carrying the minimum, maximum and actual count. Slot writes reject a new position above the
+  configured slot count limit. Replacing an existing position or adding a language override to
+  it does not consume another slot.
 - A placement can replace a layout's bounds with `PlatformConfig.cms.bannerImageCountBounds`
   (placement -> layout -> `{ min, max }`): the check in `setDefaultConfiguration` and
   `createBannerSchedule` then uses that placement's bounds, and every other placement keeps the
@@ -70,8 +72,8 @@ window that makes it the placement's live banner for that window, then automatic
 the standing default, with no admin action at either boundary:
 
 - **`createBannerSchedule`** (`POST /cms/banner-configurations/{id}/schedule`) targets a
-  configuration that is not itself the default, in a placement that already has one (a schedule
-  layers onto a default, it doesn't replace the concept of one). `startsAt` must be in the future;
+  configuration in a placement that already has a default. Scheduling the current default
+  returns `DefaultBannerCannotBeScheduledError`. `startsAt` must be in the future;
   `endsAt` must be after `startsAt`; a configuration that already has a schedule refuses a second
   one (`BannerConfigurationHasScheduleError`) - schedule a fresh configuration instead. An
   overlapping window on the same placement is refused with `BannerScheduleOverlapError`, which
@@ -79,21 +81,18 @@ the standing default, with no admin action at either boundary:
   without a second lookup; two schedules that only touch at a boundary
   (`new.startsAt === existing.endsAt`) do not conflict.
 - **`updateBannerScheduleEnd`** (`PUT /cms/banner-configurations/{id}/schedule`) edits `endsAt`
-  only - there is no route to change `startsAt` or to cancel a schedule outright. Moving `endsAt`
-  to now or the past is how a live schedule is ended early. The overlap check reruns, excluding
-  the schedule's own configuration. Once its end time has passed, a schedule is final: it cannot
-  be extended back into the future. Schedule a fresh configuration instead.
+  only. Moving `endsAt` to an earlier instant after `startsAt` shortens the window. An end later
+  than the current one is rejected, including when a schedule has already expired.
 - **The standing default remains in place while a schedule is active or still ahead.** Unsetting
   it is refused until every schedule for the placement has ended, so a scheduled banner always
   has a configuration to revert to. Expired schedules do not prevent unsetting the default.
 - **`listBannerSchedulesByPlacement`** (`GET /cms/banner-placements/{placement}/schedules`) lists
   every schedule for a placement, ordered by `startsAt`, each with its configuration's summary.
 - **"What's live" is resolved at read time inside `getPublicBanner`**, not by a background job:
-  a schedule whose window contains `now()` wins over the placement default, otherwise the default
-  renders as before - same auto-expiry approach as `rgExclusion` in the compliance module. This
-  means a schedule boundary can lag by up to the same `CMS_CACHE_TTL_MS` this module already
-  accepts for any other public-read staleness; nothing needs to invalidate the cache at the
-  boundary itself.
+  the cache keeps schedule windows and resolved images. Each request selects the current window
+  before reading its configuration's cached images, so activation and expiry follow the stored
+  timestamps. The admin placement list includes the active scheduled configuration and its live
+  slot count when a schedule is running.
 - **Deleting a configuration with any attached schedule is refused unconditionally** - queued,
   currently active, or already expired all fail the same way
   (`BannerConfigurationHasScheduleError`). An expired schedule's configuration simply stays around
@@ -108,6 +107,10 @@ existing `sortOrder` slot rather than adding one: `setBannerImage` upserts on
 in place. The public read (`getPublicBanner`) resolves slots from the default-locale rows, and for
 each slot swaps in the requested locale's row when one exists, otherwise falling back to the
 default-locale row for that slot - a partially translated configuration still renders completely.
+Configuration summaries expose `slotCount` separately from `imageCount`, which includes locale
+overrides. To reorder a configuration, send one image ID for every slot in the desired order to
+`PUT /cms/banner-configurations/{id}/slot-order`. The update moves all locale variants of each
+slot in one transaction and records the changed positions in the audit trail.
 
 ## Image URLs and the host allow-list
 
@@ -134,6 +137,7 @@ This module is intentionally silent about where images come from. A downstream o
   `setBannerImage` call is rejected.
 - **The admin routes** (`listBannerPlacements`, `listBannerConfigurationsByPlacement`,
   `createBannerConfiguration`, `getBannerConfiguration`, `setBannerImage`, `deleteBannerImage`,
+  `reorderBannerSlots`,
   `setDefaultBannerConfiguration`, `unsetDefaultBannerConfiguration`, `deleteBannerConfiguration`,
   `createBannerSchedule`, `updateBannerScheduleEnd`, `listBannerSchedulesByPlacement`) from its
   backoffice, to manage configurations, images, and schedules per placement.

@@ -1,15 +1,38 @@
 import { implement } from '@orpc/server';
-import { AdminGuard, type OssContext } from '@openora/core/server';
-import type { AuditWritePort } from '@openora/core/contracts';
+import { AdminGuard, mapErrors, type AdminCaller, type OssContext } from '@openora/core/server';
 import { playerNoteContract } from '../contract/index.js';
-import { PlayerNoteService } from '../service/player-note.service.js';
+import {
+  PlayerNoteImmutableError,
+  PlayerNoteNotFoundError,
+  PlayerNoteOwnershipError,
+  PlayerNoteService,
+} from '../service/player-note.service.js';
 
-export function createPlayerNoteRouter(
-  svc: PlayerNoteService,
-  adminGuard: AdminGuard,
-  audit: AuditWritePort,
-) {
+export function createPlayerNoteRouter(svc: PlayerNoteService, adminGuard: AdminGuard) {
   const os = implement(playerNoteContract).$context<OssContext>();
+
+  async function changeOwnNote<T>(
+    caller: AdminCaller,
+    action: 'update' | 'delete',
+    change: () => Promise<T>,
+  ) {
+    return mapErrors(
+      {
+        NOT_FOUND: PlayerNoteNotFoundError,
+        FORBIDDEN: [PlayerNoteOwnershipError, PlayerNoteImmutableError],
+      },
+      async () => {
+        try {
+          return await change();
+        } catch (err) {
+          if (err instanceof PlayerNoteOwnershipError) {
+            adminGuard.reportDenied(caller, 'player-note', action);
+          }
+          throw err;
+        }
+      },
+    );
+  }
 
   return os.router({
     list: os.list.handler(async ({ input, context }) => {
@@ -25,18 +48,21 @@ export function createPlayerNoteRouter(
 
     create: os.create.handler(async ({ input, context }) => {
       const caller = await adminGuard.assert(context, 'player-note', 'create');
-      const created = await svc.create(input, caller.userId);
-      await audit.record({
-        actorId: caller.userId,
-        actorType: 'admin',
-        action: 'admin.player_note.created',
-        resourceType: 'player',
-        resourceId: input.playerId,
-        after: { noteId: created.id, content: created.content },
-        ip: caller.ip,
-        userAgent: caller.userAgent,
-      });
-      return created;
+      return svc.create(input, caller.userId, { ip: caller.ip, userAgent: caller.userAgent });
+    }),
+
+    update: os.update.handler(async ({ input, context }) => {
+      const caller = await adminGuard.assert(context, 'player-note', 'update');
+      return changeOwnNote(caller, 'update', () =>
+        svc.update(input, caller.userId, { ip: caller.ip, userAgent: caller.userAgent }),
+      );
+    }),
+
+    delete: os.delete.handler(async ({ input, context }) => {
+      const caller = await adminGuard.assert(context, 'player-note', 'delete');
+      return changeOwnNote(caller, 'delete', () =>
+        svc.remove(input, caller.userId, { ip: caller.ip, userAgent: caller.userAgent }),
+      );
     }),
   });
 }

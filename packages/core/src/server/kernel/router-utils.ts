@@ -11,6 +11,7 @@ export const AuthContextSchema = z.object({
   userId: z.string(),
   sessionId: z.string().optional(),
   twoFactorSetupRequired: z.boolean().optional(),
+  staff: z.boolean().optional(),
 });
 export type AuthContext = z.infer<typeof AuthContextSchema>;
 
@@ -62,7 +63,15 @@ export function internalProcedureFor(callers: ReadonlySet<string>, refusal: stri
 
 export type ResolveAuthOptions = {
   allowPendingTwoFactorSetup?: boolean;
+  allowStaff?: boolean;
 };
+
+export const STAFF_ALLOWED = { allowStaff: true } as const;
+
+export const STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP = {
+  allowStaff: true,
+  allowPendingTwoFactorSetup: true,
+} as const;
 
 export function throwIfSessionUnavailable(context: unknown): void {
   if ((context as { sessionUnavailable?: true }).sessionUnavailable) {
@@ -91,6 +100,13 @@ function resolveAuth(context: unknown, opts?: ResolveAuthOptions): AuthContext {
     throw new ORPCError('UNAUTHORIZED', {
       message: 'Authentication required',
       data: { reason: AuthGuardReasonSchema.enum.authentication_required },
+    });
+  }
+
+  if (auth.staff && !opts?.allowStaff) {
+    throw new ORPCError('UNAUTHORIZED', {
+      message: 'Staff sessions cannot use this route',
+      data: { reason: AuthGuardReasonSchema.enum.staff_session_not_allowed },
     });
   }
 

@@ -1,0 +1,2 @@
+ALTER TABLE "promo_offer" ADD COLUMN "all_currencies" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "promo_offer" ADD CONSTRAINT "promo_offer_all_currencies_denomination" CHECK (NOT "promo_offer"."all_currencies" OR "promo_offer"."currency" = 'USD');

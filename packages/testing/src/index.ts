@@ -24,6 +24,11 @@ export { seedMinimal, type SeedMinimalOptions } from './seed.js';
 export { seedDemoData } from '@openora/core/seed/local';
 export type { SeedAuth, SeedOptions, SeedResult } from '@openora/core/seed/local';
 export { bootE2e, closeE2e, type E2e, type BootE2eOptions } from './e2e.js';
+export {
+  eventually,
+  playEligibilityProjected,
+  registerEligiblePlayer,
+} from './play-eligibility.js';
 export { secretFromTotpUri, totpCode } from './totp.js';
 export {
   assignIamRoleByKey,

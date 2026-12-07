@@ -93,6 +93,16 @@ export function userContactsOf(
     : required(reader, 'getUserContacts')(unique(userIds));
 }
 
+export async function userDisplayNamesOf(
+  reader: IdentityReader,
+  userIds: readonly User['id'][],
+): Promise<Map<User['id'], string>> {
+  const contacts = await userContactsOf(reader, userIds);
+  return new Map(
+    [...contacts].map(([userId, contact]) => [userId, contact.name?.trim() || contact.email]),
+  );
+}
+
 export function playerFactsOf(
   reader: IdentityReader,
   userIds: readonly User['id'][],

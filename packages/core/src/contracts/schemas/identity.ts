@@ -104,11 +104,18 @@ const credentialsBase = z.object({
 
 export const LoginAudienceSchema = z.enum(['staff', 'player']);
 
-export const LoginInputSchema = credentialsBase.extend({
-  audience: LoginAudienceSchema.optional(),
-  rememberMe: z.boolean().optional(),
-  timezone: TimezoneSchema.optional(),
-});
+export const LoginInputSchema = z
+  .object({
+    email: z.email().optional(),
+    username: UsernameSchema.optional(),
+    password: credentialsBase.shape.password,
+    audience: LoginAudienceSchema.optional(),
+    rememberMe: z.boolean().optional(),
+    timezone: TimezoneSchema.optional(),
+  })
+  .refine((input) => (input.email === undefined) !== (input.username === undefined), {
+    message: 'Provide either an email or a username.',
+  });
 
 export const LoginSecurityStateSchema = z.object({
   attemptsRemaining: z.number().int().nonnegative(),
@@ -430,6 +437,7 @@ export type User = z.infer<typeof UserSchema>;
 export type Organization = z.infer<typeof OrganizationSchema>;
 export type Member = z.infer<typeof MemberSchema>;
 export type LoginInput = z.infer<typeof LoginInputSchema>;
+export type LoginAudience = z.infer<typeof LoginAudienceSchema>;
 export type LoginSecurityState = z.infer<typeof LoginSecurityStateSchema>;
 export type RegisterInput = z.infer<typeof RegisterInputSchema>;
 export type RegisterOutput = z.infer<typeof RegisterOutputSchema>;

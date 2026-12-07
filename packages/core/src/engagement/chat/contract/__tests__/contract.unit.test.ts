@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_MESSAGE_LENGTH, STAFF_USER_ROLES, isStaffRole } from '../constants.js';
+import { MAX_MESSAGE_LENGTH, STAFF_USER_ROLES, isChatStaffRole } from '../constants.js';
 import { SendGlobalMessageInputSchema, SendRoomMessageInputSchema } from '../index.js';
 
 const ROOM_ID = '3f6c1d0e-7a41-4b8e-9d52-0a1b2c3d4e5f';
@@ -14,7 +14,7 @@ const attachment = {
   title: 'wave',
 } as const;
 
-describe('isStaffRole', () => {
+describe('isChatStaffRole', () => {
   it.each([
     ['admin', true],
     ['super-admin', true],
@@ -29,12 +29,12 @@ describe('isStaffRole', () => {
     ['', false],
     [undefined, false],
   ])('role %j is staff: %s', (role, expected) => {
-    expect(isStaffRole(role)).toBe(expected);
+    expect(isChatStaffRole(role)).toBe(expected);
   });
 
   it('agrees with the staff role list', () => {
     for (const role of STAFF_USER_ROLES) {
-      expect(isStaffRole(role)).toBe(true);
+      expect(isChatStaffRole(role)).toBe(true);
     }
   });
 });

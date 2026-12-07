@@ -76,6 +76,7 @@ export class FundLockService implements BonusFundLockCommands {
         actor: args.actor,
         note: args.note,
         ...(args.meta === undefined ? {} : { meta: args.meta }),
+        acknowledgedGrantIds: args.acknowledgedGrantIds,
       });
       return;
     }

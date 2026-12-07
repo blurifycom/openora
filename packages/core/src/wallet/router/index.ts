@@ -11,6 +11,7 @@ import {
 } from '@openora/core/server';
 import {
   BonusFundsLockedError,
+  BonusForfeitNotAcknowledgedError,
   DEFAULT_PAYMENT_PROVIDER,
   RATE_LIMIT_KEYS,
   RgLimitExceededError,
@@ -315,6 +316,7 @@ export function createWalletRouter({
             WithdrawalPinLockedError,
             WithdrawalDisabledError,
             BonusFundsLockedError,
+            BonusForfeitNotAcknowledgedError,
             TurnoverLockedError,
           ],
           SERVICE_UNAVAILABLE: WalletReferenceRateUnavailableError,
@@ -329,6 +331,7 @@ export function createWalletRouter({
             destinationAddress: input.destinationAddress,
             destinationTag: input.destinationTag,
             withdrawalPin: input.withdrawalPin,
+            acknowledgedBonusGrantIds: input.acknowledgedBonusGrantIds,
             ...context.clientMeta,
           }),
       );

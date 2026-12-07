@@ -1,5 +1,5 @@
 import { implement } from '@orpc/server';
-import { type OssContext, getUserId, mapErrors } from '@openora/core/server';
+import { type OssContext, STAFF_ALLOWED, getUserId, mapErrors } from '@openora/core/server';
 import { exchangeRateContract } from '../contract/index.js';
 import {
   ExchangeRateService,
@@ -11,13 +11,13 @@ export function createExchangeRateRouter(exchangeRate: ExchangeRateService) {
 
   return os.router({
     getRate: os.getRate.handler(({ input, context }) => {
-      getUserId(context);
+      getUserId(context, STAFF_ALLOWED);
       return mapErrors({ BAD_REQUEST: UnsupportedExchangeCurrencyError }, () =>
         exchangeRate.getRate(input.from, input.to),
       );
     }),
     getRates: os.getRates.handler(({ input, context }) => {
-      getUserId(context);
+      getUserId(context, STAFF_ALLOWED);
       return mapErrors({ BAD_REQUEST: UnsupportedExchangeCurrencyError }, () =>
         exchangeRate.getRates(input.to, input.from),
       );

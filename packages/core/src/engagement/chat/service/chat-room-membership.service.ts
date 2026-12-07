@@ -37,7 +37,7 @@ import {
   CHAT_MEMBER_ROLE_CHANGED_SIGNAL,
   CHAT_ROOM_SCHEDULED_FOR_DELETION_SIGNAL,
   OWNERLESS_ROOM_RETENTION_DAYS,
-  isStaffRole,
+  isChatStaffRole,
 } from '../contract/constants.js';
 import {
   ChatRoomBannedError,
@@ -180,7 +180,7 @@ export class ChatRoomMembershipService {
         ip: meta.ip ?? null,
         userAgent: meta.userAgent ?? null,
       });
-      const staff = isStaffRole(joiner?.role);
+      const staff = isChatStaffRole(joiner?.role);
       if (!room.isPublic && accounts && !staff) {
         await this.signalMemberJoined(roomId, userId);
       }

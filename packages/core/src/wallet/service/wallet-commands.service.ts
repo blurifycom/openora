@@ -539,6 +539,7 @@ export class WalletCommandsService implements WalletCommands {
                   outflow: 'withdrawal',
                   actor: { id: userId, isAdmin: false },
                   note: `withdrawal ${providerRef?.providerRefId ?? ''}`.trim(),
+                  acknowledgedGrantIds: [],
                 }
               : { ...outflow, outflow: type === 'swap_out' ? 'swap' : 'transfer' },
           );

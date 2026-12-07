@@ -35,7 +35,7 @@ import {
   hasFailedLoginWindowExpired,
   makeLoginSecurityState,
 } from './lockout-policy.service.js';
-import { hashCode, generateCode } from '../../shared/otp.js';
+import { hashCode, generateCode, deliverOtp } from '../../shared/otp.js';
 
 const MINUTE_MS = 60 * 1000;
 const OTP_TTL_MS = 5 * MINUTE_MS;
@@ -229,6 +229,11 @@ export class PhoneLoginService {
 
     const code = generateCode();
     const codeHash = hashCode(code);
+    await deliverOtp(() => this.sms.sendOtp({ to: phone, code }), {
+      flow: 'phone_login',
+      channel: 'sms',
+      userId: account.id,
+    });
 
     await this.drizzle.db
       .insert(smsOtpSession)
@@ -237,8 +242,6 @@ export class PhoneLoginService {
         target: smsOtpSession.userId,
         set: { phone, codeHash, expiresAt, failedAttempts: 0, createdAt: new Date() },
       });
-
-    await this.sms.sendOtp({ to: phone, code });
 
     const ip = input.ip ?? null;
     const userAgent = input.userAgent ?? null;

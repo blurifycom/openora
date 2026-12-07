@@ -8,6 +8,7 @@ import type {
   User,
 } from '@openora/core/contracts';
 import { user } from '../schema/index.js';
+import { deliverOtp } from '../../shared/otp.js';
 
 export function maskEmail(email: string): string {
   const [local = '', domain = ''] = email.split('@');
@@ -89,15 +90,27 @@ export class TwoFactorDeliveryService {
       if (!phone) {
         return;
       }
-      await this.sms.sendOtp({ to: phone, code: args.code });
+      await deliverOtp(() => this.sms.sendOtp({ to: phone, code: args.code }), {
+        flow: 'two_factor',
+        channel: 'sms',
+        userId: args.userId,
+      });
       return;
     }
 
-    await this.mailDispatch?.toUser({
-      userId: args.userId,
-      template: { key: 'twoFactorOtp', data: { otp: args.code } },
-      idempotencyKey: `otp:twoFactorOtp:${randomUUID()}`,
-    });
+    const mailDispatch = this.mailDispatch;
+    if (!mailDispatch) {
+      return;
+    }
+    await deliverOtp(
+      () =>
+        mailDispatch.toUser({
+          userId: args.userId,
+          template: { key: 'twoFactorOtp', data: { otp: args.code } },
+          idempotencyKey: `otp:twoFactorOtp:${randomUUID()}`,
+        }),
+      { flow: 'two_factor', channel: 'email', userId: args.userId },
+    );
   }
 
   private async findAccount(userId: User['id']) {

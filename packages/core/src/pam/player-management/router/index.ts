@@ -1,5 +1,11 @@
 import { implement } from '@orpc/server';
-import { AdminGuard, mapErrors, getUserId, type OssContext } from '@openora/core/server';
+import {
+  AdminGuard,
+  mapErrors,
+  getUserId,
+  STAFF_ALLOWED,
+  type OssContext,
+} from '@openora/core/server';
 import type { AuditWritePort } from '@openora/core/contracts';
 import { playerContract } from '../contract/index.js';
 import { UsernameBlockedError } from '../../shared/username.js';
@@ -127,7 +133,7 @@ export function createPlayerRouter({
     }),
 
     playerProfile: os.playerProfile.handler(({ input, context }) => {
-      const viewerId = getUserId(context);
+      const viewerId = getUserId(context, STAFF_ALLOWED);
       return mapErrors({ NOT_FOUND: PlayerNotFoundError }, () =>
         player.getPlayerProfile(input.userId, viewerId),
       );
