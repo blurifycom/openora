@@ -22,11 +22,18 @@ import type {
   EventHandler,
   RegisteredEventHandler,
   EventSubscriptionOptions,
+  ServiceView,
 } from './define-plugin.js';
 import { isSealedToken } from '@openora/core/contracts';
 import { assertValidActionType, assertValidMcpTool } from '../mcp/contract-validation.js';
 
 const UNKNOWN_OWNER = 'unknown';
+
+export const MONOLITH_SERVICE: ServiceView = {
+  name: null,
+  serves: () => true,
+  loads: () => true,
+};
 
 export type WithheldRegistration = {
   owner: string;
@@ -49,7 +56,10 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
   private _requiredOnly = new Set<string>();
   private _withheld: WithheldRegistration[] = [];
 
-  constructor(private readonly container: Container<C>) {}
+  constructor(
+    private readonly container: Container<C>,
+    readonly service: ServiceView = MONOLITH_SERVICE,
+  ) {}
 
   requireOnly(pluginId: string): void {
     this._requiredOnly.add(pluginId);

@@ -10,7 +10,6 @@ import {
   AuthContextSchema,
   mapErrors,
   parseInternalCallers,
-  parseServiceManifest,
 } from '@openora/core/server';
 import type {
   CoreTokenCatalog,
@@ -18,6 +17,7 @@ import type {
   DrizzleTx,
   InternalClient,
   Plugin,
+  ServiceView,
 } from '@openora/core/server';
 import type { ChatContextRooms, EventEnvelope, JobQueueAdapter } from '@openora/core/contracts';
 import {
@@ -99,16 +99,15 @@ const logger = createLogger('chat');
 
 const IDENTITY_CALL_TIMEOUT_MS = 2_000;
 
-function identityClient(): InternalClient | null {
+function identityClient(service: ServiceView): InternalClient | null {
   const url = process.env['IDENTITY_SERVICE_URL'];
   if (!url) {
     return null;
   }
-  const manifest = parseServiceManifest(process.env['SERVICE_MANIFEST']);
-  if (!manifest || manifest.some((entry) => entry.id === 'identity' && !entry.noRoutes)) {
+  if (service.name === null || service.serves('identity')) {
     throw new Error(
       'IDENTITY_SERVICE_URL is set, but this process serves the identity module itself. ' +
-        'Unset it, or run chat with a SERVICE_MANIFEST that names identity:no-routes.',
+        'Unset it, or run chat in a service that identity is not home to.',
     );
   }
   if (
@@ -152,7 +151,7 @@ export default {
           'chat-remote instead.',
       );
     }
-    const identity = identityClient();
+    const identity = identityClient(ctx.service);
     if (identity) {
       const remoteAccounts = new RemoteAccountReader(identity);
       ctx.provide(ACCOUNT_READER, () => remoteAccounts);

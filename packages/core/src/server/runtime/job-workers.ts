@@ -74,8 +74,8 @@ export function selectJobWorkers<T extends { queue: string }>(
     throw new Error(
       `[create-app] JOB_WORKERS names queues this process does not register: ` +
         `${unmatched.join(', ')}. Registered queues: ${queues.join(', ') || '(none)'}. ` +
-        'Fix the pattern, or select the module that registers the queue: SERVICE_MANIFEST ' +
-        'must name it, without ":no-routes".',
+        'Fix the pattern, or run it in the service the module that registers the queue is ' +
+        'home to.',
     );
   }
 

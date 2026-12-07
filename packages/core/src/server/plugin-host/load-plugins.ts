@@ -1,8 +1,8 @@
 import type { Container } from '../kernel/index.js';
 import { createLogger } from '../kernel/logger.js';
 import type { TokenCatalog } from '@openora/core/contracts';
-import type { Plugin } from './define-plugin.js';
-import { ModuleRegistryImpl } from './module-registry.js';
+import type { Plugin, ServiceView } from './define-plugin.js';
+import { MONOLITH_SERVICE, ModuleRegistryImpl } from './module-registry.js';
 
 const logger = createLogger('plugin-host');
 
@@ -13,7 +13,7 @@ export type PluginEntry = {
   noRoutes?: boolean;
 };
 
-export function validateEntries(entries: unknown): asserts entries is PluginEntry[] {
+export function validateEntries(entries: unknown): asserts entries is readonly PluginEntry[] {
   if (!Array.isArray(entries)) {
     throw new Error(
       `extensions.config.ts must export \`extensions\` as an array of { id, path }. Got ${typeof entries}.`,
@@ -95,10 +95,25 @@ export async function importPlugin<C extends TokenCatalog>(entry: PluginEntry): 
   return plugin;
 }
 
+export function serviceView(
+  name: string | undefined,
+  entries: readonly PluginEntry[],
+): ServiceView {
+  if (name === undefined) {
+    return MONOLITH_SERVICE;
+  }
+  const served = new Set(entries.filter((e) => !e.noRoutes).map((e) => e.id));
+  const loaded = new Set(entries.map((e) => e.id));
+  return { name, serves: (id) => served.has(id), loads: (id) => loaded.has(id) };
+}
+
 export async function loadPlugins<C extends TokenCatalog>(
-  entries: PluginEntry[],
+  entries: readonly PluginEntry[],
   container: Container<C>,
-  { requiredPorts = 'assert' }: { requiredPorts?: 'assert' | 'defer' } = {},
+  {
+    requiredPorts = 'assert',
+    service,
+  }: { requiredPorts?: 'assert' | 'defer'; service?: string } = {},
 ): Promise<ModuleRegistryImpl<C>> {
   validateEntries(entries);
   const plugins: Plugin<C>[] = [];
@@ -108,7 +123,7 @@ export async function loadPlugins<C extends TokenCatalog>(
   }
 
   const ordered = topoSort(plugins);
-  const registry = new ModuleRegistryImpl<C>(container);
+  const registry = new ModuleRegistryImpl<C>(container, serviceView(service, entries));
   for (const entry of entries) {
     if (entry.noRoutes) {
       registry.requireOnly(entry.id);
@@ -161,9 +176,8 @@ function assertRequiredPorts<C extends TokenCatalog>(
     throw new Error(
       `[plugin-host] Required ports are unbound at boot:\n${unbound.join('\n')}\n` +
         `A domain reaches another domain only through a port the other domain binds. ` +
-        `Load the module that binds each port (eg wallet binds WALLET_COMMANDS) - with ` +
-        `SERVICE_MANIFEST set, add it to the manifest - or remove the plugin that requires it. ` +
-        `See ADR-0024.`,
+        `Load the module that binds each port (eg wallet binds WALLET_COMMANDS) or remove the ` +
+        `plugin that requires it. See ADR-0024.`,
     );
   }
 }

@@ -10,12 +10,12 @@ const REMOTE_DOMAINS = [
 type RemoteDomainEnv = (typeof REMOTE_DOMAINS)[number]['env'];
 
 export type RemoteModulesResult = {
-  entries: PluginEntry[];
+  entries: readonly PluginEntry[];
   dropped: { env: RemoteDomainEnv; modules: string[] }[];
 };
 
 export async function withoutRemoteModules<C extends TokenCatalog>(
-  entries: PluginEntry[],
+  entries: readonly PluginEntry[],
   readPlugin: (entry: PluginEntry) => Promise<Plugin<C>>,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<RemoteModulesResult> {

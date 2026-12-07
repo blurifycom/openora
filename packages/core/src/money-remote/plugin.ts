@@ -1,5 +1,5 @@
-import { createInternalClient, parseServiceManifest } from '@openora/core/server';
-import type { CoreTokenCatalog, InternalClient, Plugin } from '@openora/core/server';
+import { createInternalClient } from '@openora/core/server';
+import type { CoreTokenCatalog, InternalClient, Plugin, ServiceView } from '@openora/core/server';
 import {
   ADMIN_GAME_REPORTING,
   ADMIN_WALLET_REPORTING,
@@ -22,16 +22,14 @@ import { remoteMoneyPort } from './service/remote-money-port.service.js';
 
 const MONEY_CALL_TIMEOUT_MS = 2_000;
 
-function moneyClient(): InternalClient | null {
+function moneyClient(service: ServiceView): InternalClient | null {
   const url = process.env['MONEY_SERVICE_URL'];
   if (!url) {
-    if (
-      parseServiceManifest(process.env['SERVICE_MANIFEST'])?.some((m) => m.id === 'money-remote')
-    ) {
+    if (service.name !== null && service.serves('money-remote')) {
       throw new Error(
-        'SERVICE_MANIFEST names money-remote, but MONEY_SERVICE_URL is not set: set ' +
-          'MONEY_SERVICE_URL to the money service, or leave money-remote out and load the money ' +
-          'modules here.',
+        `Service "${service.name}" is home to money-remote, but MONEY_SERVICE_URL is not set: set ` +
+          'MONEY_SERVICE_URL to the money service, or place money-remote on the service that ' +
+          'reaches the money modules over the network.',
       );
     }
     return null;
@@ -59,7 +57,7 @@ function moneyClient(): InternalClient | null {
 export default {
   id: 'money-remote',
   register(ctx) {
-    const client = moneyClient();
+    const client = moneyClient(ctx.service);
     if (!client) {
       return;
     }

@@ -1,3 +1,5 @@
+import type { ExtensionEntry } from '@openora/core/server';
+
 export const extensions = [
   { id: 'social', path: './packages/core/dist/engagement/social/plugin.js' },
   { id: 'audit', path: './packages/core/dist/audit/plugin.js' },
@@ -28,4 +30,4 @@ export const extensions = [
   { id: 'cms', path: './packages/core/dist/cms/plugin.js' },
 
   { id: 'player-management', path: './packages/core/dist/pam/player-management/plugin.js' },
-];
+] as const satisfies readonly ExtensionEntry[];

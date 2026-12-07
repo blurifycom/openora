@@ -74,7 +74,14 @@ export type RegisteredActionType<C extends TokenCatalog> = {
   factory: ActionTypeFactory<C>;
 };
 
+export type ServiceView = {
+  readonly name: string | null;
+  serves(id: string): boolean;
+  loads(id: string): boolean;
+};
+
 export type ModuleRegistry<C extends TokenCatalog> = {
+  readonly service: ServiceView;
   provide<T extends C[keyof C] & Token<unknown>>(
     token: T,
     factory: (container: TypedContainer<C>) => TokenValue<T>,
