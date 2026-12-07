@@ -47,7 +47,7 @@ export type SelectedService = {
 
 export type ServiceDefinition<N extends string> = {
   select(name: N): SelectedService;
-  parse(raw: string | undefined): SelectedService;
+  parse(raw: string | undefined): SelectedService | null;
 };
 
 export type ServicesSpec = {
@@ -134,7 +134,11 @@ export function createServiceDefinition(
     }
     return { name, home, remote, [selectedService]: true };
   };
-  return { select, parse: (raw) => select(raw?.trim() ?? '') };
+  const parse = (raw: string | undefined): SelectedService | null => {
+    const name = raw?.trim() ?? '';
+    return name === '' ? null : select(name);
+  };
+  return { select, parse };
 }
 
 function remoteHome(

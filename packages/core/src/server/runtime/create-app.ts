@@ -193,7 +193,7 @@ function resolveRealtimeNamespace(
 export type CreateAppConfig = {
   plugins: readonly PluginEntry[];
 
-  service?: SelectedService;
+  service?: SelectedService | null;
 
   authSchema?: Record<string, unknown>;
 
@@ -524,7 +524,7 @@ async function bootApp(
   const jobWorkerSelection = parseJobWorkers(process.env['JOB_WORKERS']);
   const internalApiSecrets = parseInternalApiSecrets(process.env['INTERNAL_API_SECRETS']);
   refuseServiceManifest();
-  const service = config.service;
+  const service = config.service ?? undefined;
 
   if (config.databaseUrl) {
     process.env['DATABASE_URL'] = config.databaseUrl;

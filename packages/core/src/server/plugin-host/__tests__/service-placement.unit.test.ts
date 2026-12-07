@@ -397,10 +397,18 @@ describe('defineServices', () => {
       ['chat', 'main'],
     ]);
     expect([...money.remote]).toEqual([['money', 'money']]);
-    expect(services.parse(' main ').name).toBe('main');
+    expect(services.parse(' main ')?.name).toBe('main');
   });
 
-  it.each([[undefined], [''], ['ledger'], ['Money']])('refuses to parse %j', (raw) => {
+  it.each([[undefined], [''], ['  ']])('parses %j as no service, the monolith', (raw) => {
+    const services = defineServices(entries, {
+      services: ['money', 'main'],
+      placement: { wallet: 'money', chat: 'main' },
+    });
+    expect(services.parse(raw)).toBeNull();
+  });
+
+  it.each([['ledger'], ['Money']])('refuses to parse %j', (raw) => {
     const services = defineServices(entries, {
       services: ['money', 'main'],
       placement: { wallet: 'money', chat: 'main' },
