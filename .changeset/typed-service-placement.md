@@ -10,6 +10,8 @@ New:
 - `defineServices(extensions, { services, placement, remote? })` checks at compile time that every domain module has exactly one home among the declared services, and returns `{ select(name), parse(raw) }`. `parse` returns `null` for an unset value and throws on a blank or undeclared name.
 - `createApp({ service })` takes the selected service, or `null` for the monolith. Core reads no selection variable of its own; the consumer's `main.ts` passes the name.
 - Infra overlays take no placement and load in every service. A selected service serves its home modules and derives the rest without routes: `dependsOn`, and the binders of required ports, control ports and the admin guard's controls.
+- `CorePluginId`, the union of the core plugin ids `corePlugins()` returns, for typing a placement over core modules.
+- `RemoteDomainSelfRefusal`, the error a plugin throws to refuse registering in a service that serves the module it would otherwise reach over a URL; the port probe of a selected service ignores it from a module that service drops.
 - `pnpm create:service <name>` adds the name to the `services` of the root `extensions.config.ts` and scaffolds a host that selects it.
 
 Breaking:
@@ -18,7 +20,7 @@ Breaking:
 - `createApp` refuses to boot while `SERVICE_MANIFEST` is set.
 - `ModuleRegistry` has a required `service` member (`{ name, serves }`); a hand-written registry must provide it.
 - `loadPlugins` takes a `service` option, the selected service's name, which sets the `ctx.service` its plugins see.
-- Test harness: `BootTestAppConfig.service` selects a service, `TESTING_ENTRIES` lists the platform entries and `splitService` builds a split in the private `@openora/testing`; `@openora/core/testing` exports `servicesByHome` and `serviceViewFor`.
+- Test harness: `BootTestAppConfig.service` selects a service, `TESTING_ENTRIES` lists the platform entries and `splitService` builds a split in the private `@openora/testing`; `@openora/core/testing` exports `servicesByHome`.
 - `remote` declares the domains (`chat`, `money`) a split reaches over the internal API. The domain's home service refuses its URL (`CHAT_SERVICE_URL`, `MONEY_SERVICE_URL`).
 - A service that reaches a declared domain remotely refuses to boot without its URL.
 - A selected service refuses a domain URL when that domain is not in `remote`.

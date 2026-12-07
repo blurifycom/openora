@@ -38,4 +38,4 @@ export {
   type McpAuthorizer,
   type McpKernelDeps,
 } from '../server/mcp/index.js';
-export { serviceViewFor, servicesByHome } from './service-placement.js';
+export { servicesByHome } from './service-placement.js';
