@@ -117,9 +117,7 @@
     },
     "//#check:migrations": {
       "inputs": [
-        "packages/core/src/**/schema/**",
-        "packages/core/src/**/drizzle/**",
-        "packages/core/src/**/drizzle.config.ts",
+        "packages/core/src/**",
         "packages/core/scripts/generate-all.mjs",
         "tools/verify/migration-drift.ts"
       ],
