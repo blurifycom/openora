@@ -107,6 +107,7 @@ export type DirectAuditAction =
   | 'iam.mcp_token.revoked'
   | 'wallet.withdrawal.held'
   | 'wallet.bet.reversed'
+  | 'wallet.fee.refunded'
   | 'wallet.large_bet.recorded'
   | 'wallet.large_win.recorded'
   | 'wallet.withdrawal_hold.placed'
