@@ -1,3 +1,4 @@
+import { DAY_MS, isoDay } from '@openora/core/contracts';
 import {
   RANK_PERIODIC_REWARD_KINDS,
   type RankPayoutAnchors,
@@ -14,12 +15,8 @@ export type RankPeriod = {
   sourceRef: string;
 };
 
-const DAY_MS = 86_400_000;
-
 export const periodLockKey = (kind: RankPeriodKind, periodKey: string) =>
   `promo_rank_period:${kind}:${periodKey}`;
-
-const isoDate = (date: Date) => date.toISOString().slice(0, 10);
 
 const hourKey = (date: Date) => String(date.getUTCHours()).padStart(2, '0');
 
@@ -32,9 +29,9 @@ export function openPeriodKey(kind: RankPeriodKind, now: Date, anchors: RankPayo
 
 function keyFor(kind: RankPeriodKind, start: Date) {
   if (kind === 'daily') {
-    return `rank-daily:${isoDate(start)}T${hourKey(start)}`;
+    return `rank-daily:${isoDay(start)}T${hourKey(start)}`;
   }
-  return `rank-${kind}:${isoDate(start)}`;
+  return `rank-${kind}:${isoDay(start)}`;
 }
 
 export function lastCompletePeriod(

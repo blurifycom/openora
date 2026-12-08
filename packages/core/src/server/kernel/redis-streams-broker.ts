@@ -8,6 +8,7 @@ import type {
 } from '@openora/core/contracts';
 import type { RedisClient } from './redis-client.js';
 import { createLogger } from './logger.js';
+import { errorMessage } from './error-message.js';
 import { EVENT_RETENTION_MS } from './event-bus.js';
 
 const STREAM_PREFIX = 'oss:evt:';
@@ -79,10 +80,6 @@ export function streamIdAfter(a: string, b: string): boolean {
   const [aTime = 0n, aSeq = 0n] = a.split('-').map(BigInt);
   const [bTime = 0n, bSeq = 0n] = b.split('-').map(BigInt);
   return aTime > bTime || (aTime === bTime && aSeq > bSeq);
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 export function isBusyGroupError(err: unknown): boolean {

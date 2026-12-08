@@ -9,6 +9,7 @@ import {
   moneySubtract,
 } from '@openora/core/server';
 import {
+  DAY_MS,
   MAX_PLAYER_SEGMENT_PAGE,
   userIdsOfPlayers,
   type ExchangeRateReader,
@@ -29,8 +30,6 @@ import {
 } from '../contract/index.js';
 import { depositedAt } from './wallet.service.js';
 import { pricedInPivot, withQuoteCache } from './pivot-pricing.service.js';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const SegmentTooLargeError = makeConflictError(
   'SegmentTooLargeError',

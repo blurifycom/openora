@@ -1,3 +1,4 @@
+import { DAY_MS } from '@openora/core/contracts';
 import {
   type EventBus,
   makeNotFoundError,
@@ -130,7 +131,7 @@ export class NotificationsService {
   }
 
   async purgeExpired(retentionDays: number) {
-    const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+    const cutoff = new Date(Date.now() - retentionDays * DAY_MS);
     const result = await this.drizzle.db
       .delete(notification)
       .where(lt(notification.createdAt, cutoff));

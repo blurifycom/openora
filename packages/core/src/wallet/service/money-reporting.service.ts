@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm';
 import { alias, type PgColumn } from 'drizzle-orm/pg-core';
 import {
+  DAY_MS,
   PAYMENTS_FLOW_MAX_ROWS,
   UNCLASSIFIED_PRODUCT,
   type FinancialGgrQuery,
@@ -59,7 +60,7 @@ export function resolveGgrRange(dateFrom?: string, dateTo?: string): { from: Dat
   const to = dateTo ? new Date(dateTo) : new Date();
   const from = dateFrom
     ? new Date(dateFrom)
-    : new Date(to.getTime() - DEFAULT_GGR_RANGE_DAYS * 24 * 60 * 60 * 1000);
+    : new Date(to.getTime() - DEFAULT_GGR_RANGE_DAYS * DAY_MS);
   return { from, to };
 }
 
@@ -87,8 +88,6 @@ function inRange(
 }
 
 const total = (column: PgColumn | SQL) => sql<string>`coalesce(sum(${column}), 0)`;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const utcCreatedAt = sql`(${walletTransaction.createdAt} at time zone 'UTC')`;
 const FLOW_BUCKETS: Record<PaymentFlowGranularity, SQL<string>> = {

@@ -10,6 +10,7 @@ import {
   type WalletCommands,
 } from '@openora/core/contracts';
 import {
+  MONEY_ZERO,
   makeConflictError,
   moneyCompare,
   moneySubtract,
@@ -60,8 +61,6 @@ const failureOf = (err: unknown): TransferGrantConversionFailure =>
 
 const CONVERSION_PROVIDER = 'promo:grant-conversion';
 
-const ZERO = '0';
-
 type Logger = { error: (obj: object, msg: string) => void };
 
 type WalletPorts = Required<
@@ -83,7 +82,7 @@ const openRound = sql`exists (select 1 from ${promoGrantRound} where ${promoGran
 
 const remainingWagering = (grant: Pick<PromoGrant, 'wageringRequired' | 'wageringProgress'>) => {
   const left = moneySubtract(grant.wageringRequired, grant.wageringProgress);
-  return moneyCompare(left, ZERO) > 0 ? left : ZERO;
+  return moneyCompare(left, MONEY_ZERO) > 0 ? left : MONEY_ZERO;
 };
 
 export class GrantConversionService {
@@ -187,7 +186,8 @@ export class GrantConversionService {
       userId: grant.userId,
       currency: grant.currency,
       cash,
-      requiredInCurrency: moneyCompare(cash, ZERO) > 0 ? remainingWagering(grant) : ZERO,
+      requiredInCurrency:
+        moneyCompare(cash, MONEY_ZERO) > 0 ? remainingWagering(grant) : MONEY_ZERO,
       entryStatus: null,
     };
   }
@@ -223,13 +223,13 @@ export class GrantConversionService {
         return null;
       }
       const cash = completion.convertedAmount;
-      const paysCash = moneyCompare(cash, ZERO) > 0;
+      const paysCash = moneyCompare(cash, MONEY_ZERO) > 0;
       if (paysCash) {
         await this.creditCash(tx, wallet, grant, cash);
       }
-      const requiredInCurrency = paysCash ? remainingWagering(grant) : ZERO;
+      const requiredInCurrency = paysCash ? remainingWagering(grant) : MONEY_ZERO;
       const entry =
-        moneyCompare(requiredInCurrency, ZERO) > 0
+        moneyCompare(requiredInCurrency, MONEY_ZERO) > 0
           ? await wallet.addTurnoverRequirement(tx, {
               userId: grant.userId,
               currency: grant.currency,

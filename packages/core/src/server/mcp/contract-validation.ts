@@ -1,3 +1,4 @@
+import { errorMessage } from '../kernel/error-message.js';
 import * as z from 'zod';
 import {
   MCP_ACTION_TYPE_ID_PATTERN,
@@ -355,10 +356,6 @@ function factoryRejection(factory: unknown, shape: string): Rejection | null {
 
 function describeSchema(schema: unknown): string {
   return schema instanceof z.core.$ZodType ? schema._zod.def.type : typeof schema;
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 function fieldLabel(label: string, path: string): string {

@@ -1,3 +1,4 @@
+import { chatRoomLockKey } from './chat-ban.service.js';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import { DrizzleService, withAdvisoryXactLock } from '@openora/core/server';
 import type { EventBus } from '@openora/core/server';
@@ -45,7 +46,7 @@ export class ChatRoomBanService {
     assertNotSelfModeration(moderatorId, userId);
     const expiresAt = expiryFrom(durationSeconds);
     const { replaced, expired } = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
         await assertRoomModerator(t, roomId, moderatorId, userId);
         const now = new Date();
         const targetBans = and(
@@ -105,7 +106,7 @@ export class ChatRoomBanService {
     moderatorId: Uuid;
   } & ClientMeta) {
     await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
         await assertRoomModerator(t, roomId, moderatorId);
         const [lifted] = await t
           .update(chatRoomBan)

@@ -1,3 +1,4 @@
+import { HOUR_MS } from './time.js';
 import { z } from 'zod';
 import {
   LimitsSchema,
@@ -149,9 +150,7 @@ export function resolveWalletReferenceCurrency(config: WalletConfig | undefined)
 const DEFAULT_WITHDRAWAL_ADDRESS_WAIT_HOURS = 24;
 
 export function resolveWithdrawalAddressWaitMs(config: WalletConfig | undefined): number {
-  return (
-    (config?.withdrawalAddressWaitHours ?? DEFAULT_WITHDRAWAL_ADDRESS_WAIT_HOURS) * 60 * 60 * 1000
-  );
+  return (config?.withdrawalAddressWaitHours ?? DEFAULT_WITHDRAWAL_ADDRESS_WAIT_HOURS) * HOUR_MS;
 }
 
 export function resolveWalletTurnoverConfig(

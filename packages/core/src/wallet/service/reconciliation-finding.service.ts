@@ -1,5 +1,10 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
-import { createLogger, type DrizzleDb, type DrizzleTx } from '@openora/core/server';
+import { and, eq, isNull } from 'drizzle-orm';
+import {
+  acquireAdvisoryXactLock,
+  createLogger,
+  type DrizzleDb,
+  type DrizzleTx,
+} from '@openora/core/server';
 import type {
   AuditWritePort,
   RgLimitDecision,
@@ -276,7 +281,7 @@ export async function lockVendorDeposit(
   externalId: WalletRefundedDeposit['externalId'],
 ): Promise<void> {
   const key = `wallet-vendor-deposit:${providerName}:${externalId}`;
-  await txn.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+  await acquireAdvisoryXactLock(txn, key);
 }
 
 const SAME_DEPOSIT_KIND: Partial<

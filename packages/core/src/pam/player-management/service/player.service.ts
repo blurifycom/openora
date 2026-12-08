@@ -9,6 +9,7 @@ import {
 } from '@openora/core/server';
 import type { DrizzleDb, DrizzleTx, EventBus } from '@openora/core/server';
 import {
+  isoDay,
   normalizeKycStatus,
   type PlayerStatus,
   type KycStatus,
@@ -75,10 +76,6 @@ const toTaggedPlayer = (row: Awaited<ReturnType<typeof playersWithTags>>[number]
   tags: row.tags as TagKey[],
   accountManager: row.accountManager,
 });
-
-export function toDateKey(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
 
 export class PlayerService implements PlayerActivityTracker {
   constructor(
@@ -403,7 +400,7 @@ export class PlayerService implements PlayerActivityTracker {
     return Array.from({ length: days }, (_, i) => {
       const d = new Date(since);
       d.setUTCDate(since.getUTCDate() + i);
-      const date = toDateKey(d);
+      const date = isoDay(d);
       return { date, count: countByDay.get(date) ?? 0 };
     });
   }

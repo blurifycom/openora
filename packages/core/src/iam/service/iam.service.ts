@@ -38,7 +38,7 @@ import type {
   RateLimiterAdapter,
   RateLimitKey,
 } from '@openora/core/contracts';
-import { RATE_LIMIT_KEYS, makeRateLimitKey } from '@openora/core/contracts';
+import { DAY_MS, HOUR_MS, RATE_LIMIT_KEYS, makeRateLimitKey } from '@openora/core/contracts';
 import {
   adminRole,
   adminRolePermission,
@@ -163,7 +163,7 @@ function toInvitationDto({ tokenHash: _tokenHash, ...row }: typeof adminInvitati
 
 const ACCEPT_INVITATION_RATE_LIMIT = {
   limit: 5,
-  windowMs: 60 * 60 * 1000,
+  windowMs: HOUR_MS,
   onUnavailable: 'deny',
 } as const;
 
@@ -779,7 +779,7 @@ export class IamService {
     );
 
     const token = generateInvitationToken();
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + 7 * DAY_MS);
 
     const row = findOneOrThrow(
       await this.drizzle.db

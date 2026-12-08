@@ -9,7 +9,7 @@ import type {
   PlayerIdSearchOptions,
 } from '@openora/core/contracts';
 import { KycStatusSchema, normalizeKycStatus, UuidSchema } from '@openora/core/contracts';
-import { DrizzleService, pageToOffset } from '@openora/core/server';
+import { DrizzleService, likeContains, pageToOffset } from '@openora/core/server';
 import type { EventBus } from '@openora/core/server';
 import {
   asc,
@@ -30,8 +30,6 @@ import { user } from './schema/index.js';
 import type { PlayEligibilityPublisher } from './service/play-eligibility.service.js';
 import { expireActiveSessions } from './service/session.service.js';
 import { player } from '@openora/core/pam/schema/profile';
-
-export const escapeLikePattern = (value: string) => value.replaceAll(/[%_\\]/g, '\\$&');
 
 const PLAYER_LOOKUP_COLUMNS = {
   playerId: player.id,
@@ -271,7 +269,7 @@ export class DrizzleAdminUserDirectory implements AdminUserDirectory {
   }
 
   async findPlayerIds(query: string, limit = 1000, options?: PlayerIdSearchOptions) {
-    const term = `%${escapeLikePattern(query)}%`;
+    const term = likeContains(query);
     const conditions = options?.usernameOnly
       ? [ilike(user.username, term)]
       : [ilike(user.email, term), ilike(user.username, term)];

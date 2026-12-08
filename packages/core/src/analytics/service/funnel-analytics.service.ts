@@ -1,3 +1,4 @@
+import { DAY_MS } from '@openora/core/contracts';
 import { between } from 'drizzle-orm';
 import type { CacheAdapter, MoneyReportingPort } from '@openora/core/contracts';
 import { DrizzleService } from '@openora/core/server';
@@ -11,7 +12,7 @@ function resolveFunnelRange(dateFrom?: string, dateTo?: string): { from: Date; t
   const to = dateTo ? new Date(dateTo) : new Date();
   const from = dateFrom
     ? new Date(dateFrom)
-    : new Date(to.getTime() - DEFAULT_FUNNEL_RANGE_DAYS * 24 * 60 * 60 * 1000);
+    : new Date(to.getTime() - DEFAULT_FUNNEL_RANGE_DAYS * DAY_MS);
   return { from, to };
 }
 

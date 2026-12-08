@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { automaticMcpRevokeReason, escapeLikePattern } from '../admin-user-directory.js';
+import { escapeLike } from '@openora/core/server';
+import { automaticMcpRevokeReason } from '../admin-user-directory.js';
 
 describe('automaticMcpRevokeReason', () => {
   it.each([
@@ -42,7 +43,7 @@ const likeMatches = (pattern: string, text: string) => {
   return new RegExp(`${source}$`, 'u').test(text);
 };
 
-describe('escapeLikePattern', () => {
+describe('escapeLike', () => {
   it.each([
     ['plain', 'plain'],
     ['100%', '100\\%'],
@@ -53,14 +54,14 @@ describe('escapeLikePattern', () => {
     ['', ''],
     ['ünï_çødé', 'ünï\\_çødé'],
   ])('escapes %j to %j', (input, expected) => {
-    expect(escapeLikePattern(input)).toBe(expected);
+    expect(escapeLike(input)).toBe(expected);
   });
 
   it('makes an escaped string match only itself', () => {
     const text = fc.string({ unit: fc.constantFrom('a', 'b', '%', '_', '\\', ' ', 'é') });
     fc.assert(
       fc.property(text, text, (value, other) => {
-        const pattern = escapeLikePattern(value);
+        const pattern = escapeLike(value);
         expect(likeMatches(pattern, value)).toBe(true);
         expect(likeMatches(pattern, other)).toBe(other === value);
       }),
@@ -68,7 +69,7 @@ describe('escapeLikePattern', () => {
   });
 
   it('keeps a wildcard from matching other text', () => {
-    expect(likeMatches(escapeLikePattern('%'), 'anything')).toBe(false);
-    expect(likeMatches(escapeLikePattern('_'), 'x')).toBe(false);
+    expect(likeMatches(escapeLike('%'), 'anything')).toBe(false);
+    expect(likeMatches(escapeLike('_'), 'x')).toBe(false);
   });
 });

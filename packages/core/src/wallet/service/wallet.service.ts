@@ -22,6 +22,8 @@ import {
   escapeLike,
 } from '@openora/core/server';
 import {
+  DAY_MS,
+  HOUR_MS,
   normalizeKycStatus,
   UuidSchema,
   RgLimitExceededError,
@@ -979,12 +981,9 @@ export const IN_FLIGHT_TRANSACTION_STATUSES = [
 
 const ACTIVITY_TRANSACTION_TYPES = ['deposit', 'withdrawal', 'bet', 'win', 'win_reversal'] as const;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
-
 const hoursIn = (ms: number) => Math.round((Math.max(0, ms) / HOUR_MS) * 10) / 10;
 
-const DAILY_CAP_WINDOW_MS = 24 * 60 * 60 * 1000;
+const DAILY_CAP_WINDOW_MS = DAY_MS;
 
 const AUTO_APPROVED_REASON = 'auto-approved';
 const SCREENER_HOLD_REASON = 'withdrawal screener asked for a review';
@@ -4025,7 +4024,7 @@ export class WalletService {
     if (walletIds.length === 0 || !minCount) {
       return frequent;
     }
-    const since = new Date(Date.now() - config.velocityWindowHours * 60 * 60 * 1000);
+    const since = new Date(Date.now() - config.velocityWindowHours * HOUR_MS);
     const counts = await db
       .select({ walletId: walletTransaction.walletId, n: count() })
       .from(walletTransaction)

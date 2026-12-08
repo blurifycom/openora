@@ -1,5 +1,6 @@
 import { type DrizzleDb, DrizzleService, escapeLike, sumInPivot } from '@openora/core/server';
 import {
+  DAY_MS,
   type WalletReader,
   type WalletCurrencyTotal,
   type WalletProviderTransactionQuery,
@@ -224,7 +225,7 @@ export class WalletReaderService implements WalletReader {
   }
 
   async getWithdrawalCountInWindow(userId: string, windowDays: number): Promise<number> {
-    const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
+    const since = new Date(Date.now() - windowDays * DAY_MS);
     const [row] = await this.drizzle.db
       .select({ n: count() })
       .from(walletTransaction)
@@ -248,7 +249,7 @@ export class WalletReaderService implements WalletReader {
     if (userIds.length === 0) {
       return result;
     }
-    const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
+    const since = new Date(Date.now() - windowDays * DAY_MS);
     const rows = await this.drizzle.db
       .select({ userId: wallet.userId, n: count() })
       .from(walletTransaction)

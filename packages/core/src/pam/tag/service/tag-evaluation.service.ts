@@ -1,4 +1,5 @@
 import {
+  DAY_MS,
   domainEventSchemas,
   normalizeKycStatus,
   WithdrawalScreeningResultSchema,
@@ -663,7 +664,7 @@ export class TagEvaluationService {
       return;
     }
 
-    const sinceDate = new Date(Date.now() - rule.thresholdDays * 24 * 60 * 60 * 1000);
+    const sinceDate = new Date(Date.now() - rule.thresholdDays * DAY_MS);
     const userIds = await this.identityReader.getPlayerIdsInactiveSince(sinceDate);
 
     await mapConcurrent(userIds, EVAL_CHUNK_SIZE, (userId) =>
@@ -681,7 +682,7 @@ export class TagEvaluationService {
       return;
     }
 
-    const sinceDate = new Date(Date.now() - rule.thresholdDays * 24 * 60 * 60 * 1000);
+    const sinceDate = new Date(Date.now() - rule.thresholdDays * DAY_MS);
     const inactiveUserIds = await this.identityReader.getPlayerIdsInactiveSince(sinceDate);
     const activeTagsByUser = await this.tag.getActiveTagKeys(inactiveUserIds);
 
@@ -746,7 +747,7 @@ export class TagEvaluationService {
     if (!lastDepositAts) {
       return;
     }
-    const cutoff = Date.now() - rule.thresholdDays * 24 * 60 * 60 * 1000;
+    const cutoff = Date.now() - rule.thresholdDays * DAY_MS;
     const holders = await this.tag.listActiveHoldersByTagKey('recent_depositor');
     for (let start = 0; start < holders.length; start += LAST_DEPOSIT_LOOKUP_CHUNK) {
       const chunk = holders.slice(start, start + LAST_DEPOSIT_LOOKUP_CHUNK);

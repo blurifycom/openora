@@ -1,3 +1,4 @@
+import { chatAccountLockKey, chatRoomLockKey } from './chat-ban.service.js';
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import {
   DrizzleService,
@@ -7,6 +8,7 @@ import {
 } from '@openora/core/server';
 import type { DrizzleTx, EventBus } from '@openora/core/server';
 import {
+  DAY_MS,
   chatChannel,
   type AuditWritePort,
   type ClientMeta,
@@ -61,8 +63,6 @@ import { findRoomMember } from './chat-room-moderation.service.js';
 
 const MODERATOR_ROLES = ['moderator', 'owner'] as const;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 const logger = createLogger('chat');
 
 type OwnershipHandover =
@@ -74,7 +74,7 @@ type OwnershipHandover =
       memberIds: Uuid[];
     };
 
-function toRoom(record: typeof chatRoom.$inferSelect) {
+export function toRoom(record: typeof chatRoom.$inferSelect) {
   const { deletedAt: _deletedAt, kind: _kind, contextRef: _contextRef, ...room } = record;
   return serializeRow(
     { ...room, isBanned: false, bannedUntil: null },
@@ -109,7 +109,7 @@ export class ChatRoomMembershipService {
     inTransaction?: (t: DrizzleTx) => Promise<void>;
   }) {
     const { room, inserted } = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
         const [room] = await t.select().from(chatRoom).where(predicate).limit(1);
         if (!room) {
           throw new ChatRoomNotFoundError(roomId);
@@ -273,7 +273,7 @@ export class ChatRoomMembershipService {
 
   async leaveRoom({ userId, roomId, ip, userAgent }: { userId: Uuid; roomId: Uuid } & ClientMeta) {
     const { removed, isPublic, expired } = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
         const [room] = await t
           .select({ id: chatRoom.id, isPublic: chatRoom.isPublic })
           .from(chatRoom)
@@ -344,7 +344,7 @@ export class ChatRoomMembershipService {
       throw new ChatRoomSelfModerationError();
     }
     const { removed, expired } = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
         const moderator = await findRoomMember(t, roomId, moderatorId);
         if (!moderator) {
           throw new ChatRoomNotMemberError(roomId);
@@ -415,7 +415,7 @@ export class ChatRoomMembershipService {
     role: ChatRoomAssignableRole;
   } & ClientMeta) {
     const { changed, expired } = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
         const [room] = await t
           .select({ id: chatRoom.id })
           .from(chatRoom)
@@ -520,7 +520,7 @@ export class ChatRoomMembershipService {
       return { success: true } as const;
     }
     const closed = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-account:${userId}`, async () => {
+      withAdvisoryXactLock(t, chatAccountLockKey(userId), async () => {
         const rooms = await t
           .select({ id: chatRoom.id })
           .from(chatRoomMember)
@@ -562,7 +562,7 @@ export class ChatRoomMembershipService {
   }
 
   private closeAccountInRoom(t: DrizzleTx, roomId: Uuid, userId: Uuid, closedAt: Date) {
-    return withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+    return withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
       const [stamped] = await t
         .update(chatRoomMember)
         .set({ accountClosedAt: closedAt })
@@ -742,7 +742,7 @@ export class ChatRoomMembershipService {
       return { success: true } as const;
     }
     const restored = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-account:${userId}`, async () => {
+      withAdvisoryXactLock(t, chatAccountLockKey(userId), async () => {
         const rooms = await t
           .select({ id: chatRoom.id })
           .from(chatRoomMember)
@@ -772,7 +772,7 @@ export class ChatRoomMembershipService {
   }
 
   private reopenAccountInRoom(t: DrizzleTx, roomId: Uuid, userId: Uuid) {
-    return withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+    return withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
       const [member] = await t
         .select({ accountClosedAt: chatRoomMember.accountClosedAt })
         .from(chatRoomMember)

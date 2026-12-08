@@ -1,3 +1,4 @@
+import { countsToward } from '../shared/counts-toward.js';
 import { and, asc, count, eq, inArray, or, sql } from 'drizzle-orm';
 import type {
   AuditWritePort,
@@ -55,9 +56,6 @@ type LadderRung = Pick<PromoRankTier, 'id' | 'position' | 'wagerThreshold'>;
 
 const tierFor = <T extends LadderRung>(ladder: readonly T[], lifetime: string) =>
   ladder.filter((tier) => moneyCompare(tier.wagerThreshold, lifetime) <= 0).at(-1);
-
-const countsToward = (eligibleProducts: readonly string[], product: string) =>
-  eligibleProducts.length === 0 || eligibleProducts.includes(product);
 
 const isPositive = (amount: string) => moneyCompare(amount, '0') > 0;
 

@@ -1,6 +1,7 @@
 import { and, count, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
-import { moneyAdd, sumMoney, type DrizzleService } from '@openora/core/server';
+import { MONEY_ZERO, moneyAdd, sumMoney, type DrizzleService } from '@openora/core/server';
 import {
+  DAY_MS,
   dayRangeInstants,
   type BonusForfeitReason,
   type BonusGrantSource,
@@ -15,15 +16,12 @@ import {
 } from '../contract/index.js';
 import { promoGrant, promoGrantEntry } from '../schema/index.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const ZERO = '0';
-
 const grant = promoGrant;
 const entry = promoGrantEntry;
 
 type Counted = { count: number; amount: string };
 
-const counted = (): Counted => ({ count: 0, amount: ZERO });
+const counted = (): Counted => ({ count: 0, amount: MONEY_ZERO });
 const add = (into: Counted, more: Counted) => {
   into.count += more.count;
   into.amount = moneyAdd(into.amount, more.amount);
@@ -41,8 +39,8 @@ function emptyCurrency(currency: string): GrantsSummaryCurrency {
     outstanding: {
       activeGrants: 0,
       pendingGrants: 0,
-      bonusBalance: ZERO,
-      wageringRemaining: ZERO,
+      bonusBalance: MONEY_ZERO,
+      wageringRemaining: MONEY_ZERO,
       expiringSoon: counted(),
     },
   };

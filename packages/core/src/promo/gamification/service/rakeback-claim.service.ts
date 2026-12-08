@@ -1,3 +1,4 @@
+import { DAY_MS } from '@openora/core/contracts';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type {
@@ -69,7 +70,7 @@ export const RakebackClaimConflictError = makeConflictError(
 );
 
 const PROVIDER_NAME = 'rakeback-claim';
-const NOTIFY_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const NOTIFY_INTERVAL_MS = DAY_MS;
 const AUTO_PAYOUT_CHECK_CONCURRENCY = 10;
 
 type RakebackPaid = RakebackCurrencyAmount & {

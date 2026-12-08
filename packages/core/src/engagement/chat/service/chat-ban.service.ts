@@ -33,6 +33,18 @@ export function chatPlatformBanLockKey(userId: Uuid) {
   return `chat-platform-ban:${userId}`;
 }
 
+export function chatRoomLockKey(roomId: Uuid) {
+  return `chat-room:${roomId}`;
+}
+
+export function chatAccountLockKey(userId: Uuid) {
+  return `chat-account:${userId}`;
+}
+
+export function chatMuteLockKey(userId: Uuid) {
+  return `chat-mute:${userId}`;
+}
+
 function activeBanFilter(userId: Uuid, target: ModerationTarget) {
   return and(
     eq(chatPlatformBan.userId, userId),

@@ -90,6 +90,8 @@ export function expandMoneyExponent(value: string): string {
   return trimmed.replace(/^0+(?=\d)/, '');
 }
 
+export const MONEY_ZERO = '0';
+
 export function moneyCompare(a: string, b: string): -1 | 0 | 1 {
   const diff = toMinorUnits(a) - toMinorUnits(b);
   return diff < 0n ? -1 : diff > 0n ? 1 : 0;
@@ -221,12 +223,16 @@ export async function mapConcurrent<T, R>(
   return results;
 }
 
+export async function acquireAdvisoryXactLock(txn: DrizzleTx, key: string): Promise<void> {
+  await txn.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+}
+
 export async function withAdvisoryXactLock<T>(
   txn: DrizzleTx,
   key: string,
   fn: () => Promise<T>,
 ): Promise<T> {
-  await txn.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+  await acquireAdvisoryXactLock(txn, key);
   return fn();
 }
 

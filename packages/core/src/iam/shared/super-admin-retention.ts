@@ -1,11 +1,11 @@
 import { SUPER_ADMIN_MANAGEMENT_LOCK_KEY } from '@openora/core/contracts';
-import { type DrizzleTx } from '@openora/core/server';
-import { and, eq, sql } from 'drizzle-orm';
+import { acquireAdvisoryXactLock, type DrizzleTx } from '@openora/core/server';
+import { and, eq } from 'drizzle-orm';
 import { user } from '@openora/core/pam/schema/identity';
 import { adminRole, adminRoleAssignment } from '../schema/index.js';
 
 export async function lockSuperAdminManagement(tx: DrizzleTx) {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${SUPER_ADMIN_MANAGEMENT_LOCK_KEY}))`);
+  await acquireAdvisoryXactLock(tx, SUPER_ADMIN_MANAGEMENT_LOCK_KEY);
 }
 
 export function activeSuperAdminHoldings(tx: DrizzleTx) {
