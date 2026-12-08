@@ -27,14 +27,6 @@ function ledgerExcluding(excludedProducts: WagerProduct[]) {
   });
 }
 
-async function realOf(balance: () => Promise<string | undefined>) {
-  const amount = await balance();
-  if (amount === undefined) {
-    throw new Error('Missing wallet balance');
-  }
-  return amount;
-}
-
 async function grantFor(
   userId: string,
   { excludedProducts, maxBet }: { excludedProducts?: WagerProduct[]; maxBet?: string } = {},
@@ -112,12 +104,12 @@ describe('bonus ledger', () => {
         }),
       ).toMatchObject({ status: 'applied' });
     }
-    expect(moneyEquals(await realOf(balance), '60')).toBe(true);
+    expect(moneyEquals(await balance(), '60')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
     await Promise.all(rounds.map((round) => harness.api.closeRound(round)));
     expect((await grant.row()).status).toBe('completed');
     expect((await grant.entries()).filter(({ type }) => type === 'convert')).toHaveLength(1);
-    expect(moneyEquals(await realOf(balance), '70')).toBe(true);
+    expect(moneyEquals(await balance(), '70')).toBe(true);
     const lifecycle = new GrantLifecycleService(db.drizzle, harness.audit, harness.events, {
       isRestricted: async () => true,
     });
@@ -130,7 +122,7 @@ describe('bonus ledger', () => {
     ).rejects.toBeInstanceOf(GrantNotForfeitableError);
     expect((await grant.row()).status).toBe('completed');
     expect((await grant.entries()).filter(({ type }) => type === 'forfeit')).toEqual([]);
-    expect(moneyEquals(await realOf(balance), '70')).toBe(true);
+    expect(moneyEquals(await balance(), '70')).toBe(true);
   });
 
   it('does not draw from an active bonus to pay for an excluded product', async () => {
@@ -144,7 +136,7 @@ describe('bonus ledger', () => {
       }),
     ).toMatchObject({ status: 'refused', reason: 'insufficient_funds' });
     expect(await moves()).toEqual([]);
-    expect(moneyEquals(await realOf(balance), '1')).toBe(true);
+    expect(moneyEquals(await balance(), '1')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
   });
 
@@ -162,7 +154,7 @@ describe('bonus ledger', () => {
     expect((await grant.row()).status).toBe('forfeited');
     expect(moneyEquals((await grant.row()).bonusBalance, '0')).toBe(true);
     expect((await grant.entries()).map(({ type }) => type).sort()).toEqual(['forfeit', 'grant']);
-    expect(moneyEquals(await realOf(balance), '100')).toBe(true);
+    expect(moneyEquals(await balance(), '100')).toBe(true);
   });
 });
 
@@ -188,7 +180,7 @@ describe('operator-wide bonus-excluded products', () => {
       reason: 'insufficient_funds',
     });
     expect(await moves()).toEqual([]);
-    expect(moneyEquals(await realOf(balance), '0')).toBe(true);
+    expect(moneyEquals(await balance(), '0')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
   });
 
@@ -201,7 +193,7 @@ describe('operator-wide bonus-excluded products', () => {
       reason: 'insufficient_funds',
     });
     expect(await moves()).toEqual([]);
-    expect(moneyEquals(await realOf(balance), '5')).toBe(true);
+    expect(moneyEquals(await balance(), '5')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
     expect((await grant.entries()).map(({ type }) => type)).toEqual(['grant']);
   });
@@ -211,7 +203,7 @@ describe('operator-wide bonus-excluded products', () => {
     const { base, balance } = await seedCasinoRound(db, '5');
     const grant = await grantFor(base.userId);
     expect(await stake(excludingPvp, base, '8')).toMatchObject({ status: 'applied' });
-    expect(moneyEquals(await realOf(balance), '0')).toBe(true);
+    expect(moneyEquals(await balance(), '0')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '7')).toBe(true);
   });
 
@@ -225,13 +217,13 @@ describe('operator-wide bonus-excluded products', () => {
         reason: 'insufficient_funds',
       });
       expect(await moves()).toEqual([]);
-      expect(moneyEquals(await realOf(balance), '5')).toBe(true);
+      expect(moneyEquals(await balance(), '5')).toBe(true);
       expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
     }
     const { base, balance } = await seedCasinoRound(db, '5', 'live-casino');
     const grant = await grantFor(base.userId, { excludedProducts: ['casino'] });
     expect(await stake(excludingPvp, base, '8')).toMatchObject({ status: 'applied' });
-    expect(moneyEquals(await realOf(balance), '0')).toBe(true);
+    expect(moneyEquals(await balance(), '0')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '7')).toBe(true);
   });
 
@@ -239,7 +231,7 @@ describe('operator-wide bonus-excluded products', () => {
     const { base, balance } = await seedCasinoRound(db, '5');
     const grant = await grantFor(base.userId);
     expect(await stake(harness, base, '8')).toMatchObject({ status: 'applied' });
-    expect(moneyEquals(await realOf(balance), '0')).toBe(true);
+    expect(moneyEquals(await balance(), '0')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '7')).toBe(true);
   });
 
@@ -252,7 +244,7 @@ describe('operator-wide bonus-excluded products', () => {
       reason: 'insufficient_funds',
     });
     expect(await moves()).toEqual([]);
-    expect(moneyEquals(await realOf(balance), '0')).toBe(true);
+    expect(moneyEquals(await balance(), '0')).toBe(true);
     const row = await grant.row();
     expect(moneyEquals(row.bonusBalance, '10')).toBe(true);
     expect(row.terms.excludedProducts).toBeUndefined();
@@ -266,7 +258,7 @@ describe('operator-wide bonus-excluded products', () => {
     expect(
       await excludingCasino.api.bet({ ...round, amount: '4', providerRefId: randomUUID() }),
     ).toMatchObject({ status: 'applied' });
-    expect(moneyEquals(await realOf(balance), '6')).toBe(true);
+    expect(moneyEquals(await balance(), '6')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
     await excludingCasino.api.closeRound(round);
     expect(moneyEquals((await grant.row()).wageringProgress, '4')).toBe(true);
@@ -281,7 +273,7 @@ describe('operator-wide bonus-excluded products', () => {
       reason: 'max_bet_exceeded',
     });
     expect(await moves()).toEqual([]);
-    expect(moneyEquals(await realOf(balance), '10')).toBe(true);
+    expect(moneyEquals(await balance(), '10')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
   });
 
@@ -298,7 +290,43 @@ describe('operator-wide bonus-excluded products', () => {
       reason: 'insufficient_funds',
     });
     expect(await moves()).toHaveLength(1);
-    expect(moneyEquals(await realOf(balance), '1')).toBe(true);
+    expect(moneyEquals(await balance(), '1')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
+  });
+  it('reverses an excluded-product stake back to real money once, leaving the bonus untouched', async () => {
+    const excludingCasino = ledgerExcluding(['casino']);
+    const { base, balance } = await seedCasinoRound(db, '10');
+    const grant = await grantFor(base.userId);
+    const bet = { ...base, amount: '4', providerRefId: randomUUID() };
+    expect(await excludingCasino.api.bet(bet)).toMatchObject({ status: 'applied' });
+    expect(moneyEquals(await balance(), '6')).toBe(true);
+    const reverse = {
+      providerName: base.providerName,
+      userId: base.userId,
+      gameId: base.gameId,
+      currency: base.currency,
+      externalRoundId: base.externalRoundId,
+      targetRefId: bet.providerRefId,
+      providerRefId: randomUUID(),
+    };
+    expect(await excludingCasino.api.reverse(reverse)).toMatchObject({ status: 'applied' });
+    expect(await excludingCasino.api.reverse(reverse)).toMatchObject({ status: 'replayed' });
+    expect(moneyEquals(await balance(), '10')).toBe(true);
+    expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
+  });
+
+  it('refuses when the setting covers every grant, including one without a terms exclusion', async () => {
+    const excludingCasino = ledgerExcluding(['casino']);
+    const { base, balance, moves } = await seedCasinoRound(db, '1');
+    const termsExcluded = await grantFor(base.userId, { excludedProducts: ['casino'] });
+    const open = await grantFor(base.userId);
+    expect(await stake(excludingCasino, base, '5')).toMatchObject({
+      status: 'refused',
+      reason: 'insufficient_funds',
+    });
+    expect(await moves()).toEqual([]);
+    expect(moneyEquals(await balance(), '1')).toBe(true);
+    expect(moneyEquals((await termsExcluded.row()).bonusBalance, '10')).toBe(true);
+    expect(moneyEquals((await open.row()).bonusBalance, '10')).toBe(true);
   });
 });

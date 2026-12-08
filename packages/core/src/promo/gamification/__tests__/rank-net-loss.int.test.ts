@@ -275,7 +275,7 @@ describe('rank periodic bonus on the net loss', () => {
     await play(base, '20', '10');
     await close(base);
 
-    expect(moneyEquals((await balance()) ?? '', '5')).toBe(true);
+    expect(moneyEquals(await balance(), '5')).toBe(true);
     await expectNetLoss(base.userId, '0.4', '5');
     expectAmounts(await settle(base.userId), { daily: '0.089', weekly: '0.075', monthly: '0.089' });
   });

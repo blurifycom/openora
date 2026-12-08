@@ -28,7 +28,7 @@ describe('casino provider ledger', () => {
     expect(await api.reverse(reverse)).toMatchObject({ status: 'applied' });
     expect(await api.reverse(reverse)).toMatchObject({ status: 'replayed' });
     expect(await moves()).toHaveLength(3);
-    expect(moneyEquals((await balance()) ?? '0', '115')).toBe(true);
+    expect(moneyEquals(await balance(), '115')).toBe(true);
   });
 
   it('keeps the balance intact when a rollback arrives before the bet', async () => {
@@ -42,7 +42,7 @@ describe('casino provider ledger', () => {
     });
     expect(await api.bet(bet)).toMatchObject({ status: 'refused', reason: 'already_reversed' });
     expect(await moves()).toEqual([]);
-    expect(moneyEquals((await balance()) ?? '0', '100')).toBe(true);
+    expect(moneyEquals(await balance(), '100')).toBe(true);
   });
 
   it('serializes two bets that together exceed the available balance', async () => {
@@ -57,7 +57,7 @@ describe('casino provider ledger', () => {
       reason: 'insufficient_funds',
     });
     expect(await moves()).toHaveLength(1);
-    expect(moneyEquals((await balance()) ?? '0', '2')).toBe(true);
+    expect(moneyEquals(await balance(), '2')).toBe(true);
   });
 
   it('denies a payout for a different account or currency than the open round', async () => {

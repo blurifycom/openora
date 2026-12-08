@@ -96,9 +96,11 @@ const offerServiceOf = (c: TypedContainer<CoreTokenCatalog>) =>
     rates: exchangeRates(c),
   });
 
+const promoBonusConfig = (c: TypedContainer<CoreTokenCatalog>) =>
+  resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined).bonus;
+
 const grantConcurrency = (c: TypedContainer<CoreTokenCatalog>) =>
-  resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined).bonus
-    .grantConcurrency;
+  promoBonusConfig(c).grantConcurrency;
 
 const ForfeitJobSchema = z.object({
   userId: UuidSchema,
@@ -145,8 +147,7 @@ export default {
         new WageringService(
           c.get(AUDIT_WRITER),
           c.has(WAGER_TRACKING) ? c.get(WAGER_TRACKING) : undefined,
-          resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined).bonus
-            .excludedProducts,
+          promoBonusConfig(c).excludedProducts,
         ),
     );
     ctx.provide(BONUS_DEPOSITS, (c): BonusDepositCommands => {
@@ -175,11 +176,7 @@ export default {
     );
     ctx.provideSealed(
       BONUS_FUND_LOCKS,
-      (c) =>
-        new FundLockService(
-          grantLifecycle(c),
-          resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined).bonus,
-        ),
+      (c) => new FundLockService(grantLifecycle(c), promoBonusConfig(c)),
     );
 
     let offers: OfferService | null = null;

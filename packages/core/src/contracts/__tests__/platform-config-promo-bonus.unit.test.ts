@@ -64,7 +64,10 @@ describe('promo.bonus.excludedProducts config', () => {
     );
   });
 
-  it.each(['"pvp"', '[null]'])('fails boot on the malformed list %s', (excludedProducts) => {
-    expect(() => bootWith(excludedProducts)).toThrow(/promo\.bonus\.excludedProducts/);
-  });
+  it.each(['"pvp"', '[null]', '{"0":"casino"}', '5', 'true', '["Casino"]', '[""]'])(
+    'fails boot on the malformed list %s',
+    (excludedProducts) => {
+      expect(() => bootWith(excludedProducts)).toThrow(/promo\.bonus\.excludedProducts/);
+    },
+  );
 });

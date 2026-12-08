@@ -87,7 +87,7 @@ describe('competition payout', () => {
           ),
         ),
     ).toHaveLength(1);
-    expect(moneyEquals((await balance()) ?? '0', '60')).toBe(true);
+    expect(moneyEquals(await balance(), '60')).toBe(true);
     await drizzle.db.transaction((tx) => standings.recordWager(tx, wager(base.userId, '15')));
     const [standing] = await drizzle.db
       .select()

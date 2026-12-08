@@ -30,9 +30,9 @@ the amount the class may use, and the wallet reports that as `available`. Nothin
 audit row is written. `betClass` governs funding only; PvP progress follows its profile weight.
 
 > **Update (2026-12-08)**: A product is excluded for a grant when its terms list it in
-> `excludedProducts` or the operator's `promo.bonus.excludedProducts` setting lists it. The
-> setting is read on every bet against grants as stored, so it covers grants issued before it was
-> set, and only the bonus bucket is kept off the stake.
+> `excludedProducts` or the operator's `promo.bonus.excludedProducts` setting lists it. The list,
+> resolved at boot, is checked on every bet against grants as stored, so it covers grants issued
+> before it was set; a change takes effect on restart. Only the bonus bucket is kept off the stake.
 
 **Progress is credited at settlement.** A stake adds each grant's weighted share (ADR-0061) to
 that grant's round `progress_pending`, and the stake entry records `wageringDelta` 0 plus `wager_inputs`: RTP,

@@ -78,9 +78,8 @@ export class WageringService implements BonusWageringCommands {
     const realOnly = isRealMoneyOnlyProduct(args.context.product);
     const locked = await this.lockLiveGrants(tx, args.userId, args.currency);
     const round = { providerName: args.providerName, externalRoundId: args.externalRoundId };
-    const grants = locked.map((grant) =>
-      planGrant(grant, args, realOnly, this.bonusExcludedProducts),
-    );
+    const operatorExcluded = this.bonusExcludedProducts.includes(args.context.product);
+    const grants = locked.map((grant) => planGrant(grant, { args, realOnly, operatorExcluded }));
     const [primary] = grants;
 
     if (!primary) {
@@ -936,14 +935,14 @@ const GRANT_SPEND_ORDER = ['unlinked', 'linked', 'bonus'] as const;
 
 function planGrant(
   grant: LiveGrant,
-  args: BonusWagerArgs,
-  realOnly: boolean,
-  bonusExcludedProducts: readonly WagerProduct[],
+  {
+    args,
+    realOnly,
+    operatorExcluded,
+  }: { args: BonusWagerArgs; realOnly: boolean; operatorExcluded: boolean },
 ) {
-  const { product } = args.context;
   const excluded =
-    grant.terms.excludedProducts?.includes(product) === true ||
-    bonusExcludedProducts.includes(product);
+    operatorExcluded || grant.terms.excludedProducts?.includes(args.context.product) === true;
   const settings = grant.terms.funds ?? DEFAULT_FUND_SETTINGS;
   const mode = grant.terms.contributionMode ?? 'flat';
   const contribution = effectiveContribution({

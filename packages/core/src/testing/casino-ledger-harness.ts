@@ -140,11 +140,14 @@ export async function seedCasinoRound(
       currency: 'USD',
     },
     balance: async () => {
-      const [balance] = await db
-        .select({ amount: walletBalance.amount })
-        .from(walletBalance)
-        .where(and(eq(walletBalance.walletId, wallet.id), eq(walletBalance.currency, 'USD')));
-      return balance?.amount;
+      const { amount: current } = findOneOrThrow(
+        await db
+          .select({ amount: walletBalance.amount })
+          .from(walletBalance)
+          .where(and(eq(walletBalance.walletId, wallet.id), eq(walletBalance.currency, 'USD'))),
+        new Error('Missing seeded wallet balance'),
+      );
+      return current;
     },
     moves: () =>
       db

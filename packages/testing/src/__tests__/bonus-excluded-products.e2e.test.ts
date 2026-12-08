@@ -2,17 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  BONUS_GRANTS,
-  LEDGER_API_V1,
-  PLATFORM_CONFIG,
-  resolvePromoConfig,
-} from '@openora/core/contracts';
-import { DRIZZLE, loadExtensions, moneyEquals } from '@openora/core/server';
+import { BONUS_GRANTS, LEDGER_API_V1 } from '@openora/core/contracts';
+import { DRIZZLE, findOneOrThrow, loadExtensions, moneyEquals } from '@openora/core/server';
 import { game, gameProvider, ledgerGame } from '@openora/core/casino/schema/gaming';
 import { promoGrant, promoWeight, promoWeightProfile } from '@openora/core/promo/schema/bonus';
-import { ledgerPlayEligibility, wallet, walletBalance } from '@openora/core/wallet/schema';
-import { bootE2e, closeE2e, registerAndMaterializePlayer, type E2e } from '../index.js';
+import { wallet, walletBalance } from '@openora/core/wallet/schema';
+import { bootE2e, closeE2e, registerEligiblePlayer, type E2e } from '../index.js';
 
 let e2e: E2e;
 
@@ -35,56 +30,52 @@ afterAll(() => closeE2e(e2e));
 const pg = () => e2e.app.container.get(DRIZZLE).db;
 
 async function seedRound(realAmount: string) {
-  const { userId } = await registerAndMaterializePlayer(e2e.app, {
-    email: `excl-${randomUUID()}@e2e.test`,
-  });
+  const { userId } = await registerEligiblePlayer(e2e, 'excl');
   const providerName = `studio-${randomUUID()}`;
-  const [provider] = await pg()
-    .insert(gameProvider)
-    .values({ slug: providerName, name: 'Studio', isActive: true })
-    .returning();
-  const [row] = await pg()
-    .insert(game)
-    .values({
-      reviewStatus: 'approved',
-      name: 'Game',
-      slug: `game-${randomUUID()}`,
-      providerId: provider!.id,
-      aggregator: 'direct',
-      isActive: true,
-      wagerProduct: 'casino',
-      rtp: '0.96',
-    })
-    .returning();
+  const provider = findOneOrThrow(
+    await pg()
+      .insert(gameProvider)
+      .values({ slug: providerName, name: 'Studio', isActive: true })
+      .returning(),
+    new Error('Missing seeded provider'),
+  );
+  const row = findOneOrThrow(
+    await pg()
+      .insert(game)
+      .values({
+        reviewStatus: 'approved',
+        name: 'Game',
+        slug: `game-${randomUUID()}`,
+        providerId: provider.id,
+        aggregator: 'direct',
+        isActive: true,
+        wagerProduct: 'casino',
+        rtp: '0.96',
+      })
+      .returning(),
+    new Error('Missing seeded game'),
+  );
   await pg().insert(ledgerGame).values({
-    gameId: row!.id,
-    providerId: provider!.id,
-    gameType: row!.gameType,
+    gameId: row.id,
+    providerId: provider.id,
+    gameType: row.gameType,
     wagerProduct: 'casino',
     rtp: '0.96',
     version: 1,
   });
-  await pg()
-    .insert(ledgerPlayEligibility)
-    .values({
-      userId,
-      rgBlocked: false,
-      isActive: true,
-      banned: false,
-      status: 'active',
-      version: 1,
-    })
-    .onConflictDoNothing();
-  const [owned] = await pg().insert(wallet).values({ userId, currency: 'USD' }).returning();
+  const owned = findOneOrThrow(
+    await pg().insert(wallet).values({ userId, currency: 'USD' }).returning(),
+    new Error('Missing seeded wallet'),
+  );
   await pg()
     .insert(walletBalance)
-    .values({ walletId: owned!.id, currency: 'USD', amount: realAmount });
-  const [profile] = await pg()
-    .insert(promoWeightProfile)
-    .values({ name: randomUUID() })
-    .returning();
+    .values({ walletId: owned.id, currency: 'USD', amount: realAmount });
+  const profile = findOneOrThrow(
+    await pg().insert(promoWeightProfile).values({ name: randomUUID() }).returning(),
+    new Error('Missing seeded weight profile'),
+  );
   await pg().insert(promoWeight).values({
-    profileId: profile!.id,
+    profileId: profile.id,
     scope: 'product',
     scopeRef: 'casino',
     contributionPercent: '100',
@@ -97,7 +88,7 @@ async function seedRound(realAmount: string) {
       source: 'deposit',
       sourceRef: randomUUID(),
       actor: { type: 'system' },
-      terms: { wageringMultiplier: '2', expiryDays: 30, weightProfileId: profile!.id },
+      terms: { wageringMultiplier: '2', expiryDays: 30, weightProfileId: profile.id },
     }),
   );
   if (!outcome.ok) {
@@ -106,26 +97,25 @@ async function seedRound(realAmount: string) {
   const base = {
     providerName,
     userId,
-    gameId: row!.id,
+    gameId: row.id,
     currency: 'USD',
   };
   return {
     base,
     bonus: async () =>
-      (await pg().select().from(promoGrant).where(eq(promoGrant.id, outcome.grantId)))[0]!
-        .bonusBalance,
+      findOneOrThrow(
+        await pg().select().from(promoGrant).where(eq(promoGrant.id, outcome.grantId)),
+        new Error('Missing grant row'),
+      ).bonusBalance,
     real: async () =>
-      (await pg().select().from(walletBalance).where(eq(walletBalance.walletId, owned!.id)))[0]!
-        .amount,
+      findOneOrThrow(
+        await pg().select().from(walletBalance).where(eq(walletBalance.walletId, owned.id)),
+        new Error('Missing wallet balance'),
+      ).amount,
   };
 }
 
 describe('operator bonus-excluded products on the booted app', () => {
-  it('reads the operator setting from the loaded platform config', () => {
-    const config = e2e.app.container.get(PLATFORM_CONFIG);
-    expect(resolvePromoConfig(config).bonus.excludedProducts).toEqual(['casino']);
-  });
-
   it('refuses a casino stake the bonus would have to cover and moves nothing', async () => {
     const ledger = e2e.app.container.get(LEDGER_API_V1);
     const { base, bonus, real } = await seedRound('5');

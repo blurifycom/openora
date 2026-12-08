@@ -51,7 +51,7 @@ it('publishes a committed balance change exactly once and leaves no trace of a r
     await expect(api.bet(bet)).rejects.toThrow('Rollback after recording the balance event');
     expect(await balanceEvents()).toEqual([]);
     expect(await moves()).toEqual([]);
-    expect(moneyEquals((await balance()) ?? '0', '100')).toBe(true);
+    expect(moneyEquals(await balance(), '100')).toBe(true);
     expect(await relay.drainOnce()).toBe(0);
 
     fail = false;
@@ -60,7 +60,7 @@ it('publishes a committed balance change exactly once and leaves no trace of a r
     expect(rows).toHaveLength(1);
     const [row] = rows;
     expect(row?.publishedAt).toBeNull();
-    expect(moneyEquals((await balance()) ?? '0', '90')).toBe(true);
+    expect(moneyEquals(await balance(), '90')).toBe(true);
 
     const published = async () =>
       (await redis.client.xRange(stream, '-', '+')).filter(({ message }) =>
