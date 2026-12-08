@@ -53,6 +53,13 @@ describe('promo.bonus.excludedProducts config', () => {
     },
   );
 
+  it('boots with an explicitly empty list', () => {
+    expect(
+      definePlatformConfig({ promo: { bonus: { excludedProducts: [] } } }).promo?.bonus
+        .excludedProducts,
+    ).toEqual([]);
+  });
+
   it('resolves the operator list for an integration to read', () => {
     const config = definePlatformConfig({ promo: { bonus: { excludedProducts: ['pvp'] } } });
     expect(resolvePromoConfig(config).bonus.excludedProducts).toEqual(['pvp']);
@@ -64,10 +71,17 @@ describe('promo.bonus.excludedProducts config', () => {
     );
   });
 
-  it.each(['"pvp"', '[null]', '{"0":"casino"}', '5', 'true', '["Casino"]', '[""]'])(
-    'fails boot on the malformed list %s',
-    (excludedProducts) => {
-      expect(() => bootWith(excludedProducts)).toThrow(/promo\.bonus\.excludedProducts/);
-    },
-  );
+  it.each([
+    'null',
+    '"pvp"',
+    '[null]',
+    '{"0":"casino"}',
+    '5',
+    'true',
+    '["Casino"]',
+    '[""]',
+    '["casino",1]',
+  ])('fails boot on the malformed list %s', (excludedProducts) => {
+    expect(() => bootWith(excludedProducts)).toThrow(/promo\.bonus\.excludedProducts/);
+  });
 });
