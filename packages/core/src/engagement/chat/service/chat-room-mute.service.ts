@@ -1,4 +1,4 @@
-import { chatRoomLockKey } from './chat-ban.service.js';
+import { chatRoomLockKey } from '../shared/lock-keys.js';
 import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import { DrizzleService, withAdvisoryXactLock } from '@openora/core/server';
 import type { AuditWritePort, ClientMeta, Uuid } from '@openora/core/contracts';

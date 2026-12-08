@@ -12,6 +12,7 @@ import type {
   WalletCommands,
 } from '@openora/core/contracts';
 import {
+  MONEY_ZERO,
   makeConflictError,
   mapConcurrent,
   moneyAdd,
@@ -272,7 +273,7 @@ export class RakebackClaimService {
     }
     const byCurrency = new Map<string, { ids: string[]; amount: string }>();
     for (const row of rows) {
-      const entry = byCurrency.get(row.currency) ?? { ids: [], amount: '0' };
+      const entry = byCurrency.get(row.currency) ?? { ids: [], amount: MONEY_ZERO };
       entry.ids.push(row.id);
       entry.amount = moneyAdd(entry.amount, row.amount);
       byCurrency.set(row.currency, entry);
@@ -319,7 +320,7 @@ export class RakebackClaimService {
           ),
         )
         .returning({ amount: promoRakebackAccrual.amount });
-      const flippedTotal = flipped.reduce((sum, row) => moneyAdd(sum, row.amount), '0');
+      const flippedTotal = flipped.reduce((sum, row) => moneyAdd(sum, row.amount), MONEY_ZERO);
       if (flipped.length !== ids.length || !moneyEquals(flippedTotal, amount)) {
         throw new RakebackClaimConflictError();
       }

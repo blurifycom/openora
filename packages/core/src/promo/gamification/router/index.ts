@@ -1,5 +1,6 @@
 import { implement } from '@orpc/server';
 import {
+  MINUTE_MS,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
   type RateLimiterAdapter,
@@ -66,8 +67,8 @@ import {
   type RakebackAdminService,
 } from '../service/rakeback-admin.service.js';
 
-const RAKEBACK_CLAIM_RATE_LIMIT = { limit: 5, windowMs: 60_000 } as const;
-const RANK_REWARD_CLAIM_RATE_LIMIT = { limit: 10, windowMs: 60_000 } as const;
+const RAKEBACK_CLAIM_RATE_LIMIT = { limit: 5, windowMs: MINUTE_MS } as const;
+const RANK_REWARD_CLAIM_RATE_LIMIT = { limit: 10, windowMs: MINUTE_MS } as const;
 
 export function createGamificationRouter({
   ranks,

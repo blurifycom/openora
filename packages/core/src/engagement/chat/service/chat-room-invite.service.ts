@@ -63,7 +63,7 @@ import {
   ChatRoomInviterBlockedError,
 } from './errors/chat-room-invite.errors.js';
 import type { ChatRoomMembershipService } from './chat-room-membership.service.js';
-import { chatRoomLockKey, chatPlatformBanLockKey } from './chat-ban.service.js';
+import { chatRoomLockKey, chatPlatformBanLockKey } from '../shared/lock-keys.js';
 import { emitAccessRefused } from './chat-access-refusal.service.js';
 import {
   emitExpiredInvites,

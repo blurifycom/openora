@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { randomUUID } from 'node:crypto';
 import {
   type EventBus,
@@ -107,7 +108,7 @@ export class BannerScheduleOverlapError extends Error {
   }
 }
 
-const CMS_CACHE_TTL_MS = 60_000;
+const CMS_CACHE_TTL_MS = MINUTE_MS;
 
 const pageCacheKey = (slug: string) => `cms:page:${slug}`;
 const publicBannerCacheEpochKey = (placement: string) => `cms:banner-placement:${placement}:epoch`;

@@ -1,5 +1,5 @@
-import { toRoom } from './chat-room-membership.service.js';
-import { chatRoomLockKey } from './chat-ban.service.js';
+import { toRoom } from '../shared/to-room.js';
+import { chatRoomLockKey } from '../shared/lock-keys.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   type EventBus,

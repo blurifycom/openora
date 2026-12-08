@@ -92,6 +92,7 @@ import type {
   Uuid,
 } from '@openora/core/contracts';
 import {
+  MINUTE_MS,
   DAY_MS,
   AvatarRefusedError,
   RATE_LIMIT_KEYS,
@@ -359,7 +360,6 @@ async function isUserInsertFailure(res: globalThis.Response) {
   return body.success && body.data.code === 'FAILED_TO_CREATE_USER';
 }
 
-const MINUTE_MS = 60 * 1000;
 const SESSION_DURATION_IN_SECONDS = 30 * 24 * 60 * 60;
 const LOGIN_RATE_LIMIT = { limit: 10, windowMs: 5 * MINUTE_MS, onUnavailable: 'deny' } as const;
 const DEFAULT_LOGIN_IP_RATE_LIMIT = {

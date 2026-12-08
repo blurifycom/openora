@@ -1,4 +1,4 @@
-import { HOUR_MS } from './time.js';
+import { MINUTE_MS, HOUR_MS } from './time.js';
 import { z } from 'zod';
 import {
   LimitsSchema,
@@ -170,12 +170,12 @@ const DEFAULT_EXCHANGE_RATE_PIVOT = 'USD';
 export const ExchangeRateConfigSchema = z
   .object({
     pivot: CurrencyCodeSchema.default(DEFAULT_EXCHANGE_RATE_PIVOT),
-    freshTtlMs: z.number().int().positive().default(60_000),
+    freshTtlMs: z.number().int().positive().default(MINUTE_MS),
     hardMaxAgeMs: z
       .number()
       .int()
       .positive()
-      .default(15 * 60_000),
+      .default(15 * MINUTE_MS),
     providerTimeoutMs: z.number().int().positive().default(2_000),
     failureCooldownMs: z.number().int().positive().default(30_000),
   })
@@ -297,7 +297,7 @@ export const AdminSecurityConfigSchema = z
           .number()
           .int()
           .min(0)
-          .default(15 * 60 * 1000),
+          .default(15 * MINUTE_MS),
       })
       .strict()
       .prefault({}),

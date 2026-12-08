@@ -11,6 +11,7 @@ import {
 } from '@openora/core/server';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import {
+  MINUTE_MS,
   DAY_MS,
   PhoneLoginErrorReasonSchema,
   PhoneLoginOtpInvalidReasonSchema,
@@ -38,7 +39,6 @@ import {
 } from './lockout-policy.service.js';
 import { hashCode, generateCode, deliverOtp } from '../../shared/otp.js';
 
-const MINUTE_MS = 60 * 1000;
 const OTP_TTL_MS = 5 * MINUTE_MS;
 const RESEND_COOLDOWN_MS = MINUTE_MS;
 const MAX_VERIFY_ATTEMPTS = 5;

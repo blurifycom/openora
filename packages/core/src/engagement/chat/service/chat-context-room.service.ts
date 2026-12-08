@@ -1,4 +1,4 @@
-import { chatRoomLockKey } from './chat-ban.service.js';
+import { chatRoomLockKey } from '../shared/lock-keys.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import {

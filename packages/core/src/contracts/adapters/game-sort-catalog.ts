@@ -1,4 +1,4 @@
-import { DAY_MS } from '../schemas/time.js';
+import { MINUTE_MS, DAY_MS } from '../schemas/time.js';
 import * as z from 'zod';
 import { GameSortKeySchema, type GameSortDirection, type GameSortKey } from '../schemas/game.js';
 import { createToken, type Token } from './token.js';
@@ -6,7 +6,7 @@ import { createToken, type Token } from './token.js';
 const RefreshIntervalMsSchema = z
   .number()
   .int()
-  .min(60_000)
+  .min(MINUTE_MS)
   .max(365 * DAY_MS)
   .optional();
 

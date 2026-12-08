@@ -14,6 +14,7 @@ import type {
   WagerWinArgs,
 } from '@openora/core/contracts';
 import {
+  MONEY_ZERO,
   houseEdge,
   makeNotFoundError,
   moneyAdd,
@@ -57,7 +58,7 @@ type LadderRung = Pick<PromoRankTier, 'id' | 'position' | 'wagerThreshold'>;
 const tierFor = <T extends LadderRung>(ladder: readonly T[], lifetime: string) =>
   ladder.filter((tier) => moneyCompare(tier.wagerThreshold, lifetime) <= 0).at(-1);
 
-const isPositive = (amount: string) => moneyCompare(amount, '0') > 0;
+const isPositive = (amount: string) => moneyCompare(amount, MONEY_ZERO) > 0;
 
 type NetLossPeriod = { kind: RankPeriodKind; periodKey: string };
 
@@ -72,7 +73,7 @@ export class RankService implements WagerTrackingCommands {
   ) {}
 
   async recordWager(tx: DrizzleTx, args: WagerTrackingArgs): Promise<WagerTrackingWalletCredit[]> {
-    if (moneyCompare(args.amount, '0') <= 0) {
+    if (moneyCompare(args.amount, MONEY_ZERO) <= 0) {
       return [];
     }
     const [config] = await tx
@@ -100,7 +101,7 @@ export class RankService implements WagerTrackingCommands {
     }
     const eligible = countsToward(config.eligibleProducts, args.context.product);
     const amount = !eligible
-      ? '0'
+      ? MONEY_ZERO
       : args.currency === lowest.currency
         ? args.amount
         : await this.rates.convert(args.amount, args.currency, lowest.currency, tx);
@@ -122,14 +123,14 @@ export class RankService implements WagerTrackingCommands {
         ? amount
         : moneyMultiplyDivide(amount, args.realAmount, args.amount);
 
-    const nativeMargin = eligible ? houseEdge(args.realAmount, args.context.rtp) : '0';
+    const nativeMargin = eligible ? houseEdge(args.realAmount, args.context.rtp) : MONEY_ZERO;
     const margin =
       args.currency === lowest.currency
         ? nativeMargin
         : moneyMultiplyDivide(amount, nativeMargin, args.amount);
     const ladderStake =
       !eligible || this.periodicBasis !== 'margin'
-        ? '0'
+        ? MONEY_ZERO
         : args.currency === lowest.currency
           ? args.realAmount
           : moneyMultiplyDivide(amount, args.realAmount, args.amount);
@@ -286,7 +287,7 @@ export class RankService implements WagerTrackingCommands {
         await this.shiftNetLoss(tx, {
           userId: args.userId,
           currency: round.ladderCurrency,
-          delta: moneySubtract('0', ladderStake),
+          delta: moneySubtract(MONEY_ZERO, ladderStake),
           periods: await this.netLossPeriods(tx, round.createdAt, anchors, now),
         });
       }
@@ -321,7 +322,7 @@ export class RankService implements WagerTrackingCommands {
       return;
     }
     const rounds = await this.lockRounds(tx, args);
-    const staked = rounds.reduce((sum, round) => moneyAdd(sum, round.stake), '0');
+    const staked = rounds.reduce((sum, round) => moneyAdd(sum, round.stake), MONEY_ZERO);
     if (!isPositive(staked)) {
       return;
     }
@@ -339,7 +340,7 @@ export class RankService implements WagerTrackingCommands {
         await this.shiftNetLoss(tx, {
           userId: args.userId,
           currency: round.ladderCurrency,
-          delta: moneySubtract('0', win),
+          delta: moneySubtract(MONEY_ZERO, win),
           periods: await this.netLossPeriods(tx, round.createdAt, anchors, now),
         });
       }
@@ -398,7 +399,7 @@ export class RankService implements WagerTrackingCommands {
       }
       await tx
         .update(promoRankRoundWager)
-        .set({ netLossCounted: false, ladderWin: '0' })
+        .set({ netLossCounted: false, ladderWin: MONEY_ZERO })
         .where(eq(promoRankRoundWager.id, round.id));
       await this.shiftNetLoss(tx, {
         userId: args.userId,
@@ -486,7 +487,7 @@ export class RankService implements WagerTrackingCommands {
       periods: readonly NetLossPeriod[];
     },
   ): Promise<void> {
-    if (moneyCompare(shift.delta, '0') === 0 || shift.periods.length === 0) {
+    if (moneyCompare(shift.delta, MONEY_ZERO) === 0 || shift.periods.length === 0) {
       return;
     }
     await tx
@@ -566,7 +567,7 @@ export class RankService implements WagerTrackingCommands {
       .select({ lifetimeWagered: promoPlayerRank.lifetimeWagered, tierId: promoPlayerRank.tierId })
       .from(promoPlayerRank)
       .where(eq(promoPlayerRank.userId, userId));
-    const lifetimeWagered = row?.lifetimeWagered ?? '0';
+    const lifetimeWagered = row?.lifetimeWagered ?? MONEY_ZERO;
     return {
       currency: ladder.currency,
       periodicBasis: ladder.periodicBasis,

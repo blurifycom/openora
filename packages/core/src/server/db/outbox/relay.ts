@@ -1,3 +1,4 @@
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '@openora/core/contracts';
 import type { MessageBrokerAdapter, EventEnvelope } from '@openora/core/contracts';
 import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { createLogger } from '../../kernel/logger.js';
@@ -6,11 +7,11 @@ import { eventOutbox, processedEvents, type EventOutboxRow } from './schema.js';
 import type { DrizzleDb } from '../drizzle.js';
 
 const CLAIM_LEASE_MS = 30_000;
-const PRUNE_INTERVAL_MS = 60 * 60_000;
-const PROCESSED_EVENTS_RETENTION_MS = EVENT_RETENTION_MS + 24 * 60 * 60_000;
+const PRUNE_INTERVAL_MS = HOUR_MS;
+const PROCESSED_EVENTS_RETENTION_MS = EVENT_RETENTION_MS + DAY_MS;
 const PUBLISH_BUDGET_MS = CLAIM_LEASE_MS / 2;
-const LAG_CHECK_INTERVAL_MS = 60_000;
-const LAG_THRESHOLD_MS = 60_000;
+const LAG_CHECK_INTERVAL_MS = MINUTE_MS;
+const LAG_THRESHOLD_MS = MINUTE_MS;
 
 const logger = createLogger('outbox-relay');
 

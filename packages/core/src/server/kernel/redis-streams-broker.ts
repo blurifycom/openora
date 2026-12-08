@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { randomUUID } from 'node:crypto';
 import type {
   MessageBrokerAdapter,
@@ -16,10 +17,10 @@ const DLQ_PREFIX = 'oss:dlq:';
 const READ_COUNT = 10;
 const BLOCK_MS = 5_000;
 const CLAIM_INTERVAL_MS = 30_000;
-const CLAIM_MIN_IDLE_MS = 60_000;
+const CLAIM_MIN_IDLE_MS = MINUTE_MS;
 const RETRY_DELAY_MS = 2_000;
 const PENDING_LAG_THRESHOLD = 100;
-const LAG_LOG_INTERVAL_MS = 60_000;
+const LAG_LOG_INTERVAL_MS = MINUTE_MS;
 const MAX_DELIVERIES = 5;
 
 export function streamStartIdFromEnv(raw: string | undefined, splitService: boolean): '$' | '0' {

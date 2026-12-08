@@ -1,11 +1,7 @@
-import { chatAccountLockKey, chatRoomLockKey } from './chat-ban.service.js';
+import { toRoom } from '../shared/to-room.js';
+import { chatAccountLockKey, chatRoomLockKey } from '../shared/lock-keys.js';
 import { and, asc, count, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
-import {
-  DrizzleService,
-  withAdvisoryXactLock,
-  serializeRow,
-  createLogger,
-} from '@openora/core/server';
+import { DrizzleService, withAdvisoryXactLock, createLogger } from '@openora/core/server';
 import type { DrizzleTx, EventBus } from '@openora/core/server';
 import {
   DAY_MS,
@@ -73,14 +69,6 @@ type OwnershipHandover =
       scheduledDeletionAt: Date;
       memberIds: Uuid[];
     };
-
-export function toRoom(record: typeof chatRoom.$inferSelect) {
-  const { deletedAt: _deletedAt, kind: _kind, contextRef: _contextRef, ...room } = record;
-  return serializeRow(
-    { ...room, isBanned: false, bannedUntil: null },
-    { dateFields: ['createdAt', 'bannedUntil', 'scheduledDeletionAt'] },
-  );
-}
 
 export class ChatRoomMembershipService {
   private readonly identityReader: Pick<IdentityReader, 'getPlayerIdByUserIdSafe'>;

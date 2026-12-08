@@ -1,4 +1,5 @@
 import {
+  DAY_MS,
   createToken,
   type Token,
   type MessageBrokerAdapter,
@@ -18,7 +19,7 @@ import {
   notePublishedTopic,
 } from './request-context.js';
 
-export const EVENT_RETENTION_MS = 7 * 24 * 60 * 60_000;
+export const EVENT_RETENTION_MS = 7 * DAY_MS;
 
 export type EventHandler<T = unknown> = (
   payload: T,

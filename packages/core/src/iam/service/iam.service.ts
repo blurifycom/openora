@@ -38,7 +38,13 @@ import type {
   RateLimiterAdapter,
   RateLimitKey,
 } from '@openora/core/contracts';
-import { DAY_MS, HOUR_MS, RATE_LIMIT_KEYS, makeRateLimitKey } from '@openora/core/contracts';
+import {
+  MINUTE_MS,
+  DAY_MS,
+  HOUR_MS,
+  RATE_LIMIT_KEYS,
+  makeRateLimitKey,
+} from '@openora/core/contracts';
 import {
   adminRole,
   adminRolePermission,
@@ -888,7 +894,7 @@ export class IamService {
         RATE_LIMIT_KEYS.REPORT_ACCESS_DENIED,
         `${input.caller.userId}:${input.resource}`,
       );
-      const { allowed } = await this.rateLimiter.consume(key, { limit: 1, windowMs: 60_000 });
+      const { allowed } = await this.rateLimiter.consume(key, { limit: 1, windowMs: MINUTE_MS });
       if (!allowed) {
         return { recorded: false };
       }

@@ -11,6 +11,7 @@ import {
   serializeRow,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   playerIdsOf,
   type AccountReader,
   type FriendshipDissolvedPayload,
@@ -29,7 +30,7 @@ import {
 
 const logger = createLogger('social');
 
-const ONLINE_STATUS_WINDOW_MS = 3 * 60 * 1000;
+const ONLINE_STATUS_WINDOW_MS = 3 * MINUTE_MS;
 
 type FriendshipRow = typeof friendship.$inferSelect;
 

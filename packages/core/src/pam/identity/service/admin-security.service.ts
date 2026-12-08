@@ -8,6 +8,7 @@ import {
 } from '@openora/core/server';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import {
+  MINUTE_MS,
   AuthGuardReasonSchema,
   type AdminSecurityPolicy,
   type AdminSessionContext,
@@ -44,7 +45,7 @@ export const TwoFactorNotEnabledError = makeConflictError(
   'This player has no second factor to reset',
 );
 
-const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
+const LAST_SEEN_THROTTLE_MS = 5 * MINUTE_MS;
 
 export type AdminSecurityServiceDeps = {
   drizzle: DrizzleService;

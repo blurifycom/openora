@@ -10,7 +10,7 @@ import type {
 } from '@openora/core/contracts';
 import { createJobQueueMetrics } from '../observability/job-queue-metrics.js';
 import { isMetricsActive } from '../observability/metrics-provider.js';
-import { queue } from '@openora/core/contracts';
+import { MINUTE_MS, queue } from '@openora/core/contracts';
 import { createLogger } from './logger.js';
 import {
   noopScheduledJobObserver,
@@ -25,7 +25,7 @@ const RETAIN_COMPLETED = { age: 24 * 60 * 60, count: 10_000 };
 const RETAIN_FAILED = { age: 7 * 24 * 60 * 60, count: 10_000 };
 const RETENTION = { removeOnComplete: RETAIN_COMPLETED, removeOnFail: RETAIN_FAILED };
 
-const ERROR_LOG_INTERVAL_MS = 60_000;
+const ERROR_LOG_INTERVAL_MS = MINUTE_MS;
 
 const CLOSE_SETTLE_MS = 2_000;
 

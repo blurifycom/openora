@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { Pool } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 
@@ -6,7 +7,7 @@ export type DrizzleTx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
 
 const DEFAULT_POOL_MAX = 10;
 const DEFAULT_POOL_ACQUIRE_TIMEOUT_MS = 5_000;
-const DEFAULT_POOL_IDLE_TIMEOUT_MS = 5 * 60_000;
+const DEFAULT_POOL_IDLE_TIMEOUT_MS = 5 * MINUTE_MS;
 const WARM_POOL_CONNECTIONS = 2;
 
 function positiveIntegerEnv(name: string, fallback: number): number {

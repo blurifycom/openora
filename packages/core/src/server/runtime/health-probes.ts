@@ -1,5 +1,5 @@
 import type { Hono } from 'hono';
-import { CACHE, JOB_QUEUE, READINESS_CHECK_NAMES } from '@openora/core/contracts';
+import { MINUTE_MS, CACHE, JOB_QUEUE, READINESS_CHECK_NAMES } from '@openora/core/contracts';
 import type { Liveness, Readiness } from '@openora/core/contracts';
 import type { CoreTokenCatalog } from './core-token-catalog.js';
 import type { Container } from '../kernel/container.js';
@@ -8,7 +8,7 @@ import { DRIZZLE } from '../db/drizzle.service.js';
 
 export const READINESS_CHECK_TIMEOUT_MS = 2_000;
 export const READINESS_REUSE_MS = 1_000;
-const FAILURE_LOG_INTERVAL_MS = 60_000;
+const FAILURE_LOG_INTERVAL_MS = MINUTE_MS;
 
 type CheckName = (typeof READINESS_CHECK_NAMES)[number];
 type Check = (timeoutMs: number) => Promise<void> | undefined;

@@ -1,11 +1,11 @@
-import { DAY_MS } from '@openora/core/contracts';
+import { MINUTE_MS, DAY_MS } from '@openora/core/contracts';
 import { between } from 'drizzle-orm';
 import type { CacheAdapter, MoneyReportingPort } from '@openora/core/contracts';
 import { DrizzleService } from '@openora/core/server';
 import { user } from '@openora/core/pam/schema/identity';
 import { FUNNEL_STAGES, type ConversionFunnel, type FunnelQuery } from '../contract/index.js';
 
-const ANALYTICS_CACHE_TTL_MS = 60_000;
+const ANALYTICS_CACHE_TTL_MS = MINUTE_MS;
 const DEFAULT_FUNNEL_RANGE_DAYS = 30;
 
 function resolveFunnelRange(dateFrom?: string, dateTo?: string): { from: Date; to: Date } {

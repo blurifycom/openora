@@ -1,6 +1,8 @@
 import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
+  HOUR_MS,
+  MINUTE_MS,
   CountryCodeSchema,
   CurrencyTickerInputSchema,
   CurrencyTickerSchema,
@@ -517,14 +519,14 @@ export const LEDGER_GAME_RECONCILE_QUEUE = queue('gaming.ledger-game.reconcile')
 
 export const LedgerGameReconcileJobSchema = z.object({});
 
-export const LEDGER_GAME_RECONCILE_INTERVAL_MS = 60_000;
+export const LEDGER_GAME_RECONCILE_INTERVAL_MS = MINUTE_MS;
 
-export const RANK_SWEEP_INTERVAL_MS = 60_000;
+export const RANK_SWEEP_INTERVAL_MS = MINUTE_MS;
 
 export const RANK_SWEEP_BATCH_LIMIT = 200;
 
 export const RANK_RETRY_BASE_MS = 120_000;
-export const RANK_RETRY_MAX_MS = 3_600_000;
+export const RANK_RETRY_MAX_MS = HOUR_MS;
 
 export const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
 

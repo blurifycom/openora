@@ -1,4 +1,4 @@
-import { chatMuteLockKey } from './chat-ban.service.js';
+import { chatMuteLockKey } from '../shared/lock-keys.js';
 import { and, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { DrizzleService, serializeRow, withAdvisoryXactLock } from '@openora/core/server';
 import {

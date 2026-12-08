@@ -1,3 +1,4 @@
+import { chatPlatformBanLockKey } from '../shared/lock-keys.js';
 import { and, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import {
   DrizzleService,
@@ -28,22 +29,6 @@ import { emitExpiredInvites, expireInvitesInvolving } from './chat-room-invite-e
 import { expiryFrom } from './chat-room-moderation.service.js';
 
 const logger = createLogger('chat');
-
-export function chatPlatformBanLockKey(userId: Uuid) {
-  return `chat-platform-ban:${userId}`;
-}
-
-export function chatRoomLockKey(roomId: Uuid) {
-  return `chat-room:${roomId}`;
-}
-
-export function chatAccountLockKey(userId: Uuid) {
-  return `chat-account:${userId}`;
-}
-
-export function chatMuteLockKey(userId: Uuid) {
-  return `chat-mute:${userId}`;
-}
 
 function activeBanFilter(userId: Uuid, target: ModerationTarget) {
   return and(
