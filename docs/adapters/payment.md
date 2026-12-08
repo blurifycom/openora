@@ -50,6 +50,11 @@ rather than failing.
   the one failure core refunds on the spot. Any other throw from `processWithdrawal` holds the
   withdrawal in `processing`, and reconciliation looks it up with `findWithdrawalByReference`
   (our `transactionId`) instead of refunding into a possible double payout.
+- **Say why a payout failed.** `PaymentRejectedError`, a `failed` result from `processWithdrawal`
+  and a `failed` `withdrawal` webhook event each take an optional `reason` (a stable `code` and the
+  vendor's `message`) and the vendor's raw `vendorStatus`. Core stores both in the
+  `wallet.withdrawal.failed` audit row, puts the reason on the event, hands the player notification
+  only the code and logs the code and status. Keep addresses and player data out of the message.
 - **Return the vendor's own settlement identifier.** It is what makes crediting idempotent, and
   what an auditor traces.
 - **Say which pairs you serve.** The asset catalog asks the binding whether it can handle a

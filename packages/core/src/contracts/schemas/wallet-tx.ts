@@ -108,6 +108,13 @@ export const OnRampStatusSchema = z.enum(ON_RAMP_STATUSES);
 
 export const WalletNetworkSchema = z.string().trim().min(1).max(32);
 
+export const WITHDRAWAL_FAILURE_CODE_MAX = 64;
+export const WITHDRAWAL_FAILURE_MESSAGE_MAX = 500;
+export const WithdrawalFailureReasonSchema = z.object({
+  code: z.string().min(1).max(WITHDRAWAL_FAILURE_CODE_MAX),
+  message: z.string().max(WITHDRAWAL_FAILURE_MESSAGE_MAX).nullable(),
+});
+
 export type WalletTransactionType = z.infer<typeof WalletTransactionTypeSchema>;
 export type WalletTransactionStatus = z.infer<typeof WalletTransactionStatusSchema>;
 export type WalletRail = z.infer<typeof WalletRailSchema>;
@@ -119,6 +126,13 @@ export type WalletReconciliationFindingStatus = z.infer<
 >;
 export type WalletDepositStatusEventStatus = z.infer<typeof WalletDepositStatusEventStatusSchema>;
 export type OnRampStatus = z.infer<typeof OnRampStatusSchema>;
+export type WithdrawalFailureReason = z.infer<typeof WithdrawalFailureReasonSchema>;
+export type ProviderWithdrawalFailureReason = Pick<WithdrawalFailureReason, 'code'> &
+  Partial<Pick<WithdrawalFailureReason, 'message'>>;
+export type ProviderWithdrawalFailure = {
+  reason?: ProviderWithdrawalFailureReason;
+  vendorStatus?: string;
+};
 
 export const DEFAULT_CRYPTO_CURRENCIES = ['BTC', 'ETH', 'USDT', 'USDC'] as const;
 

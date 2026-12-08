@@ -76,7 +76,10 @@ export const EmailTemplateDataSchemas = {
     reason: z.string().nullable(),
   }),
   withdrawalCompleted: z.object({ ...WithdrawalDetailsShape }),
-  withdrawalFailed: z.object({ ...WithdrawalDetailsShape }),
+  withdrawalFailed: z.object({
+    ...WithdrawalDetailsShape,
+    reasonCode: z.string().nullable().optional(),
+  }),
   kycResubmissionRequested: z.object({
     reason: z.string().nullable(),
     tier: KycTierSchema.default('basic'),

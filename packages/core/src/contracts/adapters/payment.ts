@@ -1,4 +1,7 @@
-import type { WalletDepositStatusEventStatus } from '../schemas/wallet-tx.js';
+import type {
+  ProviderWithdrawalFailure,
+  WalletDepositStatusEventStatus,
+} from '../schemas/wallet-tx.js';
 import { createToken, type Token } from './token.js';
 
 export type PaymentWebhookEvent =
@@ -25,17 +28,20 @@ export type PaymentWebhookEvent =
       externalId: string;
       vendorStatus?: string;
     }
-  | {
+  | ({
       kind: 'withdrawal';
       externalId: string;
       status: 'processing' | 'completed' | 'failed';
       txHash?: string;
-    };
+    } & ProviderWithdrawalFailure);
 
 export class PaymentRejectedError extends Error {
-  constructor(message: string) {
+  readonly failure: ProviderWithdrawalFailure;
+
+  constructor(message: string, failure: ProviderWithdrawalFailure = {}) {
     super(message);
     this.name = 'PaymentRejectedError';
+    this.failure = failure;
   }
 }
 
@@ -70,7 +76,7 @@ export type PaymentAdapter = {
     amount: string,
     currency: string,
     metadata: Record<string, unknown>,
-  ): Promise<{ externalId: string; status: string }>;
+  ): Promise<{ externalId: string; status: string } & ProviderWithdrawalFailure>;
 
   withdrawalDecimals?(currency: string, network: string): number | null;
 

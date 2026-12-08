@@ -16,6 +16,12 @@ both logs and reports, and **all** error logs are covered - the oRPC unhandled-e
 interceptor, EventBus subscriber failures, OutboxRelay drops, and anything else that logs an
 error with an `err` field. Error logs without an `err` (validation notices) are not reported.
 
+An `err` that carries an HTTP client's request state (`config`, `request`, `response`, as an
+axios or vendor SDK error does) is logged and reported without the outgoing request, the request
+headers, the response's copy of the config, or any `authorization`, `proxy-authorization`,
+`x-api-key`, `cookie` or `set-cookie` header, at any depth, so a binding's vendor credentials never
+reach a log or the tracker (`withoutTransportSecrets` in `packages/core/src/server/kernel/logger.ts`).
+
 Every unhandled error is caught at one of three global seams - never per-call-site in a module:
 
 - **oRPC `onError` interceptor** - every route/service error; `handler.handle` maps it to a
