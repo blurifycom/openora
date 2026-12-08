@@ -3,6 +3,11 @@
 **Date**: 2026-11-17
 **Status**: Accepted
 
+> **Update (2026-12-08)**: A product is excluded for a grant when its terms list it in
+> `excludedProducts` or the operator's `promo.bonus.excludedProducts` setting lists it. The list,
+> resolved at boot, is checked on every bet against grants as stored, so it covers grants issued
+> before it was set; a change takes effect on restart. Only the bonus bucket is kept off the stake.
+
 ## Context
 
 A flat percent per game, category or product cannot price a low-edge game below a high-edge
@@ -28,11 +33,6 @@ excluded product still never draws on C. A real-money-only product keeps its own
 class's list leaves a stake uncovered, the `BONUS_WAGERING` port answers `restricted_funds` with
 the amount the class may use, and the wallet reports that as `available`. Nothing moves and no
 audit row is written. `betClass` governs funding only; PvP progress follows its profile weight.
-
-> **Update (2026-12-08)**: A product is excluded for a grant when its terms list it in
-> `excludedProducts` or the operator's `promo.bonus.excludedProducts` setting lists it. The list,
-> resolved at boot, is checked on every bet against grants as stored, so it covers grants issued
-> before it was set; a change takes effect on restart. Only the bonus bucket is kept off the stake.
 
 **Progress is credited at settlement.** A stake adds each grant's weighted share (ADR-0061) to
 that grant's round `progress_pending`, and the stake entry records `wageringDelta` 0 plus `wager_inputs`: RTP,

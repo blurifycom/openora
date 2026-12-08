@@ -170,14 +170,14 @@ is `SPORTSBOOK_LEDGER` unchanged.
   moves and no audit row is written (ADR-0063).
 
 - **An excluded product never spends bonus, from any live grant.** A product is excluded when a
-  grant's terms list it in `excludedProducts` or the operator's `promo.bonus.excludedProducts`
-  setting does (`casino`, `live-casino`, `sportsbook`, `pvp`; default none). The setting applies
-  to every live grant as stored, those granted before it was set included. Real money still pays
-  the stake and still counts toward wagering; a stake real money cannot cover alone is refused
-  `insufficient_funds` and nothing moves. An integration that hides bonus balance from those
-  products reads the list with
-  `resolvePromoConfig(c.get(PLATFORM_CONFIG)).bonus.excludedProducts` from
-  `@openora/core/contracts`. The setting is read at boot, so a change takes effect on restart.
+  grant's terms list it or the operator's `promo.bonus.excludedProducts` setting does. The products
+  are the wager set in `WAGER_PRODUCTS` (`packages/core/src/contracts/adapters/wager-context.ts`);
+  the default is an empty list. The setting applies to every live grant as stored, those granted
+  before it was set included. Real money still pays the stake and still counts toward wagering; a
+  stake real money cannot cover alone is refused for insufficient funds and nothing moves. An
+  integration that hides bonus balance from those products reads the setting through
+  `resolvePromoConfig` from `@openora/core/contracts`, which parses the promo block of the platform
+  config. The setting is read at boot, so a change takes effect on restart.
 
 - **A bet reversal always leaves an audit row, written in the credit's transaction.** A bet or win
   at or above `wallet.significantAmountThresholds[currency]` does too (a decimal string per
