@@ -54,7 +54,10 @@ rather than failing.
   and a `failed` `withdrawal` webhook event each take an optional `reason` (a stable `code` and the
   vendor's `message`) and the vendor's raw `vendorStatus`. Core stores both in the
   `wallet.withdrawal.failed` audit row, puts the reason on the event, hands the player notification
-  only the code and logs the code and status. Keep addresses and player data out of the message.
+  only the code and logs the code and status. The code reaches the player, so map the vendor's
+  codes to your own player-safe set and never send a screening or sanctions verdict in it. The
+  message is kept in the append-only audit row, so keep addresses and player data out of it. A
+  reason without a string or numeric code is recorded as no reason, and the refund runs either way.
 - **Return the vendor's own settlement identifier.** It is what makes crediting idempotent, and
   what an auditor traces.
 - **Say which pairs you serve.** The asset catalog asks the binding whether it can handle a

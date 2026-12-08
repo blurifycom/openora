@@ -17,10 +17,12 @@ interceptor, EventBus subscriber failures, OutboxRelay drops, and anything else 
 error with an `err` field. Error logs without an `err` (validation notices) are not reported.
 
 An `err` that carries an HTTP client's request state (`config`, `request`, `response`, as an
-axios or vendor SDK error does) is logged and reported without the outgoing request, the request
-headers, the response's copy of the config, or any `authorization`, `proxy-authorization`,
-`x-api-key`, `cookie` or `set-cookie` header, at any depth, so a binding's vendor credentials never
-reach a log or the tracker (`withoutTransportSecrets` in `packages/core/src/server/kernel/logger.ts`).
+axios error does) is logged and reported without the outgoing request (`request`, `req`, a raw
+`_header`), the HTTP agents, the config's `headers`, `auth` and `data`, the response's copy of the
+config, or any `authorization`, `proxy-authorization`, `x-api-key`, `cookie` or `set-cookie`
+header, at any depth. Anything nested deeper than eight levels is redacted, and an error with a
+field that throws when read is logged redacted whole. The request URL stays, so a binding keeps
+credentials out of its query string (`withoutTransportSecrets` in `packages/core/src/server/kernel/logger.ts`).
 
 Every unhandled error is caught at one of three global seams - never per-call-site in a module:
 
