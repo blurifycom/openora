@@ -1,18 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { capturedLogLines as lines } from '../../../testing/log-capture.js';
 
-const lines: string[] = [];
-
-vi.mock('pino', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('pino')>();
-  const capture = { write: (line: string) => void lines.push(line) };
-  return {
-    ...actual,
-    pino: Object.assign(
-      (options: Parameters<typeof actual.pino>[0]) => actual.pino(options, capture),
-      actual.pino,
-    ),
-  };
-});
+vi.mock('pino', async (importOriginal) =>
+  (await import('../../../testing/log-capture.js')).capturingPino(await importOriginal()),
+);
 
 const { createLogger } = await import('../logger.js');
 const { setErrorReporter } = await import('../error-reporter.js');
@@ -20,11 +11,14 @@ const { setErrorReporter } = await import('../error-reporter.js');
 const apiKey = 'vendor-api-key-value';
 const bearer = 'Bearer vendor-signed-jwt';
 const sessionCookie = 'sid=vendor-session';
+const basicPassword = 'vendor-basic-password';
 
 function vendorHttpError() {
   const config = {
     method: 'post',
     url: 'https://vendor.example/v1/transactions',
+    auth: { username: 'vendor', password: basicPassword },
+    httpsAgent: { sockets: { vendor: [{ _httpMessage: { _header: `X-API-Key: ${apiKey}` } }] } },
     headers: { 'X-API-Key': apiKey, Authorization: bearer, 'Content-Type': 'application/json' },
   };
   return Object.assign(new Error('Request failed with status code 400'), {
@@ -53,6 +47,7 @@ describe('logger err serializer', () => {
     expect(output).not.toContain(apiKey);
     expect(output).not.toContain(bearer);
     expect(output).not.toContain(sessionCookie);
+    expect(output).not.toContain(basicPassword);
     expect(JSON.parse(output)).toMatchObject({
       err: {
         message: 'Request failed with status code 400',
@@ -82,6 +77,21 @@ describe('logger err serializer', () => {
         cause: { config: { headers: '[redacted]' }, request: '[redacted]' },
       },
     ]);
+  });
+
+  it('logs an error whose fields throw when read', () => {
+    const err = vendorHttpError();
+    Object.defineProperty(err.response, 'data', {
+      enumerable: true,
+      get: () => {
+        throw new Error('stream already consumed');
+      },
+    });
+
+    createLogger('payment').error({ err }, 'withdrawal outcome unknown');
+
+    expect(lines.join('')).not.toContain(apiKey);
+    expect(JSON.parse(lines.join(''))).toMatchObject({ msg: 'withdrawal outcome unknown' });
   });
 
   it('drops vendor credentials from the error handed to the error reporter', () => {

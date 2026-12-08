@@ -62,6 +62,14 @@ const SECRET_HEADERS: ReadonlySet<string> = new Set([
   'set-cookie',
 ]);
 const TRANSPORT_FIELDS: ReadonlySet<string> = new Set(['config', 'request', 'response']);
+const TRANSPORT_STATE: ReadonlySet<string> = new Set([
+  'request',
+  'req',
+  '_header',
+  'httpAgent',
+  'httpsAgent',
+]);
+const CONFIG_SECRETS: ReadonlySet<string> = new Set(['headers', 'auth', 'data']);
 const TRANSPORT_DEPTH_LIMIT = 8;
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 
@@ -72,8 +80,8 @@ function isError(value: unknown): value is Error {
 function isTransportSecret(key: string, parent: string | undefined) {
   return (
     SECRET_HEADERS.has(key.toLowerCase()) ||
-    key === 'request' ||
-    (parent === 'config' && key === 'headers') ||
+    TRANSPORT_STATE.has(key) ||
+    (parent === 'config' && CONFIG_SECRETS.has(key)) ||
     (parent === 'response' && key === 'config')
   );
 }
@@ -90,8 +98,11 @@ function withoutTransportSecrets(
   key: string | undefined,
   path: readonly object[],
 ): unknown {
-  if (!isWalkable(value, key) || path.includes(value) || path.length > TRANSPORT_DEPTH_LIMIT) {
+  if (!isWalkable(value, key) || path.includes(value)) {
     return value;
+  }
+  if (path.length > TRANSPORT_DEPTH_LIMIT) {
+    return REDACTED;
   }
   const nested = [...path, value];
   if (Array.isArray(value)) {
@@ -103,6 +114,14 @@ function withoutTransportSecrets(
       isTransportSecret(inner, key) ? REDACTED : withoutTransportSecrets(field, inner, nested),
     ]),
   );
+}
+
+function transportSafe(value: unknown): unknown {
+  try {
+    return withoutTransportSecrets(value, undefined, []);
+  } catch {
+    return REDACTED;
+  }
 }
 
 function carriesTransportFields(err: Error, seen: Set<Error>): boolean {
@@ -225,7 +244,7 @@ function safeErr(err: unknown) {
   const serialized =
     isError(err) && carriesBoundValues(err, new Set()) ? scrubbed(err, new Set()) : stockErr(err);
   return isError(err) && carriesTransportFields(err, new Set())
-    ? withoutTransportSecrets(serialized, undefined, [])
+    ? transportSafe(serialized)
     : serialized;
 }
 
@@ -239,7 +258,7 @@ function reportable(err: Error, ancestors: ReadonlySet<Error>): Error {
   );
   return Object.assign(
     new Error(safeMessage(err), cause ? { cause } : {}),
-    withoutTransportSecrets(Object.fromEntries(fields), undefined, []),
+    transportSafe(Object.fromEntries(fields)),
     { name: err.name, stack: safeStack(err) },
   );
 }

@@ -167,17 +167,39 @@ const logger = createLogger('wallet');
 
 const VENDOR_STATUS_MAX = 64;
 
-function recordedFailureReason(failure: ProviderWithdrawalFailure): WithdrawalFailureReason | null {
-  const code = failure.reason?.code.trim().slice(0, WITHDRAWAL_FAILURE_CODE_MAX);
-  if (!code) {
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+function providerText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string' && typeof value !== 'number') {
     return null;
   }
-  const message = failure.reason?.message?.slice(0, WITHDRAWAL_FAILURE_MESSAGE_MAX);
-  return { code, message: message || null };
+  const text = String(value)
+    .replaceAll('\u0000', '')
+    .trim()
+    .slice(0, max)
+    .replace(LONE_SURROGATE, '')
+    .trim();
+  return text || null;
+}
+
+function recordedFailureReason(failure: ProviderWithdrawalFailure): WithdrawalFailureReason | null {
+  const reason: unknown = failure.reason;
+  if (typeof reason !== 'object' || reason === null) {
+    return null;
+  }
+  const code = providerText(
+    'code' in reason ? reason.code : undefined,
+    WITHDRAWAL_FAILURE_CODE_MAX,
+  );
+  if (code === null) {
+    return null;
+  }
+  const message = 'message' in reason ? reason.message : undefined;
+  return { code, message: providerText(message, WITHDRAWAL_FAILURE_MESSAGE_MAX) };
 }
 
 function recordedVendorStatus(failure: ProviderWithdrawalFailure): string | null {
-  return failure.vendorStatus?.trim().slice(0, VENDOR_STATUS_MAX) || null;
+  return providerText(failure.vendorStatus, VENDOR_STATUS_MAX);
 }
 
 function withdrawalAuditSubject(
@@ -3632,14 +3654,6 @@ export class WalletService {
         return await this.settleApproved(decided.tx, decided.queued, null);
       } catch (err) {
         if (err instanceof PaymentRejectedError) {
-          logger.warn(
-            {
-              transactionId: args.transactionId,
-              reasonCode: recordedFailureReason(err.failure)?.code ?? null,
-              vendorStatus: recordedVendorStatus(err.failure),
-            },
-            'auto-withdrawal refused by the payment provider',
-          );
           return { transactionId: args.transactionId, status: 'failed' };
         }
         if (err instanceof WithdrawalHeldError) {

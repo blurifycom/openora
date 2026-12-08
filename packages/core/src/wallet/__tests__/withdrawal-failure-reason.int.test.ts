@@ -4,6 +4,7 @@ import { PaymentRejectedError } from '@openora/core/contracts';
 import { moneyCompare } from '@openora/core/server';
 import { createTestDb, createTestRedis, type TestDb, type TestRedis } from '@openora/core/testing';
 import { walletAutoWithdrawalConfig } from '../schema/index.js';
+import { capturedLogs } from '../../testing/log-capture.js';
 import {
   auditFor,
   balanceOf,
@@ -14,19 +15,9 @@ import {
   walletWorld,
 } from '../../testing/wallet-flow-harness.js';
 
-const logLines: string[] = [];
-
-vi.mock('pino', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('pino')>();
-  const capture = { write: (line: string) => void logLines.push(line) };
-  return {
-    ...actual,
-    pino: Object.assign(
-      (options: Parameters<typeof actual.pino>[0]) => actual.pino(options, capture),
-      actual.pino,
-    ),
-  };
-});
+vi.mock('pino', async (importOriginal) =>
+  (await import('../../testing/log-capture.js')).capturingPino(await importOriginal()),
+);
 
 let db: TestDb;
 let redis: TestRedis;
@@ -42,10 +33,10 @@ afterAll(async () => {
 
 const request = (amount = '8') => ({ amount, currency: 'USD', idempotencyKey: randomUUID() });
 
-const logsFor = (transactionId: string) =>
-  logLines
-    .map((line): Record<string, unknown> => JSON.parse(line))
-    .filter((entry) => entry['transactionId'] === transactionId);
+const warningsFor = (transactionId: string) =>
+  capturedLogs().filter(
+    (entry) => entry['transactionId'] === transactionId && entry['level'] === 40,
+  );
 
 const vaultMessage = 'Vault 3 holds 0.0011 LTC, needs 0.25 LTC';
 
@@ -83,7 +74,7 @@ describe('withdrawal failure reason', () => {
     expect(await auditFor(db, 'wallet.withdrawal.failed', playerId)).toMatchObject([
       { entry: { after: { transactionId, reason, vendorStatus: 'FAILED' } } },
     ]);
-    const warned = logsFor(transactionId).filter(({ level }) => level === 40);
+    const warned = warningsFor(transactionId);
     expect(warned).toMatchObject([{ reasonCode: 'INSUFFICIENT_FUNDS', vendorStatus: 'FAILED' }]);
     expect(JSON.stringify(warned)).not.toContain('Vault 3');
   });
@@ -122,7 +113,7 @@ describe('withdrawal failure reason', () => {
     expect(await auditFor(db, 'wallet.withdrawal.failed', playerId)).toMatchObject([
       { entry: { after: { reason, vendorStatus: 'BLOCKED' } } },
     ]);
-    expect(logsFor(transactionId).filter(({ level }) => level === 40)).toMatchObject([
+    expect(warningsFor(transactionId)).toMatchObject([
       { reasonCode: 'ADDRESS_NOT_WHITELISTED', vendorStatus: 'BLOCKED' },
     ]);
   });
@@ -163,17 +154,97 @@ describe('withdrawal failure reason', () => {
     expect(await auditFor(db, 'wallet.withdrawal.failed', playerId)).toMatchObject([
       { entry: { after: { reason: { code: 'TRAVEL_RULE_REJECTED' }, vendorStatus: 'REJECTED' } } },
     ]);
-    expect(
-      logsFor(transactionId)
-        .filter(({ level }) => level === 40)
-        .map(({ msg, reasonCode, vendorStatus }) => ({ msg, reasonCode, vendorStatus })),
-    ).toEqual(
-      expect.arrayContaining([
-        {
-          msg: 'auto-withdrawal refused by the payment provider',
-          reasonCode: 'TRAVEL_RULE_REJECTED',
+    expect(warningsFor(transactionId)).toMatchObject([
+      { reasonCode: 'TRAVEL_RULE_REJECTED', vendorStatus: 'REJECTED' },
+    ]);
+  });
+
+  it('records the reason of a payout the provider returns as failed', async () => {
+    const [{ userId, playerId, walletId }, adminId] = await Promise.all([
+      seedWallet(db),
+      seedWalletAdmin(db, true),
+    ]);
+    const world = walletWorld(db, redis, {
+      payment: {
+        processWithdrawal: async () => ({
+          externalId: randomUUID(),
+          status: 'failed',
+          reason: { code: 'DESTINATION_REJECTED' },
           vendorStatus: 'REJECTED',
+        }),
+      },
+    });
+    const { transactionId } = await world.client(userId).withdraw(request());
+
+    await expect(
+      world.client(adminId).withdrawals.approve({ withdrawalId: transactionId }),
+    ).resolves.toEqual({ transactionId, status: 'failed' });
+
+    expect(moneyCompare(await balanceOf(db, walletId), '10')).toBe(0);
+    const reason = { code: 'DESTINATION_REJECTED', message: null };
+    expect(await eventsFor(db, 'wallet.withdrawal.failed', transactionId)).toMatchObject([
+      { payload: { reason } },
+    ]);
+    expect(await auditFor(db, 'wallet.withdrawal.failed', playerId)).toMatchObject([
+      { entry: { after: { reason, vendorStatus: 'REJECTED' } } },
+    ]);
+  });
+
+  it('refunds a refused payout whose reason Postgres or the event schema would reject', async () => {
+    const [{ userId, playerId, walletId }, adminId] = await Promise.all([
+      seedWallet(db),
+      seedWalletAdmin(db, true),
+    ]);
+    const splitEmoji = `${'a'.repeat(499)}\u{1F4B8}`;
+    const world = walletWorld(db, redis, {
+      payment: {
+        processWithdrawal: async () => {
+          throw new PaymentRejectedError('payout refused', {
+            reason: JSON.parse('{"code":1427,"message":["not","text"]}'),
+            vendorStatus: `FAIL\u0000ED`,
+          });
         },
+      },
+    });
+    const vendorText = walletWorld(db, redis, {
+      payment: {
+        processWithdrawal: async () => {
+          throw new PaymentRejectedError('payout refused', {
+            reason: { code: 'NO\u0000FUNDS', message: splitEmoji },
+          });
+        },
+      },
+    });
+    const first = await world.client(userId).withdraw(request('3'));
+    const second = await world.client(userId).withdraw(request('3'));
+
+    await expect(
+      world.client(adminId).withdrawals.approve({ withdrawalId: first.transactionId }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      vendorText.client(adminId).withdrawals.approve({ withdrawalId: second.transactionId }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    expect(moneyCompare(await balanceOf(db, walletId), '10')).toBe(0);
+    expect(await auditFor(db, 'wallet.withdrawal.failed', playerId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          entry: expect.objectContaining({
+            after: expect.objectContaining({
+              transactionId: first.transactionId,
+              reason: { code: '1427', message: null },
+              vendorStatus: 'FAILED',
+            }),
+          }),
+        }),
+        expect.objectContaining({
+          entry: expect.objectContaining({
+            after: expect.objectContaining({
+              transactionId: second.transactionId,
+              reason: { code: 'NOFUNDS', message: 'a'.repeat(499) },
+            }),
+          }),
+        }),
       ]),
     );
   });
