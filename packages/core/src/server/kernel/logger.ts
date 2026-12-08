@@ -69,7 +69,7 @@ const TRANSPORT_STATE: ReadonlySet<string> = new Set([
   'httpAgent',
   'httpsAgent',
 ]);
-const CONFIG_SECRETS: ReadonlySet<string> = new Set(['headers', 'auth', 'data']);
+const CONFIG_SECRETS: ReadonlySet<string> = new Set(['headers', 'auth', 'data', 'proxy']);
 const TRANSPORT_DEPTH_LIMIT = 8;
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 
@@ -122,6 +122,11 @@ function transportSafe(value: unknown): unknown {
   } catch {
     return REDACTED;
   }
+}
+
+function transportSafeFields(fields: object): object {
+  const safe = transportSafe(fields);
+  return typeof safe === 'object' && safe !== null ? safe : {};
 }
 
 function carriesTransportFields(err: Error, seen: Set<Error>): boolean {
@@ -258,7 +263,7 @@ function reportable(err: Error, ancestors: ReadonlySet<Error>): Error {
   );
   return Object.assign(
     new Error(safeMessage(err), cause ? { cause } : {}),
-    transportSafe(Object.fromEntries(fields)),
+    transportSafeFields(Object.fromEntries(fields)),
     { name: err.name, stack: safeStack(err) },
   );
 }

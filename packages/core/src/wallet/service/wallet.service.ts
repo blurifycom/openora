@@ -182,8 +182,11 @@ function providerText(value: unknown, max: number): string | null {
   return text || null;
 }
 
-function recordedFailureReason(failure: ProviderWithdrawalFailure): WithdrawalFailureReason | null {
-  const reason: unknown = failure.reason;
+function recordedFailureReason(failure: unknown): WithdrawalFailureReason | null {
+  const reason =
+    typeof failure === 'object' && failure !== null && 'reason' in failure
+      ? failure.reason
+      : undefined;
   if (typeof reason !== 'object' || reason === null) {
     return null;
   }
@@ -198,8 +201,12 @@ function recordedFailureReason(failure: ProviderWithdrawalFailure): WithdrawalFa
   return { code, message: providerText(message, WITHDRAWAL_FAILURE_MESSAGE_MAX) };
 }
 
-function recordedVendorStatus(failure: ProviderWithdrawalFailure): string | null {
-  return providerText(failure.vendorStatus, VENDOR_STATUS_MAX);
+function recordedVendorStatus(failure: unknown): string | null {
+  const vendorStatus =
+    typeof failure === 'object' && failure !== null && 'vendorStatus' in failure
+      ? failure.vendorStatus
+      : undefined;
+  return providerText(vendorStatus, VENDOR_STATUS_MAX);
 }
 
 function withdrawalAuditSubject(

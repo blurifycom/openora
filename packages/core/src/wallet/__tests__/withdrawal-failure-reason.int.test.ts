@@ -215,7 +215,15 @@ describe('withdrawal failure reason', () => {
         },
       },
     });
+    const noFailure = walletWorld(db, redis, {
+      payment: {
+        processWithdrawal: async () => {
+          throw new PaymentRejectedError('payout refused', JSON.parse('null'));
+        },
+      },
+    });
     const first = await world.client(userId).withdraw(request('3'));
+    const third = await world.client(userId).withdraw(request('3'));
     const second = await world.client(userId).withdraw(request('3'));
 
     await expect(
@@ -223,6 +231,9 @@ describe('withdrawal failure reason', () => {
     ).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(
       vendorText.client(adminId).withdrawals.approve({ withdrawalId: second.transactionId }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      noFailure.client(adminId).withdrawals.approve({ withdrawalId: third.transactionId }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
 
     expect(moneyCompare(await balanceOf(db, walletId), '10')).toBe(0);

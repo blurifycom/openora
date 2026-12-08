@@ -18,6 +18,7 @@ function vendorHttpError() {
     method: 'post',
     url: 'https://vendor.example/v1/transactions',
     auth: { username: 'vendor', password: basicPassword },
+    proxy: { host: 'proxy.vendor.example', auth: { username: 'egress', password: basicPassword } },
     httpsAgent: { sockets: { vendor: [{ _httpMessage: { _header: `X-API-Key: ${apiKey}` } }] } },
     headers: { 'X-API-Key': apiKey, Authorization: bearer, 'Content-Type': 'application/json' },
   };
