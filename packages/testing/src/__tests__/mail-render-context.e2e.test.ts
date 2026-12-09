@@ -5,6 +5,7 @@ import { DRIZZLE, loadExtensions } from '@openora/core/server';
 import { MAIL_DISPATCH } from '@openora/core/contracts';
 import { user } from '@openora/core/pam/schema/identity';
 import {
+  asAdmin,
   bootE2e,
   clearCapturedEmails,
   closeE2e,
@@ -77,7 +78,7 @@ describe('the play-restricted render context', () => {
     expect(await resetMailContext(player.email)).toEqual([{ playRestricted: true }]);
   });
 
-  it('renders a mail sent to an address as not play-restricted', async () => {
+  it('renders an address mail to an eligible owner as not play-restricted', async () => {
     const player = await newPlayer(e2e.app, 'render-address');
     const set = await player.client.post('/identity/security/anti-phishing-code', {
       code: 'Kp2-Falcon',
@@ -86,6 +87,21 @@ describe('the play-restricted render context', () => {
     await waitForEmail(player.email, (mail) => mail.subject === 'Your anti-phishing code changed');
     expect(renderedWith('securityAntiPhishingCodeChanged').map(({ context }) => context)).toEqual([
       { playRestricted: false },
+    ]);
+  });
+
+  it('renders an address mail to a self-excluded owner as play-restricted', async () => {
+    const player = await newPlayer(e2e.app, 'render-address-excluded');
+    const admin = await asAdmin(e2e.app.app);
+    const excluded = await admin.patch(`/players/${player.playerId}`, { status: 'self_excluded' });
+    expect(excluded.status).toBe(200);
+    const set = await player.client.post('/identity/security/anti-phishing-code', {
+      code: 'Kp2-Falcon',
+    });
+    expect(set.status).toBe(200);
+    await waitForEmail(player.email, (mail) => mail.subject === 'Your anti-phishing code changed');
+    expect(renderedWith('securityAntiPhishingCodeChanged').map(({ context }) => context)).toEqual([
+      { playRestricted: true },
     ]);
   });
 

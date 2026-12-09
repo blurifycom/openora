@@ -53,7 +53,7 @@ describe('the play-restricted render context during a play eligibility outage', 
     ]);
   });
 
-  it('an address mail during an outage is not restricted', async () => {
+  it('renders an address mail with an owner as play-restricted during an outage', async () => {
     const player = await newPlayer(e2e.app, 'wt-outage-addr');
     playEligibilityDown();
     expect(
@@ -62,7 +62,7 @@ describe('the play-restricted render context during a play eligibility outage', 
     ).toBe(200);
     await waitForEmail(player.email, (m) => m.subject === 'Your anti-phishing code changed');
     expect(renderedWith('securityAntiPhishingCodeChanged').map((r) => r.context)).toEqual([
-      { playRestricted: false },
+      { playRestricted: true },
     ]);
   });
 });

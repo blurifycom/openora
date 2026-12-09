@@ -97,4 +97,37 @@ describe('MailService render context', () => {
     expect(contexts).toEqual([]);
     expect(send).not.toHaveBeenCalled();
   });
+
+  it('renders an address mail as play-restricted when its owner is self-excluded', async () => {
+    const { checkPlay, port } = answering('self_excluded');
+    const { contexts, deliver } = setup(port);
+    await deliver({ kind: 'address', email: 'p@e.test', ownerUserId: USER_ID });
+    expect(contexts).toEqual([{ playRestricted: true }]);
+    expect(checkPlay).toHaveBeenCalledWith(USER_ID, undefined);
+  });
+
+  it('fails closed for an address mail when the owner eligibility check throws', async () => {
+    logError.mockClear();
+    const { send, contexts, deliver } = setup({
+      isRestricted: async () => false,
+      checkPlay: async () => {
+        throw new Error('db down');
+      },
+    });
+    await deliver({ kind: 'address', email: 'p@e.test', ownerUserId: USER_ID });
+    expect(contexts).toEqual([{ playRestricted: true }]);
+    expect(send).toHaveBeenCalledOnce();
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: USER_ID, key: 'resetPasswordOtp' }),
+      'mail play eligibility check failed',
+    );
+  });
+
+  it('renders an address mail with no owner as not restricted without asking eligibility', async () => {
+    const { checkPlay, port } = answering('self_excluded');
+    const { contexts, deliver } = setup(port);
+    await deliver({ kind: 'address', email: 'p@e.test' });
+    expect(contexts).toEqual([{ playRestricted: false }]);
+    expect(checkPlay).not.toHaveBeenCalled();
+  });
 });

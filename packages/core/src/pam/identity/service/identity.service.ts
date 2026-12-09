@@ -712,6 +712,7 @@ export class IdentityService {
         idempotencyKey,
         recipientName: owner?.name ?? null,
         antiPhishingCode: owner?.antiPhishingCode ?? null,
+        ownerUserId,
         ...(owner?.language ? { locale: owner.language } : {}),
       });
       return;
@@ -2811,6 +2812,7 @@ export class IdentityService {
       await this.mailDispatch?.toAddress({
         email: caller.email,
         locale: caller.language,
+        ownerUserId: userId,
         template: {
           key: 'securityAntiPhishingCodeChanged',
           data: { previousAntiPhishingCode: before.antiPhishingCode },
@@ -3068,6 +3070,7 @@ export class IdentityService {
         locale: before.language,
         antiPhishingCode: before.antiPhishingCode,
         recipientName: before.name,
+        ownerUserId: userId,
         template: {
           key: 'emailChanged',
           data: { newEmail, occurredAt: changedAt, isNewAddress: false },
@@ -3083,6 +3086,7 @@ export class IdentityService {
         locale: before.language,
         antiPhishingCode: before.antiPhishingCode,
         recipientName: before.name,
+        ownerUserId: userId,
         template: {
           key: 'emailChanged',
           data: { newEmail, occurredAt: changedAt, isNewAddress: true },

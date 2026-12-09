@@ -18,10 +18,12 @@ carrying `playRestricted`. `MailService` reads it on every delivery attempt, at 
 `PLAY_ELIGIBILITY`, so it covers every refusal that port reports: self-exclusion, cooling-off,
 suspension, closure and an inactive account when the bound port implements `checkPlay`, the RG
 block alone when it implements only `isRestricted`. It fails closed: when the port throws (logged with the
-template key and user id) or no port is bound, it is `true` and the mail still goes out. It is
-always `false` for a mail sent to an address rather than to a user: `emailChangeConfirmation`,
-`emailChanged`, `securityAntiPhishingCodeChanged`, `adminInvitation`, and an OTP mail to an
-address with no account. A renderer that shows marketing blocks, social or streaming links, or
+template key and user id) or no port is bound, it is `true` and the mail still goes out. A mail
+sent to an address rather than to a user carries its owner's user id when one is known
+(`emailChangeConfirmation`, `emailChanged` to both the old and the new address, and
+`securityAntiPhishingCodeChanged`) and is checked for that owner by the same fail-closed rule. An
+address mail with no owner (`adminInvitation`, and an OTP mail to an address with no account) is
+never restricted. A renderer that shows marketing blocks, social or streaming links, or
 a play-again call to action shows them only when `playRestricted` is `false`, on transactional
 templates too. On `welcome`, a bonus needs both `promotionsEligible` and a `false`
 `playRestricted`: `promotionsEligible` reflects the RG block only, so a suspended or closed account

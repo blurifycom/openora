@@ -97,6 +97,7 @@ export class MailService {
     locale,
     antiPhishingCode,
     recipientName,
+    ownerUserId,
     template,
     idempotencyKey,
   }: MailToAddressInput): Promise<void> {
@@ -110,6 +111,7 @@ export class MailService {
             ...(locale ? { locale } : {}),
             ...(antiPhishingCode !== undefined ? { antiPhishingCode } : {}),
             ...(recipientName !== undefined ? { recipientName } : {}),
+            ...(ownerUserId !== undefined ? { ownerUserId } : {}),
           },
           template,
         }),
@@ -158,17 +160,15 @@ export class MailService {
   }
 
   private async isPlayRestricted({ template, recipient }: MailSendJob): Promise<boolean> {
-    if (recipient.kind === 'address') {
+    const userId = recipient.kind === 'user' ? recipient.userId : recipient.ownerUserId;
+    if (userId === undefined) {
       return false;
     }
     if (this.playEligibility === null) {
       return true;
     }
-    return isPlayRefused(this.playEligibility, recipient.userId).catch((err: unknown) => {
-      logger.error(
-        { err, userId: recipient.userId, key: template.key },
-        'mail play eligibility check failed',
-      );
+    return isPlayRefused(this.playEligibility, userId).catch((err: unknown) => {
+      logger.error({ err, userId, key: template.key }, 'mail play eligibility check failed');
       return true;
     });
   }
