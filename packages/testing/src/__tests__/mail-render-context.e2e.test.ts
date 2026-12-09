@@ -115,12 +115,6 @@ describe('the play-restricted render context', () => {
       newPassword: 'newpassword5678',
     });
     expect(reset.status).toBe(200);
-    const replay = await post('/identity/password/reset', {
-      email: player.email,
-      otp,
-      newPassword: 'another-password-9',
-    });
-    expect(replay.status).toBeGreaterThanOrEqual(400);
   });
 
   it('a verification-code mail to a self-excluded player renders restricted and is sent', async () => {

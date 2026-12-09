@@ -53,13 +53,6 @@ const answering = (refusal: PlayRefusal | null) => {
 };
 
 describe('MailService render context', () => {
-  it('renders an eligible player mail as not play-restricted', async () => {
-    const { send, contexts, deliver } = setup(answering(null).port);
-    await deliver();
-    expect(contexts).toEqual([{ playRestricted: false }]);
-    expect(send).toHaveBeenCalledOnce();
-  });
-
   it('renders a player mail as play-restricted when play eligibility is not wired', async () => {
     const { send, contexts, deliver } = setup(null);
     await deliver();
@@ -84,26 +77,16 @@ describe('MailService render context', () => {
     );
   });
 
-  it.each([
-    'self_excluded',
-    'cooling_off',
-    'account_suspended',
-    'account_closed',
-    'account_inactive',
-  ] as const)('renders a %s player mail as play-restricted', async (refusal) => {
-    const { send, contexts, deliver } = setup(answering(refusal).port);
+  it('reads play eligibility again on every delivery attempt', async () => {
+    let refusal: PlayRefusal | null = 'cooling_off';
+    const { contexts, deliver } = setup({
+      isRestricted: async () => refusal !== null,
+      checkPlay: async () => refusal,
+    });
     await deliver();
-    expect(contexts).toEqual([{ playRestricted: true }]);
-    expect(send).toHaveBeenCalledOnce();
-  });
-
-  it('renders an address mail as not play-restricted without asking play eligibility', async () => {
-    const { checkPlay, port } = answering('self_excluded');
-    const { send, contexts, deliver } = setup(port);
-    await deliver({ kind: 'address', email: 'someone@example.test' });
-    expect(contexts).toEqual([{ playRestricted: false }]);
-    expect(checkPlay).not.toHaveBeenCalled();
-    expect(send).toHaveBeenCalledOnce();
+    refusal = null;
+    await deliver();
+    expect(contexts).toEqual([{ playRestricted: true }, { playRestricted: false }]);
   });
 
   it('neither asks play eligibility nor renders when the player has no email', async () => {

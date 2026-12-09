@@ -14,18 +14,23 @@ context)` receives the player's optional anti-phishing code and returns `{ subje
 When the code is non-null, a renderer must place it in its localized in-document layout.
 
 `context` is an `EmailRenderContext` (`packages/core/src/contracts/adapters/email-template.ts`)
-carrying `playRestricted`. `MailService` reads it once per delivery, at send time, from
+carrying `playRestricted`. `MailService` reads it on every delivery attempt, at send time, from
 `PLAY_ELIGIBILITY`, so it covers every refusal that port reports: self-exclusion, cooling-off,
-suspension, closure and an inactive account. It fails closed: when the port throws (logged with the
+suspension, closure and an inactive account when the bound port implements `checkPlay`, the RG
+block alone when it implements only `isRestricted`. It fails closed: when the port throws (logged with the
 template key and user id) or no port is bound, it is `true` and the mail still goes out. It is
 always `false` for a mail sent to an address rather than to a user: `emailChangeConfirmation`,
 `emailChanged`, `securityAntiPhishingCodeChanged`, `adminInvitation`, and an OTP mail to an
 address with no account. A renderer that shows marketing blocks, social or streaming links, or
 a play-again call to action shows them only when `playRestricted` is `false`, on transactional
-templates too. The `welcome` template's `promotionsEligible` stays as described below.
+templates too. On `welcome`, a bonus needs both `promotionsEligible` and a `false`
+`playRestricted`: `promotionsEligible` reflects the RG block only, so a suspended or closed account
+can carry it `true`.
 
-A renderer written against the four-parameter signature keeps compiling and rendering the same;
-to read the signal, add the fifth parameter. The default renderer ignores it.
+A renderer that implements the port with four parameters keeps compiling and rendering the same;
+to read the signal, add the fifth parameter. Code that calls `render` itself, such as a renderer
+that wraps another, must now pass all five arguments and forward `context` unchanged. The default
+renderer ignores it.
 
 ## Default bindings
 
@@ -87,7 +92,8 @@ there is no automatic fallback to the platform's English renderer.
 `welcome` goes out when the player verifies their address, before the login gates have refused
 an RG-blocked account or a blocked country. Its `promotionsEligible` is `true` only when the
 account is not RG-restricted and the verifying IP passes the country check; a renderer that
-advertises a bonus shows it only on `true` and sends the plain welcome otherwise.
+advertises a bonus shows it only on `true`, and only while `playRestricted` is `false`, and
+sends the plain welcome otherwise.
 
 ## Delivery guarantee
 
