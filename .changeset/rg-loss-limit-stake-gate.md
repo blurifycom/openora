@@ -1,0 +1,7 @@
+---
+'@openora/core': minor
+---
+
+**Breaking upgrade step for split deployments:** when the wallet and compliance run as separate services, upgrade the wallet service before compliance. An old wallet rejects a limits snapshot that contains a loss row: on the synchronous remote write, every limit change of a player who holds a loss limit (a protective lowering included) fails until the wallet is upgraded, and on the event path the whole snapshot is dropped until the boot backfill or the `rg_limits_drift` pass heals it.
+
+A player's daily, weekly or monthly responsible-gambling loss limit now refuses a new stake that would take the period's loss past it, on every product, the same way a wager limit does. An unsettled stake counts as lost until its win is credited, and an open sportsbook bet counts from its reserve. Wins, payouts, reversals, sportsbook confirm, settle and cancel, and replays of an accepted bet are never refused. The refusal keeps the existing shape: reason `wager_limit_exceeded` with `data.limitType: 'loss'` (the wager limit is reported when both refuse), so clients that want to tell them apart read `data.limitType`. `GATED_LIMIT_TYPES` and the `compliance.rg_limits.changed` snapshot now include `loss`. Existing loss limits bind once compliance's boot backfill or the next `rg_limits_drift` pass re-projects them, and a stored loss limit without a currency now refuses every stake until an admin sets one. See ADR-0069.

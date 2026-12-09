@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   PLAY_ELIGIBILITY_PROJECTION,
   RG_LIMIT_LEDGER,
+  RgLimitsSnapshotSchema,
   WALLET_COMMANDS,
   type Uuid,
 } from '@openora/core/contracts';
@@ -146,6 +147,29 @@ describe('wager-limit projection', () => {
           limits: [expect.objectContaining({ type: 'wager', amount: '8.000000000000000000' })],
         }),
       },
+    ]);
+  });
+
+  it('projects a loss limit into the ledger and its changed event', async () => {
+    const { db, publisher } = setup();
+    const userId = randomUUID();
+
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(userLimit)
+        .values({ userId, type: 'loss', period: 'weekly', currency: 'EUR', amount: '40' });
+      await publisher.publish(tx, userId);
+    });
+
+    expect(
+      await db
+        .select({ type: ledgerUserLimit.type, period: ledgerUserLimit.period })
+        .from(ledgerUserLimit)
+        .where(eq(ledgerUserLimit.userId, userId)),
+    ).toEqual([{ type: 'loss', period: 'weekly' }]);
+    const [event] = await userEvents(db, userId, 'compliance.rg_limits.changed');
+    expect(RgLimitsSnapshotSchema.parse(event?.payload).limits).toEqual([
+      expect.objectContaining({ type: 'loss', currency: 'EUR' }),
     ]);
   });
 });
