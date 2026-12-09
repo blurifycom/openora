@@ -16,7 +16,7 @@ import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.
 import { WalletCommandsService } from '../wallet/service/wallet-commands.service.js';
 import { LedgerPlayEligibilityService } from '../wallet/service/ledger-play-eligibility.service.js';
 import { LedgerRgLimitsService } from '../wallet/service/ledger-rg-limits.service.js';
-import { ExchangeRateReaderService } from '../fx/exchange-rate/adapters/exchange-rate-reader.service.js';
+import { usdPivotRates } from './exchange-rates.js';
 import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
 import { ledgerPlayEligibility, walletBalance, walletTransaction } from '../wallet/schema/index.js';
 import { AuditService } from '../audit/service/audit.service.js';
@@ -51,14 +51,7 @@ export async function bootLedger() {
   const audit = new AuditService(drizzle, events, identity);
   const playEligibility = new LedgerPlayEligibilityService(drizzle);
   const walletReader = new WalletReaderService({ drizzle, pivotCurrency: 'USD' });
-  const rates = new ExchangeRateReaderService({
-    drizzle,
-    pivot: 'USD',
-    freshTtlMs: 3600_000,
-    hardMaxAgeMs: 3600_000,
-    providerTimeoutMs: 100,
-    failureCooldownMs: 100,
-  });
+  const rates = usdPivotRates(drizzle);
   const rgLimits = new LedgerRgLimitsService(drizzle, rates);
   const walletCommands = new WalletCommandsService(playEligibility, audit, {
     identityReader: identity,

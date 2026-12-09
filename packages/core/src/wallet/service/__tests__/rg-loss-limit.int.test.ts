@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   RgLimitExceededError,
   type RgLimitExceededData,
+  type RgLimitsSnapshot,
   type SportsbookReserveArgs,
   type Uuid,
 } from '@openora/core/contracts';
@@ -42,6 +43,7 @@ const db = () => h.testDb.drizzle.db;
 type LimitInput = {
   type: 'deposit' | 'wager' | 'loss';
   amount: string;
+  period?: 'daily' | 'weekly' | 'monthly';
   currency?: string | null;
   changedAt?: Date;
 };
@@ -57,18 +59,18 @@ async function player(...limits: LimitInput[]) {
           limitId: ids[i] ?? '',
           userId: bettor.userId,
           type: limit.type,
-          period: 'daily' as const,
+          period: limit.period ?? 'daily',
           amount: limit.amount,
           currency: limit.currency === undefined ? 'USD' : limit.currency,
           changedAt: limit.changedAt ?? new Date(),
         })),
       );
   }
-  const setLimit = (amount: string, index = 0) =>
+  const setLimit = (amount: string) =>
     db()
       .update(ledgerUserLimit)
       .set({ amount })
-      .where(eq(ledgerUserLimit.limitId, ids[index] ?? ''));
+      .where(eq(ledgerUserLimit.limitId, ids[0] ?? ''));
   return { ...bettor, setLimit };
 }
 
@@ -267,12 +269,66 @@ describe('a loss limit at the stake gate', () => {
     });
   });
 
-  it('binds a lowered limit on the next stake', async () => {
-    const lowered = await player({ type: 'loss', amount: '100' });
-    await moved(stake(lowered.userId, '40'));
-    await lowered.setLimit('30');
+  it('refuses at a weekly and a monthly loss limit and names the period', async () => {
+    for (const period of ['weekly', 'monthly'] as const) {
+      const capped = await player({ type: 'loss', amount: '40', period });
+      await moved(stake(capped.userId, '40'));
+      expect(await refusal(stake(capped.userId, '0.01'))).toEqual(
+        refused({ limitType: 'loss', period }),
+      );
+    }
+  });
 
-    expect(await refusal(stake(lowered.userId, '0.01'))).toMatchObject({ limit: 30, used: 40 });
+  it('refuses at the tighter of a daily and a weekly loss limit', async () => {
+    const both = await player(
+      { type: 'loss', amount: '50', period: 'daily' },
+      { type: 'loss', amount: '20', period: 'weekly' },
+    );
+    expect(await refusal(stake(both.userId, '20.01'))).toEqual(
+      refused({ limitType: 'loss', period: 'weekly' }),
+    );
+    await moved(stake(both.userId, '20'));
+  });
+
+  it('neither deadlocks nor oversells while stakes race limit writes and reconciles', async () => {
+    const racing = await player(
+      { type: 'loss', amount: '60', period: 'daily' },
+      { type: 'loss', amount: '90', period: 'weekly' },
+    );
+    const rows = await db()
+      .select()
+      .from(ledgerUserLimit)
+      .where(eq(ledgerUserLimit.userId, racing.userId));
+    const snapshotAt = (version: number): RgLimitsSnapshot => ({
+      userId: racing.userId,
+      version,
+      limits: rows.map((row) => ({
+        limitId: row.limitId,
+        type: row.type,
+        period: row.period,
+        amount: row.amount,
+        currency: row.currency,
+        changedAt: row.changedAt.toISOString(),
+      })),
+    });
+    const writers = Array.from({ length: 12 }, (_, i) => [
+      h.rgLimits.reconcile([snapshotAt(i + 1)]),
+      db().transaction((tx) => h.rgLimits.writeFromRemote(snapshotAt(i + 101), tx)),
+      db().transaction((tx) => h.rgLimits.write(snapshotAt(i + 201), tx)),
+    ]).flat();
+    const stakes = Array.from({ length: 12 }, () => stake(racing.userId, '10'));
+
+    const settled = await Promise.allSettled([...writers, ...stakes]);
+
+    expect(
+      settled.flatMap((result) =>
+        result.status === 'rejected' && !(result.reason instanceof RgLimitExceededError)
+          ? [String(result.reason)]
+          : [],
+      ),
+    ).toEqual([]);
+    expect(await betRows(racing.walletId)).toHaveLength(6);
+    expect(await balanceOf(h.testDb, racing.walletId)).toBe(money(940));
   });
 
   it('counts only stakes inside the window and gives no offset for a round opened before it', async () => {

@@ -1,5 +1,6 @@
 import type { CoreTokenCatalog, Plugin } from '@openora/core/server';
 import { PLATFORM_CONFIG, definePlatformConfig } from '@openora/core/contracts';
+import { TEST_REGISTRATION_CONFIG } from './test-registration-config-plugin.js';
 
 export default {
   id: 'testing-reconciliation-config',
@@ -7,7 +8,7 @@ export default {
   register(ctx) {
     ctx.provide(PLATFORM_CONFIG, () =>
       definePlatformConfig({
-        registration: { termsVersion: 'test-v1' },
+        registration: TEST_REGISTRATION_CONFIG,
         wallet: { reconciliation: { cron: '0 0 1 1 *' } },
       }),
     );

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import { JOB_QUEUE, queue, type Uuid } from '@openora/core/contracts';
 import { DRIZZLE, loadExtensions } from '@openora/core/server';
 import { backfillLedgerGames } from '@openora/core/casino/seed/gaming';
 import { game, gameProvider } from '@openora/core/casino/schema/gaming';
 import { backfillRgLimits } from '@openora/core/compliance/seed';
+import { userLimit } from '@openora/core/compliance/schema';
 import { ledgerRgLimits } from '@openora/core/wallet/seed';
 import {
   ledgerUserLimit,
@@ -23,6 +24,7 @@ import {
 } from '../index.js';
 
 type Player = Awaited<ReturnType<typeof registerEligiblePlayer>>;
+type LimitView = { id: Uuid; pendingKind: string | null };
 
 let e2e: E2e;
 let gameId: Uuid;
@@ -74,7 +76,7 @@ async function funded(prefix: string): Promise<Player> {
 const stake = ({ client }: Player, betAmount: string) =>
   client.post('/gaming/rounds/start', { gameId, currency: 'USD', betAmount });
 
-async function setLossLimit({ client }: Player, amount: string) {
+async function setLossLimit({ client }: Player, amount: string): Promise<LimitView> {
   const res = await client.put('/compliance/limits', {
     type: 'loss',
     period: 'daily',
@@ -83,6 +85,19 @@ async function setLossLimit({ client }: Player, amount: string) {
     minutes: null,
   });
   expect(res.status, await res.clone().text()).toBe(200);
+  return (await readJson(res)) as LimitView;
+}
+
+const elapseCooldown = (limitId: Uuid) =>
+  db()
+    .update(userLimit)
+    .set({ pendingEffectiveAt: sql`now() - interval '1 minute'` })
+    .where(eq(userLimit.id, limitId));
+
+async function balanceOf({ client }: Player): Promise<number> {
+  const res = await client.get('/wallet/balance');
+  expect(res.status).toBe(200);
+  return Number(((await readJson(res)) as { balance: string }).balance);
 }
 
 const projectedLoss = (userId: Uuid) =>
@@ -109,9 +124,10 @@ async function reconcile(): Promise<void> {
 }
 
 describe('a loss limit on the round start route', () => {
-  it('refuses the stake past the limit as a wager_limit_exceeded naming the loss limit', async () => {
+  it('refuses the stake past the limit and leaves another player free to stake', async () => {
     const capped = await funded('loss-capped');
     await setLossLimit(capped, '50');
+    const free = await funded('loss-free');
 
     const first = await stake(capped, '50');
     expect(first.status, await first.clone().text()).toBe(200);
@@ -119,22 +135,78 @@ describe('a loss limit on the round start route', () => {
 
     expect(refused.status).toBe(409);
     expect(await readJson(refused)).toMatchObject({
-      data: {
-        reason: 'wager_limit_exceeded',
-        limitType: 'loss',
-        period: 'daily',
-        currency: 'USD',
-      },
+      data: { reason: 'wager_limit_exceeded', limitType: 'loss', period: 'daily' },
     });
+    expect((await stake(free, '60')).status).toBe(200);
   });
 
-  it('leaves a player without a limit free to stake past another player limit', async () => {
-    const capped = await funded('loss-other-capped');
-    await setLossLimit(capped, '10');
-    const free = await funded('loss-free');
+  it('takes a deposit from a player at the loss limit', async () => {
+    const capped = await funded('loss-deposit');
+    await setLossLimit(capped, '20');
+    expect((await stake(capped, '20')).status).toBe(200);
+    const before = await balanceOf(capped);
 
-    expect((await stake(free, '60')).status).toBe(200);
-    expect((await stake(capped, '10.01')).status).toBe(409);
+    const deposit = await capped.client.post('/wallet/deposit', {
+      amount: '10',
+      currency: 'USD',
+      idempotencyKey: randomUUID(),
+    });
+
+    expect(deposit.status, await deposit.clone().text()).toBe(200);
+    expect(await balanceOf(capped)).toBe(before + 10);
+  });
+
+  it('does not let another player remove, lift or override a loss limit', async () => {
+    const owner = await funded('loss-owner');
+    const limit = await setLossLimit(owner, '10');
+    const other = await funded('loss-other');
+
+    expect((await other.client.del(`/compliance/limits/${limit.id}`)).status).toBe(403);
+    expect((await other.client.post(`/compliance/limits/${limit.id}/pending/confirm`)).status).toBe(
+      403,
+    );
+    const adminRoute = await other.client.put(`/compliance/players/${owner.userId}/limits`, {
+      type: 'loss',
+      period: 'daily',
+      amount: '100000',
+      currency: 'USD',
+      minutes: null,
+      reason: 'raise the limit',
+      confirm: true,
+    });
+    expect(adminRoute.status).toBe(403);
+    expect(
+      await db()
+        .select({ amount: userLimit.amount, pendingKind: userLimit.pendingKind })
+        .from(userLimit)
+        .where(eq(userLimit.id, limit.id)),
+    ).toEqual([{ amount: '10.000000000000000000', pendingKind: null }]);
+  });
+
+  it('binds a lowered limit at once and a raise or removal only once confirmed after cooldown', async () => {
+    const player = await funded('loss-change');
+    const limit = await setLossLimit(player, '100');
+    expect((await stake(player, '40')).status).toBe(200);
+
+    await setLossLimit(player, '30');
+    expect((await stake(player, '0.01')).status).toBe(409);
+
+    expect((await setLossLimit(player, '80')).pendingKind).toBe('increase');
+    expect((await stake(player, '0.01')).status).toBe(409);
+    const early = await player.client.post(`/compliance/limits/${limit.id}/pending/confirm`);
+    expect(early.status).toBe(409);
+    expect(await readJson(early)).toMatchObject({ data: { reason: 'cooldown_not_elapsed' } });
+    await elapseCooldown(limit.id);
+    const raised = await player.client.post(`/compliance/limits/${limit.id}/pending/confirm`);
+    expect(raised.status, await raised.clone().text()).toBe(200);
+    expect((await stake(player, '40')).status).toBe(200);
+
+    expect((await player.client.del(`/compliance/limits/${limit.id}`)).status).toBe(200);
+    expect((await stake(player, '0.01')).status).toBe(409);
+    await elapseCooldown(limit.id);
+    const removed = await player.client.post(`/compliance/limits/${limit.id}/pending/confirm`);
+    expect(removed.status, await removed.clone().text()).toBe(200);
+    expect((await stake(player, '0.01')).status).toBe(200);
   });
 
   it('binds a loss limit a lagging projection dropped once the boot backfill runs', async () => {

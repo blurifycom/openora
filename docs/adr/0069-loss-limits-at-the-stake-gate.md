@@ -1,7 +1,7 @@
 # ADR-0069: Enforce loss limits at the stake gate
 
 **Date**: 2026-12-09
-**Status**: Proposed
+**Status**: Accepted
 **Amends**: [ADR-0036](./0036-rg-limit-enforcement-and-cooldown.md),
 [ADR-0046](./0046-sportsbook-ledger-port.md) and
 [ADR-0057](./0057-ledger-owned-limits-projection.md) (loss limits stay unenforced).
@@ -59,11 +59,12 @@ stays the deposit limit's currency, else the wager limit's, else the default.
   of never letting an incomplete number allow a stake.
 - Existing loss limits bind once compliance's boot `backfillRgLimits` or the next `rg_limits_drift`
   pass re-projects them. There is no seed migration and no feature flag.
-- Rolling deploy. On the event path an old wallet drops a snapshot that contains a loss row, with
-  every other limit in it; it heals through the boot backfill or the drift cron once the wallet is
-  upgraded. On a split deployment the synchronous `writeFromRemote` is parsed strictly by an old
-  wallet, so a limit change fails until it is upgraded: upgrade the wallet service before
-  compliance. Monolith replicas on mixed versions may strip and re-add loss rows until all run
-  this release.
+- Upgrade order on a split deployment: when the wallet and compliance run as separate services,
+  upgrade the wallet service before compliance. An old wallet rejects a snapshot that contains a
+  loss row. On the synchronous remote write (`writeFromRemote`) every limit change of a player
+  who holds a loss limit, a protective lowering included, fails until the wallet is upgraded. On
+  the event path the old wallet drops the whole snapshot, every other limit in it included, until
+  the boot backfill or the drift cron heals it after the upgrade. Monolith replicas on mixed
+  versions may strip and re-add loss rows until all run this release.
 - A legacy loss limit stored without a currency now refuses every stake until an admin sets one;
   the boot backfill already warns about such rows.
