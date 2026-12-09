@@ -110,6 +110,7 @@ export type DirectAuditAction =
   | 'wallet.fee.refunded'
   | 'wallet.large_bet.recorded'
   | 'wallet.large_win.recorded'
+  | 'wallet.large_fee.recorded'
   | 'wallet.withdrawal_hold.placed'
   | 'wallet.withdrawal_hold.released'
   | 'wallet.correction.debited'

@@ -185,10 +185,11 @@ is `SPORTSBOOK_LEDGER` unchanged.
   the funds the class may use, real money included, not the whole real and bonus balance. Nothing
   moves and no audit row is written (ADR-0063).
 
-- **A bet reversal always leaves an audit row, written in the credit's transaction.** A bet or win
-  at or above `wallet.significantAmountThresholds[currency]` does too (a decimal string per
-  currency; a currency without an entry, or no map, records nothing). The threshold is compared per
-  single bet or win in its own currency; aggregates over a window are not tracked.
+- **A bet reversal or a fee refund always leaves an audit row, written in the credit's
+  transaction.** A bet, win or fee at or above `wallet.significantAmountThresholds[currency]` does
+  too (a decimal string per currency; a currency without an entry, or no map, records nothing). The
+  threshold is compared per single bet, win or fee in its own currency; aggregates over a window are
+  not tracked.
 
 - **A currency does not identify a chain.** Anything that reconciles, prices, or limits works on
   the currency and the network together. Only a fiat rail and an internal movement have no network.

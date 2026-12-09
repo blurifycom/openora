@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   DEFAULT_PAYMENT_PROVIDER,
@@ -9,6 +9,8 @@ import {
   type WalletCreditArgs,
   type WalletDebitArgs,
 } from '@openora/core/contracts';
+import { auditLog } from '@openora/core/audit/schema';
+import { drainAuditOutbox } from '@openora/core/audit/server';
 import { findOneOrThrow, moneyAdd, moneyCompare } from '@openora/core/server';
 import { createTestDb, createTestRedis, type TestDb, type TestRedis } from '@openora/core/testing';
 import { promoGrant, promoWeight, promoWeightProfile } from '@openora/core/promo/schema/bonus';
@@ -199,6 +201,21 @@ describe('table fees', () => {
     ]);
   });
 
+  it('pays one of two concurrent refunds of the same fee', async () => {
+    const { base, balance, moves } = await seedCasinoRound(db, '100');
+    const fee = await chargedFee(base, '3');
+    const outcomes = await Promise.all([
+      credit(refundOf(base, '3', fee)),
+      credit(refundOf(base, '3', fee)),
+    ]);
+    expect(outcomes.filter((outcome) => outcome.ok && outcome.moved)).toHaveLength(1);
+    expect(outcomes.filter((outcome) => !outcome.ok)).toEqual([
+      { ok: false, reason: WALLET_FEE_ALREADY_REFUNDED },
+    ]);
+    expect(isMoney(await balance(), '100')).toBe(true);
+    expect((await moves()).map(({ type }) => type).sort()).toEqual(['fee', 'fee_refund']);
+  });
+
   it('refuses a fee the real balance cannot cover and a fee without a stable ref', async () => {
     const { base, balance, moves } = await seedCasinoRound(db, '1');
     const refused = await debit(feeOf(base, '2'));
@@ -379,5 +396,38 @@ it('charges a fee while deposit turnover is unmet and adds no turnover progress'
     'deposit',
     'deposit',
     'fee',
+  ]);
+});
+
+it('audits a fee at or above the significant amount threshold in the fee transaction', async () => {
+  const { userId } = await seedWallet(db, { USD: '20' });
+  const { commands } = walletWorld(db, redis, { significantAmountThresholds: { USD: '5' } });
+  const charge = async (amount: string) => {
+    const charged = await db.drizzle.db.transaction((tx) =>
+      commands.debit(tx, {
+        userId,
+        amount,
+        currency: 'USD',
+        type: 'fee',
+        providerRef: { providerName: 'table', providerRefId: randomUUID() },
+      }),
+    );
+    if (!charged.ok || !charged.moved) {
+      throw new Error('fee did not move');
+    }
+    return charged.transactionId;
+  };
+  const [small, large] = [await charge('4'), await charge('5')];
+  await drainAuditOutbox(db.drizzle.db);
+  const audited = await db.drizzle.db
+    .select({ action: auditLog.action, resourceId: auditLog.resourceId, after: auditLog.after })
+    .from(auditLog)
+    .where(inArray(auditLog.resourceId, [small, large]));
+  expect(audited).toEqual([
+    {
+      action: 'wallet.large_fee.recorded',
+      resourceId: large,
+      after: expect.objectContaining({ userId, currency: 'USD', threshold: '5' }),
+    },
   ]);
 });

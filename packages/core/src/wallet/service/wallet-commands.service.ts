@@ -242,7 +242,7 @@ export class WalletCommandsService implements WalletCommands {
 
   private async auditSignificantAmount(
     txn: DrizzleDb,
-    action: 'wallet.large_bet.recorded' | 'wallet.large_win.recorded',
+    action: 'wallet.large_bet.recorded' | 'wallet.large_win.recorded' | 'wallet.large_fee.recorded',
     userId: Uuid,
     ledgerRow: WalletTransaction,
     balance: { before: string; after: string },
@@ -622,11 +622,14 @@ export class WalletCommandsService implements WalletCommands {
       return { ok: false, available: move.available };
     }
     const { wagered, ledgerRow, debitedBalance } = move;
-    if (type === 'bet') {
-      await this.auditSignificantAmount(txn, 'wallet.large_bet.recorded', userId, ledgerRow, {
-        before: available,
-        after: debitedBalance,
-      });
+    if (type === 'bet' || type === 'fee') {
+      await this.auditSignificantAmount(
+        txn,
+        type === 'bet' ? 'wallet.large_bet.recorded' : 'wallet.large_fee.recorded',
+        userId,
+        ledgerRow,
+        { before: available, after: debitedBalance },
+      );
     }
 
     if (!wagered) {

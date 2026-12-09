@@ -74,6 +74,7 @@ export function walletWorld(
     turnover?: boolean;
     blockBonusWithdrawals?: boolean;
     depositHold?: WalletServiceDeps['depositHold'];
+    significantAmountThresholds?: Record<string, string>;
   } = {},
 ) {
   const namespace = randomUUID();
@@ -126,7 +127,11 @@ export function walletWorld(
   });
   const platformConfig = definePlatformConfig({
     autoWithdrawal: { enabled: options.autoWithdrawal ?? false },
-    wallet: { turnover: turnoverConfig, reconciliation: {} },
+    wallet: {
+      turnover: turnoverConfig,
+      reconciliation: {},
+      significantAmountThresholds: options.significantAmountThresholds,
+    },
   });
   const turnover = new TurnoverService({
     drizzle,
