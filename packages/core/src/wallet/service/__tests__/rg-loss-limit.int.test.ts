@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   RgLimitExceededError,
+  periodWindow,
   type RgLimitExceededData,
   type RgLimitsSnapshot,
   type SportsbookReserveArgs,
@@ -21,6 +22,7 @@ import {
   type LedgerHarness,
 } from '../../../testing/sportsbook-ledger-harness.js';
 import { ledgerUserLimit, walletTransaction } from '../../schema/index.js';
+import { databaseNow } from '../ledger-projection-heartbeat.service.js';
 
 const CASINO = 'casino-int';
 
@@ -414,5 +416,155 @@ describe('a loss limit on sportsbook stakes', () => {
       }),
     );
     expect(await balanceOf(h.testDb, bettor.walletId)).toBe(money(970));
+  });
+});
+
+describe('the wager and loss spend of one stake check', () => {
+  type Leg = {
+    type: 'bet' | 'bet_reversal' | 'win' | 'win_reversal';
+    amount: string;
+    ago: string;
+    round?: string | null;
+    currency?: string;
+    providerName?: string;
+  };
+  const debits = new Set(['bet', 'win_reversal']);
+  const periods = ['daily', 'weekly', 'monthly'] as const;
+  const kinds = ['wager', 'loss'] as const;
+
+  const play = (walletId: Uuid, legs: Leg[]) =>
+    db()
+      .insert(walletTransaction)
+      .values(
+        legs.map((leg) => ({
+          walletId,
+          type: leg.type,
+          direction: debits.has(leg.type) ? ('debit' as const) : ('credit' as const),
+          amount: leg.amount,
+          currency: leg.currency ?? 'USD',
+          status: 'completed' as const,
+          providerName: leg.providerName ?? CASINO,
+          providerRefId: randomUUID(),
+          externalRoundId: leg.round === undefined ? null : leg.round,
+          createdAt: sql`now() - ${leg.ago}::interval`,
+        })),
+      );
+
+  const round = (...legs: Omit<Leg, 'round'>[]) => {
+    const id = randomUUID();
+    return legs.map((leg) => ({ ...leg, round: id }));
+  };
+
+  const fixture: Leg[] = [
+    ...round(
+      { type: 'bet', amount: '30', ago: '40 days' },
+      { type: 'win', amount: '50', ago: '20 days' },
+    ),
+    ...round(
+      { type: 'bet', amount: '20', ago: '10 days' },
+      { type: 'win', amount: '5', ago: '3 days' },
+    ),
+    ...round(
+      { type: 'bet', amount: '10', ago: '2 days' },
+      { type: 'win', amount: '25', ago: '1 hour' },
+    ),
+    ...round(
+      { type: 'bet', amount: '40', ago: '30 hours' },
+      { type: 'bet_reversal', amount: '40', ago: '20 hours' },
+    ),
+    ...round(
+      { type: 'bet', amount: '15', ago: '1 hour' },
+      { type: 'win', amount: '20', ago: '50 minutes' },
+      { type: 'win_reversal', amount: '20', ago: '40 minutes' },
+    ),
+    ...round(
+      { type: 'bet', amount: '12', ago: '30 hours' },
+      { type: 'bet', amount: '8', ago: '2 hours' },
+      { type: 'win', amount: '30', ago: '1 hour' },
+    ),
+    { type: 'bet', amount: '9', ago: '3 hours' },
+    { type: 'win', amount: '7', ago: '3 hours' },
+    ...round({ type: 'bet', amount: '6', ago: '5 hours', providerName: PROVIDER }),
+    ...round(
+      { type: 'bet', amount: '10', ago: '4 hours', currency: 'EUR' },
+      { type: 'win', amount: '4', ago: '3 hours', currency: 'EUR' },
+    ),
+  ];
+
+  const expected = {
+    loss: { daily: 50, weekly: 17, monthly: 32 },
+    wager: { daily: 58, weekly: 80, monthly: 100 },
+  };
+
+  const spend = (userId: Uuid, type: 'wager' | 'loss', period: (typeof periods)[number]) =>
+    db().transaction(async (tx) => {
+      const { from } = periodWindow(period, await databaseNow(tx));
+      return Number(await h.rgLimits.spendFor(tx, userId, type, period, from, 'USD'));
+    });
+
+  const check = (userId: Uuid, amount: string) =>
+    db().transaction((tx) => h.rgLimits.checkWager(tx, userId, amount, 'USD'));
+
+  let bettor: Awaited<ReturnType<typeof player>>;
+
+  beforeAll(async () => {
+    bettor = await player(
+      ...kinds.flatMap((type) => periods.map((period) => ({ type, period, amount: '1000' }))),
+    );
+    await play(bettor.walletId, fixture);
+  });
+
+  it('sums each window of the ledger into the wager and loss spend', async () => {
+    for (const type of kinds) {
+      for (const period of periods) {
+        expect({ type, period, used: await spend(bettor.userId, type, period) }).toEqual({
+          type,
+          period,
+          used: expected[type][period],
+        });
+      }
+    }
+  });
+
+  it('refuses a stake at each limit with the spend that limit reports', async () => {
+    const limits = kinds.flatMap((type) => periods.map((period) => ({ type, period })));
+    for (const target of limits) {
+      for (const { type, period } of limits) {
+        const headroom = type === target.type && period === target.period ? 5 : 10;
+        await db()
+          .update(ledgerUserLimit)
+          .set({ amount: String(expected[type][period] + headroom) })
+          .where(
+            and(
+              eq(ledgerUserLimit.userId, bettor.userId),
+              eq(ledgerUserLimit.type, type),
+              eq(ledgerUserLimit.period, period),
+            ),
+          );
+      }
+
+      expect(await check(bettor.userId, '5')).toEqual({ allowed: true });
+      const refused = await check(bettor.userId, '5.01');
+      expect({ ...refused, used: 'used' in refused ? Number(refused.used) : null }).toMatchObject({
+        allowed: false,
+        limitType: target.type,
+        period: target.period,
+        used: expected[target.type][target.period],
+      });
+    }
+  });
+
+  it('needs no rate for the wager spend of a currency that only won', async () => {
+    const winner = await player({ type: 'wager', amount: '100' }, { type: 'loss', amount: '100' });
+    await play(winner.walletId, [{ type: 'win', amount: '3', ago: '1 hour', currency: 'GBP' }]);
+
+    expect(await check(winner.userId, '5')).toEqual({
+      allowed: false,
+      limitType: 'loss',
+      period: 'daily',
+      limit: '100.000000000000000000',
+      used: '100.000000000000000000',
+      currency: 'USD',
+    });
   });
 });
