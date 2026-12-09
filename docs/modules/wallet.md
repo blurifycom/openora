@@ -166,15 +166,32 @@ is `SPORTSBOOK_LEDGER` unchanged.
 
 ## Rules that are easy to get wrong here
 
+- **A fee is charged beside a wager, never as one.** A fee debit and its refund credit go through
+  `WALLET_COMMANDS` in the caller's transaction and need `providerRef.providerRefId`, so a retry
+  replays instead of moving twice, even after the player is barred. A fee is paid from real money
+  only, is refused like a bet for a player barred from play, and passes the bonus lock and the
+  turnover gate, since it is house revenue and not an outflow. It is not a stake: it adds nothing to
+  bonus wagering, deposit turnover, the RG wager and loss spend, GGR or the activity totals. The
+  financial summary reports it on its own fees line.
+- **A fee refund names its fee and returns it once.** It carries the fee's id in
+  `reversesTransactionId`, stored set-once like a bet reversal's, and is refused
+  `WALLET_FEE_REFUND_UNMATCHED` when that row is not a completed fee of this wallet on the same
+  provider, round and currency, or is smaller than the refund. A refund of a fee another ref already
+  refunded is refused `WALLET_FEE_ALREADY_REFUNDED`; a retry of the same ref replays. A reused ref
+  that names another fee throws `WalletReplayMismatchError`. Every refund writes a
+  `wallet.fee.refunded` audit row in the credit's transaction. A fee sent as a credit, or a refund
+  as a debit, throws `WalletCorrectionTypeError`.
+
 - **A bet a bonus's class rules keep off its buckets reports what that class may spend.** When the
   bet's class cannot be covered from the buckets it may draw on, the debit is refused and reports
   the funds the class may use, real money included, not the whole real and bonus balance. Nothing
   moves and no audit row is written (ADR-0063).
 
-- **A bet reversal always leaves an audit row, written in the credit's transaction.** A bet or win
-  at or above `wallet.significantAmountThresholds[currency]` does too (a decimal string per
-  currency; a currency without an entry, or no map, records nothing). The threshold is compared per
-  single bet or win in its own currency; aggregates over a window are not tracked.
+- **A bet reversal or a fee refund always leaves an audit row, written in the credit's
+  transaction.** A bet, win or fee at or above `wallet.significantAmountThresholds[currency]` does
+  too (a decimal string per currency; a currency without an entry, or no map, records nothing). The
+  threshold is compared per single bet, win or fee in its own currency; aggregates over a window are
+  not tracked.
 
 - **A currency does not identify a chain.** Anything that reconciles, prices, or limits works on
   the currency and the network together. Only a fiat rail and an internal movement have no network.
@@ -331,8 +348,8 @@ is `SPORTSBOOK_LEDGER` unchanged.
   before the provider call, and that step writes its own audit row and
   `wallet.withdrawal.requeued` event.
 - **Real money a live bonus ties up stays in its currency.** With the bonus module bound, the
-  wallet asks the sealed `BONUS_FUND_LOCKS` port after every debit but a bet, a loss, an admin
-  debit or a correction, on that debit's transaction. A grant's real-cash buckets lock when
+  wallet asks the sealed `BONUS_FUND_LOCKS` port after every debit but a bet, a loss, a fee, an
+  admin debit or a correction, on that debit's transaction. A grant's real-cash buckets lock when
   its terms say so, and a deposit grant's do by default. Locked money is
   `min(real balance, Σ A + B)` over the player's active, unexpired locking grants in that
   currency. An outflow that would dip into it is refused with `BonusFundsLockedError` (CONFLICT,
@@ -484,8 +501,8 @@ first.
 - **What it refuses.** A withdrawal request and a gift, rain or donation debit are refused whole
   while more than the dust remains or an entry is pending. The refusal carries the figures, so a
   client can show what is left. It is checked after the bonus lock, so bonus-locked money answers
-  first. It does not refuse a swap (the bonus lock still applies to it), a bet, a loss, an admin debit,
-  a correction, or approving a queued withdrawal, which was debited when it was requested.
+  first. It does not refuse a swap (the bonus lock still applies to it), a bet, a loss, a fee, an admin
+  debit, a correction, or approving a queued withdrawal, which was debited when it was requested.
 - **Balance reads.** `locked` is the stricter of the turnover lock and the bonus lock: the whole
   balance while the requirement is unmet, otherwise the bonus lock. `bonusLocked` is the bonus lock
   alone. Neither is summed with the other. The `WalletCommands.movableFunds` port names the lock in

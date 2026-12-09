@@ -39,7 +39,8 @@ import { wallet, walletTransaction } from '../schema/index.js';
 const DEFAULT_GGR_RANGE_DAYS = 30;
 const COMPLETED_STATUS = 'completed';
 const GGR_TYPES = ['bet', 'bet_reversal', 'win', 'win_reversal'] as const;
-const SUMMARY_TYPES = ['deposit', 'withdrawal', 'bonus', ...GGR_TYPES] as const;
+const FEE_TYPES = ['fee', 'fee_refund'] as const;
+const SUMMARY_TYPES = ['deposit', 'withdrawal', 'bonus', ...GGR_TYPES, ...FEE_TYPES] as const;
 
 const sumOf = (type: (typeof SUMMARY_TYPES)[number]) =>
   sql`coalesce(sum(${walletTransaction.amount}) filter (where ${walletTransaction.type} = ${type}), 0)`;
@@ -181,6 +182,7 @@ export class MoneyReportingService implements MoneyReportingPort {
           ggr: sql<string>`${GGR}`,
           bonusCost: sql<string>`${sumOf('bonus')}`,
           ngr: sql<string>`${GGR} - ${sumOf('bonus')}`,
+          fees: sql<string>`${sumOf('fee')} - ${sumOf('fee_refund')}`,
         })
         .from(walletTransaction)
         .where(
@@ -201,6 +203,7 @@ export class MoneyReportingService implements MoneyReportingPort {
       bonusCost: byCurrency.map((r) => ({ currency: r.currency, total: r.bonusCost })),
       sportsbookPromotionCost,
       ngr: byCurrency.map((r) => ({ currency: r.currency, total: r.ngr })),
+      fees: byCurrency.map((r) => ({ currency: r.currency, total: r.fees })),
     };
   }
 

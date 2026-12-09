@@ -19,6 +19,8 @@ export const WALLET_TRANSACTION_TYPES = [
   'donation',
   'referral_reward',
   'hold_refund',
+  'fee',
+  'fee_refund',
 ] as const;
 
 export const WALLET_TRANSACTION_STATUSES = [

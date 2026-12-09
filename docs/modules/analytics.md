@@ -46,6 +46,9 @@ Per currency, over the range:
   what the wallet collected, so the figure can be lower than GGR's promotion share by uncollected or
   written-off sportsbook debt. It is empty when the sportsbook module is not loaded.
 - **NGR:** GGR less bonus cost. It does not deduct cashback or referral reward credits.
+- **Fees:** fees charged beside a wager less their refunds. A fee is neither a stake nor a win, so
+  it stays out of GGR, NGR and net deposits. The financial summary route reports it; the agent's
+  financial overview does not.
 
 ## Other figures that are not the official GGR
 

@@ -400,6 +400,13 @@
       "when": 1796493637461,
       "tag": "0056_wealthy_nehzno",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796747937335,
+      "tag": "0057_needy_hannibal_king",
+      "breakpoints": true
     }
   ]
 }
