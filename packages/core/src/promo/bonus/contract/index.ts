@@ -230,7 +230,7 @@ export const PublicOfferSchema = PromoOfferSchema.pick({
   validUntil: true,
 }).extend({
   wageringMultiplier: MoneyAmountSchema,
-  expiryDays: z.number().int().positive(),
+  expiryDays: BonusGrantTermsSchema.shape.expiryDays,
   maxBet: MoneyAmountSchema.nullable(),
   maxBetRate: MoneyAmountSchema.nullable(),
   maxBetFloor: MoneyAmountSchema.nullable(),

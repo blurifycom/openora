@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import * as z from 'zod';
+import { UuidSchema } from '@openora/core/contracts';
 import { DRIZZLE, moneyEquals } from '@openora/core/server';
 import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
 import {
@@ -425,8 +427,48 @@ describe('player-facing offer terms', () => {
 
     const res = await e2e.app.app.request('/promo/offers');
     expect(res.status).toBe(401);
-    const body = await res.text();
-    expect(body).not.toContain('maxBet');
-    expect(body).not.toContain('expiryDays');
+  });
+
+  it('keeps admin-only terms out of the public and player offers', async () => {
+    const offer = await createOffer({
+      terms: {
+        wageringMultiplier: '1',
+        expiryDays: 7,
+        maxBet: '5',
+        maxBetExemptProducts: ['live-casino'],
+        maxWinMultiplier: '10',
+        excludedProducts: ['casino'],
+        allowPlayerForfeit: true,
+      },
+    });
+    const player = await pricedPlayer('0.5');
+    const RawOffersSchema = z.array(z.looseObject({ id: UuidSchema }));
+
+    const published = await e2e.app.app.request('/promo/offers/public');
+    expect(published.status).toBe(200);
+    const publicView = RawOffersSchema.parse(await published.json()).find(
+      ({ id }) => id === offer.id,
+    );
+
+    const listed = await player.client.get('/promo/offers');
+    expect(listed.status).toBe(200);
+    const playerView = RawOffersSchema.parse(await listed.json()).find(({ id }) => id === offer.id);
+
+    for (const view of [publicView, playerView]) {
+      expect(view).toBeDefined();
+      for (const key of [
+        'terms',
+        'weightProfileId',
+        'funds',
+        'maxWinMultiplier',
+        'excludedProducts',
+        'maxBetExemptProducts',
+        'allowPlayerForfeit',
+        'rules',
+        'status',
+      ]) {
+        expect(view).not.toHaveProperty(key);
+      }
+    }
   });
 });
