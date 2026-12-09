@@ -386,11 +386,10 @@ export class KycVerificationService {
           ip: meta?.ip ?? null,
           userAgent: meta?.userAgent ?? null,
         });
-        await this.emitDateOfBirthSignal(trx, dob, {
-          userId,
-          playerId,
-          referenceId: result.referenceId,
-          tier: input.tier,
+        await this.applyVendorDateOfBirth(trx, {
+          dob,
+          signal: { userId, playerId, referenceId: result.referenceId, tier: input.tier },
+          approved: status === 'approved',
         });
         return {
           duplicate: false as const,
@@ -535,7 +534,13 @@ export class KycVerificationService {
         referenceId,
         tier: primaryOutcome.row.tier,
       };
-      await this.emitDateOfBirthSignal(trx, dob, signal);
+      await this.applyVendorDateOfBirth(trx, {
+        dob,
+        signal,
+        approved: reconciled.some(
+          (outcome) => outcome.changed && outcome.row.status === 'approved',
+        ),
+      });
       if (opts.riskSignals && highRisk) {
         await this.events.emitInTransaction(trx, 'compliance.kyc.high_risk_signal_detected', {
           ...signal,
@@ -604,33 +609,53 @@ export class KycVerificationService {
     };
   }
 
-  private async emitDateOfBirthSignal(
+  private async applyVendorDateOfBirth(
     trx: DrizzleTx,
-    dob: VendorDateOfBirth,
-    signal: { userId: User['id']; playerId: string | null; referenceId: string; tier: KycTier },
+    {
+      dob,
+      signal,
+      approved,
+    }: {
+      dob: VendorDateOfBirth;
+      signal: { userId: User['id']; playerId: string | null; referenceId: string; tier: KycTier };
+      approved: boolean;
+    },
   ) {
     if (dob.underage) {
       await this.events.emitInTransaction(trx, 'compliance.kyc.underage_detected', signal);
       return;
     }
-    if (
-      dob.dateOfBirth !== undefined &&
-      (await this.declaredDateOfBirthDiffers(signal.userId, dob.dateOfBirth, trx))
-    ) {
+    if (dob.dateOfBirth === undefined || !this.identityReader.getPlayerDateOfBirthByUserId) {
+      return;
+    }
+    if (approved && (await this.fillDeclaredDateOfBirth(trx, dob.dateOfBirth, signal))) {
+      return;
+    }
+    const declared = await this.identityReader.getPlayerDateOfBirthByUserId(signal.userId, trx);
+    if (declared !== null && declared !== dob.dateOfBirth) {
       await this.events.emitInTransaction(trx, 'compliance.kyc.dob_mismatch_detected', signal);
     }
   }
 
-  private async declaredDateOfBirthDiffers(
-    userId: User['id'],
-    verified: string,
+  private async fillDeclaredDateOfBirth(
     trx: DrizzleTx,
+    dateOfBirth: string,
+    signal: { userId: User['id']; referenceId: string },
   ): Promise<boolean> {
-    if (!this.identityReader.getPlayerDateOfBirthByUserId) {
+    const playerId = await this.statusWriter.fillDateOfBirth?.(signal.userId, dateOfBirth, trx);
+    if (!playerId) {
       return false;
     }
-    const declared = await this.identityReader.getPlayerDateOfBirthByUserId(userId, trx);
-    return declared !== verified;
+    await this.audit.recordInTransaction(trx, {
+      actorType: 'system',
+      action: 'player.profile.updated',
+      resourceType: 'player',
+      resourceId: playerId,
+      before: { dateOfBirth: null },
+      after: { dateOfBirth },
+      correlationId: signal.referenceId,
+    });
+    return true;
   }
 
   async getForPlayer(userId: User['id']): Promise<PlayerKycView> {
