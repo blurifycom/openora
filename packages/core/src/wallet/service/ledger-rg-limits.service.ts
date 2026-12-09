@@ -408,6 +408,9 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
         : await this.playByCurrency(conn, userId, from, type === 'loss' ? LOSS_LEGS : WAGER_LEGS);
     let total = '0';
     for (const group of groups) {
+      if (moneyCompare(group.total, '0') === 0) {
+        continue;
+      }
       if (group.currency === limitCurrency) {
         total = moneyAdd(total, group.total);
         continue;

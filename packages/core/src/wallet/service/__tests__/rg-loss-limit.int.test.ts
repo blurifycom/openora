@@ -539,11 +539,18 @@ describe('the wager and loss spend of one stake check', () => {
     }
   });
 
-  it('needs no rate for the wager spend of a currency that only won', async () => {
+  it('needs no rate for a currency the player only won in', async () => {
     const winner = await player({ type: 'wager', amount: '100' }, { type: 'loss', amount: '100' });
     await play(winner.walletId, [{ type: 'win', amount: '3', ago: '1 hour', currency: 'GBP' }]);
 
-    expect(await check(winner.userId, '5')).toEqual({
+    expect(await check(winner.userId, '5')).toEqual({ allowed: true });
+  });
+
+  it('refuses a stake while a currency the player lost in has no rate', async () => {
+    const loser = await player({ type: 'loss', amount: '100' });
+    await play(loser.walletId, [{ type: 'bet', amount: '3', ago: '1 hour', currency: 'GBP' }]);
+
+    expect(await check(loser.userId, '5')).toEqual({
       allowed: false,
       limitType: 'loss',
       period: 'daily',
