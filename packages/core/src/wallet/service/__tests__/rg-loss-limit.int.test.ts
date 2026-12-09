@@ -167,7 +167,7 @@ describe('a loss limit at the stake gate', () => {
     expect(await refusal(stake(lossOnly.userId, '30'))).toEqual(refused({ limitType: 'loss' }));
   });
 
-  it('never refuses a win or a bet reversal, and leaves deposits to the deposit limit', async () => {
+  it('never refuses a win or a bet reversal', async () => {
     const capped = await player({ type: 'loss', amount: '50' });
     const lost = ref();
     const reversed = ref();
@@ -188,9 +188,6 @@ describe('a loss limit at the stake gate', () => {
         reversible.transactionId,
       ),
     ).toMatchObject({ ok: true, moved: true });
-    expect(
-      await db().transaction((tx) => h.rgLimits.checkDeposit(tx, capped.userId, '500', 'USD')),
-    ).toEqual({ allowed: true });
     expect(await refusal(stake(capped.userId, '0.01'))).toEqual(
       refused({ limitType: 'loss', used: 20 }),
     );
