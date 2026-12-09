@@ -46,7 +46,7 @@ confirm, settle, cancel and reopen, and the replay of an accepted bet are never 
 
 **A loss limit fails closed like the others.** A loss row with no currency, a row that fails the
 snapshot contract, or a limit currency without a rate refuses every stake. A currency whose spend
-in the window is 0 needs no rate.
+in the window is 0 adds nothing to the spend and needs no rate for it; a stake in that currency still does.
 
 **The refusal keeps the wager reason.** It is `wager_limit_exceeded` with `data.limitType: 'loss'`,
 and when both limits refuse it reports the wager one. Clients that tell the two apart read
