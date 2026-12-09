@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { assertCoherentTerms, InvalidOfferTermsError, toPatch } from '../offer.service.js';
+import { PublicOfferSchema } from '../../contract/index.js';
+import {
+  assertCoherentTerms,
+  InvalidOfferTermsError,
+  toPatch,
+  toPublicOffer,
+} from '../offer.service.js';
 
 type Terms = Parameters<typeof assertCoherentTerms>[0];
+type OfferRow = Parameters<typeof toPublicOffer>[0];
 
 const terms = (over: Partial<Terms>): Terms => ({
   wageringMultiplier: '30',
@@ -78,5 +85,72 @@ describe('toPatch', () => {
       maxGrantAmount: '100.000000000000000001',
       matchPercent: '100',
     });
+  });
+});
+
+const MAX_BET_KEYS = ['maxBet', 'maxBetRate', 'maxBetFloor', 'maxBetCeiling'] as const;
+
+const offerRow = (rowTerms: OfferRow['terms']): OfferRow => ({
+  id: '00000000-0000-4000-8000-000000000001',
+  key: 'welcome',
+  name: 'Welcome bonus',
+  status: 'active',
+  currency: 'USD',
+  allCurrencies: false,
+  matchPercent: '100',
+  maxGrantAmount: '50',
+  minDeposit: '10',
+  terms: rowTerms,
+  rules: { firstDepositOnly: false },
+  requiresOptIn: true,
+  validFrom: null,
+  validUntil: new Date('2026-12-31T00:00:00.000Z'),
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+});
+
+describe('toPublicOffer', () => {
+  it('discloses a flat max bet and leaves the rate bounds null', () => {
+    const offer = toPublicOffer(offerRow(terms({ maxBet: '5', expiryDays: 7 })));
+    expect(PublicOfferSchema.parse(offer)).toEqual(offer);
+    expect(offer).toMatchObject({
+      maxBet: '5',
+      maxBetRate: null,
+      maxBetFloor: null,
+      maxBetCeiling: null,
+    });
+  });
+
+  it('discloses a stake rate with its floor and ceiling and leaves the flat max bet null', () => {
+    const offer = toPublicOffer(
+      offerRow(terms({ maxBetRate: '0.1', maxBetFloor: '1', maxBetCeiling: '5' })),
+    );
+    expect(PublicOfferSchema.parse(offer)).toEqual(offer);
+    expect(offer).toMatchObject({
+      maxBet: null,
+      maxBetRate: '0.1',
+      maxBetFloor: '1',
+      maxBetCeiling: '5',
+    });
+  });
+
+  it.each([
+    ['missing from the stored terms', terms({})],
+    [
+      'stored as null',
+      terms({ maxBet: null, maxBetRate: null, maxBetFloor: null, maxBetCeiling: null }),
+    ],
+  ])('returns every max-bet term as null when they are %s', (_name, input) => {
+    const offer = toPublicOffer(offerRow(input));
+    expect(PublicOfferSchema.parse(offer)).toEqual(offer);
+    for (const key of MAX_BET_KEYS) {
+      expect(offer).toHaveProperty(key, null);
+    }
+  });
+
+  it('discloses the expiry days alongside the wagering multiplier', () => {
+    const offer = toPublicOffer(offerRow(terms({ expiryDays: 30 })));
+    expect(PublicOfferSchema.parse(offer)).toEqual(offer);
+    expect(offer).toMatchObject({ expiryDays: 30, wageringMultiplier: '30' });
   });
 });

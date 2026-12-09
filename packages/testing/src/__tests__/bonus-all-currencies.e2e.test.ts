@@ -378,3 +378,55 @@ describe('admin all-currencies offers', () => {
     expect(res.status).toBe(422);
   });
 });
+
+describe('player-facing offer terms', () => {
+  it('publishes the expiry and max-bet terms in the offer currency', async () => {
+    const offer = await createOffer();
+
+    const res = await e2e.app.app.request('/promo/offers/public');
+    expect(res.status).toBe(200);
+    const visible = PublicOfferSchema.array()
+      .parse(await res.json())
+      .find(({ id }) => id === offer.id);
+    expect(visible).toMatchObject({
+      currency: 'USD',
+      expiryDays: 7,
+      maxBet: '5',
+      maxBetRate: null,
+      maxBetFloor: null,
+      maxBetCeiling: null,
+    });
+  });
+
+  it('shows the player the unconverted max bet on the list and the opt-in', async () => {
+    const offer = await createOffer({ requiresOptIn: true });
+    const player = await pricedPlayer('0.5');
+
+    const listed = await player.client.get('/promo/offers');
+    expect(listed.status).toBe(200);
+    const fromList = PlayerOfferSchema.array()
+      .parse(await listed.json())
+      .find(({ id }) => id === offer.id);
+    expect(fromList).toMatchObject({ currency: 'USD', expiryDays: 7, maxBet: '5' });
+
+    const optedIn = await player.client.post(`/promo/offers/${offer.id}/opt-in`);
+    expect(optedIn.status).toBe(200);
+    expect(PlayerOfferSchema.parse(await optedIn.json())).toMatchObject({
+      id: offer.id,
+      currency: 'USD',
+      expiryDays: 7,
+      maxBet: '5',
+      optedIn: true,
+    });
+  });
+
+  it('refuses the player offer list without a session', async () => {
+    await createOffer({ requiresOptIn: true });
+
+    const res = await e2e.app.app.request('/promo/offers');
+    expect(res.status).toBe(401);
+    const body = await res.text();
+    expect(body).not.toContain('maxBet');
+    expect(body).not.toContain('expiryDays');
+  });
+});

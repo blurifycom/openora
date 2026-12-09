@@ -731,7 +731,7 @@ function toPlayerOffer(row: PromoOfferRow, optIn: PromoOptInRow | null): PlayerO
   };
 }
 
-function toPublicOffer(row: PromoOfferRow): PublicOffer {
+export function toPublicOffer(row: PromoOfferRow): PublicOffer {
   const offer = toOffer(row);
   return {
     id: offer.id,
@@ -745,6 +745,11 @@ function toPublicOffer(row: PromoOfferRow): PublicOffer {
     requiresOptIn: offer.requiresOptIn,
     validUntil: offer.validUntil,
     wageringMultiplier: offer.terms.wageringMultiplier,
+    expiryDays: offer.terms.expiryDays,
+    maxBet: offer.terms.maxBet ?? null,
+    maxBetRate: offer.terms.maxBetRate ?? null,
+    maxBetFloor: offer.terms.maxBetFloor ?? null,
+    maxBetCeiling: offer.terms.maxBetCeiling ?? null,
   };
 }
 

@@ -230,6 +230,11 @@ export const PublicOfferSchema = PromoOfferSchema.pick({
   validUntil: true,
 }).extend({
   wageringMultiplier: MoneyAmountSchema,
+  expiryDays: z.number().int().positive(),
+  maxBet: MoneyAmountSchema.nullable(),
+  maxBetRate: MoneyAmountSchema.nullable(),
+  maxBetFloor: MoneyAmountSchema.nullable(),
+  maxBetCeiling: MoneyAmountSchema.nullable(),
 });
 
 export type PublicOffer = z.infer<typeof PublicOfferSchema>;
