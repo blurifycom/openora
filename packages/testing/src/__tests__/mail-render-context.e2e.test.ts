@@ -1,7 +1,18 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { loadExtensions } from '@openora/core/server';
-import { bootE2e, closeE2e, newPlayer, waitForEmail, type E2e } from '../index.js';
+import { eq } from 'drizzle-orm';
+import { DRIZZLE, loadExtensions } from '@openora/core/server';
+import { MAIL_DISPATCH } from '@openora/core/contracts';
+import { user } from '@openora/core/pam/schema/identity';
+import {
+  bootE2e,
+  clearCapturedEmails,
+  closeE2e,
+  newPlayer,
+  registrationRequestHeaders,
+  waitForEmail,
+  type E2e,
+} from '../index.js';
 import { renderedWith, resetRenderContexts } from './support/test-render-context-plugin.js';
 
 let e2e: E2e;
@@ -20,11 +31,25 @@ beforeAll(async () => {
 
 afterEach(() => {
   resetRenderContexts();
+  clearCapturedEmails();
 });
 
 afterAll(async () => {
   await closeE2e(e2e);
 });
+
+const post = (path: string, body: unknown) =>
+  e2e.app.app.request(path, {
+    method: 'POST',
+    headers: registrationRequestHeaders(),
+    body: JSON.stringify(body),
+  });
+
+async function settleRegistrationMail(email: string) {
+  await waitForEmail(email, (m) => /welcome/i.test(m.subject));
+  clearCapturedEmails();
+  resetRenderContexts();
+}
 
 async function resetMailContext(email: string) {
   const res = await e2e.app.app.request('/identity/password/forgot', {
@@ -45,16 +70,6 @@ describe('the play-restricted render context', () => {
     expect(await resetMailContext(player.email)).toEqual([{ playRestricted: false }]);
   });
 
-  it('renders a mail to a self-excluded player as play-restricted and still sends it', async () => {
-    const player = await newPlayer(e2e.app, 'render-self-excluded');
-    const excluded = await player.client.post('/compliance/rg/self-exclusion', {
-      isPermanent: true,
-      confirm: true,
-    });
-    expect(excluded.status).toBe(200);
-    expect(await resetMailContext(player.email)).toEqual([{ playRestricted: true }]);
-  });
-
   it('renders a mail to a cooling-off player as play-restricted and still sends it', async () => {
     const player = await newPlayer(e2e.app, 'render-cooling-off');
     const cooling = await player.client.post('/compliance/rg/cooling-off', { durationHours: 24 });
@@ -72,5 +87,98 @@ describe('the play-restricted render context', () => {
     expect(renderedWith('securityAntiPhishingCodeChanged').map(({ context }) => context)).toEqual([
       { playRestricted: false },
     ]);
+  });
+
+  it('a self-excluded player can still complete a password reset with the OTP from the restricted mail', async () => {
+    const player = await newPlayer(e2e.app, 'wt-reset');
+    expect(
+      (
+        await player.client.post('/compliance/rg/self-exclusion', {
+          isPermanent: true,
+          confirm: true,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await post('/identity/password/forgot', { email: player.email })).status).toBe(200);
+    const mail = await waitForEmail(player.email, (m) => m.subject === 'Reset your password');
+    expect(renderedWith('resetPasswordOtp').map((r) => r.context)).toEqual([
+      { playRestricted: true },
+    ]);
+    const otp = /\b(\d{6})\b/.exec(mail.text)?.[1];
+    expect(otp).toBeDefined();
+    expect((await post('/identity/password/verify-otp', { email: player.email, otp })).status).toBe(
+      200,
+    );
+    const reset = await post('/identity/password/reset', {
+      email: player.email,
+      otp,
+      newPassword: 'newpassword5678',
+    });
+    expect(reset.status).toBe(200);
+    const replay = await post('/identity/password/reset', {
+      email: player.email,
+      otp,
+      newPassword: 'another-password-9',
+    });
+    expect(replay.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('a verification-code mail to a self-excluded player renders restricted and is sent', async () => {
+    const player = await newPlayer(e2e.app, 'wt-verify');
+    expect(
+      (
+        await player.client.post('/compliance/rg/self-exclusion', {
+          isPermanent: true,
+          confirm: true,
+        })
+      ).status,
+    ).toBe(200);
+    await e2e.app.container
+      .get(DRIZZLE)
+      .db.update(user)
+      .set({ emailVerified: false })
+      .where(eq(user.id, player.userId));
+    clearCapturedEmails();
+    resetRenderContexts();
+    expect((await post('/identity/email/verify/send', { email: player.email })).status).toBe(200);
+    await waitForEmail(player.email, (m) => /verify/i.test(m.subject));
+    expect(renderedWith('verifyEmail').map((r) => r.context)).toEqual([{ playRestricted: true }]);
+  });
+
+  it('a welcome mail to a self-excluded player drops promotions and renders restricted', async () => {
+    const player = await newPlayer(e2e.app, 'wt-welcome');
+    await settleRegistrationMail(player.email);
+    expect(
+      (
+        await player.client.post('/compliance/rg/self-exclusion', {
+          isPermanent: true,
+          confirm: true,
+        })
+      ).status,
+    ).toBe(200);
+    await e2e.app.container.get(MAIL_DISPATCH).toUser({
+      userId: player.userId,
+      template: { key: 'welcome', data: { promotionsEligible: true } },
+      idempotencyKey: `wt-welcome:${player.userId}`,
+    });
+    await waitForEmail(player.email, (m) => /welcome/i.test(m.subject));
+    const seen = renderedWith('welcome');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.template.data).toEqual({ promotionsEligible: false });
+    expect(seen[0]?.context).toEqual({ playRestricted: true });
+  });
+
+  it('a welcome mail to an eligible player keeps promotions only when not restricted', async () => {
+    const player = await newPlayer(e2e.app, 'wt-welcome-ok');
+    await settleRegistrationMail(player.email);
+    await e2e.app.container.get(MAIL_DISPATCH).toUser({
+      userId: player.userId,
+      template: { key: 'welcome', data: { promotionsEligible: true } },
+      idempotencyKey: `wt-welcome-ok:${player.userId}`,
+    });
+    await waitForEmail(player.email, (m) => /welcome/i.test(m.subject));
+    const seen = renderedWith('welcome');
+    expect(seen[0]?.template.data).toEqual({ promotionsEligible: true });
+    expect(seen[0]?.context).toEqual({ playRestricted: false });
   });
 });

@@ -52,4 +52,17 @@ describe('the play-restricted render context during a play eligibility outage', 
       { playRestricted: true },
     ]);
   });
+
+  it('an address mail during an outage is not restricted', async () => {
+    const player = await newPlayer(e2e.app, 'wt-outage-addr');
+    playEligibilityDown();
+    expect(
+      (await player.client.post('/identity/security/anti-phishing-code', { code: 'Kp2-Falcon' }))
+        .status,
+    ).toBe(200);
+    await waitForEmail(player.email, (m) => m.subject === 'Your anti-phishing code changed');
+    expect(renderedWith('securityAntiPhishingCodeChanged').map((r) => r.context)).toEqual([
+      { playRestricted: false },
+    ]);
+  });
 });
