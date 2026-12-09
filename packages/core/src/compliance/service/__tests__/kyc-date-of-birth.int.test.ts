@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type {
   IdentityReader,
   KycAdapter,
+  KycTier,
   KycVendorStatus,
   Player,
   WalletReader,
@@ -44,6 +45,20 @@ const declaredDateOfBirth = async (playerId: Player['id']) => {
     .where(eq(player.id, playerId));
   return row?.dateOfBirth ?? null;
 };
+
+const waitForPlayerLockWait = () =>
+  vi.waitFor(
+    async () => {
+      const { rows } = await db.drizzle.db.execute<{ waiting: number }>(
+        sql`select count(*)::int as waiting from pg_stat_activity
+            where datname = current_database()
+              and wait_event_type = 'Lock'
+              and query ilike '%"player"%'`,
+      );
+      expect(rows[0]?.waiting).toBe(1);
+    },
+    { timeout: 10_000, interval: 20 },
+  );
 
 function makeService(identityReader: IdentityReader) {
   const events = makeEventBus();
@@ -124,6 +139,127 @@ describe('a verified date of birth on a reconciled vendor decision', () => {
         correlationId: REFERENCE,
       }),
     );
+  });
+
+  describe('when the approval was already applied without a date', () => {
+    const appliedApproval = async (declared: string | null, tier: KycTier = 'basic') => {
+      const { player: seeded } = await seedPlayerWithUser(db, { kycStatus: 'approved' });
+      await db.drizzle.db
+        .update(player)
+        .set({ dateOfBirth: declared })
+        .where(eq(player.id, seeded.id));
+      const verification = (
+        values: Partial<typeof kycVerification.$inferInsert> & { tier: KycTier },
+      ) =>
+        db.drizzle.db.insert(kycVerification).values({
+          userId: seeded.userId,
+          provider: 'mock',
+          referenceId: REFERENCE,
+          status: 'approved',
+          decidedAt: new Date(),
+          documentTypes: [],
+          triggeredBy: 'submission',
+          ...values,
+        });
+      await verification({ tier, createdAt: new Date(Date.now() - 60_000) });
+      const harness = makeService(readerOf(seeded.id));
+      const confirm = () =>
+        harness.service.reconcile(REFERENCE, 'approved', { tier, dateOfBirth: VERIFIED });
+      return { seeded, verification, confirm, ...harness };
+    };
+
+    it('fills an empty declared date once, however often the approval is confirmed', async () => {
+      const { seeded, confirm, audit, topics } = await appliedApproval(null);
+
+      await confirm();
+      await confirm();
+
+      expect(await declaredDateOfBirth(seeded.id)).toBe(VERIFIED);
+      expect(topics()).toEqual([]);
+      expect(audit.entries.filter((entry) => entry.action === 'player.profile.updated')).toEqual([
+        expect.objectContaining({
+          before: { dateOfBirth: null },
+          after: { dateOfBirth: VERIFIED },
+          correlationId: REFERENCE,
+        }),
+      ]);
+    });
+
+    it('keeps a different declared date and reports the mismatch on a confirmation', async () => {
+      const { seeded, confirm, audit, topics } = await appliedApproval('1988-02-03');
+
+      await confirm();
+
+      expect(await declaredDateOfBirth(seeded.id)).toBe('1988-02-03');
+      expect(topics()).toEqual(['compliance.kyc.dob_mismatch_detected']);
+      expect(audit.entries).toEqual([]);
+    });
+
+    it('fills nothing from an approval staff have since replaced', async () => {
+      const { seeded, verification, confirm, audit } = await appliedApproval(null);
+      await verification({
+        tier: 'basic',
+        referenceId: 'manual-override-1',
+        status: 'rejected',
+        triggeredBy: 'manual',
+      });
+
+      await confirm();
+
+      expect(await declaredDateOfBirth(seeded.id)).toBeNull();
+      expect(audit.entries).toEqual([]);
+    });
+
+    it('fills nothing for a player another tier holds as underage', async () => {
+      const { seeded, verification, confirm, audit } = await appliedApproval(null, 'advanced');
+      await verification({ tier: 'basic', status: 'rejected', decisionReason: 'underage' });
+
+      await confirm();
+
+      expect(await declaredDateOfBirth(seeded.id)).toBeNull();
+      expect(audit.entries).toEqual([]);
+    });
+
+    it('fills nothing when a staff override commits while the confirmation waits on the player', async () => {
+      const { seeded, confirm, audit } = await appliedApproval(null);
+      let releaseOverride = () => {};
+      const released = new Promise<void>((resolve) => {
+        releaseOverride = resolve;
+      });
+      let markLocked = () => {};
+      const locked = new Promise<void>((resolve) => {
+        markLocked = resolve;
+      });
+      const override = db.drizzle.db.transaction(async (tx) => {
+        await tx
+          .select({ id: player.id })
+          .from(player)
+          .where(eq(player.id, seeded.id))
+          .for('update');
+        await tx.insert(kycVerification).values({
+          userId: seeded.userId,
+          provider: 'manual',
+          referenceId: 'manual-override-1',
+          tier: 'basic',
+          status: 'rejected',
+          decidedAt: new Date(),
+          documentTypes: [],
+          triggeredBy: 'manual',
+        });
+        markLocked();
+        await released;
+      });
+      await locked;
+
+      const confirming = confirm();
+      await waitForPlayerLockWait();
+      releaseOverride();
+      await override;
+      await confirming;
+
+      expect(await declaredDateOfBirth(seeded.id)).toBeNull();
+      expect(audit.entries).toEqual([]);
+    });
   });
 
   it('writes nothing and reports no mismatch on a rejection', async () => {

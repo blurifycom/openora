@@ -4,9 +4,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { and, eq, sql } from 'drizzle-orm';
 import { DRIZZLE, eventOutbox, loadExtensions } from '@openora/core/server';
 import { auditLog } from '@openora/core/audit/schema';
+import type { KycResult } from '@openora/core/contracts';
 import { player } from '@openora/core/pam/schema/profile';
 import { bootE2e, closeE2e, flushAudit, registerAndMaterializePlayer, type E2e } from '../index.js';
-import { kycAdapterState } from '../test-kyc-adapter-plugin.js';
+import {
+  kycAdapterState,
+  signTestKycWebhook,
+  TEST_KYC_SIGNATURE_HEADER,
+} from '../test-kyc-adapter-plugin.js';
 
 const VERIFIED = '1990-05-17';
 const OTHER = '1988-02-03';
@@ -48,6 +53,18 @@ const declare = async (account: Player, dateOfBirth: string) => {
   expect((await account.client.patch('/profile', { dateOfBirth })).status).toBe(200);
 };
 
+const deliverKycWebhook = (decision: KycResult, signature?: string) => {
+  const rawBody = JSON.stringify(decision);
+  return e2e.app.app.request('/compliance/kyc/webhook', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      [TEST_KYC_SIGNATURE_HEADER]: signature ?? signTestKycWebhook(rawBody),
+    },
+    body: rawBody,
+  });
+};
+
 const declaredDateOfBirth = async (userId: string) => {
   const [row] = await db()
     .select({ dateOfBirth: player.dateOfBirth })
@@ -87,14 +104,14 @@ const systemProfileAudits = async (playerId: string) => {
     );
 };
 
-const waitForDateOfBirthFillBlocked = () =>
+const waitForPlayerLockWait = () =>
   vi.waitFor(
     async () => {
       const { rows } = await db().execute<{ waiting: number }>(
         sql`select count(*)::int as waiting from pg_stat_activity
             where datname = current_database()
               and wait_event_type = 'Lock'
-              and query ilike 'update "player" set "date_of_birth"%is null%'`,
+              and query ilike '%"player"%'`,
       );
       expect(rows[0]?.waiting).toBe(1);
     },
@@ -187,7 +204,7 @@ describe('a verified date of birth on a KYC decision', () => {
     await declared;
 
     const decision = submitKyc(account, 'advanced');
-    await waitForDateOfBirthFillBlocked();
+    await waitForPlayerLockWait();
     releaseDeclaration();
     await declaration;
     await decision;
@@ -195,5 +212,43 @@ describe('a verified date of birth on a KYC decision', () => {
     expect(await declaredDateOfBirth(account.userId)).toBe(OTHER);
     expect(await outboxTopics(account.userId)).toEqual(['compliance.kyc.dob_mismatch_detected']);
     expect(await systemProfileAudits(account.playerId)).toEqual([]);
+  });
+
+  it('fills an empty declared date when a vendor webhook confirms an approval with the date', async () => {
+    const account = await newPlayer();
+    await submitKyc(account);
+    expect(await declaredDateOfBirth(account.userId)).toBeNull();
+    const referenceId = `e2e-${account.userId}-basic`;
+    state.result = { status: 'approved', dateOfBirth: VERIFIED };
+
+    const res = await deliverKycWebhook({ referenceId, status: 'approved', tier: 'basic' });
+
+    expect(res.status).toBe(200);
+    await vi.waitFor(async () => expect(await declaredDateOfBirth(account.userId)).toBe(VERIFIED), {
+      timeout: 10_000,
+      interval: 50,
+    });
+    expect(await outboxTopics(account.userId)).toEqual([]);
+    expect(await systemProfileAudits(account.playerId)).toEqual([
+      {
+        before: { dateOfBirth: null },
+        after: { dateOfBirth: VERIFIED },
+        correlationId: referenceId,
+      },
+    ]);
+  });
+
+  it('refuses a vendor webhook with a forged signature before any date is written', async () => {
+    const account = await newPlayer();
+    await submitKyc(account);
+    state.result = { status: 'approved', dateOfBirth: VERIFIED };
+
+    const res = await deliverKycWebhook(
+      { referenceId: `e2e-${account.userId}-basic`, status: 'approved', tier: 'basic' },
+      signTestKycWebhook('another body'),
+    );
+
+    expect(res.status).toBe(401);
+    expect(await declaredDateOfBirth(account.userId)).toBeNull();
   });
 });
