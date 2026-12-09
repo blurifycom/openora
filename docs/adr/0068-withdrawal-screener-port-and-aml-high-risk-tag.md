@@ -4,6 +4,12 @@
 **Status**: Accepted
 **Amends**: [ADR-0059](./0059-withdrawal-saga-screening-verdict.md) (the screening verdict).
 
+**Update (2026-12-10)**: the screener is called from a `tag.withdrawal-screening` job
+(`TagEvaluationService.screenRequestedWithdrawal`), not inline in the event handler, and the job
+emits the verdict. A throw or an invalid answer still emits no verdict: the job is retried, then
+dead-lettered, and the withdrawal waits for a person. A job that runs in a process with no
+screener bound fails the same way instead of answering clear.
+
 ## Context
 
 ADR-0059 screens a withdrawal on one fact core owns: its amount against the review threshold. An
