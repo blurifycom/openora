@@ -8,6 +8,8 @@ import {
   LEDGER_PLAY_ELIGIBILITY,
   LOGIN_ENFORCEMENT,
   RG_LIMIT_LEDGER,
+  RgLimitExceededError,
+  WALLET_COMMANDS,
   PlatformConfigSchema,
   type User,
 } from '@openora/core/contracts';
@@ -24,7 +26,8 @@ import {
   type TestRedis,
 } from '../../../testing/real-infra.js';
 import { makeRgSpendLedger } from '../../../testing/doubles.js';
-import { ledgerUserLimit } from '@openora/core/wallet/schema';
+import { seedWalletWithBalance } from '../../../testing/seed-wallet.js';
+import { ledgerPlayEligibility, ledgerUserLimit } from '@openora/core/wallet/schema';
 import { countryRule, rgExclusion, rgFlag, userLimit, type UserLimit } from '../../schema/index.js';
 import { ComplianceService, CountryRuleConfirmationRequiredError } from '../compliance.service.js';
 import { readExclusionFacts } from '../rg-standing.service.js';
@@ -83,7 +86,13 @@ function rgServices(
     config: PlatformConfigSchema.parse({}).responsibleGambling,
     rates: container.get(EXCHANGE_RATE_READER),
   });
-  return { rg, selfService, monitoring, eligibility: container.get(LEDGER_PLAY_ELIGIBILITY) };
+  return {
+    rg,
+    selfService,
+    monitoring,
+    eligibility: container.get(LEDGER_PLAY_ELIGIBILITY),
+    commands: container.get(WALLET_COMMANDS),
+  };
 }
 
 it('cooling off revokes all sessions and blocks play until its recorded expiry', async () => {
@@ -300,6 +309,50 @@ it('keeps a player limit in force until an increase and removal are confirmed af
   expect(await db.select().from(userLimit).where(eq(userLimit.id, initial.id))).toEqual([]);
   expect(await userEvents(db, userId, 'rg.limit.change_requested')).toHaveLength(2);
   expect(await userEvents(db, userId, 'rg.limit.change_confirmed')).toHaveLength(2);
+});
+
+it('keeps refusing stakes at a loss limit until a raise or removal is confirmed after cooldown', async () => {
+  const { db } = testDb.drizzle;
+  const { selfService, commands } = rgServices();
+  const userId = randomUUID();
+  await seedWalletWithBalance(testDb, userId, '100');
+  await db.insert(ledgerPlayEligibility).values({
+    userId,
+    rgBlocked: false,
+    isActive: true,
+    banned: false,
+    status: 'active',
+    version: 1,
+  });
+  const stake = (amount: string) =>
+    db.transaction((tx) => commands.debit(tx, { userId, amount, currency: 'USD', type: 'bet' }));
+  const elapseCooldown = (id: UserLimit['id']) =>
+    db
+      .update(userLimit)
+      .set({ pendingEffectiveAt: new Date(Date.now() - 1000) })
+      .where(eq(userLimit.id, id));
+  const input = {
+    type: 'loss' as const,
+    period: 'daily' as const,
+    currency: 'USD',
+    amount: '10',
+    minutes: null,
+  };
+  const limit = await selfService.upsertLimit(userId, input);
+  await stake('10');
+
+  await selfService.upsertLimit(userId, { ...input, amount: '50' });
+  await expect(stake('0.01')).rejects.toBeInstanceOf(RgLimitExceededError);
+  await elapseCooldown(limit.id);
+  await expect(stake('0.01')).rejects.toBeInstanceOf(RgLimitExceededError);
+  await selfService.confirmPendingChange(limit.id, userId);
+  await stake('40');
+
+  await selfService.requestLimitRemoval(limit.id, userId);
+  await expect(stake('0.01')).rejects.toMatchObject({ data: { limitType: 'loss' } });
+  await elapseCooldown(limit.id);
+  await selfService.confirmPendingChange(limit.id, userId);
+  expect(await stake('0.01')).toMatchObject({ ok: true, moved: true });
 });
 
 it('accepts a limit in a wallet currency without a rate and refuses any other', async () => {

@@ -152,12 +152,14 @@ is `SPORTSBOOK_LEDGER` unchanged.
   back to `PLAY_ELIGIBILITY` where the wallet module is not loaded. A script that writes the
   eligibility columns directly must still run the backfill, or these paths keep reading the old
   row. See ADR-0056.
-- **Deposit and wager limits are read from `ledger_user_limit`, never `user_limit`.** Compliance
+- **Deposit, wager and loss limits are read from `ledger_user_limit`, never `user_limit`.** Compliance
   writes them through `RG_LIMIT_LEDGER` in the transaction that changes a limit. The event replay
   writes only a strictly newer version; the backfill repairs drift by re-publishing under a new
   one. A limit with no rate into its currency, or no currency, refuses. A script that writes `user_limit` directly must run `backfillRgLimits`
   (`@openora/core/compliance/seed`) after it; compliance also runs it at boot and re-projects
-  recently changed limits on every `rg-monitor` tick. See ADR-0057.
+  recently changed limits on every `rg-monitor` tick. See ADR-0057. A `bet` debit checks the
+  wager and loss limits together; a loss refusal is `wager_limit_exceeded` with
+  `data.limitType: 'loss'`, and the wager limit is reported when both refuse (ADR-0069).
 - **Other modules read wallet money through `WALLET_READER`, never the tables.** Only analytics
   and test seeding import `@openora/core/wallet/schema`. A new read is a reader method that takes
   the caller's `tx`, with a parity case in `wallet-reader-parity.int.test.ts`. See ADR-0058.
@@ -193,7 +195,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   when its kind is in `wallet.turnover.creditTypes` (see the turnover section below).
 - **A deposit, withdrawal or manual adjustment records its reference value once, when written.**
   The reference currency is the player's deposit-limit currency, else their wager-limit currency,
-  else `wallet.defaultReferenceCurrency`. The rate and its timestamp are stored with it and never
+  else `wallet.defaultReferenceCurrency`; a loss limit's currency is never used. The rate and its timestamp are stored with it and never
   recalculated. With no fresh rate the row is not written: a request fails with a typed error, and a
   deposit webhook fails so the vendor redelivers it.
 - **An address-based deposit under its asset's minimum is not credited.** The floor is the row for

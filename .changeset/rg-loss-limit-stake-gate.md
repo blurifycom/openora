@@ -1,0 +1,5 @@
+---
+'@openora/core': minor
+---
+
+A player's daily, weekly or monthly responsible-gambling loss limit now refuses a new stake that would take the period's loss past it, on every product, the same way a wager limit does. An unsettled stake counts as lost until its win is credited, and an open sportsbook bet counts from its reserve. Wins, payouts, reversals, sportsbook confirm, settle and cancel, and replays of an accepted bet are never refused. The refusal keeps the existing shape: reason `wager_limit_exceeded` with `data.limitType: 'loss'` (the wager limit is reported when both refuse), so clients that want to tell them apart read `data.limitType`. `GATED_LIMIT_TYPES` and the `compliance.rg_limits.changed` snapshot now include `loss`. On a split deployment upgrade the wallet service before compliance: an older wallet rejects a snapshot that carries a loss limit. Existing loss limits bind once compliance's boot backfill or the next `rg_limits_drift` pass re-projects them, and a stored loss limit without a currency now refuses every stake until an admin sets one. See ADR-0069.

@@ -2,6 +2,7 @@
 
 **Date**: 2026-11-13
 **Status**: Accepted. Supersedes in part [ADR-0036](./0036-rg-limit-enforcement-and-cooldown.md): compliance no longer binds `RG_LIMITS`, and the gate no longer reads `user_limit`.
+**Amended by ADR-0069 (2026-12-09)**: loss limits are enforced at the stake gate; see [ADR-0069](./0069-loss-limits-at-the-stake-gate.md).
 
 ## Context
 
@@ -112,5 +113,5 @@ control port: the wallet binds it.
   unenforced until then; such a script must run `backfillRgLimits` itself.
 - A process without exchange rates refuses every cross-currency move of a player with a limit.
 - Loss limits stay unenforced and are computed from the wallet ledger through
-  `RG_LIMIT_LEDGER.spendFor` (ADR-0046).
+  `RG_LIMIT_LEDGER.spendFor` (ADR-0046). Superseded by ADR-0069.
 - The projection holds the user id, limit type, period, amount and currency. No personal data.

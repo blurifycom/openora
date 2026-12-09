@@ -2,6 +2,7 @@
 
 **Date**: 2026-08-27
 **Status**: Accepted; superseded in part by [ADR-0057](./0057-ledger-owned-limits-projection.md) (the wallet binds `RG_LIMITS` over its own limits projection)
+**Amended by ADR-0069 (2026-12-09)**: loss limits are enforced at the stake gate; see [ADR-0069](./0069-loss-limits-at-the-stake-gate.md).
 **Amended by ADR-0037 (2026-08-30)**: the admin override (`RgService.setPlayerLimit`) is
 now reduce-only - it may create a first limit or lower an existing one, but a raise is
 refused server-side with a typed error. The paragraph below asserting the admin path
@@ -14,7 +15,8 @@ start without the compliance module while the plugin list has it: another proces
 enforces the limits there ([ADR-0049](./0049-per-process-job-worker-selection.md)).
 
 > **Update (2026-10-15)**: RG spend now reads the wallet ledger for every product, and `loss`
-> stays unenforced for the reason in [ADR-0046](./0046-sportsbook-ledger-port.md).
+> stays unenforced for the reason in [ADR-0046](./0046-sportsbook-ledger-port.md). Loss is
+> enforced since [ADR-0069](./0069-loss-limits-at-the-stake-gate.md).
 
 ## Context
 
