@@ -3,6 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   RgLimitExceededError,
+  RgRateUnavailableError,
   type RgLimitExceededData,
   type RgLimitsSnapshot,
   type SportsbookReserveArgs,
@@ -558,5 +559,68 @@ describe('the wager and loss spend of one stake check', () => {
       used: '100.000000000000000000',
       currency: 'USD',
     });
+  });
+
+  it('needs no rate for a currency whose bets were all reversed', async () => {
+    const settled = await player({ type: 'wager', amount: '100' }, { type: 'loss', amount: '100' });
+    await play(settled.walletId, [
+      ...round(
+        { type: 'bet', amount: '3', ago: '1 hour', currency: 'GBP' },
+        { type: 'bet_reversal', amount: '3', ago: '50 minutes', currency: 'GBP' },
+      ),
+    ]);
+
+    expect(await check(settled.userId, '5')).toEqual({ allowed: true });
+  });
+
+  it('needs no rate for a currency the player won back inside the round it bet in', async () => {
+    const even = await player({ type: 'loss', amount: '100' });
+    await play(
+      even.walletId,
+      round(
+        { type: 'bet', amount: '4', ago: '1 hour', currency: 'GBP' },
+        { type: 'win', amount: '4', ago: '50 minutes', currency: 'GBP' },
+      ),
+    );
+
+    expect(await check(even.userId, '5')).toEqual({ allowed: true });
+  });
+
+  it('reports a currency with no spend as 0 and still refuses to price one with spend', async () => {
+    const mixed = await player();
+    await play(mixed.walletId, [{ type: 'win', amount: '3', ago: '1 hour', currency: 'GBP' }]);
+    const spend = (type: 'wager' | 'loss') =>
+      db().transaction((tx) =>
+        h.rgLimits.spendFor(
+          tx,
+          mixed.userId,
+          type,
+          'daily',
+          new Date(Date.now() - 86_400_000),
+          'USD',
+        ),
+      );
+
+    expect(Number(await spend('loss'))).toBe(0);
+    await play(mixed.walletId, [{ type: 'bet', amount: '1', ago: '30 minutes', currency: 'GBP' }]);
+    await expect(spend('wager')).rejects.toBeInstanceOf(RgRateUnavailableError);
+  });
+
+  it('still prices a deposit in a currency with no rate as unavailable', async () => {
+    const depositor = await player({ type: 'deposit', amount: '100' });
+    await db().insert(walletTransaction).values({
+      walletId: depositor.walletId,
+      type: 'deposit',
+      direction: 'credit',
+      amount: '10',
+      currency: 'GBP',
+      status: 'completed',
+      providerName: CASINO,
+      providerRefId: randomUUID(),
+    });
+
+    expect(
+      await db().transaction((tx) => h.rgLimits.checkDeposit(tx, depositor.userId, '5', 'USD')),
+    ).toMatchObject({ allowed: false, limitType: 'deposit', currency: 'USD' });
   });
 });
