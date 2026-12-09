@@ -3,7 +3,6 @@ import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   RgLimitExceededError,
-  periodWindow,
   type RgLimitExceededData,
   type RgLimitsSnapshot,
   type SportsbookReserveArgs,
@@ -22,7 +21,6 @@ import {
   type LedgerHarness,
 } from '../../../testing/sportsbook-ledger-harness.js';
 import { ledgerUserLimit, walletTransaction } from '../../schema/index.js';
-import { databaseNow } from '../ledger-projection-heartbeat.service.js';
 
 const CASINO = 'casino-int';
 
@@ -489,18 +487,17 @@ describe('the wager and loss spend of one stake check', () => {
       { type: 'bet', amount: '10', ago: '4 hours', currency: 'EUR' },
       { type: 'win', amount: '4', ago: '3 hours', currency: 'EUR' },
     ),
+    ...round(
+      { type: 'bet', amount: '40', ago: '40 days' },
+      { type: 'win', amount: '40', ago: '35 days' },
+      { type: 'win_reversal', amount: '40', ago: '1 hour' },
+    ),
   ];
 
   const expected = {
-    loss: { daily: 50, weekly: 17, monthly: 32 },
+    loss: { daily: 90, weekly: 57, monthly: 72 },
     wager: { daily: 58, weekly: 80, monthly: 100 },
   };
-
-  const spend = (userId: Uuid, type: 'wager' | 'loss', period: (typeof periods)[number]) =>
-    db().transaction(async (tx) => {
-      const { from } = periodWindow(period, await databaseNow(tx));
-      return Number(await h.rgLimits.spendFor(tx, userId, type, period, from, 'USD'));
-    });
 
   const check = (userId: Uuid, amount: string) =>
     db().transaction((tx) => h.rgLimits.checkWager(tx, userId, amount, 'USD'));
@@ -512,18 +509,6 @@ describe('the wager and loss spend of one stake check', () => {
       ...kinds.flatMap((type) => periods.map((period) => ({ type, period, amount: '1000' }))),
     );
     await play(bettor.walletId, fixture);
-  });
-
-  it('sums each window of the ledger into the wager and loss spend', async () => {
-    for (const type of kinds) {
-      for (const period of periods) {
-        expect({ type, period, used: await spend(bettor.userId, type, period) }).toEqual({
-          type,
-          period,
-          used: expected[type][period],
-        });
-      }
-    }
   });
 
   it('refuses a stake at each limit with the spend that limit reports', async () => {
