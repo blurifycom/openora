@@ -136,6 +136,7 @@ export class MailService {
       resolved.locale,
       resolved.name,
       resolved.antiPhishingCode,
+      { playRestricted: await this.isPlayRestricted(job) },
     );
     await this.sender.send({
       to: resolved.email,
@@ -154,6 +155,22 @@ export class MailService {
       return false;
     }
     return this.playEligibility === null || isPlayRefused(this.playEligibility, recipient.userId);
+  }
+
+  private async isPlayRestricted({ template, recipient }: MailSendJob): Promise<boolean> {
+    if (recipient.kind === 'address') {
+      return false;
+    }
+    if (this.playEligibility === null) {
+      return true;
+    }
+    return isPlayRefused(this.playEligibility, recipient.userId).catch((err: unknown) => {
+      logger.error(
+        { err, userId: recipient.userId, key: template.key },
+        'mail play eligibility check failed',
+      );
+      return true;
+    });
   }
 
   private async withCurrentEligibility(job: MailSendJob): Promise<MailTemplate> {

@@ -9,9 +9,23 @@ the worker resolves the address and locale, renders once, and sends. See ADR-003
 Source of truth: the mail contract and adapter ports under `packages/core/src/contracts/`.
 
 `EMAIL_SENDER.send({ to, subject, html, text })` - HTML and text are separate fields; the
-transport never sniffs one string. `EMAIL_TEMPLATE_RENDERER.render(template, locale, name, code)`
-receives the player's optional anti-phishing code and returns `{ subject, html, text }`. When the
-code is non-null, a renderer must place it in its localized in-document layout.
+transport never sniffs one string. `EMAIL_TEMPLATE_RENDERER.render(template, locale, name, code,
+context)` receives the player's optional anti-phishing code and returns `{ subject, html, text }`.
+When the code is non-null, a renderer must place it in its localized in-document layout.
+
+`context` is an `EmailRenderContext` (`packages/core/src/contracts/adapters/email-template.ts`)
+carrying `playRestricted`. `MailService` reads it once per delivery, at send time, from
+`PLAY_ELIGIBILITY`, so it covers every refusal that port reports: self-exclusion, cooling-off,
+suspension, closure and an inactive account. It fails closed: when the port throws (logged with the
+template key and user id) or no port is bound, it is `true` and the mail still goes out. It is
+always `false` for a mail sent to an address rather than to a user: `emailChangeConfirmation`,
+`emailChanged`, `securityAntiPhishingCodeChanged`, `adminInvitation`, and an OTP mail to an
+address with no account. A renderer that shows marketing blocks, social or streaming links, or
+a play-again call to action shows them only when `playRestricted` is `false`, on transactional
+templates too. The `welcome` template's `promotionsEligible` stays as described below.
+
+A renderer written against the four-parameter signature keeps compiling and rendering the same;
+to read the signal, add the fifth parameter. The default renderer ignores it.
 
 ## Default bindings
 
@@ -32,8 +46,9 @@ provider (SMTP, SES, Postmark).
 
 The overlay is a plugin with id `operator-mail` that depends on `mail` and, in `register`, provides
 `EMAIL_SENDER` with a provider-backed sender (for example an SMTP sender fed by an `SMTP_URL` env
-var) and `EMAIL_TEMPLATE_RENDERER` with a renderer of its own. Both tokens are declared in
-`packages/core/src/contracts/adapters/mail.ts`; the defaults the overlay replaces live under
+var) and `EMAIL_TEMPLATE_RENDERER` with a renderer of its own. `EMAIL_SENDER` is declared in
+`packages/core/src/contracts/adapters/mail.ts` and `EMAIL_TEMPLATE_RENDERER` in
+`packages/core/src/contracts/adapters/email-template.ts`; the defaults the overlay replaces live under
 `packages/core/src/mail/adapters/`.
 
 Register it in `extensions.config.ts` after the core `mail` entry (`Container` is
