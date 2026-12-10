@@ -6,7 +6,15 @@ import { DRIZZLE, eventOutbox, loadExtensions } from '@openora/core/server';
 import { auditLog } from '@openora/core/audit/schema';
 import type { KycResult } from '@openora/core/contracts';
 import { player } from '@openora/core/pam/schema/profile';
-import { bootE2e, closeE2e, flushAudit, registerAndMaterializePlayer, type E2e } from '../index.js';
+import {
+  asAdmin,
+  bootE2e,
+  closeE2e,
+  flushAudit,
+  registerAndMaterializePlayer,
+  type E2e,
+  type TestClient,
+} from '../index.js';
 import {
   kycAdapterState,
   signTestKycWebhook,
@@ -24,11 +32,13 @@ const kycAdapterPlugin = {
 const DOCUMENTS = [{ type: 'passport', frontUrl: 'https://kyc.e2e.test/front.png' }];
 
 let e2e: E2e;
+let admin: TestClient;
 const state = kycAdapterState;
 const db = () => e2e.app.container.get(DRIZZLE).db;
 
 beforeAll(async () => {
   e2e = await bootE2e({ plugins: [...(await loadExtensions()), kycAdapterPlugin] });
+  admin = await asAdmin(e2e.app.app);
 });
 
 beforeEach(() => {
@@ -185,8 +195,26 @@ describe('a verified date of birth on a KYC decision', () => {
     expect(await outboxTopics(account.userId)).toEqual([]);
   });
 
+  it('writes no date from an advanced approval while staff hold the basic check rejected', async () => {
+    const account = await newPlayer();
+    await submitKyc(account);
+    const rejected = await admin.post(`/compliance/players/${account.userId}/kyc/override`, {
+      tier: 'basic',
+      status: 'rejected',
+      reason: 'document does not match the player',
+    });
+    expect(rejected.status).toBe(200);
+    state.result = { status: 'approved', dateOfBirth: VERIFIED };
+
+    await submitKyc(account, 'advanced');
+
+    expect(await declaredDateOfBirth(account.userId)).toBeNull();
+    expect(await systemProfileAudits(account.playerId)).toEqual([]);
+  });
+
   it('never overwrites a date the player declares while the decision waits on the profile row', async () => {
     const account = await newPlayer();
+    await submitKyc(account);
     state.result = { status: 'approved', dateOfBirth: VERIFIED };
     let releaseDeclaration = () => {};
     const release = new Promise<void>((resolve) => {

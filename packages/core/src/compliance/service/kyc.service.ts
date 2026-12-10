@@ -1153,11 +1153,18 @@ export class KycVerificationService {
     for (const tier of KYC_TIERS) {
       latest.push(await this.latestVerification(userId, tier, trx));
     }
+    const basicPassed = latest.some(
+      (row) =>
+        row?.tier === 'basic' &&
+        (normalizeKycStatus(row.status) === 'approved' || row.status === 'manually_overridden'),
+    );
     const heldUnderage = latest.some(
       (row) => row?.status === 'rejected' && row.decisionReason === UNDERAGE_REASON,
     );
     return (
-      !heldUnderage && approvals.some((approval) => latest.some((row) => row?.id === approval.id))
+      basicPassed &&
+      !heldUnderage &&
+      approvals.some((approval) => latest.some((row) => row?.id === approval.id))
     );
   }
 

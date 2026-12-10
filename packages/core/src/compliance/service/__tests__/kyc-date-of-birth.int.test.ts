@@ -22,7 +22,7 @@ import {
   type TestDb,
 } from '@openora/core/testing';
 import { migrate } from '../../migrate.js';
-import { kycVerification } from '../../schema/index.js';
+import { kycVerification, type KycVerification } from '../../schema/index.js';
 import { KycVerificationService } from '../kyc.service.js';
 
 const VERIFIED = '1990-05-17';
@@ -211,13 +211,57 @@ describe('a verified date of birth on a reconciled vendor decision', () => {
     });
 
     it('fills nothing for a player another tier holds as underage', async () => {
-      const { seeded, verification, confirm, audit } = await appliedApproval(null, 'advanced');
-      await verification({ tier: 'basic', status: 'rejected', decisionReason: 'underage' });
+      const { seeded, verification, confirm, audit } = await appliedApproval(null);
+      await verification({ tier: 'advanced', status: 'rejected', decisionReason: 'underage' });
 
       await confirm();
 
       expect(await declaredDateOfBirth(seeded.id)).toBeNull();
       expect(audit.entries).toEqual([]);
+    });
+
+    const basicCheck = (
+      status: KycVerification['status'],
+      triggeredBy: KycVerification['triggeredBy'] = 'submission',
+    ) => ({
+      tier: 'basic' as const,
+      referenceId: 'basic-check-1',
+      status,
+      triggeredBy,
+      createdAt: new Date(Date.now() - 120_000),
+    });
+
+    it.each([
+      ['no basic check', null],
+      ['a basic check not started', basicCheck('not_started')],
+      ['a pending basic check', basicCheck('pending')],
+      ['a basic check sent back for resubmission', basicCheck('resubmission_requested')],
+      ['a basic check staff rejected', basicCheck('rejected', 'manual')],
+    ])('fills nothing from an advanced approval with %s', async (_label, basic) => {
+      const { seeded, verification, confirm, audit } = await appliedApproval(null, 'advanced');
+      if (basic) {
+        await verification(basic);
+      }
+
+      await confirm();
+
+      expect(await declaredDateOfBirth(seeded.id)).toBeNull();
+      expect(audit.entries).toEqual([]);
+    });
+
+    it.each([
+      ['an approved basic check', basicCheck('approved')],
+      ['a verified basic check', basicCheck('verified')],
+      ['a basic check staff approved', basicCheck('manually_overridden', 'manual')],
+      ['an exempted basic check', basicCheck('approved', 'exemption')],
+    ])('fills an empty declared date from an advanced approval with %s', async (_label, basic) => {
+      const { seeded, verification, confirm, audit } = await appliedApproval(null, 'advanced');
+      await verification(basic);
+
+      await confirm();
+
+      expect(await declaredDateOfBirth(seeded.id)).toBe(VERIFIED);
+      expect(audit.entries).toHaveLength(1);
     });
 
     it('fills nothing when a staff override commits while the confirmation waits on the player', async () => {
@@ -260,6 +304,38 @@ describe('a verified date of birth on a reconciled vendor decision', () => {
       expect(await declaredDateOfBirth(seeded.id)).toBeNull();
       expect(audit.entries).toEqual([]);
     });
+  });
+
+  it('fills nothing when an advanced approval lands while the basic check is rejected', async () => {
+    const { player: seeded } = await seedPlayerWithUser(db, { kycStatus: 'rejected' });
+    await db.drizzle.db.insert(kycVerification).values([
+      {
+        userId: seeded.userId,
+        provider: 'manual',
+        referenceId: 'manual-override-1',
+        tier: 'basic',
+        status: 'rejected',
+        decidedAt: new Date(),
+        documentTypes: [],
+        triggeredBy: 'manual',
+        createdAt: new Date(Date.now() - 60_000),
+      },
+      {
+        userId: seeded.userId,
+        provider: 'mock',
+        referenceId: REFERENCE,
+        tier: 'advanced',
+        status: 'pending',
+        documentTypes: [],
+        triggeredBy: 'submission',
+      },
+    ]);
+    const { service, audit } = makeService(readerOf(seeded.id));
+
+    await service.reconcile(REFERENCE, 'approved', { tier: 'advanced', dateOfBirth: VERIFIED });
+
+    expect(await declaredDateOfBirth(seeded.id)).toBeNull();
+    expect(audit.entries.map((entry) => entry.action)).not.toContain('player.profile.updated');
   });
 
   it('writes nothing and reports no mismatch on a rejection', async () => {
