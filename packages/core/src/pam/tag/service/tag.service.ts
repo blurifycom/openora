@@ -359,36 +359,32 @@ export class TagService implements PlayerTags {
     }
   }
 
-  public async screenWithdrawal({
-    userId,
-    transactionId,
-    review,
-    screenerReviewRequired,
-  }: {
+  public async assignWithdrawalReview(review: AssignPlayerTagArgs): Promise<boolean> {
+    return this.drizzle.db.transaction(async (trx) => {
+      const assigned = await this._assignPlayerTagOnTx(trx, review);
+      if (assigned.status !== 'created') {
+        return false;
+      }
+      const event = await this._recordTagChange(trx, 'tag.player.assigned', {
+        playerId: review.playerId,
+        tagKey: review.tagKey,
+        reason: review.assignReason,
+        actorId: review.assignActorUserId ?? SYSTEM_ACTOR_ID,
+      });
+      await this.event.emitInTransaction(trx, 'tag.player.assigned', event);
+      return true;
+    });
+  }
+
+  public async recordWithdrawalVerdict(verdict: {
     userId: User['id'];
     transactionId: Uuid;
-    review: AssignPlayerTagArgs | null;
+    reviewRequired: boolean;
     screenerReviewRequired: boolean;
-  }): Promise<boolean> {
-    return this.drizzle.db.transaction(async (trx) => {
-      const assigned = review ? await this._assignPlayerTagOnTx(trx, review) : null;
-      if (review && assigned?.status === 'created') {
-        const event = await this._recordTagChange(trx, 'tag.player.assigned', {
-          playerId: review.playerId,
-          tagKey: review.tagKey,
-          reason: review.assignReason,
-          actorId: review.assignActorUserId ?? SYSTEM_ACTOR_ID,
-        });
-        await this.event.emitInTransaction(trx, 'tag.player.assigned', event);
-      }
-      await this.event.emitInTransaction(trx, 'tag.withdrawal.screened', {
-        userId,
-        transactionId,
-        reviewRequired: review !== null || screenerReviewRequired,
-        screenerReviewRequired,
-      });
-      return assigned?.status === 'created';
-    });
+  }): Promise<void> {
+    await this.drizzle.db.transaction((trx) =>
+      this.event.emitInTransaction(trx, 'tag.withdrawal.screened', verdict),
+    );
   }
 
   private _findActiveAssignment(trx: DrizzleTx, tagId: Tag['id'], playerId: Player['id']) {
