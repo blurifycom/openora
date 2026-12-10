@@ -12,6 +12,15 @@ A verdict without `screenerReviewRequired` (a producer older than that field) is
 all: it waits for a person whatever `excludeRiskFlags` says. This supersedes the "absent" case in
 step 3 below.
 
+**Update (2026-12-10)**: step 2 is no longer one transaction. The event handler commits
+`withdrawal_review` when it is due (`TagService.assignWithdrawalReview`), then emits the verdict
+(`TagService.recordWithdrawalVerdict`) in a transaction of its own. With a withdrawal screener
+bound (ADR-0068), it enqueues a `tag.withdrawal-screening` job keyed by the transaction id
+instead, and the job emits the verdict, so one slow screening no longer holds up every withdrawal
+behind it on the event stream. The tag still commits before the verdict, so the race argument
+below holds. A screening that fails on every attempt is dead-lettered by the job queue, not the
+event broker; the withdrawal still waits for a person, and a tag that was due stays assigned.
+
 ## Context
 
 The wallet is meant to run in its own process later (ADR-0056 to ADR-0058). A withdrawal request
