@@ -69,6 +69,11 @@ export type KycStatusWriter = {
     opts: { actorId: Player['userId'] | null; reason?: string; source: KycStatusSource },
     tx?: unknown,
   ): Promise<KycStatusTransition | null>;
+  fillDateOfBirth?(
+    userId: Player['userId'],
+    dateOfBirth: NonNullable<Player['dateOfBirth']>,
+    tx?: unknown,
+  ): Promise<Player['id'] | null>;
 };
 
 export type KycStatusTransition = {
