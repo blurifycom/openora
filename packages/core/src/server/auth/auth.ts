@@ -34,7 +34,7 @@ type SendTwoFactorOtp = (args: {
 type TwoFactorOptions = {
   trustDeviceMaxAgeSec?: number;
   otpPeriodMinutes?: number;
-  issuer?: string;
+  issuer?: string | undefined;
   sendOtp?: SendTwoFactorOtp;
 };
 

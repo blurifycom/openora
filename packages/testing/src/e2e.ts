@@ -8,6 +8,7 @@ export type E2e = { db: TestDb; app: TestApp };
 export type BootE2eOptions = {
   plugins?: BootTestAppConfig['plugins'];
   seed?: SeedMinimalOptions | false;
+  igaming?: BootTestAppConfig['igaming'];
 };
 
 export async function bootE2e(options: BootE2eOptions = {}): Promise<E2e> {
@@ -17,6 +18,7 @@ export async function bootE2e(options: BootE2eOptions = {}): Promise<E2e> {
     app = await bootTestApp({
       plugins: options.plugins ?? (await loadExtensions()),
       databaseUrl: db.url,
+      ...(options.igaming ? { igaming: options.igaming } : {}),
     });
     if (options.seed !== false) {
       await seedMinimal(app.container, options.seed ?? { playerCount: 0 });

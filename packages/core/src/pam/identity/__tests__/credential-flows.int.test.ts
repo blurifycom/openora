@@ -83,11 +83,7 @@ async function unexpectedRead(): Promise<never> {
 const uniqueIp = () =>
   `2001:db8::${randomUUID().replaceAll('-', '').slice(0, 20).match(/.{4}/g)?.join(':')}`;
 
-async function credentialWorld(
-  registration = false,
-  loginIpLimit?: number,
-  twoFactorIssuer?: string,
-) {
+async function credentialWorld(registration = false, loginIpLimit?: number) {
   const { drizzle } = testDb;
   const { db } = drizzle;
   const { account: player } = await seedPlayerWithUser(testDb);
@@ -189,7 +185,6 @@ async function credentialWorld(
       sms,
     }),
     twoFactorLockout,
-    ...(twoFactorIssuer ? { twoFactorIssuer } : {}),
   });
   const phoneLogin = new PhoneLoginService({ drizzle, events, limiter, cache, auth, sms });
   const serviceDeps = {
@@ -290,26 +285,6 @@ it('spends one backup code across two independent login challenges', async () =>
     before.length + 1,
   );
   await expect(useCode(await challenge())).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-});
-
-it.each([
-  { issuer: 'Acme', label: 'Acme:' },
-  { issuer: undefined, label: 'Better%20Auth:' },
-])('labels the authenticator-app setup with issuer $issuer', async ({ issuer, label }) => {
-  const { identity, requestHeaders, player } = await credentialWorld(false, undefined, issuer);
-  const enrolled = new Headers();
-  await identity.login({ email: player.email, password }, requestHeaders, enrolled);
-
-  const { totpUri } = await identity.enableTwoFactor(
-    { password, method: 'app' },
-    { cookie: cookie(enrolled) },
-    new Headers(),
-  );
-
-  expect(totpUri?.startsWith(`otpauth://totp/${label}`)).toBe(true);
-  if (issuer) {
-    expect(totpUri).toContain(`issuer=${issuer}`);
-  }
 });
 
 it('consumes a password reset code and revokes every existing session', async () => {

@@ -642,7 +642,7 @@ export class IdentityService {
         : {}),
       twoFactor: {
         sendOtp: (args) => twoFactorDelivery.deliver(args),
-        ...(twoFactorIssuer ? { issuer: twoFactorIssuer } : {}),
+        issuer: twoFactorIssuer,
       },
       requireEmailVerification:
         this.platformConfig?.registration?.requireEmailVerification ?? false,
