@@ -501,6 +501,7 @@ export type IdentityServiceDeps = {
   trustedDevices?: TrustedDeviceService;
   twoFactorLockout?: TwoFactorLockoutService;
   twoFactorDelivery: TwoFactorDeliveryService;
+  twoFactorIssuer?: string;
   sessions?: SessionService;
   playEligibility: PlayEligibilityPublisher;
   social?: SocialAuthConfig;
@@ -594,6 +595,7 @@ export class IdentityService {
     trustedDevices,
     twoFactorLockout,
     twoFactorDelivery,
+    twoFactorIssuer,
     sessions,
     playEligibility,
     social,
@@ -638,7 +640,10 @@ export class IdentityService {
             dispatchOtpMail: (args) => this.dispatchOtpMail(mailDispatch, args),
           }
         : {}),
-      twoFactor: { sendOtp: (args) => twoFactorDelivery.deliver(args) },
+      twoFactor: {
+        sendOtp: (args) => twoFactorDelivery.deliver(args),
+        ...(twoFactorIssuer ? { issuer: twoFactorIssuer } : {}),
+      },
       requireEmailVerification:
         this.platformConfig?.registration?.requireEmailVerification ?? false,
       isExistingAccountSignUp: (lookupEmail) =>

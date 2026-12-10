@@ -34,6 +34,7 @@ type SendTwoFactorOtp = (args: {
 type TwoFactorOptions = {
   trustDeviceMaxAgeSec?: number;
   otpPeriodMinutes?: number;
+  issuer?: string;
   sendOtp?: SendTwoFactorOtp;
 };
 
@@ -131,6 +132,7 @@ export function createAuth(options: AuthOptions): BetterAuthType {
       organization(),
       adminPlugin({ ac, roles, defaultRole: 'player' }),
       twoFactor({
+        ...(options.twoFactor?.issuer ? { issuer: options.twoFactor.issuer } : {}),
         ...(options.twoFactor?.trustDeviceMaxAgeSec !== undefined
           ? { trustDeviceMaxAge: options.twoFactor.trustDeviceMaxAgeSec }
           : {}),
