@@ -27,6 +27,7 @@ export type MailToAddressInput = {
   locale?: string;
   antiPhishingCode?: string | null;
   recipientName?: string | null;
+  ownerUserId?: string;
   template: MailTemplate;
   idempotencyKey: string;
 };

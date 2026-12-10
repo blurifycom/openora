@@ -11,6 +11,7 @@ export const MailRecipientSchema = z.discriminatedUnion('kind', [
     locale: z.string().optional(),
     antiPhishingCode: z.string().nullable().optional(),
     recipientName: z.string().nullable().optional(),
+    ownerUserId: UuidSchema.optional(),
   }),
 ]);
 export type MailRecipient = z.infer<typeof MailRecipientSchema>;

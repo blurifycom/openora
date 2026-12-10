@@ -511,7 +511,7 @@ export { EMAIL_SENDER, MAIL_DISPATCH } from './mail.js';
 
 export type { SmsAdapter } from './sms.js';
 export { SMS_ADAPTER } from './sms.js';
-export type { EmailTemplateRenderer, RenderedEmail } from './email-template.js';
+export type { EmailRenderContext, EmailTemplateRenderer, RenderedEmail } from './email-template.js';
 export { EMAIL_TEMPLATE_RENDERER } from './email-template.js';
 export type { MailRecipient, MailRecipientDirectory } from './mail-recipient-directory.js';
 export { MAIL_RECIPIENT_DIRECTORY } from './mail-recipient-directory.js';
