@@ -1,4 +1,17 @@
-import { sql, and, asc, count, gt, gte, inArray, isNotNull, isNull } from 'drizzle-orm';
+import {
+  sql,
+  and,
+  asc,
+  count,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  max,
+  or,
+} from 'drizzle-orm';
 import { createLogger, type DrizzleDb, type DrizzleTx, type EventBus } from '@openora/core/server';
 import {
   PROJECTION_REPAIR_REQUEST_MAX_USERS,
@@ -9,6 +22,7 @@ import {
   type RgLimitsSnapshot,
   type User,
 } from '@openora/core/contracts';
+import { session } from '@openora/core/pam/schema/identity';
 import { rgLimitVersion, userLimit } from '../schema/index.js';
 
 const log = createLogger('compliance:rg-limits');
@@ -40,6 +54,57 @@ async function readLimits(db: Db, userIds: readonly User['id'][]) {
 }
 
 type LimitRow = Awaited<ReturnType<typeof readLimits>>[number];
+type ProjectedSession = NonNullable<RgLimitsSnapshot['session']>;
+type SessionRow = ProjectedSession & { userId: User['id'] };
+
+async function readSessionLimits(db: Db, userIds: readonly User['id'][]): Promise<SessionRow[]> {
+  const limits = await db
+    .select({ userId: userLimit.userId, limitId: userLimit.id, minutes: userLimit.minutes })
+    .from(userLimit)
+    .where(
+      and(
+        inArray(userLimit.userId, [...userIds]),
+        eq(userLimit.type, 'session'),
+        eq(userLimit.period, 'session'),
+        isNotNull(userLimit.minutes),
+      ),
+    );
+  if (limits.length === 0) {
+    return [];
+  }
+  const signIns = await db
+    .select({ userId: session.userId, startedAt: max(session.createdAt) })
+    .from(session)
+    .where(
+      and(
+        inArray(
+          session.userId,
+          limits.map((limit) => limit.userId),
+        ),
+        gt(session.expiresAt, sql`now()`),
+      ),
+    )
+    .groupBy(session.userId);
+  const startedAtOf = new Map(signIns.map((row) => [row.userId, row.startedAt]));
+  return limits.flatMap(({ userId, limitId, minutes }) =>
+    minutes === null
+      ? []
+      : [
+          {
+            userId,
+            limitId,
+            minutes,
+            startedAt: startedAtOf.get(userId)?.toISOString() ?? null,
+          },
+        ],
+  );
+}
+
+const projectedSession = ({ limitId, minutes, startedAt }: SessionRow): ProjectedSession => ({
+  limitId,
+  minutes,
+  startedAt,
+});
 
 export function projectedLimit(row: LimitRow): ProjectedLimit {
   const limit = {
@@ -61,8 +126,18 @@ export function projectedLimit(row: LimitRow): ProjectedLimit {
   return LimitSchema.parse({ ...limit, amount: '0', currency: null });
 }
 
-function snapshotOf(userId: User['id'], version: number, rows: readonly LimitRow[]) {
-  return { userId, version, limits: rows.map(projectedLimit) } satisfies RgLimitsSnapshot;
+function snapshotOf(
+  userId: User['id'],
+  version: number,
+  rows: readonly LimitRow[],
+  sessionRow: SessionRow | undefined,
+) {
+  return {
+    userId,
+    version,
+    limits: rows.map(projectedLimit),
+    session: sessionRow ? projectedSession(sessionRow) : null,
+  } satisfies RgLimitsSnapshot;
 }
 
 export class RgLimitsPublisher {
@@ -87,7 +162,8 @@ export class RgLimitsPublisher {
     if (!bumped) {
       throw new Error(`rg_limit_version upsert returned no row for ${userId}`);
     }
-    const snapshot = snapshotOf(userId, bumped.version, await readLimits(tx, [userId]));
+    const [sessionRow] = await readSessionLimits(tx, [userId]);
+    const snapshot = snapshotOf(userId, bumped.version, await readLimits(tx, [userId]), sessionRow);
     if (!loosening || !this.ledger.remote) {
       await this.ledger.write(snapshot, tx);
     }
@@ -111,7 +187,7 @@ async function* userBatches(
     const rows = await db
       .selectDistinct({ userId: userLimit.userId })
       .from(userLimit)
-      .where(gte(userLimit.updatedAt, changedSince));
+      .where(or(gte(userLimit.updatedAt, changedSince), eq(userLimit.type, 'session')));
     for (let i = 0; i < rows.length; i += batchSize) {
       yield rows.slice(i, i + batchSize).map((row) => row.userId);
     }
@@ -146,13 +222,14 @@ export async function readSnapshots(
   db: DrizzleDb,
   userIds: readonly User['id'][],
 ): Promise<RgLimitsSnapshot[]> {
-  const { versions, rows } = await db.transaction(
+  const { versions, rows, sessions } = await db.transaction(
     async (tx) => ({
       versions: await tx
         .select()
         .from(rgLimitVersion)
         .where(inArray(rgLimitVersion.userId, [...userIds])),
       rows: await readLimits(tx, userIds),
+      sessions: await readSessionLimits(tx, userIds),
     }),
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   );
@@ -161,8 +238,9 @@ export async function readSnapshots(
   for (const row of rows) {
     rowsOf.set(row.userId, [...(rowsOf.get(row.userId) ?? []), row]);
   }
+  const sessionOf = new Map(sessions.map((row) => [row.userId, row]));
   return userIds.map((userId) =>
-    snapshotOf(userId, versionOf.get(userId) ?? 0, rowsOf.get(userId) ?? []),
+    snapshotOf(userId, versionOf.get(userId) ?? 0, rowsOf.get(userId) ?? [], sessionOf.get(userId)),
   );
 }
 
@@ -208,6 +286,21 @@ export async function backfillRgLimits(
     }
   }
   return repaired;
+}
+
+export async function republishSessionLimit(
+  db: DrizzleDb,
+  publisher: Pick<RgLimitsPublisher, 'publish'>,
+  userId: User['id'],
+): Promise<void> {
+  const [row] = await db
+    .select({ id: userLimit.id })
+    .from(userLimit)
+    .where(and(eq(userLimit.userId, userId), eq(userLimit.type, 'session')))
+    .limit(1);
+  if (row) {
+    await db.transaction((tx) => publisher.publish(tx, userId));
+  }
 }
 
 export async function republishRgLimits(

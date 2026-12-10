@@ -74,6 +74,7 @@ import {
   RgLimitsPublisher,
   rgLimitsPage,
   republishRgLimits,
+  republishSessionLimit,
   requestRgLimitsRepair,
 } from './service/rg-limits-publisher.service.js';
 import { RgSelfServiceService } from './service/rg-self-service.service.js';
@@ -199,6 +200,7 @@ export default {
     let monitorRef: RgMonitoringService | null = null;
     let healRecentLimitsRef: (() => Promise<number>) | null = null;
     let rgLimitsOwner: ((userIds: readonly string[]) => Promise<string[]>) | null = null;
+    let sessionLimitOwner: ((userId: string) => Promise<void>) | null = null;
     let limitsHeartbeatRef: (() => Promise<void>) | null = null;
     const monitoring = (c: TypedContainer<CoreTokenCatalog>) =>
       (monitorRef ??= new RgMonitoringService({
@@ -338,6 +340,13 @@ export default {
           { failed: failed.length, requested: parsed.data.userIds.length },
           'compliance: limits repair left players unpublished until reconciliation requests it again',
         );
+      }
+    });
+
+    ctx.events.on('identity.user.login', async (payload) => {
+      const parsed = domainEventSchemas['identity.user.login'].safeParse(payload);
+      if (parsed.success && sessionLimitOwner) {
+        await sessionLimitOwner(parsed.data.userId);
       }
     });
 
@@ -537,6 +546,7 @@ export default {
       if (options?.mounted !== false) {
         const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
         rgLimitsOwner = (userIds) => republishRgLimits(c.get(DRIZZLE).db, publisher, userIds);
+        sessionLimitOwner = (userId) => republishSessionLimit(c.get(DRIZZLE).db, publisher, userId);
         backfillRgLimitsAtBoot(c);
         healRecentLimitsRef = () =>
           backfillRgLimits(c.get(DRIZZLE).db, c.get(RG_LIMIT_LEDGER), {

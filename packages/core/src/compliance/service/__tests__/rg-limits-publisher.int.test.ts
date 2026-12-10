@@ -18,9 +18,15 @@ import {
   type TestRedis,
 } from '../../../testing/real-infra.js';
 import { seedWalletWithBalance } from '../../../testing/seed-wallet.js';
-import { ledgerUserLimit, walletBalance, walletTransaction } from '@openora/core/wallet/schema';
+import { session, user } from '@openora/core/pam/schema/identity';
+import {
+  ledgerSessionLimit,
+  ledgerUserLimit,
+  walletBalance,
+  walletTransaction,
+} from '@openora/core/wallet/schema';
 import { rgLimitVersion, userLimit } from '../../schema/index.js';
-import { RgLimitsPublisher } from '../rg-limits-publisher.service.js';
+import { RgLimitsPublisher, republishSessionLimit } from '../rg-limits-publisher.service.js';
 import { complianceServices, userEvents } from './compliance-fixture.js';
 
 let testDb: TestDb;
@@ -171,5 +177,118 @@ describe('wager-limit projection', () => {
     expect(RgLimitsSnapshotSchema.parse(event?.payload).limits).toEqual([
       expect.objectContaining({ type: 'loss', currency: 'EUR' }),
     ]);
+  });
+});
+
+describe('session-limit projection', () => {
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+
+  async function sessionPlayer(minutes: number) {
+    const { db, container, publisher } = setup();
+    const userId = randomUUID();
+    await db
+      .insert(user)
+      .values({ id: userId, name: 'Session', username: userId, email: `${userId}@example.test` });
+    await seedWalletWithBalance(testDb, userId, '20');
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    await db.insert(session).values([
+      { userId, token: randomUUID(), createdAt: minutesAgo(180), expiresAt: tomorrow },
+      { userId, token: randomUUID(), createdAt: minutesAgo(70), expiresAt: tomorrow },
+      { userId, token: randomUUID(), createdAt: minutesAgo(5), expiresAt: minutesAgo(1) },
+    ]);
+    const [limit] = await db
+      .insert(userLimit)
+      .values({ userId, type: 'session', period: 'session', minutes })
+      .returning();
+    await db.transaction(async (tx) => {
+      await container.get(PLAY_ELIGIBILITY_PROJECTION).write(
+        {
+          userId,
+          version: 1,
+          rgBlocked: false,
+          rgBlockedUntil: null,
+          isActive: true,
+          banned: false,
+          banExpires: null,
+          status: 'active',
+        },
+        tx,
+      );
+      await publisher.publish(tx, userId);
+    });
+    const bet = () =>
+      db.transaction((tx) =>
+        container
+          .get(WALLET_COMMANDS)
+          .debit(tx, { userId, amount: '1', currency: 'USD', type: 'bet' }),
+      );
+    return { db, publisher, userId, limitId: limit?.id ?? '', bet };
+  }
+
+  it('counts from the latest active sign-in and refuses bets once the time is up', async () => {
+    const { db, userId, limitId, bet } = await sessionPlayer(60);
+
+    const [projected] = await db
+      .select()
+      .from(ledgerSessionLimit)
+      .where(eq(ledgerSessionLimit.userId, userId));
+    expect(projected).toEqual(
+      expect.objectContaining({ limitId, minutes: 60, startedAt: expect.any(Date) }),
+    );
+    const startedAt = projected?.startedAt;
+    if (!startedAt) {
+      throw new Error('Expected the projection to carry the latest sign-in');
+    }
+    expect(Math.round((Date.now() - startedAt.getTime()) / 60_000)).toBe(70);
+    await expect(bet()).rejects.toMatchObject({
+      data: {
+        reason: 'wager_limit_exceeded',
+        limitType: 'session',
+        period: 'session',
+        limit: '60',
+        used: '70',
+        currency: null,
+      },
+    });
+  });
+
+  it('applies a lowered limit at once', async () => {
+    const { db, publisher, userId, bet } = await sessionPlayer(120);
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+
+    await db.transaction(async (tx) => {
+      await tx.update(userLimit).set({ minutes: 60 }).where(eq(userLimit.userId, userId));
+      await publisher.publish(tx, userId);
+    });
+
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+  });
+
+  it('lets the player bet again after a fresh sign-in', async () => {
+    const { db, publisher, userId, bet } = await sessionPlayer(60);
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+
+    await db.insert(session).values({
+      userId,
+      token: randomUUID(),
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    await republishSessionLimit(db, publisher, userId);
+
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+  });
+
+  it('drops the projection once the limit is removed', async () => {
+    const { db, publisher, userId, bet } = await sessionPlayer(60);
+
+    await db.transaction(async (tx) => {
+      await tx.delete(userLimit).where(eq(userLimit.userId, userId));
+      await publisher.publish(tx, userId);
+    });
+
+    expect(
+      await db.select().from(ledgerSessionLimit).where(eq(ledgerSessionLimit.userId, userId)),
+    ).toEqual([]);
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
   });
 });
