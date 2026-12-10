@@ -165,6 +165,7 @@ export class MailService {
       return false;
     }
     if (this.playEligibility === null) {
+      logger.warn({ userId, key: template.key }, 'mail play eligibility not bound');
       return true;
     }
     return isPlayRefused(this.playEligibility, userId).catch((err: unknown) => {

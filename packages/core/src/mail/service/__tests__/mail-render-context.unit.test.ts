@@ -9,11 +9,11 @@ import type {
 import type { MailSendJob } from '../../contract/index.js';
 import { MailService } from '../mail.service.js';
 
-const { logError } = vi.hoisted(() => ({ logError: vi.fn() }));
+const { logError, logWarn } = vi.hoisted(() => ({ logError: vi.fn(), logWarn: vi.fn() }));
 
 vi.mock('@openora/core/server', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  createLogger: () => ({ error: logError, warn: vi.fn(), info: vi.fn(), debug: vi.fn() }),
+  createLogger: () => ({ error: logError, warn: logWarn, info: vi.fn(), debug: vi.fn() }),
 }));
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
@@ -54,10 +54,15 @@ const answering = (refusal: PlayRefusal | null) => {
 
 describe('MailService render context', () => {
   it('renders a player mail as play-restricted when play eligibility is not wired', async () => {
+    logWarn.mockClear();
     const { send, contexts, deliver } = setup(null);
     await deliver();
     expect(contexts).toEqual([{ playRestricted: true }]);
     expect(send).toHaveBeenCalledOnce();
+    expect(logWarn).toHaveBeenCalledWith(
+      { userId: USER_ID, key: 'resetPasswordOtp' },
+      'mail play eligibility not bound',
+    );
   });
 
   it('fails closed and still sends when the eligibility check throws', async () => {
