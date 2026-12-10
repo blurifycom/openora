@@ -343,8 +343,8 @@ export default {
       }
     });
 
-    ctx.events.on('identity.user.login', async (payload) => {
-      const parsed = domainEventSchemas['identity.user.login'].safeParse(payload);
+    ctx.events.on('identity.authentication.succeeded', async (payload) => {
+      const parsed = domainEventSchemas['identity.authentication.succeeded'].safeParse(payload);
       if (parsed.success && sessionLimitOwner) {
         await sessionLimitOwner(parsed.data.userId);
       }

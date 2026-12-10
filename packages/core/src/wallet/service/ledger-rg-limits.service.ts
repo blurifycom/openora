@@ -64,16 +64,17 @@ function rowsOf(snapshot: RgLimitsSnapshot): LimitRow[] {
   }));
 }
 
-function sessionOf(snapshot: RgLimitsSnapshot): SessionRow | null {
+function sessionOf(snapshot: RgLimitsSnapshot): SessionRow | null | undefined {
   const { session } = snapshot;
-  return session
-    ? {
-        userId: snapshot.userId,
-        limitId: session.limitId,
-        minutes: session.minutes,
-        startedAt: session.startedAt === null ? null : new Date(session.startedAt),
-      }
-    : null;
+  if (!session) {
+    return session;
+  }
+  return {
+    userId: snapshot.userId,
+    limitId: session.limitId,
+    minutes: session.minutes,
+    startedAt: session.startedAt === null ? null : new Date(session.startedAt),
+  };
 }
 
 const projectionKey = (userId: User['id']) => `rg-limit-projection:${userId}`;
@@ -86,7 +87,10 @@ const slotsOf = (snapshot: RgLimitsSnapshot) => [
   ]),
 ];
 
-function sameSession(held: SessionRow | null, wanted: SessionRow | null): boolean {
+function sameSession(held: SessionRow | null, wanted: SessionRow | null | undefined): boolean {
+  if (wanted === undefined) {
+    return true;
+  }
   if (held === null || wanted === null) {
     return held === wanted;
   }
@@ -98,10 +102,10 @@ function sameSession(held: SessionRow | null, wanted: SessionRow | null): boolea
 }
 
 function sessionRefusalOf(row: SessionRow, now: Date): Refusal | null {
-  if (row.startedAt === null) {
-    return null;
-  }
-  const elapsed = Math.floor((now.getTime() - row.startedAt.getTime()) / MINUTE_MS);
+  const elapsed =
+    row.startedAt === null
+      ? row.minutes
+      : Math.floor((now.getTime() - row.startedAt.getTime()) / MINUTE_MS);
   if (elapsed < row.minutes) {
     return null;
   }
@@ -115,7 +119,10 @@ function sessionRefusalOf(row: SessionRow, now: Date): Refusal | null {
   };
 }
 
-async function replaceSession(db: Db, userId: User['id'], row: SessionRow | null) {
+async function replaceSession(db: Db, userId: User['id'], row: SessionRow | null | undefined) {
+  if (row === undefined) {
+    return;
+  }
   if (row === null) {
     await db.delete(ledgerSessionLimit).where(eq(ledgerSessionLimit.userId, userId));
     return;

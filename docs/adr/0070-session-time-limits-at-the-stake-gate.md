@@ -17,23 +17,34 @@ single long-lived sign-in, and counting live play time would need a heartbeat no
 
 ## Decision
 
-**A session starts at the player's latest active sign-in.** Compliance reads the newest
-`session.createdAt` that has not expired, next to the player's session limit, and publishes both in
-the `compliance.rg_limits.changed` snapshot as `session: { limitId, minutes, startedAt }`. A player
-with no active session publishes `startedAt: null`.
+**A session starts at the player's latest active sign-in, recorded by compliance.**
+`rg_limit_version` keeps `session_started_at`. Every `RgLimitsPublisher.publish` sets it to the
+newest `session.createdAt` whose `expiresAt` has not passed, or to `null` when the player holds no
+session limit or no active sign-in. It changes only inside a publish, so every change comes with a
+version bump and reading the snapshot again gives the same answer until the next publish; the
+reconciliation compare never sees a moved start under an unchanged version. The
+`compliance.rg_limits.changed` snapshot carries it as `session: { limitId, minutes, startedAt }`.
+With two session limit rows for one player, the one with fewer minutes binds in every read.
+`startedAt: null` means the player holds a session limit but no active sign-in.
 
 **The wallet owns the gate.** It projects the snapshot's session into `ledger_session_limit` (one row
 per player) in the same write as `ledger_user_limit`, and `checkWager` refuses a stake once the
-minutes since `startedAt`, read from the database clock, reach the limit. The refusal keeps the
-existing shape: reason `wager_limit_exceeded` with `data.limitType: 'session'`,
-`data.period: 'session'`, the limit and the elapsed time in whole minutes and `currency: null`. It
-is checked before wager and loss rows, so a player out of time sees that reason first. Deposits,
+minutes since `startedAt`, read from the database clock, reach the limit. A `startedAt` of `null`
+refuses as if the time were up, so a game left open after sign-out stops taking stakes. A snapshot without the `session` field leaves the held row as it
+is; only an explicit `null` deletes it. The refusal keeps the existing shape: reason
+`wager_limit_exceeded` with `data.limitType: 'session'`, `data.period: 'session'`, the limit and
+the elapsed time in whole minutes and `currency: null`. It is checked before wager and loss rows, so a player out of time sees that reason first. Deposits,
 wins, payouts and settlement are never refused by it.
 
-**A new sign-in starts a new session.** Compliance re-publishes on `identity.user.login` for a player
-who holds a session limit, so the next stake counts from the new sign-in. Sign-outs, revoked and
-expired sessions reach the projection through the `rg-monitor` tick, which now re-projects every
-player with a session limit, not only those whose limits changed recently.
+**A new sign-in starts a new session; a sign-out ends it.** Compliance re-publishes on
+`identity.authentication.succeeded`, which every completed sign-in emits (password, social, email
+verification, phone, and a two-factor step that finishes a sign-in), for a player who holds a
+session limit. The `rg-monitor` heal, every minute, walks the players whose recorded start is not
+`null` (a partial index on `rg_limit_version`, in key order, a page at a time) and re-publishes each
+one whose latest active sign-in differs from the recorded one, which picks up a sign-out, a revoked
+session and an expired one. The boot backfill does the same for every player with a session limit.
+The `session_time` monitoring flag reads the same recorded start as the gate, through
+`readSessionClocks`.
 
 **Changes follow the other limits.** Lowering a session limit applies at once; raising or removing
 it waits for the cooldown, since `isWeakening` already compares minutes. A limit set by staff sits
@@ -43,10 +54,18 @@ in the same slot and applies the same way.
 
 - A player who reaches the limit cannot stake until they sign in again. Clients tell the reason
   apart by `data.limitType`, as with loss limits.
-- After a sign-out, a session revoked by staff or one that expired, the gate may keep counting from
-  the old sign-in for up to one `rg-monitor` tick. It never counts from a later time than the real
-  one, so it can only refuse sooner, never later.
-- Every `rg-monitor` tick now re-projects all players with a session limit. That set is small next
-  to the player base; batching follows the existing heal pass.
-- An older wallet ignores the new snapshot field, so the order of a split upgrade does not matter.
-  Existing session limits bind once the boot backfill or the next `rg-monitor` tick projects them.
+- A new sign-in starts a new session at once. No break is enforced between sessions: a player can
+  keep playing by signing out and in again. This is a recorded product decision, not an oversight.
+- A player with a session limit and no active sign-in cannot stake. A provider `bet` callback,
+  which needs no identity session, is refused once the heal has seen the sign-out or the expiry.
+  Between the sign-out and that heal, up to a minute, the gate still counts from the old sign-in.
+- The sign-in re-publish runs on a best-effort event, handled after the sign-in commits. Until it
+  lands, a player who just signed in is refused on the old start, or as signed out; if the event
+  is lost, until the next sign-in or the next boot backfill. This fails closed.
+- Setting a first limit, or lowering one, during a sign-in already older than the new limit refuses
+  the next stake at once.
+- An idle session that identity has not yet ended counts as active until it expires or is touched.
+- During a rolling upgrade, an older compliance publishes no `session` field and a newer wallet
+  keeps the row it holds, and does not report it as drift; only an explicit `null` deletes it. An
+  older wallet ignores the field. Existing session limits bind once the boot backfill records the
+  latest active sign-in and projects them.

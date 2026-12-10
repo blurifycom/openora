@@ -25,8 +25,14 @@ import {
   walletBalance,
   walletTransaction,
 } from '@openora/core/wallet/schema';
-import { rgLimitVersion, userLimit } from '../../schema/index.js';
-import { RgLimitsPublisher, republishSessionLimit } from '../rg-limits-publisher.service.js';
+import { rgFlag, rgLimitVersion, userLimit } from '../../schema/index.js';
+import {
+  RgLimitsPublisher,
+  backfillRgLimits,
+  readSnapshots,
+  republishSessionLimit,
+} from '../rg-limits-publisher.service.js';
+import { RgMonitoringService } from '../rg-monitoring.service.js';
 import { complianceServices, userEvents } from './compliance-fixture.js';
 
 let testDb: TestDb;
@@ -182,20 +188,26 @@ describe('wager-limit projection', () => {
 
 describe('session-limit projection', () => {
   const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  const tomorrow = () => new Date(Date.now() + 86_400_000);
 
-  async function sessionPlayer(minutes: number) {
+  async function sessionPlayer(minutes: number, signInsMinutesAgo: readonly number[] = [70]) {
     const { db, container, publisher } = setup();
+    const ledger = container.get(RG_LIMIT_LEDGER);
     const userId = randomUUID();
     await db
       .insert(user)
       .values({ id: userId, name: 'Session', username: userId, email: `${userId}@example.test` });
     await seedWalletWithBalance(testDb, userId, '20');
-    const tomorrow = new Date(Date.now() + 86_400_000);
-    await db.insert(session).values([
-      { userId, token: randomUUID(), createdAt: minutesAgo(180), expiresAt: tomorrow },
-      { userId, token: randomUUID(), createdAt: minutesAgo(70), expiresAt: tomorrow },
-      { userId, token: randomUUID(), createdAt: minutesAgo(5), expiresAt: minutesAgo(1) },
-    ]);
+    if (signInsMinutesAgo.length > 0) {
+      await db.insert(session).values(
+        signInsMinutesAgo.map((ago) => ({
+          userId,
+          token: randomUUID(),
+          createdAt: minutesAgo(ago),
+          expiresAt: tomorrow(),
+        })),
+      );
+    }
     const [limit] = await db
       .insert(userLimit)
       .values({ userId, type: 'session', period: 'session', minutes })
@@ -216,30 +228,60 @@ describe('session-limit projection', () => {
       );
       await publisher.publish(tx, userId);
     });
+    const commands = container.get(WALLET_COMMANDS);
     const bet = () =>
       db.transaction((tx) =>
-        container
-          .get(WALLET_COMMANDS)
-          .debit(tx, { userId, amount: '1', currency: 'USD', type: 'bet' }),
+        commands.debit(tx, { userId, amount: '1', currency: 'USD', type: 'bet' }),
       );
-    return { db, publisher, userId, limitId: limit?.id ?? '', bet };
+    const win = () =>
+      db.transaction((tx) =>
+        commands.credit(tx, { userId, amount: '2', currency: 'USD', type: 'win' }),
+      );
+    const projection = () =>
+      db.select().from(ledgerSessionLimit).where(eq(ledgerSessionLimit.userId, userId));
+    const versionRow = async () => {
+      const [row] = await db.select().from(rgLimitVersion).where(eq(rgLimitVersion.userId, userId));
+      return row;
+    };
+    const signIn = () =>
+      db.insert(session).values({ userId, token: randomUUID(), expiresAt: tomorrow() });
+    const signOut = () => db.delete(session).where(eq(session.userId, userId));
+    return {
+      db,
+      ledger,
+      publisher,
+      userId,
+      limitId: limit?.id ?? '',
+      bet,
+      win,
+      projection,
+      versionRow,
+      signIn,
+      signOut,
+    };
   }
 
-  it('counts from the latest active sign-in and refuses bets once the time is up', async () => {
-    const { db, userId, limitId, bet } = await sessionPlayer(60);
+  const elapsedMinutes = (startedAt: Date | null | undefined) =>
+    startedAt ? Math.round((Date.now() - startedAt.getTime()) / 60_000) : null;
 
-    const [projected] = await db
-      .select()
-      .from(ledgerSessionLimit)
-      .where(eq(ledgerSessionLimit.userId, userId));
-    expect(projected).toEqual(
-      expect.objectContaining({ limitId, minutes: 60, startedAt: expect.any(Date) }),
-    );
-    const startedAt = projected?.startedAt;
-    if (!startedAt) {
-      throw new Error('Expected the projection to carry the latest sign-in');
-    }
-    expect(Math.round((Date.now() - startedAt.getTime()) / 60_000)).toBe(70);
+  it('lets bets through inside the limit', async () => {
+    const { bet } = await sessionPlayer(60, [10]);
+
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+  });
+
+  it('counts from the latest sign-in and refuses bets once the time is up', async () => {
+    const { db, userId, limitId, bet, projection } = await sessionPlayer(60, [180, 70]);
+    await db.insert(session).values({
+      userId,
+      token: randomUUID(),
+      createdAt: minutesAgo(75),
+      expiresAt: minutesAgo(1),
+    });
+
+    const [projected] = await projection();
+    expect(projected).toEqual(expect.objectContaining({ limitId, minutes: 60 }));
+    expect(elapsedMinutes(projected?.startedAt)).toBe(70);
     await expect(bet()).rejects.toMatchObject({
       data: {
         reason: 'wager_limit_exceeded',
@@ -250,6 +292,13 @@ describe('session-limit projection', () => {
         currency: null,
       },
     });
+  });
+
+  it('still pays a win once the time is up', async () => {
+    const { bet, win } = await sessionPlayer(30, [31]);
+
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+    await expect(win()).resolves.toMatchObject({ ok: true, moved: true });
   });
 
   it('applies a lowered limit at once', async () => {
@@ -264,31 +313,217 @@ describe('session-limit projection', () => {
     await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
   });
 
-  it('lets the player bet again after a fresh sign-in', async () => {
-    const { db, publisher, userId, bet } = await sessionPlayer(60);
-    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+  it('refuses a bet once the player signs out and the heal runs', async () => {
+    const { db, ledger, bet, projection, versionRow, signOut } = await sessionPlayer(60, [10]);
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+    const before = await versionRow();
 
-    await db.insert(session).values({
-      userId,
-      token: randomUUID(),
-      expiresAt: new Date(Date.now() + 86_400_000),
+    await signOut();
+    await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
+
+    expect(await versionRow()).toEqual(
+      expect.objectContaining({ version: (before?.version ?? 0) + 1, sessionStartedAt: null }),
+    );
+    expect(await projection()).toEqual([expect.objectContaining({ startedAt: null })]);
+    await expect(bet()).rejects.toMatchObject({
+      data: { reason: 'wager_limit_exceeded', limitType: 'session', used: '60' },
     });
+  });
+
+  it('refuses a bet once the sign-in expires and the heal runs', async () => {
+    const { db, ledger, userId, bet } = await sessionPlayer(60, [10]);
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+
+    await db
+      .update(session)
+      .set({ expiresAt: minutesAgo(1) })
+      .where(eq(session.userId, userId));
+    await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
+
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+  });
+
+  it('leaves a player whose sign-in has not changed alone on the heal', async () => {
+    const { db, ledger, versionRow } = await sessionPlayer(60, [10]);
+    const before = await versionRow();
+
+    await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
+
+    expect(await versionRow()).toEqual(before);
+  });
+
+  it('reads the same snapshot before and after a sign-out, so the projection shows no drift', async () => {
+    const { db, ledger, userId, signOut } = await sessionPlayer(60);
+    const [before] = await readSnapshots(db, [userId]);
+
+    await signOut();
+    const snapshots = await readSnapshots(db, [userId]);
+
+    expect(snapshots).toEqual([before]);
+    expect(await ledger.drifted(snapshots)).toEqual([]);
+  });
+
+  it('refuses a player with no sign-in on record until they sign in', async () => {
+    const { db, ledger, publisher, userId, bet, projection } = await sessionPlayer(60, []);
+    await backfillRgLimits(db, ledger);
+    await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
+    expect(await projection()).toEqual([expect.objectContaining({ startedAt: null })]);
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session', used: '60' } });
+
+    await db.insert(session).values({ userId, token: randomUUID(), expiresAt: tomorrow() });
     await republishSessionLimit(db, publisher, userId);
 
     await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
   });
 
+  it('lets the player bet again after a fresh sign-in and bumps the version with it', async () => {
+    const { db, ledger, publisher, userId, bet, versionRow, signIn } = await sessionPlayer(60);
+    const before = await versionRow();
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+
+    await signIn();
+    await republishSessionLimit(db, publisher, userId);
+
+    const after = await versionRow();
+    expect(after?.version).toBe((before?.version ?? 0) + 1);
+    expect(elapsedMinutes(after?.sessionStartedAt)).toBe(0);
+    expect(await ledger.drifted(await readSnapshots(db, [userId]))).toEqual([]);
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+  });
+
+  it('catches up a sign-in whose re-publish never landed on the boot backfill', async () => {
+    const { db, ledger, bet, signIn } = await sessionPlayer(60);
+    await signIn();
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+
+    await backfillRgLimits(db, ledger);
+
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+  });
+
+  it('keeps one identical row when the same sign-in is re-published repeatedly', async () => {
+    const { db, publisher, userId, projection } = await sessionPlayer(60, [10]);
+    const [first] = await projection();
+
+    await Promise.all(
+      Array.from({ length: 5 }, () => republishSessionLimit(db, publisher, userId)),
+    );
+
+    const rows = await projection();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.startedAt?.getTime()).toBe(first?.startedAt?.getTime());
+  });
+
+  it('binds the tighter of two session limit rows in every read', async () => {
+    const { db, publisher, userId, limitId, projection } = await sessionPlayer(90, [10]);
+    const [tighter] = await db
+      .insert(userLimit)
+      .values({ userId, type: 'session', period: 'session', minutes: 30 })
+      .returning();
+    await db.transaction((tx) => publisher.publish(tx, userId));
+
+    expect(limitId).not.toBe(tighter?.id);
+    expect(await projection()).toEqual([
+      expect.objectContaining({ limitId: tighter?.id, minutes: 30 }),
+    ]);
+    const [snapshot] = await readSnapshots(db, [userId]);
+    expect(snapshot?.session).toEqual(
+      expect.objectContaining({ limitId: tighter?.id, minutes: 30 }),
+    );
+  });
+
+  it('leaves the held session row alone when a snapshot has no session field', async () => {
+    const { db, ledger, userId, bet, projection, versionRow } = await sessionPlayer(30, [31]);
+    const held = await projection();
+    const legacy = RgLimitsSnapshotSchema.parse({
+      userId,
+      version: ((await versionRow())?.version ?? 0) + 1,
+      limits: [],
+    });
+
+    await db.transaction((tx) => ledger.write(legacy, tx));
+
+    expect(await projection()).toEqual(held);
+    expect(await ledger.drifted([legacy])).toEqual([]);
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+  });
+
+  it('heals a missing or tampered projection row from the recorded sign-in', async () => {
+    const { db, ledger, userId, projection } = await sessionPlayer(60, [10]);
+    await db.delete(ledgerSessionLimit).where(eq(ledgerSessionLimit.userId, userId));
+
+    expect(await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) })).toBeGreaterThan(0);
+    expect(await projection()).toEqual([expect.objectContaining({ minutes: 60 })]);
+
+    await db
+      .update(ledgerSessionLimit)
+      .set({ startedAt: minutesAgo(999) })
+      .where(eq(ledgerSessionLimit.userId, userId));
+    await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
+
+    const [row] = await projection();
+    expect(elapsedMinutes(row?.startedAt)).toBe(10);
+  });
+
+  it('neither deadlocks nor lets a bet slip past the limit while re-publishes race', async () => {
+    const { db, publisher, userId, bet } = await sessionPlayer(1, [0.95]);
+    const outcomes: { at: number; ok: boolean }[] = [];
+    const stopAt = Date.now() + 4000;
+    const worker = async () => {
+      while (Date.now() < stopAt) {
+        const ok = await bet().then(
+          () => true,
+          (error: unknown) => {
+            expect(error).toMatchObject({ data: { limitType: 'session' } });
+            return false;
+          },
+        );
+        outcomes.push({ at: Date.now(), ok });
+      }
+    };
+    const republisher = async () => {
+      while (Date.now() < stopAt) {
+        await db.transaction((tx) => publisher.publish(tx, userId));
+      }
+    };
+
+    await Promise.all([worker(), worker(), worker(), republisher(), republisher()]);
+
+    outcomes.sort((a, b) => a.at - b.at);
+    const firstRefusal = outcomes.findIndex((outcome) => !outcome.ok);
+    expect(firstRefusal).toBeGreaterThan(0);
+    expect(outcomes.slice(firstRefusal).every((outcome) => !outcome.ok)).toBe(true);
+  });
+
+  it('flags session time from the same sign-in the gate counts from', async () => {
+    const { db, ledger, userId } = await sessionPlayer(60, [120, 10]);
+    const monitoring = new RgMonitoringService({ drizzle: testDb.drizzle, ledger });
+
+    await monitoring.sweep();
+
+    expect(
+      await db
+        .select()
+        .from(rgFlag)
+        .where(
+          and(
+            eq(rgFlag.userId, userId),
+            eq(rgFlag.flagType, 'session_time'),
+            eq(rgFlag.status, 'active'),
+          ),
+        ),
+    ).toEqual([]);
+  });
+
   it('drops the projection once the limit is removed', async () => {
-    const { db, publisher, userId, bet } = await sessionPlayer(60);
+    const { db, publisher, userId, bet, projection } = await sessionPlayer(60);
 
     await db.transaction(async (tx) => {
       await tx.delete(userLimit).where(eq(userLimit.userId, userId));
       await publisher.publish(tx, userId);
     });
 
-    expect(
-      await db.select().from(ledgerSessionLimit).where(eq(ledgerSessionLimit.userId, userId)),
-    ).toEqual([]);
+    expect(await projection()).toEqual([]);
     await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
   });
 });

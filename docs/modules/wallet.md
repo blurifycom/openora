@@ -161,9 +161,10 @@ is `SPORTSBOOK_LEDGER` unchanged.
   wager and loss limits together; a loss refusal is `wager_limit_exceeded` with
   `data.limitType: 'loss'`, and the wager limit is reported when both refuse (ADR-0069).
 - **Session time limits are read from `ledger_session_limit`.** Compliance projects the limit with
-  the player's latest active sign-in; a `bet` debit is refused once the minutes since then reach it,
-  as `wager_limit_exceeded` with `data.limitType: 'session'`, checked before wager and loss rows
-  (ADR-0070).
+  the player's latest active sign-in; a `bet` debit is refused once the minutes since then reach
+  it, or while the player has no active sign-in (`startedAt` null), as `wager_limit_exceeded` with
+  `data.limitType: 'session'`, checked before wager and loss rows. A snapshot without `session`
+  leaves the row as it is (ADR-0070).
 - **Other modules read wallet money through `WALLET_READER`, never the tables.** Only analytics
   and test seeding import `@openora/core/wallet/schema`. A new read is a reader method that takes
   the caller's `tx`, with a parity case in `wallet-reader-parity.int.test.ts`. See ADR-0058.

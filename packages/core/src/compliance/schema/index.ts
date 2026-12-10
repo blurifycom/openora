@@ -79,10 +79,19 @@ export const userLimit = pgTable(
   ],
 );
 
-export const rgLimitVersion = pgTable('rg_limit_version', {
-  userId: uuid().primaryKey(),
-  version: integer().notNull(),
-});
+export const rgLimitVersion = pgTable(
+  'rg_limit_version',
+  {
+    userId: uuid().primaryKey(),
+    version: integer().notNull(),
+    sessionStartedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    index('rg_limit_version_signed_in_user_id_idx')
+      .on(t.userId)
+      .where(sql`${t.sessionStartedAt} is not null`),
+  ],
+);
 
 export const countryRule = pgTable('geo_rule', {
   id: uuid().primaryKey().defaultRandom(),
