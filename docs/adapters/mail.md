@@ -25,9 +25,8 @@ sent to an address rather than to a user carries its owner's user id when one is
 address mail with no owner (`adminInvitation`, and an OTP mail to an address with no account) is
 never restricted. A renderer that shows marketing blocks, social or streaming links, or
 a play-again call to action shows them only when `playRestricted` is `false`, on transactional
-templates too. On `welcome`, a bonus needs both `promotionsEligible` and a `false`
-`playRestricted`: `promotionsEligible` reflects the RG block only, so a suspended or closed account
-can carry it `true`.
+templates too. On `welcome`, `promotionsEligible` is rechecked against the same single read, so
+it stays `true` only while `playRestricted` is `false`.
 
 A renderer that implements the port with four parameters keeps compiling and rendering the same;
 to read the signal, add the fifth parameter. `MailService` always passes `context`; only a caller
@@ -93,9 +92,9 @@ there is no automatic fallback to the platform's English renderer.
 
 `welcome` goes out when the player verifies their address, before the login gates have refused
 an RG-blocked account or a blocked country. Its `promotionsEligible` is `true` only when the
-account is not RG-restricted and the verifying IP passes the country check; a renderer that
-advertises a bonus shows it only on `true`, and only while `playRestricted` is `false`, and
-sends the plain welcome otherwise.
+account is not RG-restricted and the verifying IP passes the country check, and delivery turns it
+`false` when `PLAY_ELIGIBILITY` refuses play, is unbound or fails; a renderer that advertises a
+bonus shows it only on `true` and sends the plain welcome otherwise.
 
 ## Delivery guarantee
 
