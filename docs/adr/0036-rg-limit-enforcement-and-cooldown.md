@@ -146,6 +146,11 @@ what makes it accountable rather than a hole. If a jurisdiction later requires t
 path to serve the cool-down too, that is a change to this ADR first, not a quiet edit to
 the service.
 
+> **Update (2026-12-10)**: `responsibleGambling.staffCanLiftCoolingOff` (default true) says
+> whether staff may end a cooling-off before its period runs out. An operator whose regime
+> forbids it sets `false`: the lift route then answers 409 `CONFLICT` before it reads or
+> writes anything, and the expiry sweep is the only way the break ends.
+
 > **Superseded by ADR-0037.** "Impose a limit on the spot" was read here as licensing a
 > raise; it never needed to. Imposing means creating a limit or lowering one - both still
 > apply outright and immediately, exactly as above. Raising a limit the player set for

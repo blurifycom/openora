@@ -57,6 +57,10 @@ export const PermanentExclusionLiftError = makeConflictError(
   'PermanentExclusionLiftError',
   'A permanent self-exclusion cannot be lifted',
 );
+export const CoolingOffLiftDisabledError = makeConflictError(
+  'CoolingOffLiftDisabledError',
+  'A cooling-off cannot be ended early on this platform',
+);
 export const ExclusionPeriodNotElapsedError = makeConflictError(
   'ExclusionPeriodNotElapsedError',
   'The self-exclusion minimum period has not elapsed yet',
@@ -400,6 +404,7 @@ export type RgServiceDeps = {
   pivotCurrency: string;
   walletCurrencies: readonly string[];
   limitsLedger: Pick<RgLimitLedgerPort, 'write' | 'remote'>;
+  staffCanLiftCoolingOff?: boolean;
 };
 
 export class RgService {
@@ -412,6 +417,7 @@ export class RgService {
   private readonly rates: ExchangeRateReader;
   private readonly pivotCurrency: string;
   private readonly walletCurrencies: ReadonlySet<string>;
+  private readonly staffCanLiftCoolingOff: boolean;
   readonly limitsPublisher: RgLimitsPublisher;
 
   constructor(deps: RgServiceDeps) {
@@ -424,6 +430,7 @@ export class RgService {
     this.rates = deps.rates;
     this.pivotCurrency = deps.pivotCurrency;
     this.walletCurrencies = new Set(deps.walletCurrencies);
+    this.staffCanLiftCoolingOff = deps.staffCanLiftCoolingOff ?? true;
     this.limitsPublisher = new RgLimitsPublisher(deps.limitsLedger, deps.events);
   }
 
@@ -735,6 +742,9 @@ export class RgService {
     actorId: User['id'],
     meta?: ClientMeta,
   ): Promise<RgExclusion> {
+    if (!this.staffCanLiftCoolingOff) {
+      throw new CoolingOffLiftDisabledError();
+    }
     const now = new Date();
     const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
     const row = await this.drizzle.db.transaction((tx) =>
