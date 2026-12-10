@@ -191,6 +191,8 @@ Job queues live in the shared Redis, but a job's handler writes the database of 
 
 For chat: the chat service sets `JOB_WORKERS=chat-*`, and every other process that could load a chat queue sets `JOB_WORKERS=!chat-*` or leaves the chat modules out. There are six chat queues: moderation expiry, room purge scan, room purge, account closed, account reopened and invite expiry. Do not set `none` on the chat service, or all six are stranded. The account closed queue is the one that matters for compliance: it removes a closed or self-excluded player from chat.
 
+For withdrawals: with a withdrawal screener bound, the tag module's `tag.withdrawal-screening` queue produces every withdrawal's screening verdict. A process that loads the tag module and the screener overlay must consume it. With nobody consuming it, every withdrawal waits in the manual queue.
+
 The account closed and account reopened jobs read the account fresh from the identity service on every attempt. With the identity service unreachable they retry five times with exponential backoff, then log `chat account-closed handling exhausted retries` (or the `account-reopened` twin) at error level and give up. Alert on those two log lines, and on the depth of both queues.
 
 ## Rollout

@@ -2,6 +2,7 @@ import {
   EVENT_BUS,
   DRIZZLE,
   ADMIN_GUARD,
+  createLogger,
   type Plugin,
   type TypedContainer,
   type CoreTokenCatalog,
@@ -36,13 +37,20 @@ import {
   type TagAssignmentRefusal,
 } from './service/tag.service.js';
 import { TagRuleService } from './service/tag-rule.service.js';
-import { TagEvaluationService } from './service/tag-evaluation.service.js';
+import {
+  TagEvaluationService,
+  WITHDRAWAL_SCREENING_QUEUE,
+  WithdrawalScreeningJobSchema,
+} from './service/tag-evaluation.service.js';
 import { createTagRouter } from './router/index.js';
 import {
   addTagAction,
   segmentCountsTool,
   sendToManualReviewAction,
 } from './contract/agent-tools.js';
+
+const logger = createLogger('pam-tag');
+const WITHDRAWAL_SCREENING_CONCURRENCY = 16;
 
 type ProposedAssignment = {
   playerId: Player['id'];
@@ -119,6 +127,7 @@ export default {
         walletReader: c.get(WALLET_READER),
         identityReader: c.get(IDENTITY_READER),
         adminUserDirectory: c.get(ADMIN_USER_DIRECTORY),
+        jobQueue: c.get(JOB_QUEUE),
         withdrawalScreener: c.has(WITHDRAWAL_SCREENER) ? c.get(WITHDRAWAL_SCREENER) : undefined,
       }));
 
@@ -167,6 +176,19 @@ export default {
     );
     ctx.events.on('rg.self_exclusion.lifted', (p) => requireEvaluation().onSelfExclusionLifted(p));
     ctx.events.on('player.level.changed', (p) => requireEvaluation().onPlayerLevelChanged(p));
+
+    ctx.jobs.worker({
+      queue: WITHDRAWAL_SCREENING_QUEUE,
+      schema: WithdrawalScreeningJobSchema,
+      options: { concurrency: WITHDRAWAL_SCREENING_CONCURRENCY },
+      handler: ({ payload }) => requireEvaluation().screenRequestedWithdrawal(payload),
+      onDeadLetter: (job, err) => {
+        logger.error(
+          { err, transactionId: job.payload.transactionId, attempt: job.attempt },
+          'withdrawal screening exhausted retries; withdrawal left for a person',
+        );
+      },
+    });
 
     ctx.jobs.worker({
       queue: queue('tag.daily-evaluation'),

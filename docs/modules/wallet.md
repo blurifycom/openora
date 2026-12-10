@@ -261,8 +261,10 @@ is `SPORTSBOOK_LEDGER` unchanged.
   `control_check_failed` when a port throws.
 - **Only the tag module's screening verdict can auto-approve a withdrawal (ADR-0059).** A
   request always answers `pending`. The tag module consumes `wallet.withdrawal.requested`,
-  assigns `withdrawal_review` when it is due, and emits `tag.withdrawal.screened` in the same
-  transaction. The verdict carries `reviewRequired` for this withdrawal's own amount. A
+  commits `withdrawal_review` when it is due, and emits `tag.withdrawal.screened`; with a
+  withdrawal screener bound, a `tag.withdrawal-screening` job emits it after the screener answers,
+  and that queue must be consumed somewhere (`JOB_WORKERS`). The verdict carries `reviewRequired` for this
+  withdrawal's own amount. A
   withdrawal whose verdict never arrives stays in the manual queue, and so does one whose verdict
   asks for a review while `withdrawal_review` is in the effective `excludeRiskFlags` (the default).
   A verdict without `screenerReviewRequired` waits for a person whatever `excludeRiskFlags` says.

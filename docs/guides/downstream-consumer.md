@@ -131,7 +131,9 @@ and each job reaches one of them.
 - **Fewer queues in a process.** `JOB_WORKERS` picks the job queues a process consumes: names,
   `prefix*` patterns, `!` to exclude. To keep a long-running queue off the API replicas, run one
   more instance with the same plugins and `SERVICE_NAME` and `JOB_WORKERS=<queues>`, and give the
-  replicas `JOB_WORKERS=!<queues>`. Every queue needs a consumer somewhere. See
+  replicas `JOB_WORKERS=!<queues>`. Every queue needs a consumer somewhere; with a withdrawal
+  screener bound and no consumer for `tag.withdrawal-screening`, no withdrawal gets a screening
+  verdict. See
   [ADR-0049](../adr/0049-per-process-job-worker-selection.md).
 
 - **Calls between services.** Set `INTERNAL_API_SECRETS` to the same comma list on every

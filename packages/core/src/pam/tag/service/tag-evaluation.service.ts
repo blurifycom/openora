@@ -1,8 +1,11 @@
 import {
   domainEventSchemas,
   normalizeKycStatus,
+  queue,
+  WithdrawalScreeningInputSchema,
   WithdrawalScreeningResultSchema,
   type DomainEventPayload,
+  type JobQueueAdapter,
   type WithdrawalScreener,
   type WithdrawalScreeningInput,
   type WalletReader,
@@ -32,6 +35,7 @@ import {
   type HighRiskAmountBreachDetail,
   type HighRiskCountBreachDetail,
 } from '@openora/core/pam/contracts/tag';
+import z from 'zod';
 
 const EVAL_CHUNK_SIZE = 100;
 const LAST_DEPOSIT_LOOKUP_CHUNK = 1000;
@@ -39,6 +43,20 @@ const MULTI_ACCOUNT_REASON = 'identity signal matched another player account';
 const BONUS_ABUSER_REASON = 'multi-account risk rule matched';
 const RECENT_DEPOSIT_REASON = 'completed a deposit';
 const logger = createLogger('pam-tag-evaluation');
+
+export const WITHDRAWAL_SCREENING_QUEUE = queue('tag.withdrawal-screening');
+const WITHDRAWAL_SCREENING_RETRY = {
+  attempts: 5,
+  backoff: { type: 'exponential', delayMs: 15_000 },
+} as const;
+
+export const WithdrawalScreeningJobSchema = domainEventSchemas['wallet.withdrawal.requested']
+  .pick({ userId: true, transactionId: true })
+  .extend({
+    amountReviewRequired: z.boolean(),
+    input: WithdrawalScreeningInputSchema.nullable(),
+  });
+export type WithdrawalScreeningJob = z.infer<typeof WithdrawalScreeningJobSchema>;
 
 type TagHolder = Awaited<ReturnType<TagService['listActiveHoldersByTagKey']>>[number];
 type LastDepositAts = NonNullable<WalletReader['getLastDepositAts']>;
@@ -81,6 +99,7 @@ export type TagEvaluationServiceDeps = {
   walletReader: WalletReader;
   identityReader: IdentityReader;
   adminUserDirectory: AdminUserDirectory;
+  jobQueue: JobQueueAdapter;
   withdrawalScreener?: WithdrawalScreener;
 };
 
@@ -90,6 +109,7 @@ export class TagEvaluationService {
   private readonly walletReader: WalletReader;
   private readonly identityReader: IdentityReader;
   private readonly adminUserDirectory: AdminUserDirectory;
+  private readonly jobQueue: JobQueueAdapter;
   private readonly withdrawalScreener: WithdrawalScreener | undefined;
   private warnedNoLastDepositAts = false;
 
@@ -99,6 +119,7 @@ export class TagEvaluationService {
     this.walletReader = deps.walletReader;
     this.identityReader = deps.identityReader;
     this.adminUserDirectory = deps.adminUserDirectory;
+    this.jobQueue = deps.jobQueue;
     this.withdrawalScreener = deps.withdrawalScreener;
   }
 
@@ -269,52 +290,71 @@ export class TagEvaluationService {
       return;
     }
     const { userId, amount, transactionId } = parsed.data;
-    const reviewRequired = await this._withdrawalReviewThresholdCrossed(amount);
-    const screenerReviewRequired = await this._screenerReviewRequired(parsed.data);
-    const playerId = reviewRequired
-      ? (parsed.data.playerId ?? (await this.identityReader.getPlayerIdByUserId(userId)))
-      : null;
-    if (reviewRequired && !playerId) {
-      logger.error(
-        { userId, transactionId },
-        'withdrawal needs review but has no player; left unscreened',
-      );
+    const amountReviewRequired = await this._withdrawalReviewThresholdCrossed(amount);
+    if (amountReviewRequired) {
+      const playerId =
+        parsed.data.playerId ?? (await this.identityReader.getPlayerIdByUserId(userId));
+      if (!playerId) {
+        logger.error(
+          { userId, transactionId },
+          'withdrawal needs review but has no player; left unscreened',
+        );
+        return;
+      }
+      const tagged = await this.tag.assignWithdrawalReview({
+        playerId,
+        tagKey: 'withdrawal_review',
+        assignReason: 'single withdrawal attempt exceeded review threshold',
+        assignActor: 'scheduled',
+        assignActorUserId: SYSTEM_ACTOR_ID,
+      });
+      if (tagged) {
+        await this.evaluateBasicKycNeededOnDeposit(userId);
+      }
+    }
+    if (!this.withdrawalScreener) {
+      await this.tag.recordWithdrawalVerdict({
+        userId,
+        transactionId,
+        reviewRequired: amountReviewRequired,
+        screenerReviewRequired: false,
+      });
       return;
     }
-    const tagged = await this.tag.screenWithdrawal({
+    const job: WithdrawalScreeningJob = {
       userId,
       transactionId,
-      screenerReviewRequired,
-      review: playerId
-        ? {
-            playerId,
-            tagKey: 'withdrawal_review',
-            assignReason: 'single withdrawal attempt exceeded review threshold',
-            assignActor: 'scheduled',
-            assignActorUserId: SYSTEM_ACTOR_ID,
-          }
-        : null,
+      amountReviewRequired,
+      input: withdrawalScreeningInput(parsed.data),
+    };
+    await this.jobQueue.enqueue(WITHDRAWAL_SCREENING_QUEUE, job, {
+      idempotencyKey: `tag-withdrawal-screening:${transactionId}`,
+      ...WITHDRAWAL_SCREENING_RETRY,
     });
-    if (tagged) {
-      await this.evaluateBasicKycNeededOnDeposit(userId);
-    }
   }
 
-  private async _screenerReviewRequired(
-    event: DomainEventPayload<'wallet.withdrawal.requested'>,
-  ): Promise<boolean> {
+  async screenRequestedWithdrawal(job: WithdrawalScreeningJob) {
+    const screenerReviewRequired = await this._screenerReviewRequired(job);
+    await this.tag.recordWithdrawalVerdict({
+      userId: job.userId,
+      transactionId: job.transactionId,
+      reviewRequired: job.amountReviewRequired || screenerReviewRequired,
+      screenerReviewRequired,
+    });
+  }
+
+  private async _screenerReviewRequired(job: WithdrawalScreeningJob): Promise<boolean> {
     if (!this.withdrawalScreener) {
-      return false;
+      throw new Error('withdrawal screening job ran in a process with no screener bound');
     }
-    const input = withdrawalScreeningInput(event);
-    if (!input) {
+    if (!job.input) {
       logger.warn(
-        { transactionId: event.transactionId },
+        { transactionId: job.transactionId },
         'withdrawal event carries no rail; held for review without screening',
       );
       return true;
     }
-    const result = await this.withdrawalScreener.screen(input);
+    const result = await this.withdrawalScreener.screen(job.input);
     return WithdrawalScreeningResultSchema.parse(result).reviewRequired;
   }
 
