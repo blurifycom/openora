@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 export const INTERNAL_API_PREFIX = '/internal/v1';
@@ -8,7 +9,7 @@ export const INTERNAL_API_HEADERS = {
   signature: 'x-openora-signature',
 } as const;
 
-const INTERNAL_API_MAX_CLOCK_SKEW_MS = 60_000;
+const INTERNAL_API_MAX_CLOCK_SKEW_MS = MINUTE_MS;
 
 export const INTERNAL_API_SESSION_HEADERS = [
   'cookie',

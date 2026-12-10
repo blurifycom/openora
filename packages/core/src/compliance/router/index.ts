@@ -9,6 +9,7 @@ import {
   type OssContext,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   GameBulkTooManyGamesError,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
@@ -63,7 +64,7 @@ import {
   NoPendingLimitChangeError,
 } from '../service/rg-self-service.service.js';
 
-const GEO_CHECK_RATE_LIMIT = { limit: 60, windowMs: 60 * 1000 };
+const GEO_CHECK_RATE_LIMIT = { limit: 60, windowMs: MINUTE_MS };
 
 const RG_SELF_PROTECTION = { allowPendingTwoFactorSetup: true } as const;
 

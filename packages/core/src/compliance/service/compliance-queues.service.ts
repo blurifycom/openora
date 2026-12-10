@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gte, inArray, sql } from '@openora/core/server/orm';
 import type { DrizzleService } from '@openora/core/server';
 import {
+  HOUR_MS,
   KycTierSchema,
   LimitTypeSchema,
   type KycStatus,
@@ -19,7 +20,6 @@ import {
 } from '../contract/index.js';
 import { kycVerification, rgFlag } from '../schema/index.js';
 
-const HOUR_MS = 60 * 60 * 1000;
 const RECENT_FLAG_DAYS = 7;
 
 const hoursBetween = (from: Date, now: Date) =>

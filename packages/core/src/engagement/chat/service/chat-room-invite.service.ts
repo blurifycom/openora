@@ -20,6 +20,7 @@ import {
 } from '@openora/core/server';
 import type { DrizzleDb, DrizzleTx, EventBus } from '@openora/core/server';
 import {
+  DAY_MS,
   isPlayRefused,
   playerIdsOf,
   type Account,
@@ -62,7 +63,7 @@ import {
   ChatRoomInviterBlockedError,
 } from './errors/chat-room-invite.errors.js';
 import type { ChatRoomMembershipService } from './chat-room-membership.service.js';
-import { chatPlatformBanLockKey } from './chat-ban.service.js';
+import { chatRoomLockKey, chatPlatformBanLockKey } from '../shared/lock-keys.js';
 import { emitAccessRefused } from './chat-access-refusal.service.js';
 import {
   emitExpiredInvites,
@@ -71,8 +72,6 @@ import {
 } from './chat-room-invite-expiry.service.js';
 
 const logger = createLogger('chat');
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const MY_INVITES_LIMIT = 100;
 
@@ -323,7 +322,7 @@ export class ChatRoomInviteService {
     const playRefused = await this.isPlayRefused(userId);
     const banLocks = [chatPlatformBanLockKey(actorId), chatPlatformBanLockKey(userId)];
     const outcome = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, () =>
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), () =>
         withAdvisoryXactLocks(
           t,
           banLocks,

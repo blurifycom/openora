@@ -1,3 +1,4 @@
+import { DAY_MS } from '@openora/core/contracts';
 import { createHash } from 'node:crypto';
 
 export type IpChangePolicy = 'off' | 'country' | 'any';
@@ -94,5 +95,5 @@ export function isSuspiciousIpChange({
 }
 
 export function trustedDeviceExpiry(trustedDeviceDays: number, now = new Date()): Date {
-  return new Date(now.getTime() + trustedDeviceDays * 24 * 60 * 60 * 1000);
+  return new Date(now.getTime() + trustedDeviceDays * DAY_MS);
 }

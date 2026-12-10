@@ -1,9 +1,13 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { BonusCompletion } from '@openora/core/contracts';
-import { moneyCompare, moneyScaleBy, moneySubtract, type DrizzleTx } from '@openora/core/server';
+import {
+  MONEY_ZERO,
+  moneyCompare,
+  moneyScaleBy,
+  moneySubtract,
+  type DrizzleTx,
+} from '@openora/core/server';
 import { promoGrant, promoGrantEntry, type PromoGrant } from '../schema/index.js';
-
-const ZERO = '0';
 
 export function capConversion(
   balance: string,
@@ -31,9 +35,9 @@ export async function completeGrant(
     .update(promoGrant)
     .set({
       status: 'completed',
-      bonusBalance: ZERO,
-      unlinkedCash: ZERO,
-      linkedCash: ZERO,
+      bonusBalance: MONEY_ZERO,
+      unlinkedCash: MONEY_ZERO,
+      linkedCash: MONEY_ZERO,
       closedAt: sql`now()`,
     })
     .where(and(eq(promoGrant.id, grant.id), inArray(promoGrant.status, [...from])))
@@ -51,14 +55,14 @@ export async function completeGrant(
     bonusAmount: `-${convertedAmount}`,
     balanceAfter: capped,
   });
-  if (moneyCompare(capped, ZERO) > 0) {
+  if (moneyCompare(capped, MONEY_ZERO) > 0) {
     await tx.insert(promoGrantEntry).values({
       grantId: grant.id,
       userId: grant.userId,
       currency: grant.currency,
       type: 'forfeit',
       bonusAmount: `-${capped}`,
-      balanceAfter: ZERO,
+      balanceAfter: MONEY_ZERO,
     });
   }
   return { grantId: grant.id, convertedAmount };

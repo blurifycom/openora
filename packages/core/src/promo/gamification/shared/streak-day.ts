@@ -1,14 +1,11 @@
+import { DAY_MS, isoDay } from '@openora/core/contracts';
 import { moneyMax } from '@openora/core/server';
 import type { StreakRakebackMilestone } from '../contract/index.js';
 
-export const DAY_MS = 86_400_000;
-
-export const isoDate = (date: Date) => date.toISOString().slice(0, 10);
-
-export const yesterdayOf = (now: Date) => isoDate(new Date(now.getTime() - DAY_MS));
+export const yesterdayOf = (now: Date) => isoDay(new Date(now.getTime() - DAY_MS));
 
 export const isStreakLive = (lastQualifyingDay: string | null, now: Date) =>
-  lastQualifyingDay === isoDate(now) || lastQualifyingDay === yesterdayOf(now);
+  lastQualifyingDay === isoDay(now) || lastQualifyingDay === yesterdayOf(now);
 
 export type StreakRate = Pick<
   StreakRakebackMilestone,

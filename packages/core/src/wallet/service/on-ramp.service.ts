@@ -10,6 +10,7 @@ import {
   type DrizzleService,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   makeRateLimitKey,
   OnRampCheckoutResultSchema,
   OnRampOptionsSchema,
@@ -49,10 +50,10 @@ import {
 
 const logger = createLogger('wallet-on-ramp');
 
-const ON_RAMP_RATE_LIMIT = { limit: 30, windowMs: 60 * 1000 };
-const ON_RAMP_STATUS_RATE_LIMIT = { limit: 30, windowMs: 60 * 1000 };
+const ON_RAMP_RATE_LIMIT = { limit: 30, windowMs: MINUTE_MS };
+const ON_RAMP_STATUS_RATE_LIMIT = { limit: 30, windowMs: MINUTE_MS };
 
-const OPTIONS_TTL_MS = 60 * 1000;
+const OPTIONS_TTL_MS = MINUTE_MS;
 const STATUS_TTL_MS = 10 * 1000;
 
 const OPEN_STATUSES: readonly OnRampStatus[] = ['pending', 'processing'];

@@ -1,4 +1,5 @@
 import {
+  MONEY_ZERO,
   type EventBus,
   type DrizzleDb,
   type DrizzleTx,
@@ -22,6 +23,9 @@ import {
   escapeLike,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
+  DAY_MS,
+  HOUR_MS,
   normalizeKycStatus,
   UuidSchema,
   RgLimitExceededError,
@@ -443,7 +447,7 @@ function toWithdrawalAddressDto(
 
 const DEFAULT_WALLET_CURRENCY = 'USD';
 
-const WALLET_MUTATION_RATE_LIMIT = { limit: 30, windowMs: 60 * 1000 };
+const WALLET_MUTATION_RATE_LIMIT = { limit: 30, windowMs: MINUTE_MS };
 
 type WithdrawalAsset = {
   network: string;
@@ -503,7 +507,7 @@ export function withdrawalFeeFor(
   network: string | null,
 ): string | null {
   const fee = payableAsset(assets, network)?.withdrawalFee;
-  if (fee === undefined || moneyCompare(fee, '0') <= 0) {
+  if (fee === undefined || moneyCompare(fee, MONEY_ZERO) <= 0) {
     return null;
   }
   if (moneyCompare(amount, fee) <= 0) {
@@ -741,7 +745,7 @@ export async function readWalletBalance(
     .where(
       and(eq(walletBalance.walletId, walletId), eq(walletBalance.currency, balanceKey(currency))),
     );
-  return row?.amount ?? '0';
+  return row?.amount ?? MONEY_ZERO;
 }
 
 export async function readWalletBalanceForUpdate(
@@ -756,7 +760,7 @@ export async function readWalletBalanceForUpdate(
       and(eq(walletBalance.walletId, walletId), eq(walletBalance.currency, balanceKey(currency))),
     )
     .for('update');
-  return row?.amount ?? '0';
+  return row?.amount ?? MONEY_ZERO;
 }
 
 export async function readWalletBalances(
@@ -786,7 +790,7 @@ export async function resolveWalletBalance(
 ): Promise<{ balance: string; currency: string }> {
   const [record] = await txn.select().from(wallet).where(eq(wallet.userId, userId));
   if (!record) {
-    return { balance: '0', currency: defaultCurrency };
+    return { balance: MONEY_ZERO, currency: defaultCurrency };
   }
   return {
     balance: await readWalletBalance(txn, record.id, record.currency),
@@ -979,12 +983,9 @@ export const IN_FLIGHT_TRANSACTION_STATUSES = [
 
 const ACTIVITY_TRANSACTION_TYPES = ['deposit', 'withdrawal', 'bet', 'win', 'win_reversal'] as const;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
-
 const hoursIn = (ms: number) => Math.round((Math.max(0, ms) / HOUR_MS) * 10) / 10;
 
-const DAILY_CAP_WINDOW_MS = 24 * 60 * 60 * 1000;
+const DAILY_CAP_WINDOW_MS = DAY_MS;
 
 const AUTO_APPROVED_REASON = 'auto-approved';
 const SCREENER_HOLD_REASON = 'withdrawal screener asked for a review';
@@ -1372,7 +1373,7 @@ export class WalletService {
       }
       return converted;
     });
-    return totals.reduce<string>((sum, total) => moneyAdd(sum, total), '0');
+    return totals.reduce<string>((sum, total) => moneyAdd(sum, total), MONEY_ZERO);
   }
 
   private resolveRail(currency: string): WalletRail {
@@ -1708,7 +1709,7 @@ export class WalletService {
     }
     const turnoverLocked = (await turnover.summary(userId, txn)).locked;
     return balances.map((row, i) =>
-      withTurnoverLock(row, locks[i] ?? { locked: '0', free: row.balance }, turnoverLocked),
+      withTurnoverLock(row, locks[i] ?? { locked: MONEY_ZERO, free: row.balance }, turnoverLocked),
     );
   }
 
@@ -1935,7 +1936,7 @@ export class WalletService {
       ).at(0);
       if (!walletRecord) {
         if (direction === 'debit') {
-          throw new InsufficientBalanceError('0', amount);
+          throw new InsufficientBalanceError(MONEY_ZERO, amount);
         }
         const [created] = await txn
           .insert(wallet)
@@ -3630,7 +3631,7 @@ export class WalletService {
       return skip('disabled');
     }
     const threshold = await this.resolveAutoThreshold(userId, rail);
-    if (!threshold || moneyCompare(threshold.value, '0') <= 0) {
+    if (!threshold || moneyCompare(threshold.value, MONEY_ZERO) <= 0) {
       return skip('no_threshold');
     }
     const pivotCurrency = resolveExchangeRatePivot(this.platformConfig?.exchangeRate);
@@ -4025,7 +4026,7 @@ export class WalletService {
     if (walletIds.length === 0 || !minCount) {
       return frequent;
     }
-    const since = new Date(Date.now() - config.velocityWindowHours * 60 * 60 * 1000);
+    const since = new Date(Date.now() - config.velocityWindowHours * HOUR_MS);
     const counts = await db
       .select({ walletId: walletTransaction.walletId, n: count() })
       .from(walletTransaction)
@@ -4075,7 +4076,7 @@ export class WalletService {
         ),
       );
     const countUsed = row?.n ?? 0;
-    const amountUsed = (row?.priced ?? 0) < countUsed ? null : (row?.total ?? '0');
+    const amountUsed = (row?.priced ?? 0) < countUsed ? null : (row?.total ?? MONEY_ZERO);
     const amountExceeded =
       cfg.dailyCapAmount !== undefined &&
       (amountUsed === null ||
@@ -4692,7 +4693,7 @@ export class WalletService {
     const rgDecision = await rgDecisionForLandedCredit(
       this.drizzle.db,
       this.rgLimits,
-      { userId: depositAddress.userId, attempted: '0', currency: event.currency },
+      { userId: depositAddress.userId, attempted: MONEY_ZERO, currency: event.currency },
       { externalId: event.externalId, txHash: event.txHash },
     );
     if (rgDecision) {

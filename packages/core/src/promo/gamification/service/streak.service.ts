@@ -1,5 +1,7 @@
+import { countsToward } from '../shared/counts-toward.js';
 import { withUsernames } from '../shared/rank-challenge-ladder.js';
 import { and, desc, eq, gt, lt, sql } from 'drizzle-orm';
+import { DAY_MS, isoDay } from '@openora/core/contracts';
 import type {
   IdentityReader,
   AuditWritePort,
@@ -27,19 +29,10 @@ import {
   promoStreakRoundWager,
 } from '../schema/index.js';
 import { roundReversal } from '../shared/round-reversal.js';
-import {
-  DAY_MS,
-  activeRakebackRate,
-  isStreakLive,
-  isoDate,
-  yesterdayOf,
-} from '../shared/streak-day.js';
+import { activeRakebackRate, isStreakLive, yesterdayOf } from '../shared/streak-day.js';
 import { fixedRewardViews, nextMilestoneAfter } from '../shared/streak-view.js';
 
 export const StreakConfigNotSetError = makeNotFoundError('StreakConfig');
-
-const countsToward = (eligibleProducts: readonly string[], product: string) =>
-  eligibleProducts.length === 0 || eligibleProducts.includes(product);
 
 type Logger = { warn: (context: object, message: string) => void };
 
@@ -99,7 +92,7 @@ export class StreakService implements WagerTrackingCommands {
     }
 
     const now = new Date();
-    const today = isoDate(now);
+    const today = isoDay(now);
     const yesterday = yesterdayOf(now);
     const [day] = await tx
       .insert(promoStreakDailyWager)
@@ -235,7 +228,7 @@ export class StreakService implements WagerTrackingCommands {
           ),
         )
         .returning({ wagered: promoStreakDailyWager.wagered });
-      if (day && round.day === isoDate(new Date())) {
+      if (day && round.day === isoDay(new Date())) {
         await this.undoTodayIfBelowMinimum(tx, args.userId, day.wagered);
       }
     }
@@ -249,7 +242,7 @@ export class StreakService implements WagerTrackingCommands {
       return;
     }
     const now = new Date();
-    const today = isoDate(now);
+    const today = isoDay(now);
     const [streak] = await tx
       .select({ current: promoPlayerStreak.current })
       .from(promoPlayerStreak)
@@ -276,7 +269,7 @@ export class StreakService implements WagerTrackingCommands {
         ),
       )
       .for('update');
-    const reachedToday = milestone !== undefined && isoDate(milestone.reachedAt) === today;
+    const reachedToday = milestone !== undefined && isoDay(milestone.reachedAt) === today;
     if (reachedToday && milestone.outcome === 'granted') {
       return;
     }
@@ -339,7 +332,7 @@ export class StreakService implements WagerTrackingCommands {
       .select({ wagered: promoStreakDailyWager.wagered })
       .from(promoStreakDailyWager)
       .where(
-        and(eq(promoStreakDailyWager.userId, userId), eq(promoStreakDailyWager.day, isoDate(now))),
+        and(eq(promoStreakDailyWager.userId, userId), eq(promoStreakDailyWager.day, isoDay(now))),
       );
     const grants = await db
       .select({

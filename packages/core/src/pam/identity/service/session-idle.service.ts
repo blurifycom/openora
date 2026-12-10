@@ -7,6 +7,7 @@ import {
 } from '@openora/core/server';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import {
+  MINUTE_MS,
   ADMIN_IDLE_MINUTES,
   AUTO_LOGOUT_MINUTES,
   type IdentityReader,
@@ -17,7 +18,7 @@ import { session, user, type Session } from '../schema/index.js';
 
 const logger = createLogger('session-idle');
 
-const LAST_SEEN_THROTTLE_MS = 60 * 1000;
+const LAST_SEEN_THROTTLE_MS = MINUTE_MS;
 const FORWARDED_PRESENCE_MAX_ENTRIES = 10_000;
 
 export type SessionIdleServiceDeps = {
@@ -74,7 +75,7 @@ export class SessionIdleService implements SessionIdlePolicy {
       }
       return 'expired';
     }
-    const windowMs = windowMinutes * 60_000;
+    const windowMs = windowMinutes * MINUTE_MS;
     const idleForMs = row.lastSeenAt ? Date.now() - row.lastSeenAt.getTime() : null;
 
     if (idleForMs !== null && idleForMs > windowMs) {

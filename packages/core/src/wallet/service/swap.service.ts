@@ -11,6 +11,7 @@ import {
   type DrizzleTx,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   makeRateLimitKey,
   RATE_LIMIT_KEYS,
   type AuditWritePort,
@@ -43,7 +44,7 @@ import type { TurnoverService } from './turnover.service.js';
 
 const logger = createLogger('wallet-swap');
 
-const SWAP_RATE_LIMIT = { limit: 30, windowMs: 60 * 1000 };
+const SWAP_RATE_LIMIT = { limit: 30, windowMs: MINUTE_MS };
 
 export const SwapUnavailableError = makeConflictError(
   'SwapUnavailableError',

@@ -25,7 +25,12 @@ import type {
   ResponsibleGamingConfig,
   User,
 } from '@openora/core/contracts';
-import { MONEY_SCALE, RgRateUnavailableError, periodWindow } from '@openora/core/contracts';
+import {
+  HOUR_MS,
+  MONEY_SCALE,
+  RgRateUnavailableError,
+  periodWindow,
+} from '@openora/core/contracts';
 import { userLimit } from '../schema/index.js';
 import { LimitNotFoundError, LimitOwnershipError } from './compliance.service.js';
 import {
@@ -56,8 +61,6 @@ import type {
 } from '../contract/index.js';
 
 const logger = createLogger('compliance-rg-self-service');
-
-const HOUR_MS = 60 * 60 * 1000;
 
 const RG_LIMIT_MONEY_SCALE = MONEY_SCALE;
 

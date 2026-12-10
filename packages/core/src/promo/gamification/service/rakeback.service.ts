@@ -1,3 +1,4 @@
+import { countsToward } from '../shared/counts-toward.js';
 import { and, desc, eq, gt, inArray } from 'drizzle-orm';
 import {
   CONTRIBUTION_PERCENT_SCALE,
@@ -16,6 +17,7 @@ import {
   type WalletProviderRef,
 } from '@openora/core/contracts';
 import {
+  MONEY_ZERO,
   moneyAdd,
   moneyCompare,
   moneyMin,
@@ -39,8 +41,6 @@ import {
 import { roundReversal } from '../shared/round-reversal.js';
 import { activeRakebackRate, isStreakLive, type StreakRate } from '../shared/streak-day.js';
 
-const ZERO = '0';
-
 const SETTLED_PRODUCT = 'sportsbook';
 const SETTLED_PROVIDER_NAME = 'rakeback-settled';
 
@@ -54,9 +54,6 @@ const roundMatch = (userId: WagerReversalArgs['userId'], currency: string, round
 export type RakebackSettings = { basis: RakebackBasis; payout: RakebackPayout };
 
 const DEFAULT_SETTINGS: RakebackSettings = { basis: 'stake', payout: 'instant' };
-
-const countsToward = (eligibleProducts: readonly string[], product: string) =>
-  eligibleProducts.length === 0 || eligibleProducts.includes(product);
 
 export function rakebackBase(realAmount: string, basis: RakebackBasis, rtp?: string): string {
   return basis === 'stake' ? realAmount : houseEdge(realAmount, rtp);
@@ -77,11 +74,14 @@ export function upliftWithinEdge(
       ? [tier.dailyBonusPercent, tier.weeklyBonusPercent, tier.monthlyBonusPercent]
       : [];
   const headroom = bonuses.reduce<string>(
-    (left, percent) => moneySubtract(left, percent ?? ZERO),
+    (left, percent) => moneySubtract(left, percent ?? MONEY_ZERO),
     moneySubtract('100', tier.rakebackPercent),
   );
-  if (moneyCompare(headroom, ZERO) <= 0 || moneyCompare(tier.rakebackPercent, ZERO) <= 0) {
-    return ZERO;
+  if (
+    moneyCompare(headroom, MONEY_ZERO) <= 0 ||
+    moneyCompare(tier.rakebackPercent, MONEY_ZERO) <= 0
+  ) {
+    return MONEY_ZERO;
   }
   const ceiling = moneyFloorToScale(
     moneyMultiplyDivide(headroom, '100', tier.rakebackPercent),
@@ -203,7 +203,7 @@ export class RakebackService implements WagerTrackingCommands {
     args: Pick<WagerTrackingArgs, 'userId' | 'currency' | 'realAmount' | 'context' | 'round'>,
     providerRef: WalletProviderRef | undefined,
   ): Promise<WagerTrackingWalletCredit[]> {
-    if (moneyCompare(args.realAmount, ZERO) <= 0) {
+    if (moneyCompare(args.realAmount, MONEY_ZERO) <= 0) {
       return [];
     }
     const wallet = this.getWallet();
@@ -237,7 +237,7 @@ export class RakebackService implements WagerTrackingCommands {
             ratePercent: rate.ratePercent,
             upliftPercent: rate.upliftPercent,
           });
-    if (moneyCompare(rakeback, ZERO) <= 0) {
+    if (moneyCompare(rakeback, MONEY_ZERO) <= 0) {
       return [];
     }
     const accrual = {
@@ -247,8 +247,8 @@ export class RakebackService implements WagerTrackingCommands {
       stake: args.realAmount,
       basis: rate.mode === 'unranked' ? 'margin' : this.settings.basis,
       rtp: rate.mode === 'unranked' || this.settings.basis === 'margin' ? (rtp ?? null) : null,
-      ratePercent: rate.mode === 'unranked' ? ZERO : rate.ratePercent,
-      boostPercent: ZERO,
+      ratePercent: rate.mode === 'unranked' ? MONEY_ZERO : rate.ratePercent,
+      boostPercent: MONEY_ZERO,
       ...streakRecord(rate),
       gameId: args.context.gameId ?? null,
       providerGameKey: args.context.providerGameKey ?? null,
@@ -284,7 +284,7 @@ export class RakebackService implements WagerTrackingCommands {
   }
 
   async reverseWager(tx: DrizzleTx, args: WagerReversalArgs): Promise<void> {
-    if (moneyCompare(args.realAmount, ZERO) <= 0) {
+    if (moneyCompare(args.realAmount, MONEY_ZERO) <= 0) {
       return;
     }
     const rows = await tx
@@ -308,7 +308,7 @@ export class RakebackService implements WagerTrackingCommands {
 
     let remaining = args.realAmount;
     for (const row of rows) {
-      if (moneyCompare(remaining, ZERO) <= 0) {
+      if (moneyCompare(remaining, MONEY_ZERO) <= 0) {
         return;
       }
       const standing = moneySubtract(row.stake, row.rolledBackStake);
@@ -320,7 +320,7 @@ export class RakebackService implements WagerTrackingCommands {
         .set(
           row.status !== 'accrued'
             ? { rolledBackStake: moneyAdd(row.rolledBackStake, reversed.stake) }
-            : moneyCompare(amount, ZERO) <= 0
+            : moneyCompare(amount, MONEY_ZERO) <= 0
               ? { status: 'reversed', settledAt: new Date() }
               : { stake: moneySubtract(row.stake, reversed.stake), amount },
         )
@@ -365,7 +365,7 @@ export class RakebackService implements WagerTrackingCommands {
     if (!tier) {
       return null;
     }
-    const uplift = streak?.rankedUpliftPercent ?? ZERO;
+    const uplift = streak?.rankedUpliftPercent ?? MONEY_ZERO;
     return {
       mode: 'ranked',
       ratePercent: tier.rakebackPercent,
@@ -414,7 +414,7 @@ export function streakRecord(
   | { streakMode: StreakRakebackMode; streakPercent: string }
   | { streakMode: null; streakPercent: null } {
   const percent = rate.mode === 'unranked' ? rate.ratePercent : rate.upliftPercent;
-  return moneyCompare(percent, ZERO) > 0
+  return moneyCompare(percent, MONEY_ZERO) > 0
     ? { streakMode: rate.mode, streakPercent: percent }
     : { streakMode: null, streakPercent: null };
 }

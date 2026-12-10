@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { CacheAdapter, KycWebhookVerifier } from '@openora/core/contracts';
 import { createLogger } from '@openora/core/server';
@@ -16,7 +17,7 @@ function findHeader(
   return Array.isArray(raw) ? (raw[0] ?? null) : (raw ?? null);
 }
 
-const REPLAY_WINDOW_MS = 10 * 60 * 1000;
+const REPLAY_WINDOW_MS = 10 * MINUTE_MS;
 const REPLAY_CACHE_PREFIX = 'kyc-webhook-seen:';
 
 export class HmacKycWebhookVerifier implements KycWebhookVerifier {

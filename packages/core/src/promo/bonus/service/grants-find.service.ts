@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { DrizzleService } from '@openora/core/server';
 import {
+  DAY_MS,
   dayEnd,
   dayStart,
   userIdOfPlayer,
@@ -10,7 +11,6 @@ import {
 import type { GrantsFind, GrantsFindInput } from '../contract/index.js';
 import { promoGrant } from '../schema/index.js';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const LIVE_STATUSES = ['pending', 'active'] as const;
 
 const grant = promoGrant;

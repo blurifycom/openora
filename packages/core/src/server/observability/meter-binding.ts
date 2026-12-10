@@ -1,8 +1,9 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { createNoopMeter, metrics, type Meter } from '@opentelemetry/api';
 import { createLogger } from '../kernel/logger.js';
 
 const logger = createLogger('metrics');
-const FAILURE_LOG_INTERVAL_MS = 60_000;
+const FAILURE_LOG_INTERVAL_MS = MINUTE_MS;
 const rebinders = new Set<() => void>();
 let failureLoggedAt = Number.NEGATIVE_INFINITY;
 

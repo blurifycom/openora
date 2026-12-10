@@ -18,6 +18,7 @@ export * from './cms-banner.js';
 export * from './host-allowlist.js';
 export * from './events.js';
 export * from './reporting.js';
+export * from './time.js';
 export * from './chat-command-metadata.js';
 export * from './chat-command.js';
 export * from './chat-context-room.js';

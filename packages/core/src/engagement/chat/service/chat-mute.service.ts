@@ -1,3 +1,4 @@
+import { chatMuteLockKey } from '../shared/lock-keys.js';
 import { and, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { DrizzleService, serializeRow, withAdvisoryXactLock } from '@openora/core/server';
 import {
@@ -105,7 +106,7 @@ export class ChatMuteService {
     const target = await resolveModerationTarget(this.drizzle.db, roomId, { validate: true });
     const expiresAt = expiryFrom(durationSeconds);
     await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-mute:${userId}`, async () => {
+      withAdvisoryXactLock(t, chatMuteLockKey(userId), async () => {
         const now = new Date();
         const targetMutes = and(
           eq(chatMute.userId, userId),
@@ -171,7 +172,7 @@ export class ChatMuteService {
       { validate: false },
     );
     await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-mute:${userId}`, async () => {
+      withAdvisoryXactLock(t, chatMuteLockKey(userId), async () => {
         const liftedAt = new Date();
         const rows = await t
           .update(chatMute)

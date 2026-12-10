@@ -10,6 +10,7 @@ import {
   createLogger,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
   type ClientMeta,
@@ -36,7 +37,6 @@ export const pinMatches = (candidate: string, stored: string): boolean =>
   candidate.length === stored.length &&
   timingSafeEqual(Buffer.from(candidate), Buffer.from(stored));
 
-const MINUTE_MS = 60 * 1000;
 const WITHDRAWAL_PIN_MAX_FAILED_ATTEMPTS = 5;
 const WITHDRAWAL_PIN_LOCK_MS = 30 * MINUTE_MS;
 const WITHDRAWAL_PIN_RATE_LIMIT = {

@@ -1,5 +1,6 @@
 import { implement } from '@orpc/server';
 import {
+  MINUTE_MS,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
   type RateLimiterAdapter,
@@ -26,9 +27,9 @@ import {
   type SupportHistoryService,
 } from '../service/support-history.service.js';
 
-const SESSION_RATE_LIMIT = { limit: 10, windowMs: 60_000, onUnavailable: 'allow' } as const;
-const TICKET_RATE_LIMIT = { limit: 5, windowMs: 10 * 60_000, onUnavailable: 'allow' } as const;
-const HISTORY_RATE_LIMIT = { limit: 30, windowMs: 60_000, onUnavailable: 'allow' } as const;
+const SESSION_RATE_LIMIT = { limit: 10, windowMs: MINUTE_MS, onUnavailable: 'allow' } as const;
+const TICKET_RATE_LIMIT = { limit: 5, windowMs: 10 * MINUTE_MS, onUnavailable: 'allow' } as const;
+const HISTORY_RATE_LIMIT = { limit: 30, windowMs: MINUTE_MS, onUnavailable: 'allow' } as const;
 
 export function createSupportChatRouter({
   session,

@@ -31,6 +31,8 @@ import {
 } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import {
+  DAY_MS,
+  HOUR_MS,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
   type AuditWritePort,
@@ -123,8 +125,6 @@ export const McpTokenIssueError = createDomainError(
   () => 'The MCP token could not be issued',
 );
 
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 const DATE_FIELDS = ['createdAt', 'expiresAt', 'revokedAt', 'lastUsedAt'] as const;
 
 const SORT_COLUMNS = {

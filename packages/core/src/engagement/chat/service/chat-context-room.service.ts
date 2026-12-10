@@ -1,3 +1,4 @@
+import { chatRoomLockKey } from '../shared/lock-keys.js';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import {
@@ -256,7 +257,7 @@ export class ChatContextRoomService implements ChatContextRooms {
     if (!room || room.deletedAt) {
       throw new ChatContextRoomNotFoundError(ref);
     }
-    return withAdvisoryXactLock(t, `chat-room:${room.id}`, () => fn(room));
+    return withAdvisoryXactLock(t, chatRoomLockKey(room.id), () => fn(room));
   }
 
   private async addMembers(

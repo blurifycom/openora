@@ -8,6 +8,7 @@ import {
   type DrizzleTx,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   TimestampSchema,
   SUPPORT_CHAT_STATUSES,
   SUPPORT_TICKET_STATUSES,
@@ -28,7 +29,7 @@ import { SupportChatPlayerNotFoundError } from './support-chat.service.js';
 
 const logger = createLogger('support-chat');
 
-const HISTORY_CACHE_TTL_MS = 60_000;
+const HISTORY_CACHE_TTL_MS = MINUTE_MS;
 const MAX_PREVIOUS_EMAILS = 3;
 const MAX_CLOCK_SKEW_MS = 5_000;
 

@@ -10,6 +10,7 @@ import {
   type Uuid,
 } from '@openora/core/contracts';
 import {
+  MONEY_ZERO,
   makeConflictError,
   makeNotFoundError,
   moneyCompare,
@@ -43,8 +44,6 @@ export const PlayerForfeitNotAllowedError = makeConflictError(
 const PLAYER_FORFEIT_NOTE = 'Forfeited by the player';
 
 const LIVE_STATUSES = ['pending', 'active'] as const;
-
-const ZERO = '0';
 
 const EXPIRY_SWEEP_BATCH = 500;
 
@@ -389,10 +388,10 @@ export class GrantLifecycleService {
       .set({
         status: outcome.status,
         closedAt: sql`now()`,
-        bonusBalance: ZERO,
-        wageringProgress: ZERO,
-        linkedCash: ZERO,
-        unlinkedCash: ZERO,
+        bonusBalance: MONEY_ZERO,
+        wageringProgress: MONEY_ZERO,
+        linkedCash: MONEY_ZERO,
+        unlinkedCash: MONEY_ZERO,
         ...(outcome.reason === undefined ? {} : { forfeitReason: outcome.reason }),
         ...(outcome.actor === undefined ? {} : { forfeitedBy: outcome.actor.id }),
         ...(outcome.note === undefined ? {} : { forfeitNote: outcome.note }),
@@ -409,14 +408,14 @@ export class GrantLifecycleService {
 
     const forfeitedAmount = locked.bonusBalance;
 
-    if (moneyCompare(forfeitedAmount, ZERO) > 0) {
+    if (moneyCompare(forfeitedAmount, MONEY_ZERO) > 0) {
       await tx.insert(promoGrantEntry).values({
         grantId,
         userId: claimed.userId,
         currency: claimed.currency,
         type: outcome.status === 'expired' ? 'expire' : 'forfeit',
         bonusAmount: `-${forfeitedAmount}`,
-        balanceAfter: ZERO,
+        balanceAfter: MONEY_ZERO,
       });
     }
 
@@ -438,9 +437,9 @@ export class GrantLifecycleService {
       after: {
         userId: claimed.userId,
         status: outcome.status,
-        bonusBalance: ZERO,
+        bonusBalance: MONEY_ZERO,
         forfeitedAmount,
-        wageringProgress: ZERO,
+        wageringProgress: MONEY_ZERO,
         ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
         ...(outcome.note === undefined ? {} : { note: outcome.note }),
       },

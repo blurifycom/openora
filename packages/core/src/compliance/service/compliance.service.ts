@@ -49,6 +49,7 @@ import type {
   UpsertCountryRuleInput,
 } from '../contract/index.js';
 import {
+  HOUR_MS,
   GAME_BULK_CAP,
   GEO_RULE_ADMIN_SOURCE,
   GameBulkTooManyGamesError,
@@ -343,7 +344,7 @@ export function pairGeoRuleChanges<
     .sort((a, b) => a.after.countryCode.localeCompare(b.after.countryCode));
 }
 
-const VISITOR_GEO_BLOCK_AUDIT_WINDOW_MS = 60 * 60 * 1000;
+const VISITOR_GEO_BLOCK_AUDIT_WINDOW_MS = HOUR_MS;
 
 type ReplaceGameGeoRulesBatch = ReturnType<typeof ReplaceGameGeoRulesInputSchema.parse>['rules'];
 
