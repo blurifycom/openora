@@ -7,7 +7,7 @@ import {
 import { DefaultEmailTemplateRenderer } from '@openora/core/mail';
 import { globalStore } from './global-store.js';
 
-type RenderedWith = { template: MailTemplate; context: EmailRenderContext };
+type RenderedWith = { template: MailTemplate; context: EmailRenderContext | undefined };
 
 const RENDER_CONTEXT_STORE = Symbol.for('openora.testing.render-context');
 const isRenderedWithList = (value: unknown): value is RenderedWith[] => Array.isArray(value);

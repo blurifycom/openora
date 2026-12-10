@@ -30,9 +30,9 @@ templates too. On `welcome`, a bonus needs both `promotionsEligible` and a `fals
 can carry it `true`.
 
 A renderer that implements the port with four parameters keeps compiling and rendering the same;
-to read the signal, add the fifth parameter. Code that calls `render` itself, such as a renderer
-that wraps another, must now pass all five arguments and forward `context` unchanged. The default
-renderer ignores it.
+to read the signal, add the fifth parameter. `MailService` always passes `context`; only a caller
+that skipped the eligibility check omits it, so a renderer that receives no `context` treats the
+recipient as restricted (fail closed). The default renderer ignores it.
 
 ## Default bindings
 

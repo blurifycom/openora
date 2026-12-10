@@ -9,9 +9,9 @@ export type EmailTemplateRenderer = {
   render(
     template: MailTemplate,
     locale: string,
-    recipientName: string | null | undefined,
-    antiPhishingCode: string | null | undefined,
-    context: EmailRenderContext,
+    recipientName?: string | null,
+    antiPhishingCode?: string | null,
+    context?: EmailRenderContext,
   ): Promise<RenderedEmail> | RenderedEmail;
 };
 

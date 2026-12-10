@@ -24,7 +24,7 @@ const RESET: MailTemplate = {
 
 function setup(playEligibility: PlayEligibilityPort | null, hasEmail = true) {
   const send = vi.fn(async () => {});
-  const contexts: EmailRenderContext[] = [];
+  const contexts: (EmailRenderContext | undefined)[] = [];
   const service = new MailService({
     sender: { send },
     renderer: {
