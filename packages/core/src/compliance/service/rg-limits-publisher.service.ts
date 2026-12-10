@@ -30,6 +30,7 @@ type Db = DrizzleDb | DrizzleTx;
 type Page = { after: User['id'] | null; limit: number };
 type ProjectedLimit = RgLimitsSnapshot['limits'][number];
 const LimitSchema = RgLimitsSnapshotSchema.shape.limits.element;
+const SessionSchema = RgLimitsSnapshotSchema.shape.session.unwrap().unwrap();
 
 async function readLimits(db: Db, userIds: readonly User['id'][]) {
   return db
@@ -102,11 +103,17 @@ const activeSignInOf = (userId: User['id'] | SQLWrapper) => sql<Date | null>`(
   where ${session.userId} = ${userId} and ${session.expiresAt} > now()
     and ${sessionLimitHeld(userId)})`;
 
-const projectedSession = ({ limitId, minutes, startedAt }: SessionRow): ProjectedSession => ({
-  limitId,
-  minutes,
-  startedAt,
-});
+function projectedSession({ userId, ...row }: SessionRow): ProjectedSession {
+  const parsed = SessionSchema.safeParse(row);
+  if (parsed.success) {
+    return parsed.data;
+  }
+  log.error(
+    { userId, limitId: row.limitId, issues: parsed.error.issues },
+    'session user_limit row fails the snapshot contract; projected as refusing every bet',
+  );
+  return SessionSchema.parse({ limitId: row.limitId, minutes: 1, startedAt: null });
+}
 
 export function projectedLimit(row: LimitRow): ProjectedLimit {
   const limit = {
@@ -128,12 +135,17 @@ export function projectedLimit(row: LimitRow): ProjectedLimit {
   return LimitSchema.parse({ ...limit, amount: '0', currency: null });
 }
 
-function snapshotOf(
-  userId: User['id'],
-  version: number,
-  rows: readonly LimitRow[],
-  sessionRow: SessionRow | undefined,
-) {
+function snapshotOf({
+  userId,
+  version,
+  rows,
+  sessionRow,
+}: {
+  userId: User['id'];
+  version: number;
+  rows: readonly LimitRow[];
+  sessionRow: SessionRow | undefined;
+}) {
   return {
     userId,
     version,
@@ -169,7 +181,12 @@ export class RgLimitsPublisher {
       throw new Error(`rg_limit_version upsert returned no row for ${userId}`);
     }
     const [sessionRow] = await readSessionClocks(tx, [userId]);
-    const snapshot = snapshotOf(userId, bumped.version, await readLimits(tx, [userId]), sessionRow);
+    const snapshot = snapshotOf({
+      userId,
+      version: bumped.version,
+      rows: await readLimits(tx, [userId]),
+      sessionRow,
+    });
     if (!loosening || !this.ledger.remote) {
       await this.ledger.write(snapshot, tx);
     }
@@ -246,7 +263,12 @@ export async function readSnapshots(
   }
   const sessionOf = new Map(sessions.map((row) => [row.userId, row]));
   return userIds.map((userId) =>
-    snapshotOf(userId, versionOf.get(userId) ?? 0, rowsOf.get(userId) ?? [], sessionOf.get(userId)),
+    snapshotOf({
+      userId,
+      version: versionOf.get(userId) ?? 0,
+      rows: rowsOf.get(userId) ?? [],
+      sessionRow: sessionOf.get(userId),
+    }),
   );
 }
 
@@ -281,12 +303,17 @@ export async function backfillRgLimits(
       );
     }
   }
-  let repaired = await republishStaleSessionStarts(db, {
-    publisher,
-    batchSize,
-    signedInSince: changedSince,
-    signal,
-  });
+  let repaired = 0;
+  try {
+    repaired += await republishStaleSessionStarts(db, {
+      publisher,
+      batchSize,
+      signedInSince: changedSince,
+      signal,
+    });
+  } catch (err) {
+    log.error({ err }, 'compliance: re-publishing stale session starts failed');
+  }
   for await (const userIds of userBatches(db, batchSize, changedSince)) {
     signal?.throwIfAborted();
     repaired += await republishCounted(
@@ -336,7 +363,7 @@ const signedInSinceOf =
       .orderBy(asc(session.userId))
       .limit(limit);
 
-async function staleSessionStarts(
+function staleSessionStarts(
   db: DrizzleDb,
   candidatePage:
     | typeof sessionLimitHolders

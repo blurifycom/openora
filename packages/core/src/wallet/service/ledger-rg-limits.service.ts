@@ -213,7 +213,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
   ): Promise<RgLimitDecision> {
     const db = tx as DrizzleTx;
     await assertFresh(db, 'rg_limits', this.freshness, this.lateAlert);
-    return this.check(db, userId, ['deposit'], amount, currency);
+    return this.check(db, { userId, types: ['deposit'], amount, amountCurrency: currency });
   }
 
   async checkWager(
@@ -224,7 +224,13 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
   ): Promise<RgLimitDecision> {
     const db = tx as DrizzleTx;
     await assertFresh(db, 'rg_limits', this.freshness, this.lateAlert);
-    return this.check(db, userId, ['wager', 'loss'], amount, currency, true);
+    return this.check(db, {
+      userId,
+      types: ['wager', 'loss'],
+      amount,
+      amountCurrency: currency,
+      withSession: true,
+    });
   }
 
   private async readSession(db: DrizzleTx, userId: User['id']): Promise<SessionRow | null> {
@@ -255,11 +261,19 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
 
   private async check(
     db: DrizzleTx,
-    userId: User['id'],
-    types: readonly GatedType[],
-    amount: string,
-    amountCurrency: string,
-    withSession = false,
+    {
+      userId,
+      types,
+      amount,
+      amountCurrency,
+      withSession = false,
+    }: {
+      userId: User['id'];
+      types: readonly GatedType[];
+      amount: string;
+      amountCurrency: string;
+      withSession?: boolean;
+    },
   ): Promise<RgLimitDecision> {
     const scanned = await this.readLimits(db, userId, types);
     const scannedSession = withSession ? await this.readSession(db, userId) : null;

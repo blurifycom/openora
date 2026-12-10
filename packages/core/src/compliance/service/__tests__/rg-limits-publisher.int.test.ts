@@ -455,7 +455,8 @@ describe('session-limit projection', () => {
     await vi.waitFor(async () => {
       const waiting = await db.execute(sql`
         select 1 from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`);
+        where datname = current_database() and wait_event_type = 'Lock'
+          and query ilike '%rg_limit_version%'`);
       expect(waiting.rows).not.toHaveLength(0);
     });
     await signIn();
@@ -531,10 +532,11 @@ describe('session-limit projection', () => {
 
   it('neither deadlocks nor lets a bet slip past the limit while re-publishes race', async () => {
     const { db, publisher, userId, bet } = await sessionPlayer(1, [0.95]);
-    const outcomes: { at: number; ok: boolean }[] = [];
+    const outcomes: { startedAt: number; endedAt: number; ok: boolean }[] = [];
     const stopAt = Date.now() + 4000;
     const worker = async () => {
       while (Date.now() < stopAt) {
+        const startedAt = Date.now();
         const ok = await bet().then(
           () => true,
           (error: unknown) => {
@@ -542,7 +544,7 @@ describe('session-limit projection', () => {
             return false;
           },
         );
-        outcomes.push({ at: Date.now(), ok });
+        outcomes.push({ startedAt, endedAt: Date.now(), ok });
       }
     };
     const republisher = async () => {
@@ -553,10 +555,13 @@ describe('session-limit projection', () => {
 
     await Promise.all([worker(), worker(), worker(), republisher(), republisher()]);
 
-    outcomes.sort((a, b) => a.at - b.at);
-    const firstRefusal = outcomes.findIndex((outcome) => !outcome.ok);
-    expect(firstRefusal).toBeGreaterThan(0);
-    expect(outcomes.slice(firstRefusal).every((outcome) => !outcome.ok)).toBe(true);
+    const allowed = outcomes.filter((outcome) => outcome.ok);
+    const firstRefusalEnded = Math.min(
+      ...outcomes.filter((outcome) => !outcome.ok).map((outcome) => outcome.endedAt),
+    );
+    expect(allowed).not.toHaveLength(0);
+    expect(firstRefusalEnded).toBeLessThan(Infinity);
+    expect(allowed.filter((outcome) => outcome.startedAt > firstRefusalEnded)).toEqual([]);
   });
 
   it('flags session time from the same sign-in the gate counts from', async () => {
@@ -577,6 +582,42 @@ describe('session-limit projection', () => {
           ),
         ),
     ).toEqual([]);
+  });
+
+  it('refuses bets on a session limit the snapshot contract rejects without failing the publish', async () => {
+    const { db, publisher, userId, limitId, bet, projection } = await sessionPlayer(0, [10]);
+
+    await db.transaction(async (tx) => {
+      await seedWagerLimit(tx, userId, '50');
+      await publisher.publish(tx, userId);
+    });
+
+    expect(
+      await db.select().from(ledgerUserLimit).where(eq(ledgerUserLimit.userId, userId)),
+    ).toEqual([expect.objectContaining({ type: 'wager' })]);
+    expect(await projection()).toEqual([
+      expect.objectContaining({ limitId, minutes: 1, startedAt: null }),
+    ]);
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+  });
+
+  it('still repairs limit drift when the session pass of the heal fails', async () => {
+    const { db, ledger, userId, projection } = await sessionPlayer(60, [10]);
+    await db.delete(ledgerSessionLimit).where(eq(ledgerSessionLimit.userId, userId));
+    const sessionPassFails = new Proxy(db, {
+      get(target, key, receiver) {
+        if (key === 'selectDistinct') {
+          return () => {
+            throw new Error('candidates unavailable');
+          };
+        }
+        const value: unknown = Reflect.get(target, key, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+    expect(await backfillRgLimits(sessionPassFails, ledger)).toBeGreaterThan(0);
+    expect(await projection()).toEqual([expect.objectContaining({ minutes: 60 })]);
   });
 
   it('drops the projection once the limit is removed', async () => {
