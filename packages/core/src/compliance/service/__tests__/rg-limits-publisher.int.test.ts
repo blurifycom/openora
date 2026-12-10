@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   PLAY_ELIGIBILITY_PROJECTION,
   RG_LIMIT_LEDGER,
   RgLimitsSnapshotSchema,
   WALLET_COMMANDS,
+  type RgLimitLedgerPort,
   type Uuid,
 } from '@openora/core/contracts';
 import auditPlugin from '@openora/core/audit/plugin';
@@ -321,8 +322,9 @@ describe('session-limit projection', () => {
     await signOut();
     await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
 
+    expect(before).toBeDefined();
     expect(await versionRow()).toEqual(
-      expect.objectContaining({ version: (before?.version ?? 0) + 1, sessionStartedAt: null }),
+      expect.objectContaining({ version: before!.version + 1, sessionStartedAt: null }),
     );
     expect(await projection()).toEqual([expect.objectContaining({ startedAt: null })]);
     await expect(bet()).rejects.toMatchObject({
@@ -385,7 +387,8 @@ describe('session-limit projection', () => {
     await republishSessionLimit(db, publisher, userId);
 
     const after = await versionRow();
-    expect(after?.version).toBe((before?.version ?? 0) + 1);
+    expect(before).toBeDefined();
+    expect(after?.version).toBe(before!.version + 1);
     expect(elapsedMinutes(after?.sessionStartedAt)).toBe(0);
     expect(await ledger.drifted(await readSnapshots(db, [userId]))).toEqual([]);
     await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
@@ -399,6 +402,67 @@ describe('session-limit projection', () => {
     await backfillRgLimits(db, ledger);
 
     await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+  });
+
+  it('heals a sign-in whose re-publish never landed on the next tick, with no start on record', async () => {
+    const { db, ledger, bet, signIn } = await sessionPlayer(60, []);
+    await signIn();
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+
+    await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
+
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+  });
+
+  it('heals the other players when one player fails to re-publish on the tick', async () => {
+    const failing = await sessionPlayer(60, []);
+    const healed = await sessionPlayer(60, []);
+    await Promise.all([failing.signIn(), healed.signIn()]);
+    const ledger: Pick<RgLimitLedgerPort, 'write' | 'drifted'> = {
+      write: (snapshot, tx) =>
+        snapshot.userId === failing.userId
+          ? Promise.reject(new Error('ledger unavailable'))
+          : failing.ledger.write(snapshot, tx),
+      drifted: (snapshots) => failing.ledger.drifted(snapshots),
+    };
+
+    await expect(
+      backfillRgLimits(failing.db, ledger, { changedSince: minutesAgo(1) }),
+    ).resolves.toBeGreaterThan(0);
+
+    await expect(failing.bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+    await expect(healed.bet()).resolves.toMatchObject({ ok: true, moved: true });
+  });
+
+  it('records a sign-in that commits while a re-publish waits on the version lock', async () => {
+    const { db, publisher, userId, versionRow, signIn } = await sessionPlayer(60, [70]);
+    let lockAcquired = () => {};
+    let release = () => {};
+    const lockTaken = new Promise<void>((resolve) => {
+      lockAcquired = resolve;
+    });
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holder = db.transaction(async (tx) => {
+      await tx.select().from(rgLimitVersion).where(eq(rgLimitVersion.userId, userId)).for('update');
+      lockAcquired();
+      await released;
+    });
+    await lockTaken;
+
+    const republish = db.transaction((tx) => publisher.publish(tx, userId));
+    await vi.waitFor(async () => {
+      const waiting = await db.execute(sql`
+        select 1 from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`);
+      expect(waiting.rows).not.toHaveLength(0);
+    });
+    await signIn();
+    release();
+    await Promise.all([holder, republish]);
+
+    expect(elapsedMinutes((await versionRow())?.sessionStartedAt)).toBe(0);
   });
 
   it('keeps one identical row when the same sign-in is re-published repeatedly', async () => {

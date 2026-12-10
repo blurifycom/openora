@@ -96,7 +96,10 @@ export const session = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
   },
-  (t) => [index('session_user_id_idx').on(t.userId)],
+  (t) => [
+    index('session_user_id_idx').on(t.userId),
+    index('session_created_at_idx').on(t.createdAt),
+  ],
 );
 
 export const account = pgTable(

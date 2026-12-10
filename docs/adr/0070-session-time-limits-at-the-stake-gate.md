@@ -42,7 +42,12 @@ verification, phone, and a two-factor step that finishes a sign-in), for a playe
 session limit. The `rg-monitor` heal, every minute, walks the players whose recorded start is not
 `null` (a partial index on `rg_limit_version`, in key order, a page at a time) and re-publishes each
 one whose latest active sign-in differs from the recorded one, which picks up a sign-out, a revoked
-session and an expired one. The boot backfill does the same for every player with a session limit.
+session and an expired one. It then walks the session-limit holders who signed in during the last
+ten minutes (`session_created_at_idx`, a page at a time), which picks up a sign-in whose re-publish
+was lost while the recorded start is `null`. A player whose re-publish fails is logged and skipped,
+not the rest of the page. The boot backfill does the same for every player with a session limit.
+`publish` takes the `rg_limit_version` row lock before it reads the latest sign-in, so a re-publish
+that waited on a concurrent one never records an older start.
 The `session_time` monitoring flag reads the same recorded start as the gate, through
 `readSessionClocks`.
 
@@ -61,7 +66,7 @@ in the same slot and applies the same way.
   Between the sign-out and that heal, up to a minute, the gate still counts from the old sign-in.
 - The sign-in re-publish runs on a best-effort event, handled after the sign-in commits. Until it
   lands, a player who just signed in is refused on the old start, or as signed out; if the event
-  is lost, until the next sign-in or the next boot backfill. This fails closed.
+  is lost, until the next heal tick, up to a minute. This fails closed.
 - Setting a first limit, or lowering one, during a sign-in already older than the new limit refuses
   the next stake at once.
 - An idle session that identity has not yet ended counts as active until it expires or is touched.

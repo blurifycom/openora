@@ -27,6 +27,7 @@ import { rgLimitVersion, userLimit } from '../schema/index.js';
 const log = createLogger('compliance:rg-limits');
 
 type Db = DrizzleDb | DrizzleTx;
+type Page = { after: User['id'] | null; limit: number };
 type ProjectedLimit = RgLimitsSnapshot['limits'][number];
 const LimitSchema = RgLimitsSnapshotSchema.shape.limits.element;
 
@@ -56,6 +57,18 @@ type LimitRow = Awaited<ReturnType<typeof readLimits>>[number];
 type ProjectedSession = NonNullable<RgLimitsSnapshot['session']>;
 type SessionRow = ProjectedSession & { userId: User['id'] };
 
+const sessionLimitRow = sql`${userLimit.type} = 'session' and ${userLimit.period} = 'session'
+  and ${userLimit.minutes} is not null`;
+
+export function sessionLimitHolders(db: Db, { after, limit }: Page) {
+  return db
+    .selectDistinct({ userId: userLimit.userId })
+    .from(userLimit)
+    .where(and(sessionLimitRow, after === null ? undefined : gt(userLimit.userId, after)))
+    .orderBy(asc(userLimit.userId))
+    .limit(limit);
+}
+
 export async function readSessionClocks(
   db: Db,
   userIds: readonly User['id'][],
@@ -72,14 +85,7 @@ export async function readSessionClocks(
     })
     .from(userLimit)
     .leftJoin(rgLimitVersion, eq(rgLimitVersion.userId, userLimit.userId))
-    .where(
-      and(
-        inArray(userLimit.userId, [...userIds]),
-        eq(userLimit.type, 'session'),
-        eq(userLimit.period, 'session'),
-        isNotNull(userLimit.minutes),
-      ),
-    )
+    .where(and(inArray(userLimit.userId, [...userIds]), sessionLimitRow))
     .orderBy(userLimit.userId, asc(userLimit.minutes), asc(userLimit.id));
   return rows.flatMap(({ userId, limitId, minutes, startedAt }) =>
     minutes === null
@@ -89,9 +95,7 @@ export async function readSessionClocks(
 }
 
 const sessionLimitHeld = (userId: User['id'] | SQLWrapper) => sql`exists (
-  select 1 from ${userLimit} where ${userLimit.userId} = ${userId}
-    and ${userLimit.type} = 'session' and ${userLimit.period} = 'session'
-    and ${userLimit.minutes} is not null)`;
+  select 1 from ${userLimit} where ${userLimit.userId} = ${userId} and ${sessionLimitRow})`;
 
 const activeSignInOf = (userId: User['id'] | SQLWrapper) => sql<Date | null>`(
   select max(${session.createdAt}) from ${session}
@@ -149,16 +153,17 @@ export class RgLimitsPublisher {
     userId: User['id'],
     { loosening = false }: { loosening?: boolean } = {},
   ): Promise<void> {
-    const [bumped] = await tx
+    await tx
       .insert(rgLimitVersion)
-      .values({ userId, version: 1, sessionStartedAt: activeSignInOf(userId) })
+      .values({ userId, version: 1 })
       .onConflictDoUpdate({
         target: rgLimitVersion.userId,
-        set: {
-          version: sql`${rgLimitVersion.version} + 1`,
-          sessionStartedAt: sql`excluded.session_started_at`,
-        },
-      })
+        set: { version: sql`${rgLimitVersion.version} + 1` },
+      });
+    const [bumped] = await tx
+      .update(rgLimitVersion)
+      .set({ sessionStartedAt: activeSignInOf(userId) })
+      .where(eq(rgLimitVersion.userId, userId))
       .returning({ version: rgLimitVersion.version });
     if (!bumped) {
       throw new Error(`rg_limit_version upsert returned no row for ${userId}`);
@@ -276,56 +281,70 @@ export async function backfillRgLimits(
       );
     }
   }
-  let repaired = await republishStaleSessionStarts(
-    db,
+  let repaired = await republishStaleSessionStarts(db, {
     publisher,
     batchSize,
-    changedSince === undefined,
+    signedInSince: changedSince,
     signal,
-  );
+  });
   for await (const userIds of userBatches(db, batchSize, changedSince)) {
     signal?.throwIfAborted();
-    const drifted = await ledger.drifted(await readSnapshots(db, userIds));
-    for (const userId of drifted) {
-      signal?.throwIfAborted();
-      await db.transaction((tx) => publisher.publish(tx, userId));
-      repaired += 1;
-    }
+    repaired += await republishCounted(
+      db,
+      publisher,
+      await ledger.drifted(await readSnapshots(db, userIds)),
+    );
   }
   return repaired;
 }
 
+async function republishCounted(
+  db: DrizzleDb,
+  publisher: RgLimitsPublisher,
+  userIds: readonly User['id'][],
+): Promise<number> {
+  return userIds.length - (await republishRgLimits(db, publisher, userIds)).length;
+}
+
+function recordedStarts(db: DrizzleDb, { after, limit }: Page) {
+  return db
+    .select({ userId: rgLimitVersion.userId })
+    .from(rgLimitVersion)
+    .where(
+      and(
+        isNotNull(rgLimitVersion.sessionStartedAt),
+        after === null ? undefined : gt(rgLimitVersion.userId, after),
+      ),
+    )
+    .orderBy(asc(rgLimitVersion.userId))
+    .limit(limit);
+}
+
+const signedInSinceOf =
+  (since: Date) =>
+  (db: DrizzleDb, { after, limit }: Page) =>
+    db
+      .selectDistinct({ userId: session.userId })
+      .from(session)
+      .where(
+        and(
+          gte(session.createdAt, since),
+          after === null ? undefined : gt(session.userId, after),
+          sessionLimitHeld(session.userId),
+        ),
+      )
+      .orderBy(asc(session.userId))
+      .limit(limit);
+
 async function staleSessionStarts(
   db: DrizzleDb,
-  after: User['id'] | null,
-  limit: number,
-  everySessionLimit: boolean,
+  candidatePage:
+    | typeof sessionLimitHolders
+    | typeof recordedStarts
+    | ReturnType<typeof signedInSinceOf>,
+  page: Page,
 ) {
-  const candidates = everySessionLimit
-    ? db
-        .selectDistinct({ userId: userLimit.userId })
-        .from(userLimit)
-        .where(
-          and(
-            eq(userLimit.type, 'session'),
-            after === null ? undefined : gt(userLimit.userId, after),
-          ),
-        )
-        .orderBy(asc(userLimit.userId))
-        .limit(limit)
-        .as('candidates')
-    : db
-        .select({ userId: rgLimitVersion.userId })
-        .from(rgLimitVersion)
-        .where(
-          and(
-            isNotNull(rgLimitVersion.sessionStartedAt),
-            after === null ? undefined : gt(rgLimitVersion.userId, after),
-          ),
-        )
-        .orderBy(asc(rgLimitVersion.userId))
-        .limit(limit)
-        .as('candidates');
+  const candidates = candidatePage(db, page).as('candidates');
   return db
     .select({
       userId: candidates.userId,
@@ -338,27 +357,40 @@ async function staleSessionStarts(
 
 async function republishStaleSessionStarts(
   db: DrizzleDb,
-  publisher: RgLimitsPublisher,
-  batchSize: number,
-  everySessionLimit: boolean,
-  signal: AbortSignal | undefined,
+  {
+    publisher,
+    batchSize,
+    signedInSince,
+    signal,
+  }: {
+    publisher: RgLimitsPublisher;
+    batchSize: number;
+    signedInSince: Date | undefined;
+    signal: AbortSignal | undefined;
+  },
 ): Promise<number> {
+  const sources =
+    signedInSince === undefined
+      ? [sessionLimitHolders]
+      : [recordedStarts, signedInSinceOf(signedInSince)];
   let republished = 0;
-  let after: User['id'] | null = null;
-  for (;;) {
-    const rows = await staleSessionStarts(db, after, batchSize, everySessionLimit);
-    for (const { userId, stale } of rows) {
+  for (const source of sources) {
+    let after: User['id'] | null = null;
+    for (;;) {
       signal?.throwIfAborted();
-      if (stale) {
-        await db.transaction((tx) => publisher.publish(tx, userId));
-        republished += 1;
+      const rows = await staleSessionStarts(db, source, { after, limit: batchSize });
+      republished += await republishCounted(
+        db,
+        publisher,
+        rows.filter((row) => row.stale).map((row) => row.userId),
+      );
+      if (rows.length < batchSize) {
+        break;
       }
+      after = rows.at(-1)?.userId ?? null;
     }
-    if (rows.length < batchSize) {
-      return republished;
-    }
-    after = rows.at(-1)?.userId ?? null;
   }
+  return republished;
 }
 
 export async function republishSessionLimit(
@@ -369,7 +401,7 @@ export async function republishSessionLimit(
   const [row] = await db
     .select({ id: userLimit.id })
     .from(userLimit)
-    .where(and(eq(userLimit.userId, userId), eq(userLimit.type, 'session')))
+    .where(and(eq(userLimit.userId, userId), sessionLimitRow))
     .limit(1);
   if (row) {
     await db.transaction((tx) => publisher.publish(tx, userId));
