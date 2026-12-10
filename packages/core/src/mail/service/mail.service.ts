@@ -53,6 +53,35 @@ async function withEnqueueRetry(enqueue: () => Promise<unknown>): Promise<void> 
   }
 }
 
+type PlayRead =
+  | { kind: 'no_user' }
+  | { kind: 'unbound' }
+  | { kind: 'failed'; err: unknown }
+  | { kind: 'read'; refused: boolean };
+
+async function isStillRestricted(
+  { template, recipient }: MailSendJob,
+  readPlay: () => Promise<PlayRead>,
+): Promise<boolean> {
+  if (!PLAY_AGAIN_KEYS.has(template.key) || recipient.kind !== 'user') {
+    return false;
+  }
+  const play = await readPlay();
+  if (play.kind === 'failed') {
+    throw play.err;
+  }
+  return play.kind !== 'read' || play.refused;
+}
+
+function withCurrentEligibility(template: MailTemplate, play: PlayRead): MailTemplate {
+  if (template.key !== 'welcome' || template.data.promotionsEligible !== true) {
+    return template;
+  }
+  return play.kind === 'read' && !play.refused
+    ? template
+    : { ...template, data: { promotionsEligible: false } };
+}
+
 export type MailServiceDeps = {
   sender: EmailSenderPort;
   renderer: EmailTemplateRenderer;
@@ -121,7 +150,9 @@ export class MailService {
   }
 
   async deliver(job: MailSendJob, attempt = 1): Promise<void> {
-    if (await this.isStillRestricted(job)) {
+    let playRead: Promise<PlayRead> | undefined;
+    const readPlay = () => (playRead ??= this.readPlay(job));
+    if (await isStillRestricted(job, readPlay)) {
       logger.info({ key: job.template.key }, 'mail skipped: player still restricted from play');
       return;
     }
@@ -133,12 +164,13 @@ export class MailService {
       });
       return;
     }
+    const play = await readPlay();
     const rendered = await this.renderer.render(
-      await this.withCurrentEligibility(job),
+      withCurrentEligibility(job.template, play),
       resolved.locale,
       resolved.name,
       resolved.antiPhishingCode,
-      { playRestricted: await this.isPlayRestricted(job) },
+      { playRestricted: play.kind === 'read' ? play.refused : play.kind !== 'no_user' },
     );
     await this.sender.send({
       to: resolved.email,
@@ -152,41 +184,21 @@ export class MailService {
     });
   }
 
-  private async isStillRestricted({ template, recipient }: MailSendJob): Promise<boolean> {
-    if (!PLAY_AGAIN_KEYS.has(template.key) || recipient.kind !== 'user') {
-      return false;
-    }
-    return this.playEligibility === null || isPlayRefused(this.playEligibility, recipient.userId);
-  }
-
-  private async isPlayRestricted({ template, recipient }: MailSendJob): Promise<boolean> {
+  private async readPlay({ template, recipient }: MailSendJob): Promise<PlayRead> {
     const userId = recipient.kind === 'user' ? recipient.userId : recipient.ownerUserId;
     if (userId === undefined) {
-      return false;
+      return { kind: 'no_user' };
     }
     if (this.playEligibility === null) {
       logger.warn({ userId, key: template.key }, 'mail play eligibility not bound');
-      return true;
+      return { kind: 'unbound' };
     }
-    return isPlayRefused(this.playEligibility, userId).catch((err: unknown) => {
+    try {
+      return { kind: 'read', refused: await isPlayRefused(this.playEligibility, userId) };
+    } catch (err) {
       logger.error({ err, userId, key: template.key }, 'mail play eligibility check failed');
-      return true;
-    });
-  }
-
-  private async withCurrentEligibility(job: MailSendJob): Promise<MailTemplate> {
-    const { template, recipient } = job;
-    if (template.key !== 'welcome' || template.data.promotionsEligible !== true) {
-      return template;
+      return { kind: 'failed', err };
     }
-    const stillEligible =
-      recipient.kind === 'user' &&
-      this.playEligibility !== null &&
-      !(await this.playEligibility.isRestricted(recipient.userId).catch((err: unknown) => {
-        logger.error({ err }, 'welcome mail eligibility recheck failed');
-        return true;
-      }));
-    return stillEligible ? template : { ...template, data: { promotionsEligible: false } };
   }
 
   async deliverEncrypted(job: EncryptedMailSendJob, attempt = 1): Promise<void> {

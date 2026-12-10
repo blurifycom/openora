@@ -25,10 +25,12 @@ const RESET: MailTemplate = {
 function setup(playEligibility: PlayEligibilityPort | null, hasEmail = true) {
   const send = vi.fn(async () => {});
   const contexts: (EmailRenderContext | undefined)[] = [];
+  const templates: MailTemplate[] = [];
   const service = new MailService({
     sender: { send },
     renderer: {
-      render: (_template, _locale, _name, _code, context) => {
+      render: (template, _locale, _name, _code, context) => {
+        templates.push(template);
         contexts.push(context);
         return { subject: 's', html: 'h', text: 't' };
       },
@@ -42,14 +44,17 @@ function setup(playEligibility: PlayEligibilityPort | null, hasEmail = true) {
     encryptionSecret: 'a-test-secret-that-is-at-least-32-chars',
     playEligibility,
   });
-  const deliver = (recipient: MailSendJob['recipient'] = { kind: 'user', userId: USER_ID }) =>
-    service.deliver({ recipient, template: RESET });
-  return { send, contexts, deliver };
+  const deliver = (
+    recipient: MailSendJob['recipient'] = { kind: 'user', userId: USER_ID },
+    template: MailTemplate = RESET,
+  ) => service.deliver({ recipient, template });
+  return { send, contexts, templates, deliver };
 }
 
 const answering = (refusal: PlayRefusal | null) => {
   const checkPlay = vi.fn(async () => refusal);
-  return { checkPlay, port: { isRestricted: async () => refusal !== null, checkPlay } };
+  const isRestricted = vi.fn(async () => refusal !== null);
+  return { checkPlay, isRestricted, port: { isRestricted, checkPlay } };
 };
 
 describe('MailService render context', () => {
@@ -134,5 +139,48 @@ describe('MailService render context', () => {
     await deliver({ kind: 'address', email: 'p@e.test' });
     expect(contexts).toEqual([{ playRestricted: false }]);
     expect(checkPlay).not.toHaveBeenCalled();
+  });
+
+  it('asks play eligibility once for a welcome mail it keeps promotions on', async () => {
+    const { checkPlay, isRestricted, port } = answering(null);
+    const { contexts, templates, deliver } = setup(port);
+    await deliver(undefined, { key: 'welcome', data: { promotionsEligible: true } });
+    expect(checkPlay).toHaveBeenCalledOnce();
+    expect(isRestricted).not.toHaveBeenCalled();
+    expect(templates).toEqual([{ key: 'welcome', data: { promotionsEligible: true } }]);
+    expect(contexts).toEqual([{ playRestricted: false }]);
+  });
+
+  it('asks play eligibility once for a welcome mail it turns promotions off', async () => {
+    const { checkPlay, isRestricted, port } = answering('account_suspended');
+    const { contexts, templates, deliver } = setup(port);
+    await deliver(undefined, { key: 'welcome', data: { promotionsEligible: true } });
+    expect(checkPlay).toHaveBeenCalledOnce();
+    expect(isRestricted).not.toHaveBeenCalled();
+    expect(templates).toEqual([{ key: 'welcome', data: { promotionsEligible: false } }]);
+    expect(contexts).toEqual([{ playRestricted: true }]);
+  });
+
+  it('asks play eligibility once for a play-again mail it sends', async () => {
+    const { checkPlay, port } = answering(null);
+    const { send, contexts, deliver } = setup(port);
+    await deliver(undefined, { key: 'rgCoolingOffLifted', data: { initiatedBy: 'admin' } });
+    expect(checkPlay).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+    expect(contexts).toEqual([{ playRestricted: false }]);
+  });
+
+  it('asks play eligibility once and rejects a play-again mail when the check throws', async () => {
+    logError.mockClear();
+    const checkPlay = vi.fn(async () => {
+      throw new Error('db down');
+    });
+    const { send, deliver } = setup({ isRestricted: async () => false, checkPlay });
+    await expect(
+      deliver(undefined, { key: 'rgSelfExclusionLifted', data: { initiatedBy: 'admin' } }),
+    ).rejects.toThrow('db down');
+    expect(checkPlay).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledOnce();
   });
 });
