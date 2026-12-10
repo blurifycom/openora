@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -103,6 +104,48 @@ describe('the play-restricted render context', () => {
     expect(renderedWith('securityAntiPhishingCodeChanged').map(({ context }) => context)).toEqual([
       { playRestricted: true },
     ]);
+  });
+
+  it('renders the email-change code and both change notices to a self-excluded owner as play-restricted', async () => {
+    const player = await newPlayer(e2e.app, 'render-email-change-excluded');
+    const admin = await asAdmin(e2e.app.app);
+    const excluded = await admin.patch(`/players/${player.playerId}`, { status: 'self_excluded' });
+    expect(excluded.status).toBe(200);
+    const newEmail = `moved-${randomUUID()}@e2e.test`;
+    const requested = await player.client.post('/identity/email/change/request', {
+      newEmail,
+      currentPassword: 'password1234',
+    });
+    expect(requested.status).toBe(200);
+    const codeMail = await waitForEmail(
+      newEmail,
+      (mail) => mail.subject === 'Confirm your new email address',
+    );
+    const otp = /\b(\d{6})\b/.exec(codeMail.text)?.[1];
+    expect(otp).toBeDefined();
+    const confirmed = await player.client.post('/identity/email/change/confirm', {
+      newEmail,
+      otp,
+    });
+    expect(confirmed.status).toBe(200);
+    const isChangedNotice = (mail: { subject: string }) =>
+      mail.subject === 'Your email address was changed';
+    await waitForEmail(player.email, isChangedNotice);
+    await waitForEmail(newEmail, isChangedNotice);
+    expect(renderedWith('emailChangeConfirmation').map(({ context }) => context)).toEqual([
+      { playRestricted: true },
+    ]);
+    const notices = renderedWith('emailChanged').map(({ template, context }) => ({
+      isNewAddress: template.key === 'emailChanged' ? template.data.isNewAddress : undefined,
+      context,
+    }));
+    expect(notices).toHaveLength(2);
+    expect(notices).toEqual(
+      expect.arrayContaining([
+        { isNewAddress: false, context: { playRestricted: true } },
+        { isNewAddress: true, context: { playRestricted: true } },
+      ]),
+    );
   });
 
   it('a self-excluded player can still complete a password reset with the OTP from the restricted mail', async () => {
