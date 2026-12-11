@@ -11,6 +11,7 @@ import {
   AUTO_LOGOUT_MINUTES,
   type IdentityReader,
   type SessionIdlePolicy,
+  type SessionLimitClockPort,
   type User,
 } from '@openora/core/contracts';
 import { session, user, type Session } from '../schema/index.js';
@@ -24,21 +25,24 @@ export type SessionIdleServiceDeps = {
   drizzle: DrizzleService;
   events: EventBus;
   identityReader: IdentityReader;
+  sessionLimitClock?: SessionLimitClockPort | undefined;
 };
 
 export class SessionIdleService implements SessionIdlePolicy {
   private readonly drizzle: DrizzleService;
   private readonly events: EventBus;
   private readonly identityReader: IdentityReader;
+  private readonly sessionLimitClock: SessionLimitClockPort | undefined;
   private readonly forwarded = new TtlCache<true, void>({
     ttlMs: LAST_SEEN_THROTTLE_MS,
     maxEntries: FORWARDED_PRESENCE_MAX_ENTRIES,
   });
 
-  constructor({ drizzle, events, identityReader }: SessionIdleServiceDeps) {
+  constructor({ drizzle, events, identityReader, sessionLimitClock }: SessionIdleServiceDeps) {
     this.drizzle = drizzle;
     this.events = events;
     this.identityReader = identityReader;
+    this.sessionLimitClock = sessionLimitClock;
   }
 
   async touch(
@@ -126,11 +130,17 @@ export class SessionIdleService implements SessionIdlePolicy {
   }
 
   private async expire(userId: User['id'], sessionId: Session['id']): Promise<void> {
-    const updated = await this.drizzle.db
-      .update(session)
-      .set({ expiresAt: sql`now()`, updatedAt: session.updatedAt })
-      .where(and(eq(session.id, sessionId), gt(session.expiresAt, sql`now()`)))
-      .returning({ id: session.id });
+    const updated = await this.drizzle.db.transaction(async (tx) => {
+      const ended = await tx
+        .update(session)
+        .set({ expiresAt: sql`now()`, updatedAt: session.updatedAt })
+        .where(and(eq(session.id, sessionId), gt(session.expiresAt, sql`now()`)))
+        .returning({ id: session.id });
+      if (ended.length > 0) {
+        await this.sessionLimitClock?.signInsEnded(tx, userId);
+      }
+      return ended;
+    });
     if (updated.length === 0) {
       return;
     }

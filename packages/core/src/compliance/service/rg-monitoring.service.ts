@@ -7,7 +7,7 @@ import {
   type DrizzleDb,
   type DrizzleTx,
 } from '@openora/core/server';
-import { and, eq, or, gt, gte, lte, isNull, inArray, asc, desc, sql, type SQL } from 'drizzle-orm';
+import { and, eq, or, gt, gte, lte, isNull, asc, desc, sql, type SQL } from 'drizzle-orm';
 import {
   RgRateUnavailableError,
   periodWindow,
@@ -19,7 +19,7 @@ import {
 } from '@openora/core/contracts';
 import { userLimit, rgFlag, rgExclusion, type UserLimit } from '../schema/index.js';
 import { requireLimitCurrency, RgLimitCurrencyUnresolvedError } from './rg.service.js';
-import { session } from '@openora/core/pam/schema/identity';
+import { readSessionClocks, sessionLimitHolders } from './rg-limits-publisher.service.js';
 import type { RgFlagListItem, ListRgFlagsInput, RgFlagDetail } from '../contract/index.js';
 import { isAtThreshold, limitTypeVerdict, thresholdPct, type LimitReading } from './rg-eval.js';
 
@@ -41,9 +41,8 @@ export const RG_EVAL_TRIGGERS = [
 ] as const;
 export type RgEvalTrigger = (typeof RG_EVAL_TRIGGERS)[number];
 
-const SESSION_LIMIT = { type: 'session', period: 'session' } as const;
-
 const SWEEP_CONCURRENCY = 10;
+const SWEEP_PAGE_SIZE = 1000;
 
 type MoneyLimit = UserLimit & { amount: string };
 
@@ -170,44 +169,33 @@ export class RgMonitoringService {
 
   async sweep() {
     const now = new Date();
-    const sessionLimits = await this.drizzle.db
-      .select()
-      .from(userLimit)
-      .where(
-        and(eq(userLimit.type, SESSION_LIMIT.type), eq(userLimit.period, SESSION_LIMIT.period)),
+    let after: User['id'] | null = null;
+    for (;;) {
+      const holders = await sessionLimitHolders(this.drizzle.db, {
+        after,
+        limit: SWEEP_PAGE_SIZE,
+      });
+      const clocks = await readSessionClocks(
+        this.drizzle.db,
+        holders.map((row) => row.userId),
       );
+      await mapConcurrent(clocks, SWEEP_CONCURRENCY, ({ userId, minutes, startedAt }) => {
+        const elapsedMinutes = startedAt ? (now.getTime() - Date.parse(startedAt)) / 60000 : 0;
 
-    const userIds = sessionLimits.map((l) => l.userId);
-    const activeSessions = userIds.length
-      ? await this.drizzle.db
-          .select({ userId: session.userId, createdAt: session.createdAt })
-          .from(session)
-          .where(and(inArray(session.userId, userIds), gt(session.expiresAt, now)))
-      : [];
-
-    const earliestByUser = new Map<User['id'], Date>();
-    for (const s of activeSessions) {
-      const current = earliestByUser.get(s.userId);
-      if (!current || s.createdAt < current) {
-        earliestByUser.set(s.userId, s.createdAt);
+        if (startedAt && isAtThreshold(elapsedMinutes, minutes)) {
+          return this.raiseFlag(userId, 'session_time', null, {
+            sessionMinutes: elapsedMinutes,
+            limitMinutes: minutes,
+            pct: thresholdPct(elapsedMinutes, minutes),
+          });
+        }
+        return this.clearFlag(userId, 'session_time', null);
+      });
+      if (holders.length < SWEEP_PAGE_SIZE) {
+        return;
       }
+      after = holders.at(-1)?.userId ?? null;
     }
-
-    const pending = sessionLimits.filter((limit) => limit.minutes !== null);
-    await mapConcurrent(pending, SWEEP_CONCURRENCY, (limit) => {
-      const limitMinutes = limit.minutes as number;
-      const longest = earliestByUser.get(limit.userId) ?? null;
-      const elapsedMinutes = longest ? (now.getTime() - longest.getTime()) / 60000 : 0;
-
-      if (longest && isAtThreshold(elapsedMinutes, limitMinutes)) {
-        return this.raiseFlag(limit.userId, 'session_time', null, {
-          sessionMinutes: elapsedMinutes,
-          limitMinutes,
-          pct: thresholdPct(elapsedMinutes, limitMinutes),
-        });
-      }
-      return this.clearFlag(limit.userId, 'session_time', null);
-    });
   }
 
   async listFlags(filters: ListRgFlagsInput) {

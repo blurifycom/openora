@@ -7,7 +7,7 @@ import {
   projectionHeartbeatArmed,
   projectionHeartbeatEveryMs,
 } from '@openora/core/server';
-import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
+import type { CoreTokenCatalog, DrizzleTx, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
 import {
   ADMIN_USER_DIRECTORY,
@@ -38,6 +38,7 @@ import {
   RG_EXCLUSION_READER,
   RG_LIMIT_LEDGER,
   RG_LIMITS_SOURCE,
+  SESSION_LIMIT_CLOCK,
   WALLET_READER,
   RG_STANDING_READER,
   UuidSchema,
@@ -74,6 +75,8 @@ import {
   RgLimitsPublisher,
   rgLimitsPage,
   republishRgLimits,
+  republishSessionLimit,
+  stopSessionLimitClock,
   requestRgLimitsRepair,
 } from './service/rg-limits-publisher.service.js';
 import { RgSelfServiceService } from './service/rg-self-service.service.js';
@@ -199,6 +202,7 @@ export default {
     let monitorRef: RgMonitoringService | null = null;
     let healRecentLimitsRef: (() => Promise<number>) | null = null;
     let rgLimitsOwner: ((userIds: readonly string[]) => Promise<string[]>) | null = null;
+    let sessionLimitOwner: ((userId: string) => Promise<void>) | null = null;
     let limitsHeartbeatRef: (() => Promise<void>) | null = null;
     const monitoring = (c: TypedContainer<CoreTokenCatalog>) =>
       (monitorRef ??= new RgMonitoringService({
@@ -234,6 +238,14 @@ export default {
           ? rgLimitsOwner(userIds)
           : requestRgLimitsRepair(c.get(DRIZZLE).db, c.get(EVENT_BUS), userIds),
     }));
+    ctx.provideSealed(SESSION_LIMIT_CLOCK, (c) => {
+      const events = c.get(EVENT_BUS);
+      const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), events);
+      return {
+        signInsEnded: (tx, userId) =>
+          stopSessionLimitClock(tx as DrizzleTx, publisher, events, userId),
+      };
+    });
     ctx.provide(RG_EXCLUSION_READER, (c) => ({
       getExclusionState: async (userId, tx) => {
         const { selfExclusion, coolingOff } = await rgService(c).getActiveExclusions(userId, tx);
@@ -341,6 +353,13 @@ export default {
           { failed: failed.length, requested: parsed.data.userIds.length },
           'compliance: limits repair left players unpublished until reconciliation requests it again',
         );
+      }
+    });
+
+    ctx.events.on('identity.authentication.succeeded', async (payload) => {
+      const parsed = domainEventSchemas['identity.authentication.succeeded'].safeParse(payload);
+      if (parsed.success && sessionLimitOwner) {
+        await sessionLimitOwner(parsed.data.userId);
       }
     });
 
@@ -540,6 +559,8 @@ export default {
       if (options?.mounted !== false) {
         const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
         rgLimitsOwner = (userIds) => republishRgLimits(c.get(DRIZZLE).db, publisher, userIds);
+        sessionLimitOwner = (userId) =>
+          c.get(DRIZZLE).db.transaction((tx) => republishSessionLimit(tx, publisher, userId));
         backfillRgLimitsAtBoot(c);
         healRecentLimitsRef = () =>
           backfillRgLimits(c.get(DRIZZLE).db, c.get(RG_LIMIT_LEDGER), {
