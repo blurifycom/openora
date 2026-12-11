@@ -547,8 +547,10 @@ upgrading, and keep a database holding real money on the previous release. Run t
 the previous app version stopped, because the enum rebuild rewrites `wallet_transaction` under an
 exclusive lock.
 
-Migration 0051 rewrites the whole `wallet_transaction` table and its indexes twice (enum to text
-and back), so it takes time and disk in proportion to the ledger's size, and every read and write
-of the table waits for it. Plan a maintenance window on a large ledger. The wallet migrate sets
+Migration 0051 rewrites every table with a column on `wallet_transaction_type`, in any schema
+(the ledger and any copy of it a consumer keeps in another schema), and its indexes twice (enum to
+text and back), so it takes time and disk in proportion to those tables' size, and every read and
+write of them waits for it. The `tip` refusal counts rows in all of those tables. Plan a
+maintenance window on a large ledger. The wallet migrate sets
 `lock_timeout = '5s'` per migration, so a migration that cannot get its lock within 5 seconds fails
 the deploy and rolls back instead of queueing traffic behind it; rerun it once the table is quiet.
