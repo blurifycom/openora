@@ -68,6 +68,10 @@ import {
   type WalletTransactionType,
   type WalletTransactionStatus,
   type WithdrawalRequeueReason,
+  type ProviderWithdrawalFailure,
+  type WithdrawalFailureReason,
+  WITHDRAWAL_FAILURE_CODE_MAX,
+  WITHDRAWAL_FAILURE_MESSAGE_MAX,
   type BonusGrantLedgerReader,
   type BonusDepositCommands,
   type DomainEventPayload,
@@ -160,6 +164,50 @@ import {
 } from '../contract/index.js';
 
 const logger = createLogger('wallet');
+
+const VENDOR_STATUS_MAX = 64;
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+function providerText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    return null;
+  }
+  const text = String(value)
+    .replaceAll('\u0000', '')
+    .trim()
+    .slice(0, max)
+    .replace(LONE_SURROGATE, '')
+    .trim();
+  return text || null;
+}
+
+function recordedFailureReason(failure: unknown): WithdrawalFailureReason | null {
+  const reason =
+    typeof failure === 'object' && failure !== null && 'reason' in failure
+      ? failure.reason
+      : undefined;
+  if (typeof reason !== 'object' || reason === null) {
+    return null;
+  }
+  const code = providerText(
+    'code' in reason ? reason.code : undefined,
+    WITHDRAWAL_FAILURE_CODE_MAX,
+  );
+  if (code === null) {
+    return null;
+  }
+  const message = 'message' in reason ? reason.message : undefined;
+  return { code, message: providerText(message, WITHDRAWAL_FAILURE_MESSAGE_MAX) };
+}
+
+function recordedVendorStatus(failure: unknown): string | null {
+  const vendorStatus =
+    typeof failure === 'object' && failure !== null && 'vendorStatus' in failure
+      ? failure.vendorStatus
+      : undefined;
+  return providerText(vendorStatus, VENDOR_STATUS_MAX);
+}
 
 function withdrawalAuditSubject(
   playerId: Player['id'] | null,
@@ -3306,7 +3354,13 @@ export class WalletService {
       });
     } catch (err) {
       if (err instanceof PaymentRejectedError) {
-        await this.finalizeFailedWithdrawal({ tx, adminId, userId, playerId });
+        await this.finalizeFailedWithdrawal({
+          tx,
+          adminId,
+          userId,
+          playerId,
+          failure: err.failure,
+        });
         throw err;
       }
       logger.error(
@@ -3328,7 +3382,7 @@ export class WalletService {
     }
 
     if (result.status === 'failed') {
-      await this.finalizeFailedWithdrawal({ tx, adminId, userId, playerId });
+      await this.finalizeFailedWithdrawal({ tx, adminId, userId, playerId, failure: result });
       return { transactionId: tx.id, status: 'failed' };
     }
 
@@ -3385,14 +3439,18 @@ export class WalletService {
     adminId,
     userId,
     playerId,
+    failure,
   }: {
     tx: WalletTransaction;
     adminId: User['id'] | null;
     userId: User['id'];
     playerId: Player['id'] | null;
+    failure: ProviderWithdrawalFailure;
   }): Promise<void> {
     const { amount } = tx;
-    await this.drizzle.db.transaction(async (txn) => {
+    const reason = recordedFailureReason(failure);
+    const vendorStatus = recordedVendorStatus(failure);
+    const failed = await this.drizzle.db.transaction(async (txn) => {
       await lockWallet(txn, tx.walletId);
       const updated = await txn
         .update(walletTransaction)
@@ -3400,7 +3458,7 @@ export class WalletService {
         .where(and(eq(walletTransaction.id, tx.id), eq(walletTransaction.status, 'processing')))
         .returning({ id: walletTransaction.id });
       if (updated.length === 0) {
-        return;
+        return false;
       }
       await recordHoldRefund(txn, tx);
       await this.audit.recordInTransaction(txn, {
@@ -3408,7 +3466,14 @@ export class WalletService {
         actorId: adminId,
         action: 'wallet.withdrawal.failed',
         ...withdrawalAuditSubject(playerId, tx.id),
-        after: { userId, transactionId: tx.id, amount, currency: tx.currency, reason: null },
+        after: {
+          userId,
+          transactionId: tx.id,
+          amount,
+          currency: tx.currency,
+          reason,
+          vendorStatus,
+        },
       });
       await this.events.emitInTransaction(txn, 'wallet.withdrawal.failed', {
         userId,
@@ -3417,8 +3482,16 @@ export class WalletService {
         currency: tx.currency,
         transactionId: tx.id,
         adminId,
+        reason,
       });
+      return true;
     });
+    if (failed) {
+      logger.warn(
+        { transactionId: tx.id, reasonCode: reason?.code ?? null, vendorStatus },
+        'withdrawal failed at the payment provider, funds returned',
+      );
+    }
   }
 
   async reconcileWithdrawalStatus(
@@ -3476,6 +3549,7 @@ export class WalletService {
         adminId: null,
         userId,
         playerId,
+        failure: event,
       });
     }
   }

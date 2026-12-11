@@ -228,7 +228,7 @@ export const notificationEventMap: NotificationMapEntry[] = [
       notification({
         userId: p.userId,
         type: 'withdrawal.failed',
-        params: { amount: p.amount, currency: p.currency },
+        params: { amount: p.amount, currency: p.currency, reasonCode: p.reason?.code ?? null },
         data: { transactionId: p.transactionId },
       }),
     {
@@ -239,6 +239,7 @@ export const notificationEventMap: NotificationMapEntry[] = [
           currency: p.currency,
           transactionId: p.transactionId,
           occurredAt,
+          reasonCode: p.reason?.code ?? null,
         },
       }),
     },
