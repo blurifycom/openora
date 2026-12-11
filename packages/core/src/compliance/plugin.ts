@@ -225,6 +225,9 @@ export default {
         staffCanLiftCoolingOff: c.has(PLATFORM_CONFIG)
           ? c.get(PLATFORM_CONFIG).responsibleGambling.staffCanLiftCoolingOff
           : undefined,
+        selfExclusionReactivationDelayHours: c.has(PLATFORM_CONFIG)
+          ? c.get(PLATFORM_CONFIG).responsibleGambling.selfExclusionReactivationDelayHours
+          : undefined,
       }));
     ctx.provideSealed(RG_LIMITS_SOURCE, (c) => ({
       page: (after, limit) => rgLimitsPage(c.get(DRIZZLE).db, after, limit),
