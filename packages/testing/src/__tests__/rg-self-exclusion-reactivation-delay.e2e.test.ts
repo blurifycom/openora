@@ -142,6 +142,21 @@ describe('a self-exclusion with the default 24 h reactivation wait', () => {
     expect(await res.json()).toMatchObject({ reactivatableAt: null });
     expect((await rgSection(b.admin, breakId)).coolingOff?.reactivatableAt).toBeNull();
   });
+
+  it('still parses a section from a server that does not send reactivatableAt', async () => {
+    const userId = await selfExclude(b);
+    const current = await rgSection(b.admin, userId);
+    const fromOlderServer = {
+      ...current,
+      selfExclusion: Object.fromEntries(
+        Object.entries(current.selfExclusion ?? {}).filter(([key]) => key !== 'reactivatableAt'),
+      ),
+    };
+
+    const parsed = RgSectionSchema.parse(fromOlderServer);
+    expect(parsed.selfExclusion?.status).toBe('active');
+    expect(parsed.selfExclusion?.reactivatableAt).toBeUndefined();
+  });
 });
 
 describe('a self-exclusion when selfExclusionReactivationDelayHours is 0', () => {
