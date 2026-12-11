@@ -24,6 +24,7 @@ import { session, user } from '@openora/core/pam/schema/identity';
 import {
   ledgerSessionLimit,
   ledgerUserLimit,
+  ledgerUserLimitVersion,
   walletBalance,
   walletTransaction,
 } from '@openora/core/wallet/schema';
@@ -512,10 +513,13 @@ describe('session-limit projection', () => {
     expect((await projection())[0]?.startedAt).not.toBeNull();
   });
 
-  it('records a sign-out that races the first session limit on the version lock', async () => {
-    const { db, publisher, userId, bet, projection } = await sessionPlayer(60, [10]);
+  it("records a sign-out that races a player's first limit on the version lock", async () => {
+    const { db, publisher, userId, bet, projection, versionRow } = await sessionPlayer(60, [10]);
     await db.delete(userLimit).where(eq(userLimit.userId, userId));
-    await db.transaction((tx) => publisher.publish(tx, userId));
+    await db.delete(rgLimitVersion).where(eq(rgLimitVersion.userId, userId));
+    await db.delete(ledgerSessionLimit).where(eq(ledgerSessionLimit.userId, userId));
+    await db.delete(ledgerUserLimitVersion).where(eq(ledgerUserLimitVersion.userId, userId));
+    expect(await versionRow()).toBeUndefined();
     let limitPublished = () => {};
     let commitLimit = () => {};
     const published = new Promise<void>((resolve) => {
@@ -553,7 +557,7 @@ describe('session-limit projection', () => {
       const waiting = await db.execute(sql`
         select 1 from pg_stat_activity
         where datname = current_database() and wait_event_type = 'Lock'
-          and query ilike '%rg_limit_version%'`);
+          and query ilike '%pg_advisory_xact_lock%'`);
       expect(waiting.rows).not.toHaveLength(0);
     });
     commitLimit();

@@ -11,7 +11,13 @@ import {
   isNotNull,
   isNull,
 } from 'drizzle-orm';
-import { createLogger, type DrizzleDb, type DrizzleTx, type EventBus } from '@openora/core/server';
+import {
+  createLogger,
+  withAdvisoryXactLock,
+  type DrizzleDb,
+  type DrizzleTx,
+  type EventBus,
+} from '@openora/core/server';
 import {
   PROJECTION_REPAIR_REQUEST_MAX_USERS,
   GATED_LIMIT_PERIODS,
@@ -25,6 +31,8 @@ import { session } from '@openora/core/pam/schema/identity';
 import { rgLimitVersion, userLimit } from '../schema/index.js';
 
 const log = createLogger('compliance:rg-limits');
+
+const versionLockKey = (userId: User['id']) => `rg-limit-version:${userId}`;
 
 type Db = DrizzleDb | DrizzleTx;
 type Page = { after: User['id'] | null; limit: number };
@@ -176,7 +184,17 @@ export class RgLimitsPublisher {
   async publish(
     tx: DrizzleTx,
     userId: User['id'],
-    { loosening = false }: { loosening?: boolean } = {},
+    options: { loosening?: boolean } = {},
+  ): Promise<void> {
+    await withAdvisoryXactLock(tx, versionLockKey(userId), () =>
+      this.publishLocked(tx, userId, options),
+    );
+  }
+
+  private async publishLocked(
+    tx: DrizzleTx,
+    userId: User['id'],
+    { loosening = false }: { loosening?: boolean },
   ): Promise<void> {
     await tx
       .insert(rgLimitVersion)
@@ -441,19 +459,16 @@ export async function republishSessionLimit(
   publisher: Pick<RgLimitsPublisher, 'publish'>,
   userId: User['id'],
 ): Promise<void> {
-  await tx
-    .select({ userId: rgLimitVersion.userId })
-    .from(rgLimitVersion)
-    .where(eq(rgLimitVersion.userId, userId))
-    .for('update');
-  const [row] = await tx
-    .select({ id: userLimit.id })
-    .from(userLimit)
-    .where(and(eq(userLimit.userId, userId), sessionLimitRow))
-    .limit(1);
-  if (row) {
-    await publisher.publish(tx, userId);
-  }
+  await withAdvisoryXactLock(tx, versionLockKey(userId), async () => {
+    const [row] = await tx
+      .select({ id: userLimit.id })
+      .from(userLimit)
+      .where(and(eq(userLimit.userId, userId), sessionLimitRow))
+      .limit(1);
+    if (row) {
+      await publisher.publish(tx, userId);
+    }
+  });
 }
 
 export async function stopSessionLimitClock(

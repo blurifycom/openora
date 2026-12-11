@@ -52,8 +52,9 @@ in the transaction that ends a player's sessions: the player's sign-out, revokin
 of them, the sign-in enforcement revoke, the password-reset sweep and the idle expiry. The call
 re-publishes the player's limits, which writes the ledger in that transaction (block-first, as every
 tightening publish does), the same shape as the eligibility projection in ADR-0056. It takes the
-`rg_limit_version` row lock before it reads whether the player holds a session limit, so a sign-out
-racing a new limit is never skipped. Sign-out expires the session row in that transaction before
+player's version advisory lock, the one `publish` takes, before it reads whether the player holds a
+session limit, so a sign-out racing a new limit is never skipped, even the player's first limit,
+before any `rg_limit_version` row exists. Sign-out expires the session row in that transaction before
 better-auth deletes it. When the re-publish fails (a remote ledger that cannot be reached), it rolls
 back to a savepoint, compliance logs it and emits the outboxed `compliance.rg_limits.repair_requested`
 in the same transaction, and the session still ends: a sign-out or a staff revoke never waits on the
@@ -71,8 +72,8 @@ recorded start who hold an active sign-in of any age (a partial index on `user_l
 time in user key order), which picks up a sign-in whose re-publish was lost. A
 player whose re-publish fails is logged and skipped, not the rest of the page. The boot backfill
 does the same for every player with a session limit.
-`publish` takes the `rg_limit_version` row lock before it reads the latest sign-in, so a re-publish
-that waited on a concurrent one never records an older start.
+`publish` takes the player's version advisory lock before it reads the latest sign-in, so a
+re-publish that waited on a concurrent one never records an older start.
 The `session_time` monitoring flag reads the same recorded start as the gate, through
 `readSessionClocks`.
 
