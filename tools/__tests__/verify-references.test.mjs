@@ -116,3 +116,134 @@ test('ignores links to the published docs site', () => {
   const { code } = run({ 'docs/platform/a.md': '[api](/docs/api)\n' });
   assert.equal(code, 0);
 });
+
+const ossDev = {
+  'apps/mcp-server-dev/src/main.ts':
+    "server.registerTool(\n  'list-routes',\n  {},\n);\nregisterImpact(server, { root });\n",
+  'packages/mcp/src/tools.ts':
+    "export function registerImpact(server) {\n  server.registerTool('impact', {});\n}\nexport function registerUnused(server) {\n  server.registerTool('unused-tool', {});\n}\n",
+};
+
+test('accepts oss-dev tools registered locally or through a shared register function', () => {
+  const { code } = run({
+    ...ossDev,
+    '.rulesync/rules/a.md': 'Use the `oss-dev` MCP tools (`list-routes`, `impact`).\n',
+  });
+  assert.equal(code, 0);
+});
+
+test('flags an oss-dev tool name that no server registers', () => {
+  const { code, output } = run({
+    ...ossDev,
+    '.rulesync/rules/a.md': 'Use the `oss-dev` MCP tools (`list-routes`, `get-config-schema`).\n',
+  });
+  assert.equal(code, 1);
+  assert.match(output, /oss-dev MCP tool is not registered .*: get-config-schema/);
+});
+
+test('flags a shared tool the oss-dev server never registers', () => {
+  const { code, output } = run({
+    ...ossDev,
+    '.rulesync/subagents/docs.md': 'tools:\n  - mcp__oss-dev__unused-tool\n',
+  });
+  assert.equal(code, 1);
+  assert.match(output, /not registered .*: unused-tool/);
+});
+
+const generatorConfig = {
+  'package.json': JSON.stringify({ scripts: { verify: 'true', gen: 'turbo gen' } }),
+  'packages/core/generators/src/config.ts':
+    "plop.setGenerator('module', {});\nplop.setGenerator('route', {});\n",
+};
+
+test('accepts generator names that the generator config declares', () => {
+  const { code } = run({
+    ...generatorConfig,
+    '.rulesync/rules/a.md': 'Run `pnpm gen module|route`.\n',
+  });
+  assert.equal(code, 0);
+});
+
+test('flags a generator name the generator config does not declare', () => {
+  const { code, output } = run({
+    ...generatorConfig,
+    '.rulesync/rules/a.md': 'Run `pnpm gen module|seed`.\n',
+  });
+  assert.equal(code, 1);
+  assert.match(output, /generator does not exist .*: pnpm gen seed/);
+});
+
+test('flags a fenced code block in a doc', () => {
+  const { code, output } = run({
+    'docs/guides/a.md': '# A\n\n```ts\nconst a = 1;\n```\n',
+  });
+  assert.equal(code, 1);
+  assert.match(output, /docs\/guides\/a\.md:3: fenced code block in a doc/);
+});
+
+test('flags a fenced code block in a rulesync source', () => {
+  const { code, output } = run({
+    '.rulesync/commands/a.md': 'Run it:\n\n```\nnode x\n```\n',
+  });
+  assert.equal(code, 1);
+  assert.match(output, /fenced code block in a doc/);
+});
+
+test('allows a mermaid diagram and a fenced block in an ADR', () => {
+  const { code } = run({
+    'docs/guides/a.md': '```mermaid\nflowchart LR\n  a --> b\n```\n',
+    'docs/adr/0002-second.md': '# ADR-0002\n\n```ts\nconst a = 1;\n```\n',
+  });
+  assert.equal(code, 0);
+});
+
+test('accepts a cited heading that exists', () => {
+  const { code } = run({
+    'docs/standards/a.md': '# A\n\n## Cross-module communication (lint-enforced)\n',
+    '.dependency-cruiser.cjs':
+      "module.exports = { comment: 'See docs/standards/a.md > Cross-module communication (lint-enforced) and ADR-0021.' };\n",
+  });
+  assert.equal(code, 0);
+});
+
+test('flags a cited heading that is gone', () => {
+  const { code, output } = run({
+    'docs/standards/a.md': '# A\n\n## Boundaries\n',
+    '.dependency-cruiser.cjs':
+      "module.exports = { comment: 'See docs/standards/a.md > Dependency rules.' };\n",
+  });
+  assert.equal(code, 1);
+  assert.match(
+    output,
+    /\.dependency-cruiser\.cjs:1: cited heading not found in docs\/standards\/a\.md/,
+  );
+});
+
+test('flags a cited heading in a file that does not exist', () => {
+  const { code, output } = run({
+    'docs/guides/a.md': 'See `AGENTS.md` > Dependency rules.\n',
+  });
+  assert.equal(code, 1);
+  assert.match(output, /cited file does not exist: AGENTS\.md/);
+});
+
+test('flags a backticked repo path under apps/ and .github/ that does not exist', () => {
+  const { code, output } = run({
+    '.github/pull_request_template.md': 'Ran `apps/api/src/main.ts` locally.\n',
+  });
+  assert.equal(code, 1);
+  assert.match(
+    output,
+    /\.github\/pull_request_template\.md:1: path does not exist: apps\/api\/src\/main\.ts/,
+  );
+});
+
+test('flags a workflow step running a pnpm script that does not exist', () => {
+  const { code, output } = run({
+    '.github/workflows/ci.yml':
+      'jobs:\n  a:\n    steps:\n      - run: pnpm verify\n      - run: |\n          pnpm check:gone\n          pnpm -F x build\n',
+  });
+  assert.equal(code, 1);
+  assert.match(output, /ci\.yml:6: pnpm script does not exist: pnpm check:gone/);
+  assert.doesNotMatch(output, /pnpm verify|pnpm build/);
+});

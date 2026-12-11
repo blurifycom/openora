@@ -25,10 +25,7 @@ Evidence quotes a digest key or a paraphrase. Never paste raw transcript text, t
 
 Days: `$ARGUMENTS` if it is a number, else 7.
 
-```bash
-node tools/templates/consumer/__dot__rulesync/skills/agent-retro/scan.mjs --days <days>
-ls "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.claude/reviews/"agent-retro-*.md
-```
+Run `node tools/templates/consumer/__dot__rulesync/skills/agent-retro/scan.mjs --days <days>`, then list the earlier `agent-retro-*.md` reports in `.claude/reviews/` under the main checkout (the parent of `git rev-parse --path-format=absolute --git-common-dir`).
 
 Takes seconds, prints the digest and saves it as `agent-retro-digest-<date>.md` in the reports dir: the main checkout's gitignored `.claude/reviews/` (printed as `reports dir:`), so a worktree run still finds last week's files.
 Counts come from the digest only: quote its numbers, never sum rows yourself ("Blocks per guard" has the totals). Only activity inside the window counts, even in a session that started earlier.

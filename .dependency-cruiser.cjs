@@ -45,7 +45,7 @@ module.exports = {
       name: 'no-contracts-to-runtime',
       severity: 'error',
       comment:
-        'The contracts zone (@openora/core/contracts = packages/core/src/contracts) is isomorphic - it must not depend on the node engine (@openora/core/server) (a folded domain is covered by no-core-to-domain). It holds only composeContract/healthContract, base zod schemas, and ports/tokens. See AGENTS.md > Dependency rules and ADR-0021/0025.',
+        'The contracts zone (@openora/core/contracts = packages/core/src/contracts) is isomorphic - it must not depend on the node engine (@openora/core/server) (a folded domain is covered by no-core-to-domain). It holds only composeContract/healthContract, base zod schemas, and ports/tokens. See docs/standards/module-structure.md > Cross-module communication (lint-enforced) and ADR-0021/0025.',
       from: { path: '^packages/core/src/contracts' },
       to: { path: '^packages/core/src/server' },
     },

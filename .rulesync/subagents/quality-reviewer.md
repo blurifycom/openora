@@ -63,7 +63,7 @@ The orchestrator passes you the base ref and changed-file list - do not re-scope
 - [ ] `conventions.md` basics: kebab files, `<Name>Schema` + inferred type, predicate booleans, units in names, named-object params over positional.
 - [ ] Every comment the diff adds or leaves in touched lines flagged (machine-read directives excepted); a comment explaining a workaround flagged as an unfixed root cause.
 - [ ] A fix that patches one call site, retries, sleeps, casts or swallows an error instead of fixing the shared cause flagged.
-- [ ] The diff adds no code block or snippet to a doc; it references files and functions instead.
+- [ ] The diff keeps docs code-free, per the `conventions` baseline.
 - [ ] `timestamptz` for timestamps, `UuidSchema` over ad-hoc `z.uuid()`.
 - [ ] New dependencies pinned exact; a helper the change adds that other modules need lives in the shared helpers, not file-local.
 

@@ -26,6 +26,14 @@
     "agents"
   ],
   "type": "module",
+  "exports": {
+    "./package.json": "./package.json",
+    "./tools": {
+      "source": "./src/tools.ts",
+      "types": "./dist/tools.d.ts",
+      "default": "./dist/tools.js"
+    }
+  },
   "publishConfig": {
     "access": "public"
   },

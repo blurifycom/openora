@@ -94,7 +94,8 @@ jobs:
       - name: Verify
         run: >-
           pnpm exec turbo run build check:lint check:format check:boundaries check:shape
-          check:hygiene check:refs check:deprecations test:unit test:tools &&
+          check:hygiene check:refs check:deprecations check:ratchet check:route-coverage check:unused check:migrations
+          test:unit test:tools &&
           pnpm check:drift
       # The E2E tier records a span per request, oRPC step and pg query. The latest
       # merge-queue run's spans are the baseline a PR run's job summary is compared against.
@@ -221,19 +222,6 @@ jobs:
         with:
           turbo-cache: 'false'
       - run: pnpm test:consumer
-
-  # Advisory: unused code is fixable debt, not a merge gate. Not in `verify.needs`, and
-  # continue-on-error keeps a red result from failing the run.
-  unused:
-    if: github.event.action != 'edited'
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/bootstrap
-        with:
-          turbo-cache: 'false'
-      - run: pnpm check:unused
 
   # Stable required-check name; aggregates the jobs above.
   verify:

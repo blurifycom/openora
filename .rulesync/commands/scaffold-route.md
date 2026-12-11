@@ -13,6 +13,6 @@ Run `pnpm gen route <domain> <module> <method> <path>` in the repo root. The gen
 Then:
 
 1. In the module's `contract/index.ts`, replace the placeholder `.output(z.object({}))` with real input/output schemas (derive from existing schemas - `.pick/.omit/.extend`, don't re-type).
-2. In `router/index.ts`, implement the handler, delegating to the service. Admin routes call `await adminGuard.assert(context)` first.
+2. In `router/index.ts`, implement the handler, delegating to the service. Admin routes follow the `AdminGuard` root guardrail.
 3. Add the service method in `service/<module>.service.ts`. Audit any state-changing action (domain event or `AUDIT_WRITER`).
 4. `pnpm regen && pnpm verify`.

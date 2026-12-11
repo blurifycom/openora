@@ -1457,6 +1457,29 @@ export const domainEventSchemas = {
 } as const;
 
 export type DomainEventName = keyof typeof domainEventSchemas;
+
+export const INFORMATIONAL_EVENT_TOPICS = [
+  'compliance.geo.access_blocked',
+  'compliance.geo.access_redirected',
+  'gaming.category.membership_evaluation.failed',
+  'identity.2fa.enrollment_blocked',
+  'identity.2fa.failed',
+  'identity.2fa.verified',
+  'identity.authentication.succeeded',
+  'identity.password.admin_reset_requested',
+  'identity.phone_otp.cancelled',
+  'identity.phone_otp.requested',
+  'identity.session.fingerprint_mismatch',
+  'identity.user.login',
+  'identity.user.login.failed',
+  'identity.user.login_blocked',
+  'identity.user.logout',
+  'identity.user.phone_login',
+  'identity.user.registration.failed',
+  'identity.user.unauthorized_access',
+  'player.login_blocked',
+  'rg.exclusion.login_blocked',
+] as const satisfies readonly DomainEventName[];
 export type DomainEventPayload<K extends DomainEventName> = z.infer<(typeof domainEventSchemas)[K]>;
 
 export const domainEventVersions: Partial<Record<DomainEventName, number>> = {

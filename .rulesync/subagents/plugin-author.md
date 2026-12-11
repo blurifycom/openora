@@ -20,25 +20,17 @@ You start no subagents of your own; the orchestrator routes what you cannot sett
 1. Read root `AGENTS.md` (plugin system, boundaries, forbidden patterns).
 2. `list-extension-points` (MCP) for available tokens and event types; `list-routes` to confirm new routes don't collide.
    Library API in doubt (Hono, oRPC, Drizzle, Zod)? Check current docs via context7/web search - don't code from memory.
-3. Scaffold - never write from scratch:
-   ```
-   pnpm gen plugin <name>        # generic overlay -> extensions/<name>/plugin.ts (registered in extensions.config.ts)
-   pnpm gen adapter <name> <TOKEN> <dependsOn>   # vendor-adapter swap
-   pnpm gen job-worker <name>    # background-job worker
-   ```
+3. Scaffold - never write from scratch: `pnpm gen plugin <name>` for a generic overlay (`extensions/<name>/plugin.ts`, registered in `extensions.config.ts`), `pnpm gen adapter <name> <TOKEN> <dependsOn>` for a vendor-adapter swap, `pnpm gen job-worker <name>` for a background-job worker.
 
 ## The `register(ctx)` surface (ModuleRegistry)
 
-```ts
-ctx.provide(TOKEN, factory); // bind/override a typed DI token (last registration wins).
-// SealedToken<T> (@openora/core/compliance) is rejected at compile time + runtime.
-ctx.routers.add(namespace, (c) => router); // mount oRPC routes
-ctx.events.on(topic, handler); // subscribe to the typed EventBus
-ctx.triggers.listen((trigger, payload, envelope) => enqueue()); // agent triggers: the topics the operator allow-listed (agents.triggers.topics); at-least-once (dedupe on envelope.eventId), raw payload (never to a model)
-ctx.jobs.worker({ queue, schema, handler, onDeadLetter }); // process JOB_QUEUE jobs (idempotent - at-least-once)
-ctx.mcp.tool(defineMcpTool({...}), (c) => async (input, run) => output); // agent tool: a read a model makes during a run
-ctx.actions.register(defineActionType({...}), (c) => ({ precondition, execute })); // action type: a change a model may only propose
-```
+- `ctx.provide` binds or overrides a typed DI token; the last registration wins. A `SealedToken<T>` (`@openora/core/compliance`) is rejected at compile time and at runtime.
+- `ctx.routers.add` mounts oRPC routes under a namespace.
+- `ctx.events.on` subscribes to the typed EventBus.
+- `ctx.triggers.listen` receives agent triggers on the topics the operator allow-listed (`agents.triggers.topics`): at-least-once, so dedupe on `envelope.eventId`, and the raw payload never goes to a model.
+- `ctx.jobs.worker` processes `JOB_QUEUE` jobs (queue, schema, handler, `onDeadLetter`); delivery is at-least-once, so the handler is idempotent.
+- `ctx.mcp.tool` registers an agent tool built with `defineMcpTool`: a read a model makes during a run.
+- `ctx.actions.register` registers an action type built with `defineActionType`, with a `precondition` and `execute`: a change a model may only propose.
 
 `register()` only declares into `ctx`. A timer, connection, file or network read, process listener, global or `process.env` write goes in a `provide()` or router factory, closed with `c.onDispose()`: a failed `SERVICE_MANIFEST` boot registers the plugins it has not loaded into a container it then drops, to learn which binds which port (ADR-0049).
 
