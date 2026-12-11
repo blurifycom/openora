@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { count, eq, sql } from 'drizzle-orm';
+import { and, count, desc, eq, ne, sql } from 'drizzle-orm';
 import { LEDGER_API_V1, type Uuid } from '@openora/core/contracts';
 import { DRIZZLE, loadExtensions } from '@openora/core/server';
 import { backfillLedgerGames } from '@openora/core/casino/seed/gaming';
@@ -17,6 +17,7 @@ import {
   walletTransaction,
 } from '@openora/core/wallet/schema';
 import {
+  asAdmin,
   bootE2e,
   closeE2e,
   eventually,
@@ -139,6 +140,31 @@ async function playFor(userId: Uuid, minutes: number) {
     .where(eq(ledgerSessionLimit.userId, userId));
 }
 
+async function expireSignIns(userId: Uuid) {
+  const ago = sql`now() - interval '1 second'`;
+  await db().update(session).set({ expiresAt: ago }).where(eq(session.userId, userId));
+  await db()
+    .update(rgLimitVersion)
+    .set({ sessionEndsAt: ago })
+    .where(eq(rgLimitVersion.userId, userId));
+  await db()
+    .update(ledgerSessionLimit)
+    .set({ endsAt: ago })
+    .where(eq(ledgerSessionLimit.userId, userId));
+}
+
+async function keepOnlyLatestSignIn(userId: Uuid) {
+  const [latest] = await db()
+    .select({ id: session.id })
+    .from(session)
+    .where(eq(session.userId, userId))
+    .orderBy(desc(session.createdAt))
+    .limit(1);
+  await db()
+    .delete(session)
+    .where(and(eq(session.userId, userId), ne(session.id, latest?.id ?? '')));
+}
+
 async function versionOf(userId: Uuid) {
   const [row] = await db().select().from(rgLimitVersion).where(eq(rgLimitVersion.userId, userId));
   return row?.version;
@@ -229,6 +255,39 @@ describe('session limit gate on a signed-in, signed-out and never-signed-in play
       targetRefId: other,
     });
     expect(rev).toMatchObject({ status: 'applied' });
+  });
+
+  it('refuses a provider bet as soon as the player signs out, with no heal', async () => {
+    const p = await player('si-so', 60);
+    await keepOnlyLatestSignIn(p.userId);
+    expect(await providerBet(p.userId)).toMatchObject({ status: 'applied' });
+    const before = await ledgerState(p.userId);
+
+    const out = await p.client.post('/identity/logout', {});
+    expect(out.status, await out.clone().text()).toBe(200);
+
+    expect(await providerBet(p.userId)).toMatchObject({ status: 'refused', reason: 'limit' });
+    expect(await ledgerState(p.userId)).toEqual(before);
+  });
+
+  it('refuses a provider bet as soon as staff revoke every session, with no heal', async () => {
+    const p = await player('si-ra', 60);
+    expect(await providerBet(p.userId)).toMatchObject({ status: 'applied' });
+    const admin = await asAdmin(e2e.app.app);
+
+    const revoked = await admin.post('/identity/sessions/revoke-all', { userId: p.userId });
+    expect(revoked.status, await revoked.clone().text()).toBe(200);
+
+    expect(await providerBet(p.userId)).toMatchObject({ status: 'refused', reason: 'limit' });
+  });
+
+  it('refuses a provider bet once the last sign-in expires, before any heal', async () => {
+    const p = await player('si-ex', 60);
+    expect(await providerBet(p.userId)).toMatchObject({ status: 'applied' });
+
+    await expireSignIns(p.userId);
+
+    expect(await providerBet(p.userId)).toMatchObject({ status: 'refused', reason: 'limit' });
   });
 
   it('refuses a player who never signed in, then accepts after a phone sign-in', async () => {

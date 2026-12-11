@@ -85,6 +85,7 @@ export const rgLimitVersion = pgTable(
     userId: uuid().primaryKey(),
     version: integer().notNull(),
     sessionStartedAt: timestamp({ withTimezone: true }),
+    sessionEndsAt: timestamp({ withTimezone: true }),
   },
   (t) => [
     index('rg_limit_version_signed_in_user_id_idx')

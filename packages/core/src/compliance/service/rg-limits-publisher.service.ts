@@ -83,25 +83,38 @@ export async function readSessionClocks(
       limitId: userLimit.id,
       minutes: userLimit.minutes,
       startedAt: rgLimitVersion.sessionStartedAt,
+      endsAt: rgLimitVersion.sessionEndsAt,
     })
     .from(userLimit)
     .leftJoin(rgLimitVersion, eq(rgLimitVersion.userId, userLimit.userId))
     .where(and(inArray(userLimit.userId, [...userIds]), sessionLimitRow))
     .orderBy(userLimit.userId, asc(userLimit.minutes), asc(userLimit.id));
-  return rows.flatMap(({ userId, limitId, minutes, startedAt }) =>
+  return rows.flatMap(({ userId, limitId, minutes, startedAt, endsAt }) =>
     minutes === null
       ? []
-      : [{ userId, limitId, minutes, startedAt: startedAt?.toISOString() ?? null }],
+      : [
+          {
+            userId,
+            limitId,
+            minutes,
+            startedAt: startedAt?.toISOString() ?? null,
+            endsAt: endsAt?.toISOString() ?? null,
+          },
+        ],
   );
 }
 
 const sessionLimitHeld = (userId: User['id'] | SQLWrapper) => sql`exists (
   select 1 from ${userLimit} where ${userLimit.userId} = ${userId} and ${sessionLimitRow})`;
 
+const activeSessionsOf = (userId: User['id'] | SQLWrapper) => sql`from ${session}
+  where ${session.userId} = ${userId} and ${session.expiresAt} > now()`;
+
 const activeSignInOf = (userId: User['id'] | SQLWrapper) => sql<Date | null>`(
-  select max(${session.createdAt}) from ${session}
-  where ${session.userId} = ${userId} and ${session.expiresAt} > now()
-    and ${sessionLimitHeld(userId)})`;
+  select max(${session.createdAt}) ${activeSessionsOf(userId)} and ${sessionLimitHeld(userId)})`;
+
+const activeUntilOf = (userId: User['id'] | SQLWrapper) => sql<Date | null>`(
+  select max(${session.expiresAt}) ${activeSessionsOf(userId)} and ${sessionLimitHeld(userId)})`;
 
 function projectedSession({ userId, ...row }: SessionRow): ProjectedSession {
   const parsed = SessionSchema.safeParse(row);
@@ -174,7 +187,7 @@ export class RgLimitsPublisher {
       });
     const [bumped] = await tx
       .update(rgLimitVersion)
-      .set({ sessionStartedAt: activeSignInOf(userId) })
+      .set({ sessionStartedAt: activeSignInOf(userId), sessionEndsAt: activeUntilOf(userId) })
       .where(eq(rgLimitVersion.userId, userId))
       .returning({ version: rgLimitVersion.version });
     if (!bumped) {
@@ -308,7 +321,7 @@ export async function backfillRgLimits(
     repaired += await republishStaleSessionStarts(db, {
       publisher,
       batchSize,
-      signedInSince: changedSince,
+      recentOnly: changedSince !== undefined,
       signal,
     });
   } catch (err) {
@@ -347,35 +360,34 @@ function recordedStarts(db: DrizzleDb, { after, limit }: Page) {
     .limit(limit);
 }
 
-const signedInSinceOf =
-  (since: Date) =>
-  (db: DrizzleDb, { after, limit }: Page) =>
-    db
-      .selectDistinct({ userId: session.userId })
-      .from(session)
-      .where(
-        and(
-          gte(session.createdAt, since),
-          after === null ? undefined : gt(session.userId, after),
-          sessionLimitHeld(session.userId),
-        ),
-      )
-      .orderBy(asc(session.userId))
-      .limit(limit);
+function unstartedSignedIn(db: DrizzleDb, { after, limit }: Page) {
+  return db
+    .selectDistinct({ userId: userLimit.userId })
+    .from(userLimit)
+    .leftJoin(rgLimitVersion, eq(rgLimitVersion.userId, userLimit.userId))
+    .where(
+      and(
+        sessionLimitRow,
+        isNull(rgLimitVersion.sessionStartedAt),
+        sql`exists (select 1 ${activeSessionsOf(userLimit.userId)})`,
+        after === null ? undefined : gt(userLimit.userId, after),
+      ),
+    )
+    .orderBy(asc(userLimit.userId))
+    .limit(limit);
+}
 
 function staleSessionStarts(
   db: DrizzleDb,
-  candidatePage:
-    | typeof sessionLimitHolders
-    | typeof recordedStarts
-    | ReturnType<typeof signedInSinceOf>,
+  candidatePage: typeof sessionLimitHolders | typeof recordedStarts | typeof unstartedSignedIn,
   page: Page,
 ) {
   const candidates = candidatePage(db, page).as('candidates');
   return db
     .select({
       userId: candidates.userId,
-      stale: sql<boolean>`${rgLimitVersion.sessionStartedAt} is distinct from ${activeSignInOf(candidates.userId)}`,
+      stale: sql<boolean>`${rgLimitVersion.sessionStartedAt} is distinct from ${activeSignInOf(candidates.userId)}
+        or ${rgLimitVersion.sessionEndsAt} is distinct from ${activeUntilOf(candidates.userId)}`,
     })
     .from(candidates)
     .leftJoin(rgLimitVersion, eq(rgLimitVersion.userId, candidates.userId))
@@ -387,19 +399,16 @@ async function republishStaleSessionStarts(
   {
     publisher,
     batchSize,
-    signedInSince,
+    recentOnly,
     signal,
   }: {
     publisher: RgLimitsPublisher;
     batchSize: number;
-    signedInSince: Date | undefined;
+    recentOnly: boolean;
     signal: AbortSignal | undefined;
   },
 ): Promise<number> {
-  const sources =
-    signedInSince === undefined
-      ? [sessionLimitHolders]
-      : [recordedStarts, signedInSinceOf(signedInSince)];
+  const sources = recentOnly ? [recordedStarts, unstartedSignedIn] : [sessionLimitHolders];
   let republished = 0;
   for (const source of sources) {
     let after: User['id'] | null = null;
@@ -421,17 +430,17 @@ async function republishStaleSessionStarts(
 }
 
 export async function republishSessionLimit(
-  db: DrizzleDb,
+  tx: DrizzleTx,
   publisher: Pick<RgLimitsPublisher, 'publish'>,
   userId: User['id'],
 ): Promise<void> {
-  const [row] = await db
+  const [row] = await tx
     .select({ id: userLimit.id })
     .from(userLimit)
     .where(and(eq(userLimit.userId, userId), sessionLimitRow))
     .limit(1);
   if (row) {
-    await db.transaction((tx) => publisher.publish(tx, userId));
+    await publisher.publish(tx, userId);
   }
 }
 

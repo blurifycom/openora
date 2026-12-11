@@ -155,13 +155,6 @@
       "when": 1796493632260,
       "tag": "0021_sad_micromax",
       "breakpoints": true
-    },
-    {
-      "idx": 22,
-      "version": "7",
-      "when": 1796942067135,
-      "tag": "0022_material_risque",
-      "breakpoints": true
     }
   ]
 }

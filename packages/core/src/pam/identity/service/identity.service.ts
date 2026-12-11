@@ -1955,6 +1955,9 @@ export class IdentityService {
     const headers = nodeHeadersToHeaders(reqHeaders);
     const session = await this.auth.api.getSession({ headers });
     const userId = (session?.user as BetterAuthUser | undefined)?.id;
+    if (userId && session) {
+      await this.sessions?.endSignIn(userId, session.session.id);
+    }
     const authResponse = await this.auth.api.signOut({ headers, asResponse: true });
     this.forwardCookies(authResponse, resHeaders);
     if (userId) {

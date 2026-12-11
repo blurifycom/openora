@@ -25,7 +25,7 @@ import { and, asc, desc, eq, gte, inArray, lt, ne, notInArray, sql } from 'drizz
 import {
   assertFresh,
   beat,
-  databaseNow,
+  databaseClock,
   lateAlertClock,
   type ProjectionFreshness,
 } from './ledger-projection-heartbeat.service.js';
@@ -74,6 +74,7 @@ function sessionOf(snapshot: RgLimitsSnapshot): SessionRow | null | undefined {
     limitId: session.limitId,
     minutes: session.minutes,
     startedAt: session.startedAt === null ? null : new Date(session.startedAt),
+    endsAt: session.endsAt ? new Date(session.endsAt) : null,
   };
 }
 
@@ -97,15 +98,20 @@ function sameSession(held: SessionRow | null, wanted: SessionRow | null | undefi
   return (
     held.limitId === wanted.limitId &&
     held.minutes === wanted.minutes &&
-    (held.startedAt?.getTime() ?? null) === (wanted.startedAt?.getTime() ?? null)
+    (held.startedAt?.getTime() ?? null) === (wanted.startedAt?.getTime() ?? null) &&
+    (held.endsAt?.getTime() ?? null) === (wanted.endsAt?.getTime() ?? null)
   );
 }
 
+function elapsedMinutes(row: SessionRow, now: Date): number {
+  if (row.startedAt === null || (row.endsAt !== null && row.endsAt <= now)) {
+    return row.minutes;
+  }
+  return Math.floor((now.getTime() - row.startedAt.getTime()) / MINUTE_MS);
+}
+
 function sessionRefusalOf(row: SessionRow, now: Date): Refusal | null {
-  const elapsed =
-    row.startedAt === null
-      ? row.minutes
-      : Math.floor((now.getTime() - row.startedAt.getTime()) / MINUTE_MS);
+  const elapsed = elapsedMinutes(row, now);
   if (elapsed < row.minutes) {
     return null;
   }
@@ -132,7 +138,12 @@ async function replaceSession(db: Db, userId: User['id'], row: SessionRow | null
     .values(row)
     .onConflictDoUpdate({
       target: ledgerSessionLimit.userId,
-      set: { limitId: row.limitId, minutes: row.minutes, startedAt: row.startedAt },
+      set: {
+        limitId: row.limitId,
+        minutes: row.minutes,
+        startedAt: row.startedAt,
+        endsAt: row.endsAt,
+      },
     });
 }
 
@@ -297,7 +308,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
           ] as const,
       ),
     );
-    const now = await databaseNow(db);
+    const now = await databaseClock(db);
     const sessionRefusal = session ? sessionRefusalOf(session, now) : null;
     if (sessionRefusal) {
       return sessionRefusal;

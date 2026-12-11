@@ -18,34 +18,53 @@ single long-lived sign-in, and counting live play time would need a heartbeat no
 ## Decision
 
 **A session starts at the player's latest active sign-in, recorded by compliance.**
-`rg_limit_version` keeps `session_started_at`. Every `RgLimitsPublisher.publish` sets it to the
-newest `session.createdAt` whose `expiresAt` has not passed, or to `null` when the player holds no
-session limit or no active sign-in. It changes only inside a publish, so every change comes with a
+`rg_limit_version` keeps `session_started_at` and `session_ends_at`. Every `RgLimitsPublisher.publish`
+sets the start to the newest `session.createdAt` whose `expiresAt` has not passed and the end to the
+latest such `expiresAt`, or both to `null` when the player holds no session limit or no active
+sign-in. They change only inside a publish, so every change comes with a
 version bump and reading the snapshot again gives the same answer until the next publish; the
 reconciliation compare never sees a moved start under an unchanged version. The
-`compliance.rg_limits.changed` snapshot carries it as `session: { limitId, minutes, startedAt }`.
+`compliance.rg_limits.changed` snapshot carries them as `session: { limitId, minutes, startedAt, endsAt }`.
 With two session limit rows for one player, the one with fewer minutes binds in every read.
 `startedAt: null` means the player holds a session limit but no active sign-in.
 
 **The wallet owns the gate.** It projects the snapshot's session into `ledger_session_limit` (one row
 per player) in the same write as `ledger_user_limit`, and `checkWager` refuses a stake once the
-minutes since `startedAt`, read from the database clock, reach the limit. A `startedAt` of `null`
-refuses as if the time were up, so a game left open after sign-out stops taking stakes. A snapshot without the `session` field leaves the held row as it
+minutes since `startedAt` reach the limit. The time is `clock_timestamp()`, read once after the stake
+holds its limit slot locks, not the transaction's `now()`: a stake that waited on a lock across the
+limit is judged at the moment it may move money. The wager and loss windows use the same reading.
+A `startedAt` of `null`, or an `endsAt` that has passed, refuses as if the time were up, so a game
+left open after sign-out, or after the last sign-in expired, stops taking stakes. A snapshot without the `session` field leaves the held row as it
 is; only an explicit `null` deletes it. The refusal keeps the existing shape: reason
 `wager_limit_exceeded` with `data.limitType: 'session'`, `data.period: 'session'`, the limit and
 the elapsed time in whole minutes and `currency: null`. It is checked before wager and loss rows, so a player out of time sees that reason first. Deposits,
 wins, payouts and settlement are never refused by it.
 
-**A new sign-in starts a new session; a sign-out ends it.** Compliance re-publishes on
+**A new sign-in starts a new session.** Compliance re-publishes on
 `identity.authentication.succeeded`, which every completed sign-in emits (password, social, email
 verification, phone, and a two-factor step that finishes a sign-in), for a player who holds a
-session limit. The `rg-monitor` heal, every minute, walks the players whose recorded start is not
-`null` (a partial index on `rg_limit_version`, in key order, a page at a time) and re-publishes each
-one whose latest active sign-in differs from the recorded one, which picks up a sign-out, a revoked
-session and an expired one. It then walks the session-limit holders who signed in during the last
-ten minutes (`session_created_at_idx`, a page at a time), which picks up a sign-in whose re-publish
-was lost while the recorded start is `null`. A player whose re-publish fails is logged and skipped,
-not the rest of the page. The boot backfill does the same for every player with a session limit.
+session limit.
+
+**Identity ends a sign-in and re-publishes in one transaction.** The wallet can run on a database
+of its own (ADR-0067), so the gate cannot read identity's `session` table at stake time. Instead,
+compliance binds the sealed `SESSION_LIMIT_CLOCK` port and identity calls `signInsEnded(tx, userId)`
+in the transaction that ends a player's sessions: the player's sign-out, revoking one session or all
+of them, the sign-in enforcement revoke, the password-reset sweep and the idle expiry. The call
+re-publishes the player's limits, which writes the ledger in that transaction (block-first, as every
+tightening publish does), the same shape as the eligibility projection in ADR-0056. Sign-out expires
+the session row in that transaction before better-auth deletes it, so a failed re-publish fails the
+sign-out and leaves the session and the projection in step. Identity lists the port in
+`controlPorts` (`boundBy: 'compliance'`, `routesOnly`), so a split that serves identity's routes
+without it refuses to boot.
+
+**The heal repairs what no transaction reached.** The `rg-monitor` heal, every minute, walks the
+players whose recorded start is not `null` (a partial index on `rg_limit_version`, in key order, a
+page at a time) and re-publishes each one whose latest active sign-in or latest expiry differs from
+the recorded one: a session refresh that moved `expiresAt`, and a session ended outside the paths
+above. It then walks the session-limit holders with no recorded start who hold an active sign-in of
+any age, a page at a time in user key order, which picks up a sign-in whose re-publish was lost. A
+player whose re-publish fails is logged and skipped, not the rest of the page. The boot backfill
+does the same for every player with a session limit.
 `publish` takes the `rg_limit_version` row lock before it reads the latest sign-in, so a re-publish
 that waited on a concurrent one never records an older start.
 The `session_time` monitoring flag reads the same recorded start as the gate, through
@@ -62,8 +81,14 @@ in the same slot and applies the same way.
 - A new sign-in starts a new session at once. No break is enforced between sessions: a player can
   keep playing by signing out and in again. This is a recorded product decision, not an oversight.
 - A player with a session limit and no active sign-in cannot stake. A provider `bet` callback,
-  which needs no identity session, is refused once the heal has seen the sign-out or the expiry.
-  Between the sign-out and that heal, up to a minute, the gate still counts from the old sign-in.
+  which needs no identity session, is refused as soon as the sign-out or revoke commits, and once
+  the last sign-in's `expiresAt` passes, with no heal in between.
+- A session ended outside the identity paths above (a sign-in refused after its session was
+  created, or a row deleted by a script) reaches the gate on the next heal tick, up to a minute.
+  A session refresh moves `expiresAt` about a day before the recorded end; the heal records the new
+  end on its next tick, and the gate would refuse at the old end until then, which fails closed.
+- A sign-out, revoke or idle expiry now writes the ledger. Where the ledger is remote and cannot be
+  reached, that action fails and the session stays active, as the projection does.
 - The sign-in re-publish runs on a best-effort event, handled after the sign-in commits. Until it
   lands, a player who just signed in is refused on the old start, or as signed out; if the event
   is lost, until the next heal tick, up to a minute. This fails closed.

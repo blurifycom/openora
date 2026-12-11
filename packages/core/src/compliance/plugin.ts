@@ -7,7 +7,7 @@ import {
   projectionHeartbeatArmed,
   projectionHeartbeatEveryMs,
 } from '@openora/core/server';
-import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
+import type { CoreTokenCatalog, DrizzleTx, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
 import {
   ADMIN_USER_DIRECTORY,
@@ -38,6 +38,7 @@ import {
   RG_EXCLUSION_READER,
   RG_LIMIT_LEDGER,
   RG_LIMITS_SOURCE,
+  SESSION_LIMIT_CLOCK,
   WALLET_READER,
   RG_STANDING_READER,
   UuidSchema,
@@ -233,6 +234,12 @@ export default {
           ? rgLimitsOwner(userIds)
           : requestRgLimitsRepair(c.get(DRIZZLE).db, c.get(EVENT_BUS), userIds),
     }));
+    ctx.provideSealed(SESSION_LIMIT_CLOCK, (c) => {
+      const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
+      return {
+        signInsEnded: (tx, userId) => republishSessionLimit(tx as DrizzleTx, publisher, userId),
+      };
+    });
     ctx.provide(RG_EXCLUSION_READER, (c) => ({
       getExclusionState: async (userId, tx) => {
         const { selfExclusion, coolingOff } = await rgService(c).getActiveExclusions(userId, tx);
@@ -546,7 +553,8 @@ export default {
       if (options?.mounted !== false) {
         const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
         rgLimitsOwner = (userIds) => republishRgLimits(c.get(DRIZZLE).db, publisher, userIds);
-        sessionLimitOwner = (userId) => republishSessionLimit(c.get(DRIZZLE).db, publisher, userId);
+        sessionLimitOwner = (userId) =>
+          c.get(DRIZZLE).db.transaction((tx) => republishSessionLimit(tx, publisher, userId));
         backfillRgLimitsAtBoot(c);
         healRecentLimitsRef = () =>
           backfillRgLimits(c.get(DRIZZLE).db, c.get(RG_LIMIT_LEDGER), {

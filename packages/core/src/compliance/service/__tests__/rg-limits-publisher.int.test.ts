@@ -373,7 +373,7 @@ describe('session-limit projection', () => {
     await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session', used: '60' } });
 
     await db.insert(session).values({ userId, token: randomUUID(), expiresAt: tomorrow() });
-    await republishSessionLimit(db, publisher, userId);
+    await db.transaction((tx) => republishSessionLimit(tx, publisher, userId));
 
     await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
   });
@@ -384,7 +384,7 @@ describe('session-limit projection', () => {
     await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
 
     await signIn();
-    await republishSessionLimit(db, publisher, userId);
+    await db.transaction((tx) => republishSessionLimit(tx, publisher, userId));
 
     const after = await versionRow();
     expect(before).toBeDefined();
@@ -411,6 +411,19 @@ describe('session-limit projection', () => {
 
     await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
 
+    await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
+  });
+
+  it('heals a lost re-publish on the next tick when the sign-in is older than the window', async () => {
+    const { db, ledger, userId, bet, projection } = await sessionPlayer(60, []);
+    await db
+      .insert(session)
+      .values({ userId, token: randomUUID(), createdAt: minutesAgo(20), expiresAt: tomorrow() });
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+
+    await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
+
+    expect(elapsedMinutes((await projection())[0]?.startedAt)).toBe(20);
     await expect(bet()).resolves.toMatchObject({ ok: true, moved: true });
   });
 
@@ -471,7 +484,9 @@ describe('session-limit projection', () => {
     const [first] = await projection();
 
     await Promise.all(
-      Array.from({ length: 5 }, () => republishSessionLimit(db, publisher, userId)),
+      Array.from({ length: 5 }, () =>
+        db.transaction((tx) => republishSessionLimit(tx, publisher, userId)),
+      ),
     );
 
     const rows = await projection();

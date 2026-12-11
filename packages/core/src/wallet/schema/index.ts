@@ -738,6 +738,7 @@ export const ledgerSessionLimit = pgTable('ledger_session_limit', {
   limitId: uuid().notNull(),
   minutes: integer().notNull(),
   startedAt: timestamp({ withTimezone: true }),
+  endsAt: timestamp({ withTimezone: true }),
 });
 
 export const ledgerUserLimitVersion = pgTable('ledger_user_limit_version', {

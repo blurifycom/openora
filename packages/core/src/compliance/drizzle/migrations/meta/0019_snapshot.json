@@ -1,5 +1,5 @@
 {
-  "id": "534a97b4-03b4-4c45-8126-7022e67ca911",
+  "id": "766aac6e-3bd7-4012-9b55-88c54b9889b3",
   "prevId": "95c747ad-4bfe-4cf3-b6c6-3b6c79e95548",
   "version": "7",
   "dialect": "postgresql",
@@ -837,6 +837,12 @@
         },
         "session_started_at": {
           "name": "session_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_ends_at": {
+          "name": "session_ends_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
