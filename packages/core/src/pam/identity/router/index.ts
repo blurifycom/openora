@@ -341,12 +341,7 @@ export function createIdentityRouter(
     updateProfile: os.updateProfile.handler(({ input, context }) =>
       mapErrors(
         { BAD_REQUEST: [UnsupportedLanguageError, AvatarHostNotAllowedError, AvatarRefusedError] },
-        () =>
-          identity.updateProfile(
-            input,
-            context.request.headers,
-            context.resHeaders ?? new Headers(),
-          ),
+        () => identity.updateProfile(input, context.request.headers),
       ),
     ),
 
