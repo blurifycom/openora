@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { Pool, type PoolClient } from 'pg';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { limitSlotKey, type User } from '@openora/core/contracts';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
@@ -44,25 +44,37 @@ async function holdSessionSlot(userId: User['id']) {
   return holder;
 }
 
-async function untilAStakeWaitsOnTheSlot(holder: PoolClient): Promise<void> {
-  const { rows } = await holder.query<{ waiting: boolean }>(
-    `select exists (select 1 from pg_locks where locktype = 'advisory' and not granted
-       and database = (select oid from pg_database where datname = current_database())) as waiting`,
+async function untilAStakeWaitsOnTheSlot(holder: PoolClient, userId: User['id']) {
+  await vi.waitFor(
+    async () => {
+      const { rows } = await holder.query<{ startedInTime: boolean }>(
+        `select activity.xact_start < limits.started_at + interval '1 minute' as "startedInTime"
+           from pg_locks waiting
+           join pg_stat_activity activity on activity.pid = waiting.pid
+           cross join ledger_session_limit limits
+          where waiting.locktype = 'advisory' and not waiting.granted
+            and waiting.database = (select oid from pg_database where datname = current_database())
+            and limits.user_id = $1`,
+        [userId],
+      );
+      expect(rows).toEqual([{ startedInTime: true }]);
+    },
+    { timeout: 5_000, interval: 20 },
   );
-  if (!rows[0]?.waiting) {
-    return untilAStakeWaitsOnTheSlot(holder);
-  }
 }
 
-async function untilTheLimitRunsOut(holder: PoolClient, userId: User['id']): Promise<void> {
-  const { rows } = await holder.query<{ over: boolean }>(
-    `select clock_timestamp() >= started_at + interval '1 minute' as over
-       from ledger_session_limit where user_id = $1`,
-    [userId],
+async function untilTheLimitRunsOut(holder: PoolClient, userId: User['id']) {
+  await vi.waitFor(
+    async () => {
+      const { rows } = await holder.query<{ over: boolean }>(
+        `select clock_timestamp() >= started_at + interval '1 minute' as over
+           from ledger_session_limit where user_id = $1`,
+        [userId],
+      );
+      expect(rows).toEqual([{ over: true }]);
+    },
+    { timeout: 10_000, interval: 50 },
   );
-  if (!rows[0]?.over) {
-    return untilTheLimitRunsOut(holder, userId);
-  }
 }
 
 async function releaseSessionSlot(holder: PoolClient, userId: User['id']) {
@@ -76,13 +88,13 @@ const checkStake = (service: LedgerRgLimitsService, userId: User['id']) =>
 describe('session limit read against the clock after the slot lock', () => {
   it('refuses a stake that waited on the slot until the limit ran out', async () => {
     const userId: User['id'] = randomUUID();
-    await seedOneMinuteLimit(userId, { startedMsAgo: 58_500 });
+    await seedOneMinuteLimit(userId, { startedMsAgo: 57_000 });
     const service = new LedgerRgLimitsService(db.drizzle, undefined);
     const holder = await holdSessionSlot(userId);
 
     const decision = checkStake(service, userId);
     try {
-      await untilAStakeWaitsOnTheSlot(holder);
+      await untilAStakeWaitsOnTheSlot(holder, userId);
       await untilTheLimitRunsOut(holder, userId);
     } finally {
       await releaseSessionSlot(holder, userId);

@@ -1,0 +1,4 @@
+ALTER TABLE "rg_limit_version" ADD COLUMN "session_started_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "rg_limit_version" ADD COLUMN "session_ends_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "rg_limit_version_signed_in_user_id_idx" ON "rg_limit_version" USING btree ("user_id") WHERE "rg_limit_version"."session_started_at" is not null;--> statement-breakpoint
+CREATE INDEX "user_limit_session_user_id_idx" ON "user_limit" USING btree ("user_id") WHERE "user_limit"."type" = 'session' and "user_limit"."period" = 'session' and "user_limit"."minutes" is not null;

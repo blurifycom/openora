@@ -377,6 +377,13 @@ function unstartedSignedIn(db: DrizzleDb, { after, limit }: Page) {
     .limit(limit);
 }
 
+const SESSION_END_RENEWAL_WINDOW = sql`interval '1 day'`;
+
+const endMovedSql = (recorded: SQLWrapper, active: SQLWrapper) => sql`(
+  ${recorded} is distinct from ${active} and (
+    ${active} is null or ${recorded} is null or ${recorded} > ${active}
+    or ${recorded} < now() + ${SESSION_END_RENEWAL_WINDOW}))`;
+
 function staleSessionStarts(
   db: DrizzleDb,
   candidatePage: typeof sessionLimitHolders | typeof recordedStarts | typeof unstartedSignedIn,
@@ -387,7 +394,7 @@ function staleSessionStarts(
     .select({
       userId: candidates.userId,
       stale: sql<boolean>`${rgLimitVersion.sessionStartedAt} is distinct from ${activeSignInOf(candidates.userId)}
-        or ${rgLimitVersion.sessionEndsAt} is distinct from ${activeUntilOf(candidates.userId)}`,
+        or ${endMovedSql(rgLimitVersion.sessionEndsAt, activeUntilOf(candidates.userId))}`,
     })
     .from(candidates)
     .leftJoin(rgLimitVersion, eq(rgLimitVersion.userId, candidates.userId))
@@ -434,6 +441,11 @@ export async function republishSessionLimit(
   publisher: Pick<RgLimitsPublisher, 'publish'>,
   userId: User['id'],
 ): Promise<void> {
+  await tx
+    .select({ userId: rgLimitVersion.userId })
+    .from(rgLimitVersion)
+    .where(eq(rgLimitVersion.userId, userId))
+    .for('update');
   const [row] = await tx
     .select({ id: userLimit.id })
     .from(userLimit)
@@ -441,6 +453,22 @@ export async function republishSessionLimit(
     .limit(1);
   if (row) {
     await publisher.publish(tx, userId);
+  }
+}
+
+export async function stopSessionLimitClock(
+  tx: DrizzleTx,
+  publisher: Pick<RgLimitsPublisher, 'publish'>,
+  events: Pick<EventBus, 'emitInTransaction'>,
+  userId: User['id'],
+): Promise<void> {
+  try {
+    await tx.transaction((savepoint) => republishSessionLimit(savepoint, publisher, userId));
+  } catch (err) {
+    log.error({ err, userId }, 'compliance: session limit re-publish failed, repair requested');
+    await events.emitInTransaction(tx, 'compliance.rg_limits.repair_requested', {
+      userIds: [userId],
+    });
   }
 }
 

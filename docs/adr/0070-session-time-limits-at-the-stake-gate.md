@@ -51,18 +51,24 @@ compliance binds the sealed `SESSION_LIMIT_CLOCK` port and identity calls `signI
 in the transaction that ends a player's sessions: the player's sign-out, revoking one session or all
 of them, the sign-in enforcement revoke, the password-reset sweep and the idle expiry. The call
 re-publishes the player's limits, which writes the ledger in that transaction (block-first, as every
-tightening publish does), the same shape as the eligibility projection in ADR-0056. Sign-out expires
-the session row in that transaction before better-auth deletes it, so a failed re-publish fails the
-sign-out and leaves the session and the projection in step. Identity lists the port in
+tightening publish does), the same shape as the eligibility projection in ADR-0056. It takes the
+`rg_limit_version` row lock before it reads whether the player holds a session limit, so a sign-out
+racing a new limit is never skipped. Sign-out expires the session row in that transaction before
+better-auth deletes it. When the re-publish fails (a remote ledger that cannot be reached), it rolls
+back to a savepoint, compliance logs it and emits the outboxed `compliance.rg_limits.repair_requested`
+in the same transaction, and the session still ends: a sign-out or a staff revoke never waits on the
+ledger. Identity lists the port in
 `controlPorts` (`boundBy: 'compliance'`, `routesOnly`), so a split that serves identity's routes
 without it refuses to boot.
 
 **The heal repairs what no transaction reached.** The `rg-monitor` heal, every minute, walks the
 players whose recorded start is not `null` (a partial index on `rg_limit_version`, in key order, a
 page at a time) and re-publishes each one whose latest active sign-in or latest expiry differs from
-the recorded one: a session refresh that moved `expiresAt`, and a session ended outside the paths
-above. It then walks the session-limit holders with no recorded start who hold an active sign-in of
-any age, a page at a time in user key order, which picks up a sign-in whose re-publish was lost. A
+the recorded one: a session ended outside the paths above, and a session refresh that moved
+`expiresAt` later, which it records only once the recorded end is less than a day away, so a daily
+refresh does not bump the version every day. It then walks the session-limit holders with no
+recorded start who hold an active sign-in of any age (a partial index on `user_limit`, a page at a
+time in user key order), which picks up a sign-in whose re-publish was lost. A
 player whose re-publish fails is logged and skipped, not the rest of the page. The boot backfill
 does the same for every player with a session limit.
 `publish` takes the `rg_limit_version` row lock before it reads the latest sign-in, so a re-publish
@@ -85,10 +91,10 @@ in the same slot and applies the same way.
   the last sign-in's `expiresAt` passes, with no heal in between.
 - A session ended outside the identity paths above (a sign-in refused after its session was
   created, or a row deleted by a script) reaches the gate on the next heal tick, up to a minute.
-  A session refresh moves `expiresAt` about a day before the recorded end; the heal records the new
-  end on its next tick, and the gate would refuse at the old end until then, which fails closed.
-- A sign-out, revoke or idle expiry now writes the ledger. Where the ledger is remote and cannot be
-  reached, that action fails and the session stays active, as the projection does.
+  A renewed expiry is recorded within the last day before the recorded end; if the heal is down
+  past that end, the gate refuses until it runs, which fails closed.
+- A sign-out, revoke or idle expiry writes the ledger. When that write fails, the session still
+  ends and the gate counts from the old sign-in until the repair or the next heal lands.
 - The sign-in re-publish runs on a best-effort event, handled after the sign-in commits. Until it
   lands, a player who just signed in is refused on the old start, or as signed out; if the event
   is lost, until the next heal tick, up to a minute. This fails closed.

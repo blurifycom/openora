@@ -76,6 +76,7 @@ import {
   rgLimitsPage,
   republishRgLimits,
   republishSessionLimit,
+  stopSessionLimitClock,
   requestRgLimitsRepair,
 } from './service/rg-limits-publisher.service.js';
 import { RgSelfServiceService } from './service/rg-self-service.service.js';
@@ -235,9 +236,11 @@ export default {
           : requestRgLimitsRepair(c.get(DRIZZLE).db, c.get(EVENT_BUS), userIds),
     }));
     ctx.provideSealed(SESSION_LIMIT_CLOCK, (c) => {
-      const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
+      const events = c.get(EVENT_BUS);
+      const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), events);
       return {
-        signInsEnded: (tx, userId) => republishSessionLimit(tx as DrizzleTx, publisher, userId),
+        signInsEnded: (tx, userId) =>
+          stopSessionLimitClock(tx as DrizzleTx, publisher, events, userId),
       };
     });
     ctx.provide(RG_EXCLUSION_READER, (c) => ({

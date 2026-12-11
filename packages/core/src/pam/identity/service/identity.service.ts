@@ -684,7 +684,7 @@ export class IdentityService {
     try {
       await this.sessions?.endSessionsAfterPasswordReset(userId, meta);
     } catch (err) {
-      identityLogger.error({ err, userId }, 'MCP token revocation after a password reset failed');
+      identityLogger.error({ err, userId }, 'Ending the sessions after a password reset failed');
     }
   }
 

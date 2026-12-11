@@ -11,6 +11,7 @@ import {
 } from '@openora/core/contracts';
 import auditPlugin from '@openora/core/audit/plugin';
 import identityPlugin from '@openora/core/pam/plugins/identity';
+import { EVENT_BUS, eventOutbox } from '@openora/core/server';
 import walletPlugin from '@openora/core/wallet/plugin';
 import {
   createTestDb,
@@ -32,6 +33,7 @@ import {
   backfillRgLimits,
   readSnapshots,
   republishSessionLimit,
+  stopSessionLimitClock,
 } from '../rg-limits-publisher.service.js';
 import { RgMonitoringService } from '../rg-monitoring.service.js';
 import { complianceServices, userEvents } from './compliance-fixture.js';
@@ -249,6 +251,7 @@ describe('session-limit projection', () => {
     const signOut = () => db.delete(session).where(eq(session.userId, userId));
     return {
       db,
+      container,
       ledger,
       publisher,
       userId,
@@ -477,6 +480,112 @@ describe('session-limit projection', () => {
     await Promise.all([holder, republish]);
 
     expect(elapsedMinutes((await versionRow())?.sessionStartedAt)).toBe(0);
+  });
+
+  it('ends the sign-in and requests a repair when the re-publish fails', async () => {
+    const { db, container, userId, projection } = await sessionPlayer(60, [10]);
+    const failing = { publish: () => Promise.reject(new Error('ledger unavailable')) };
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(session)
+        .set({ expiresAt: sql`now()` })
+        .where(eq(session.userId, userId));
+      await stopSessionLimitClock(tx, failing, container.get(EVENT_BUS), userId);
+    });
+
+    const active = await db
+      .select({ id: session.id })
+      .from(session)
+      .where(and(eq(session.userId, userId), sql`${session.expiresAt} > now()`));
+    expect(active).toEqual([]);
+    const repairs = await db
+      .select({ payload: eventOutbox.payload })
+      .from(eventOutbox)
+      .where(
+        and(
+          eq(eventOutbox.topic, 'compliance.rg_limits.repair_requested'),
+          sql`${eventOutbox.payload} -> 'userIds' ? ${userId}`,
+        ),
+      );
+    expect(repairs).toHaveLength(1);
+    expect((await projection())[0]?.startedAt).not.toBeNull();
+  });
+
+  it('records a sign-out that races the first session limit on the version lock', async () => {
+    const { db, publisher, userId, bet, projection } = await sessionPlayer(60, [10]);
+    await db.delete(userLimit).where(eq(userLimit.userId, userId));
+    await db.transaction((tx) => publisher.publish(tx, userId));
+    let limitPublished = () => {};
+    let commitLimit = () => {};
+    const published = new Promise<void>((resolve) => {
+      limitPublished = resolve;
+    });
+    const committed = new Promise<void>((resolve) => {
+      commitLimit = resolve;
+    });
+    const setLimit = db.transaction(async (tx) => {
+      await tx
+        .insert(userLimit)
+        .values({ userId, type: 'session', period: 'session', minutes: 60 });
+      await publisher.publish(tx, userId);
+      limitPublished();
+      await committed;
+    });
+    await published;
+
+    let signedOut = false;
+    const signOut = db
+      .transaction(async (tx) => {
+        await tx
+          .update(session)
+          .set({ expiresAt: sql`now()` })
+          .where(eq(session.userId, userId));
+        await republishSessionLimit(tx, publisher, userId);
+      })
+      .finally(() => {
+        signedOut = true;
+      });
+    await vi.waitFor(async () => {
+      if (signedOut) {
+        return;
+      }
+      const waiting = await db.execute(sql`
+        select 1 from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'
+          and query ilike '%rg_limit_version%'`);
+      expect(waiting.rows).not.toHaveLength(0);
+    });
+    commitLimit();
+    await Promise.all([setLimit, signOut]);
+
+    expect((await projection())[0]?.startedAt).toBeNull();
+    await expect(bet()).rejects.toMatchObject({ data: { limitType: 'session' } });
+  });
+
+  it('records a renewed sign-in expiry on the heal only once the recorded one is a day away', async () => {
+    const { db, ledger, publisher, userId, versionRow } = await sessionPlayer(60, [10]);
+    const expireIn = (hours: number) =>
+      db
+        .update(session)
+        .set({ expiresAt: sql`now() + ${hours} * interval '1 hour'` })
+        .where(eq(session.userId, userId));
+    await expireIn(30 * 24);
+    await db.transaction((tx) => publisher.publish(tx, userId));
+    const recorded = await versionRow();
+
+    await expireIn(31 * 24);
+    await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
+    expect(await versionRow()).toEqual(recorded);
+
+    await db
+      .update(rgLimitVersion)
+      .set({ sessionEndsAt: sql`now() + interval '12 hours'` })
+      .where(eq(rgLimitVersion.userId, userId));
+    await backfillRgLimits(db, ledger, { changedSince: minutesAgo(1) });
+    const renewed = await versionRow();
+    expect(renewed?.version).toBe((recorded?.version ?? 0) + 1);
+    expect(renewed?.sessionEndsAt?.getTime()).toBeGreaterThan(Date.now() + 30 * 86_400_000);
   });
 
   it('keeps one identical row when the same sign-in is re-published repeatedly', async () => {

@@ -76,6 +76,9 @@ export const userLimit = pgTable(
     ),
     index('user_limit_pending_expires_at_idx').on(t.pendingExpiresAt),
     index('user_limit_updated_at_idx').on(t.updatedAt),
+    index('user_limit_session_user_id_idx')
+      .on(t.userId)
+      .where(sql`${t.type} = 'session' and ${t.period} = 'session' and ${t.minutes} is not null`),
   ],
 );
 
