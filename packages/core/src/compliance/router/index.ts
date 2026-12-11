@@ -47,6 +47,7 @@ import {
   RgService,
   ExclusionNotFoundError,
   ActiveExclusionError,
+  CoolingOffLiftDisabledError,
   PermanentExclusionLiftError,
   ExclusionPeriodNotElapsedError,
   LimitRaiseNotAllowedError,
@@ -423,8 +424,9 @@ export function createComplianceRouter({
 
     liftCoolingOff: os.liftCoolingOff.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'compliance', 'manage-rg');
-      return mapErrors({ NOT_FOUND: ExclusionNotFoundError }, () =>
-        rg.liftCoolingOff(input.userId, input, userId, { ip, userAgent }),
+      return mapErrors(
+        { NOT_FOUND: ExclusionNotFoundError, CONFLICT: CoolingOffLiftDisabledError },
+        () => rg.liftCoolingOff(input.userId, input, userId, { ip, userAgent }),
       );
     }),
 

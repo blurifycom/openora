@@ -222,6 +222,9 @@ export default {
           c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).wallet : undefined,
         ),
         limitsLedger: c.get(RG_LIMIT_LEDGER),
+        staffCanLiftCoolingOff: c.has(PLATFORM_CONFIG)
+          ? c.get(PLATFORM_CONFIG).responsibleGambling.staffCanLiftCoolingOff
+          : undefined,
       }));
     ctx.provideSealed(RG_LIMITS_SOURCE, (c) => ({
       page: (after, limit) => rgLimitsPage(c.get(DRIZZLE).db, after, limit),
