@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "rg_flag_active_user_id_flag_type_limit_type_key" ON "rg_flag" USING btree ("user_id","flag_type",coalesce("limit_type", '')) WHERE "rg_flag"."status" = 'active';
