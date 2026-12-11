@@ -62,6 +62,8 @@ import { IdentityService } from '../service/identity.service.js';
 import { PlayEligibilityPublisher } from '../service/play-eligibility.service.js';
 import { TwoFactorDeliveryService } from '../service/two-factor-delivery.service.js';
 import { TwoFactorLockoutService } from '../service/two-factor-lockout.service.js';
+import { TwoFactorSetupPolicyService } from '../service/two-factor-setup-policy.service.js';
+import { getSecurityControls } from '../service/security-controls.service.js';
 
 const password = 'a-test-passphrase';
 let testDb: TestDb;
@@ -227,6 +229,32 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
       );
     },
   };
+}
+
+async function signInAndEnrolByEmail({
+  identity,
+  mail,
+  player,
+  requestHeaders,
+}: Pick<
+  Awaited<ReturnType<typeof credentialWorld>>,
+  'identity' | 'mail' | 'player' | 'requestHeaders'
+>) {
+  const headers = new Headers();
+  await identity.login({ email: player.email, password }, requestHeaders, headers);
+  const signedIn = { cookie: cookie(headers) };
+  await identity.enableTwoFactor({ password, method: 'email' }, signedIn, new Headers());
+  const enrolment = mail.at(-1);
+  if (enrolment?.key !== 'twoFactorOtp') {
+    throw new Error('Missing enrolment code');
+  }
+  const enrolled = new Headers();
+  await identity.verifyTwoFactor(
+    { code: enrolment.data.otp, method: 'otp', trustDevice: false },
+    signedIn,
+    enrolled,
+  );
+  return cookie(enrolled);
 }
 
 function cookie(headers: Headers) {
@@ -506,21 +534,9 @@ it('requires staff permission and a reason, and only resets an enrolled player o
     clientMeta: { ip: null, userAgent: null },
     auth: { userId },
   });
-  const headers = new Headers();
-  await identity.login({ email: player.email, password }, requestHeaders, headers);
-  const signedIn = { cookie: cookie(headers) };
-  await identity.enableTwoFactor({ password, method: 'email' }, signedIn, new Headers());
-  const enrolment = mail.at(-1);
-  if (enrolment?.key !== 'twoFactorOtp') {
-    throw new Error('Missing enrolment code');
-  }
-  const enrolled = new Headers();
-  await identity.verifyTwoFactor(
-    { code: enrolment.data.otp, method: 'otp', trustDevice: false },
-    signedIn,
-    enrolled,
-  );
-  const live = new Headers({ cookie: cookie(enrolled) });
+  const live = new Headers({
+    cookie: await signInAndEnrolByEmail({ identity, mail, player, requestHeaders }),
+  });
   await expect(resolver.resolveUserId(live)).resolves.toBe(player.id);
   const input = { userId: player.id, reason: 'Player reported a lost device' };
   const reset = router.adminSecurity.resetPlayerTwoFactor;
@@ -553,6 +569,91 @@ it('requires staff permission and a reason, and only resets an enrolled player o
   ]);
   expect(await db.select().from(twoFactor).where(eq(twoFactor.userId, player.id))).toEqual([]);
   await expect(resolver.resolveUserId(live)).resolves.toBeUndefined();
+});
+
+it('asks a player to set up 2FA again after a staff reset, without requiring it on every login', async () => {
+  const world = await credentialWorld();
+  const { db, player } = world;
+  const staff = await seedUser(testDb, { role: 'admin' });
+  const policy = new TwoFactorSetupPolicyService(testDb.drizzle);
+  const controls = () => getSecurityControls(testDb.drizzle, player.id, 30);
+  await signInAndEnrolByEmail(world);
+
+  await call(
+    world.makeRouter().adminSecurity.resetPlayerTwoFactor,
+    { userId: player.id, reason: 'Player reported a lost device' },
+    {
+      context: {
+        request: { headers: {} },
+        clientMeta: { ip: null, userAgent: null },
+        auth: { userId: staff.id },
+      },
+    },
+  );
+
+  await expect(policy.isSetupRequired(player.id)).resolves.toBe(true);
+  await expect(controls()).resolves.toMatchObject({
+    twoFactorEnabled: false,
+    requireTwoFactorOnLogin: false,
+    twoFactorSetupRequired: true,
+  });
+
+  const headers = new Headers();
+  await world.identity.login({ email: player.email, password }, world.requestHeaders, headers);
+  const signedIn = { cookie: cookie(headers) };
+  const { backupCodes } = await world.identity.enableTwoFactor(
+    { password, method: 'email' },
+    signedIn,
+    new Headers(),
+  );
+  const code = backupCodes[0];
+  if (!code) {
+    throw new Error('Missing backup code');
+  }
+  const emit = vi.spyOn(world.events, 'emit');
+  await world.identity.verifyTwoFactor(
+    { code, method: 'backup_code', trustDevice: false },
+    signedIn,
+    new Headers(),
+  );
+  await expect(policy.isSetupRequired(player.id)).resolves.toBe(true);
+  expect(emit.mock.calls.filter(([topic]) => topic === 'identity.2fa.enabled')).toEqual([]);
+
+  const secondCode = backupCodes[1];
+  if (!secondCode) {
+    throw new Error('Missing second backup code');
+  }
+  await expect(
+    world.identity.disableTwoFactor(
+      { password, method: 'backup_code', code: secondCode },
+      signedIn,
+      new Headers(),
+    ),
+  ).rejects.toMatchObject({ code: 'UNPROCESSABLE_CONTENT' });
+  await expect(policy.isSetupRequired(player.id)).resolves.toBe(true);
+
+  const enrolment = world.mail.at(-1);
+  if (enrolment?.key !== 'twoFactorOtp') {
+    throw new Error('Missing enrolment code');
+  }
+  await world.identity.verifyTwoFactor(
+    { code: enrolment.data.otp, method: 'otp', trustDevice: false },
+    signedIn,
+    new Headers(),
+  );
+  expect(emit.mock.calls.filter(([topic]) => topic === 'identity.2fa.enabled')).toHaveLength(1);
+
+  await expect(policy.isSetupRequired(player.id)).resolves.toBe(false);
+  await expect(controls()).resolves.toMatchObject({
+    twoFactorEnabled: true,
+    requireTwoFactorOnLogin: false,
+    twoFactorSetupRequired: false,
+  });
+  const [row] = await db
+    .select({ pending: user.twoFactorSetupPending })
+    .from(user)
+    .where(eq(user.id, player.id));
+  expect(row?.pending).toBe(false);
 });
 
 it('returns the same error for bad credentials and keeps IP throttling separate from account strikes', async () => {

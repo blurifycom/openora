@@ -346,7 +346,7 @@ export class AdminSecurityService implements AdminSecurityPolicy {
           twoFactorMethod: null,
           failedTwoFactorAttempts: 0,
           twoFactorLockoutUntil: null,
-          ...(forPlayer ? {} : { requireTwoFactorOnLogin: false }),
+          ...(forPlayer ? { twoFactorSetupPending: true } : { requireTwoFactorOnLogin: false }),
         })
         .where(eq(user.id, userId));
       return cleared?.id ?? null;
