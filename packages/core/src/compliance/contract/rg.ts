@@ -26,6 +26,7 @@ export const RgExclusionSchema = z.object({
   startsAt: TimestampSchema,
   expiresAt: TimestampSchema.nullable(),
   liftedAt: TimestampSchema.nullable(),
+  reactivatableAt: TimestampSchema.nullable(),
   liftedReason: z.string().nullable(),
   liftedBy: UuidSchema.nullable(),
   createdBy: UuidSchema,

@@ -151,6 +151,14 @@ the service.
 > forbids it sets `false`: the lift route then answers 409 `CONFLICT` before it reads or
 > writes anything, and the expiry sweep is the only way the break ends.
 
+> **Update (2026-12-11)**: a fixed-term self-exclusion is not lifted the moment it ends.
+> `responsibleGambling.selfExclusionReactivationDelayHours` (default 24) adds a wait after
+> `expiresAt`: the staff lift answers 409 `CONFLICT` until it has passed, decided under the
+> exclusion lock before any write, so a refusal writes nothing and emits nothing. The
+> exclusion DTO carries `reactivatableAt` (`expiresAt` plus the wait; null for a permanent
+> self-exclusion and for a cooling-off) so a back office shows the date without repeating
+> the rule. `0` restores the lift at `expiresAt`.
+
 > **Superseded by ADR-0037.** "Impose a limit on the spot" was read here as licensing a
 > raise; it never needed to. Imposing means creating a limit or lowering one - both still
 > apply outright and immediately, exactly as above. Raising a limit the player set for

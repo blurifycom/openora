@@ -27,6 +27,7 @@ export const ResponsibleGamingSchema = z
     limitIncreaseCooldownHours: z.number().int().min(0).default(24),
     limitChangeConfirmationWindowHours: z.number().int().positive().default(168),
     staffCanLiftCoolingOff: z.boolean().default(true),
+    selfExclusionReactivationDelayHours: z.number().int().min(0).max(8760).default(24),
   })
   .strict();
 
