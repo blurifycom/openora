@@ -3120,7 +3120,7 @@ export class IdentityService {
     return SUCCESS;
   }
 
-  async updateProfile(input: UpdateProfileInput, reqHeaders: NodeHeaders, resHeaders: Headers) {
+  async updateProfile(input: UpdateProfileInput, reqHeaders: NodeHeaders) {
     if (input.language !== undefined) {
       assertSupportedLanguage(input.language, this.platformConfig);
     }
@@ -3151,7 +3151,6 @@ export class IdentityService {
       asResponse: true,
     });
     await ensureOk(res);
-    this.forwardCookies(res, resHeaders);
     const session = await this.auth.api.getSession({ headers });
     const current = session?.user as BetterAuthUser | undefined;
     if (current) {
