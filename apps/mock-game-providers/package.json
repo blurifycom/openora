@@ -1,0 +1,27 @@
+{
+  "name": "@openora/mock-game-providers",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Development-only mock game providers exposing ten neutral vendor protocol variants for operator integration",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "check:types": "tsc --noEmit",
+    "test:unit": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.7",
+    "@openora/core": "workspace:*",
+    "hono": "4.13.18",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12"
+  }
+}

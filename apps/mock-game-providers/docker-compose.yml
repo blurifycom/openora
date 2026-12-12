@@ -1,0 +1,29 @@
+# 一键启动 mock 服务：docker compose -f apps/mock-game-providers/docker-compose.yml up --build
+#
+# 构建上下文是仓库根（镜像要编译工作区里的 @openora/core），所以 compose 文件放在应用目录、
+# context 指向 ../..。回调默认发往宿主机上的操作方 API（3001）；容器内外的地址差异见 README。
+name: mock-game-providers
+
+services:
+  mock-providers:
+    build:
+      context: ../..
+      dockerfile: apps/mock-game-providers/Dockerfile
+    image: openora/mock-game-providers:local
+    ports:
+      - '${MOCK_PORT:-4310}:4310'
+    environment:
+      MOCK_PROVIDERS_HOST: 0.0.0.0
+      MOCK_PROVIDERS_PORT: '4310'
+      MOCK_ADMIN_TOKEN: ${MOCK_ADMIN_TOKEN:-dev-admin}
+      MOCK_OPERATOR_CALLBACK_URL: ${MOCK_OPERATOR_CALLBACK_URL:-http://host.docker.internal:3001/mock}
+      MOCK_SEED: ${MOCK_SEED:-openora-mock}
+      MOCK_AUTOPLAY: ${MOCK_AUTOPLAY:-false}
+      MOCK_CALLBACK_TIMEOUT_MS: ${MOCK_CALLBACK_TIMEOUT_MS:-3000}
+      MOCK_CALLBACK_MAX_ATTEMPTS: ${MOCK_CALLBACK_MAX_ATTEMPTS:-5}
+      MOCK_MAX_ROUNDS: ${MOCK_MAX_ROUNDS:-50000}
+      MOCK_ALLOW_PROD: ${MOCK_ALLOW_PROD:-false}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    init: true
+    restart: unless-stopped
