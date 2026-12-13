@@ -70,7 +70,7 @@ The orchestrator may run the tests of a touched module, never the full gate.
 - For each caller found in the blast radius, run the tests that import it, in the workspace that owns them: unit `pnpm -F @openora/core exec vitest related <path> --run`; integration `pnpm -F @openora/core exec vitest related <path> --run --config vitest.integration.config.ts`; E2E `pnpm -F @openora/testing exec vitest related <path> --run`.
 - A failing test is a BLOCK with the test name as evidence.
 - A caller with no test is an INFO, not a request to write one.
-- Tests that could not run (no install in the review worktree) are reported as `TESTS: not run - <reason>`, never skipped silently, and forbid a GO on `high` or `critical` risk.
+- Tests that could not run (no install in the review worktree) are reported as `TESTS: not run - <reason>`, never skipped silently, and forbid a GO when the check lists money paths.
 
 ### Report the trace
 

@@ -26,12 +26,13 @@ const base = values.base ?? `origin/${config.base}`;
 const mergeBase = git('merge-base', base, 'HEAD');
 
 const rows = (text) => text.split('\n').filter(Boolean);
+const untracked = rows(git('ls-files', '--others', '--exclude-standard'));
 const changes = [
   ...rows(git('diff', '--name-status', '--no-renames', mergeBase)).map((row) => {
     const [status, path] = row.split('\t');
     return { status, path };
   }),
-  ...rows(git('ls-files', '--others', '--exclude-standard')).map((path) => ({ status: 'A', path })),
+  ...untracked.map((path) => ({ status: 'A', path })),
 ];
 const paths = changes.map(({ path }) => path);
 const matching = (patterns) => {
@@ -53,36 +54,39 @@ const run = (name, command, args) => {
 };
 
 const gitleaks = () => {
-  const lines = [['--log-opts', `${mergeBase}..HEAD`], ['--pre-commit'], ['--staged']].flatMap(
-    (scope) => {
-      const child = spawnSync(
-        'gitleaks',
-        [
-          'git',
-          ...scope,
-          '--redact',
-          '--no-banner',
-          '--log-level',
-          'error',
-          '--report-format',
-          'json',
-          '--report-path',
-          '-',
-          '.',
-        ],
-        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-      );
-      if (child.status === 0) {
-        return [];
-      }
-      if (child.error || !child.stdout?.trim().startsWith('[')) {
-        return [`gitleaks did not run: ${child.error?.message ?? child.stderr.trim()}`];
-      }
-      return JSON.parse(child.stdout).map(
-        (leak) => `${leak.File}:${leak.StartLine} ${leak.RuleID}`,
-      );
-    },
-  );
+  const scopes = [
+    ...[['--log-opts', `${mergeBase}..HEAD`], ['--pre-commit'], ['--staged']].map((scope) => [
+      'git',
+      ...scope,
+    ]),
+    ...untracked.map(() => ['dir']),
+  ];
+  const targets = ['.', '.', '.', ...untracked];
+  const lines = scopes.flatMap((scope, index) => {
+    const child = spawnSync(
+      'gitleaks',
+      [
+        ...scope,
+        '--redact',
+        '--no-banner',
+        '--log-level',
+        'error',
+        '--report-format',
+        'json',
+        '--report-path',
+        '-',
+        targets[index],
+      ],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    );
+    if (child.status === 0) {
+      return [];
+    }
+    if (child.error || !child.stdout?.trim().startsWith('[')) {
+      return [`gitleaks did not run: ${child.error?.message ?? child.stderr.trim()}`];
+    }
+    return JSON.parse(child.stdout).map((leak) => `${leak.File}:${leak.StartLine} ${leak.RuleID}`);
+  });
   return result('gitleaks', [...new Set(lines)]);
 };
 
@@ -162,6 +166,9 @@ const checks = [
 
 const moneyPaths = matching(config.moneyPaths);
 const billing = process.env.SDLC_BILLING ?? config.billing;
+if (!['subscription', 'api'].includes(billing)) {
+  checks.push(result('billing', [`unknown billing "${billing}", use subscription or api`]));
+}
 const pass = checks.every((check) => check.pass);
 
 process.stdout.write(

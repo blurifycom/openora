@@ -41,7 +41,10 @@ const commit = (message) => {
 };
 
 stub('pnpm', '[ "$1" = "$FAIL_STEP" ] && { echo "boom in $1"; exit 1; }; exit 0');
-stub('gitleaks', 'exit 0');
+stub(
+  'gitleaks',
+  '[ -n "$LEAK_UNTRACKED" ] && [ "$1" = dir ] && { echo \'[{"File":"k","StartLine":1,"RuleID":"key"}]\'; exit 1; }; exit 0',
+);
 copy('tools/sdlc/check.mjs');
 copy('.rulesync/roles.json');
 copy('.github/pull_request_template.md');
@@ -106,4 +109,12 @@ test('a description missing a slot fails', () => {
   const { failed } = check(['--static', '--pr-body', join(repo, 'body.md')]);
   assert.ok(failed['pr-template'].some((line) => line.startsWith('missing slot: 14')));
   rmSync(join(repo, 'body.md'));
+});
+
+test('a secret in an untracked file and an unknown billing value fail', () => {
+  write('scratch.txt', 'x\n');
+  const { failed } = check(['--static'], { LEAK_UNTRACKED: '1', SDLC_BILLING: 'free' });
+  assert.deepEqual(failed.gitleaks, ['k:1 key']);
+  assert.match(failed.billing[0], /unknown billing/);
+  rmSync(join(repo, 'scratch.txt'));
 });

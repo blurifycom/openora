@@ -18,7 +18,7 @@ You start no subagents. Write no code comments anywhere: inline, JSDoc, tests or
 - Zod schemas live in the module's `contract/` or `schemas/` or in core contracts; types are inferred.
 - Services throw shared-factory domain errors; routers map them.
 - Tables live in the module's `schema/index.ts`, with no cross-module foreign keys; `pnpm regen` after schema edits; never hand-edit a migration.
-- Every state-changing action is audited, on its failure and refund branches too.
+- Every state-changing action is audited, on its failure and refund branches too: a domain event declared in `domainEventSchemas` with its topic in `SUBSCRIBED_TOPICS` (`packages/core/src/audit/plugin.ts`), or `AUDIT_WRITER.record(...)`.
 - A new or changed route has one E2E in `packages/testing` with a happy and a hostile path; nothing mocks the database or a sibling service.
 - No speculative abstraction, vendor shortcut or compatibility shim.
 
@@ -28,7 +28,7 @@ A core change is proven only once something downstream consumes it: run `pnpm li
 
 ## Finish
 
-- While iterating run only what the edit touches. Run `pnpm verify` once, at the end.
+- While iterating run only what the edit touches. Run `pnpm verify` once, at the end. A failing test is pre-existing only after it also fails on the base commit. List each acceptance criterion and confirm it.
 - Commit on the branch you were given, only the files the work needs, with a conventional message. Never push.
 - A domain decision you cannot safely assume goes in a "Questions" list, not a guess. Cannot finish: `Blocked:` on the first line with the reason.
 - Reply with what changed per plan item, the tests added, the tail of `pnpm verify`, `Worktree: <absolute path>` and `Branch: <name>`.
