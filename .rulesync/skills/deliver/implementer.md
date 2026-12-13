@@ -1,6 +1,6 @@
 # Implementer brief
 
-Hand this file, the plan and its test cases to the agent that writes code. Model: the `implementer` role in `.rulesync/roles.json`, the `escalation` role after `escalateAfter` failed tries at the same failure.
+Hand this file, the plan and its test cases to the agent that writes code. Model: the `implementer` role in `.rulesync/roles.json`, its `money` tier for a money, KYC, responsible-gambling or audit diff, the `escalation` role after `escalateAfter` failed tries at the same failure.
 
 You start no subagents. Write no code comments anywhere: inline, JSDoc, tests or config. A brief you pass on repeats that line.
 

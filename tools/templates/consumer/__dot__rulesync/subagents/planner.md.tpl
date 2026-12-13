@@ -6,8 +6,8 @@ description: >-
   Plans one {{trackerKey}} ticket before any code: reads it whole, grills it, and
   returns either the blocking questions or a plan checklist with risk-driven
   test cases a tester can run. Writes nothing - deliver posts what it returns. Use
-  as step 1 of deliver, on "plan {{trackerKey}}-XXX", or to turn a fuzzy or domain ask into
-  requirements with acceptance criteria.
+  on "plan {{trackerKey}}-XXX", or to turn a fuzzy or domain ask into
+  requirements with acceptance criteria. The deliver lead follows these instructions itself.
 claudecode:
   disallowedTools: [Artifact, Workflow, ScheduleWakeup, ReportFindings]
   model: opus
@@ -38,11 +38,12 @@ The ticket you are given is delivered as one PR, however big: never split it by 
 
 Either, on its own first line, `Asked:` and the questions, batched, each with the options you see.
 
-Or the plan:
+Or the plan: a contract of at most 60 lines, no design essay.
 
 - **Goal** - one line. **AC** - quoted from the ticket; missing or vague AC drafted by you and marked proposed.
 - **Decisions** - each with its source (who, where, date), so nobody reopens them.
-- **Plan** - a `- [ ]` checklist: what changes where (file or module), the simplest approach that meets every case, what is left out.
+- **Plan** - a `- [ ]` checklist: each file to change with the exact functions and signatures, what is left out.
+- **Errors** - each failure case and the error and status it maps to.
 - **Test cases** - every AC first, then one per real risk beyond the ticket: code that calls what changes, boundaries, bad or empty data, permissions, double submit and concurrency, stored data, other screens showing the same value. Each with its priority (P1 blocks money, KYC, RG or play; P2 works with a workaround; P3 cosmetic), how it is checked (unit, API E2E, browser E2E, manual) and what the tester sees. A big ticket has more cases, never a split. If the repo has a `test-plan` skill, write the cases in its format.
 - **Access** - every account or session outside the repo the work needs (a cloud CLI profile, a provider's dashboard or sandbox API, a third-party console), each with what it is for, a read-only check that proves the session works (`aws sts get-caller-identity --profile <p>`, a CLI's `auth status`, a dashboard page that shows you logged in) and the login a person runs. Ask for the narrowest one that does the job, a sandbox or dev account over prod. "None" when the repo and its local stack are enough.
 - **Core-only** - last, and only if a part can only be done in `@openora/*` core: that part and why the outside-in path fails. The orchestrator keeps this section out of the ticket.

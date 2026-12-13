@@ -92,7 +92,8 @@ a DI token wins).
 
 `.claude/agents/` ships agents scoped to this repo, generated from `.rulesync/subagents/`:
 
-- `planner` - plan a ticket or answer a domain question: the blocking questions, or a plan with acceptance criteria and risk-driven test cases
+- `implementer` and `reporter` - the cheap build and MR-text steps of `deliver`; an unattended run starts with `node tools/sdlc/role.mjs lead <key> --run`
+- `planner` - plan a ticket or answer a domain question on its own: the blocking questions, or a plan with acceptance criteria and risk-driven test cases
 - `tester` - attack a built change against the running stack, return a verdict table, add the tests, triage bugs; once tests and review pass, record the evidence (one clip per AC) on the final commit
 
 The `deliver`, `review` and `babysit` skills run the work end to end; models per step are in `.rulesync/roles.json`, and `node tools/sdlc/check.mjs` gates a diff before any model reads it (it needs `gitleaks` on the PATH).

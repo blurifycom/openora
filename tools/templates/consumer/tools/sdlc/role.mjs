@@ -15,6 +15,9 @@ const TIERS = ['cheap', 'mid', 'deep'];
 const RUNTIMES = ['claude', 'codex', 'opencode'];
 const BASE_BRANCH = /^(?:main|master|dev|develop|stage|staging)$/;
 const TIMEOUT_SECONDS = 900;
+const LEAD_TIMEOUT_SECONDS = 4 * 60 * 60;
+const OUTCOME_EXIT_CODES = { 'pr-opened': 0, 'plan-approval': 3, blocked: 4, failed: 2 };
+const OUTCOME_LINE = /^OUTCOME: (plan-approval|blocked|pr-opened)(?: (\S+))?[ \t]*$/gm;
 const READ_ONLY_TOOLS =
   'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*)';
 
@@ -81,8 +84,9 @@ const validate = (config) => {
     [typeof config.provider === 'string', 'provider must be a string'],
     [Boolean(config.providers?.constructor === Object), 'providers must be an object'],
     [
-      Object.values(config.roles ?? {}).every((role) => TIERS.includes(role.tier)) &&
-        TIERS.includes(config.roles?.verifier?.money),
+      Object.values(config.roles ?? {}).every(
+        (role) => TIERS.includes(role.tier) && [undefined, ...TIERS].includes(role.money),
+      ) && TIERS.includes(config.roles?.verifier?.money),
       'roles must each name a tier, and verifier a money tier',
     ],
   ].flatMap(([ok, message]) => (ok ? [] : [message]));
@@ -161,6 +165,53 @@ const aboveImplementer = (config, provider, id, tier) => {
   return climb;
 };
 
+const leadPrompt = (runtime, ticket) =>
+  [
+    `${runtime === 'claude' ? '/deliver' : 'deliver'} ${ticket}`,
+    'This run is unattended. End your reply with exactly one of these lines:',
+    'OUTCOME: plan-approval',
+    'OUTCOME: blocked',
+    'OUTCOME: pr-opened <url>',
+  ].join('\n');
+
+const codexArgv = ({ model, effort, provider, sandbox }) => [
+  'codex',
+  'exec',
+  '-m',
+  model,
+  ...(provider.codexProvider ? ['-c', `model_provider=${provider.codexProvider}`] : []),
+  ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),
+  '--sandbox',
+  sandbox,
+];
+
+const leadArgv = ({ runtime, model, effort, provider, ticket, extra }) => {
+  const prompt = leadPrompt(runtime, ticket);
+  if (runtime === 'claude') {
+    return [
+      'claude',
+      '-p',
+      prompt,
+      '--model',
+      model,
+      ...(effort ? ['--effort', effort] : []),
+      '--output-format',
+      'json',
+      ...extra,
+    ];
+  }
+  if (runtime === 'opencode') {
+    return ['opencode', 'run', '-m', model, ...extra, prompt];
+  }
+  return [
+    ...codexArgv({ model, effort, provider, sandbox: 'workspace-write' }),
+    '-c',
+    'sandbox_workspace_write.network_access=true',
+    ...extra,
+    prompt,
+  ];
+};
+
 const argvFor = ({ runtime, model, effort, provider, isVerifier }) => {
   if (runtime === 'claude') {
     return [
@@ -174,19 +225,19 @@ const argvFor = ({ runtime, model, effort, provider, isVerifier }) => {
   if (runtime === 'opencode') {
     return ['opencode', 'run', '-m', model];
   }
-  return [
-    'codex',
-    'exec',
-    '-m',
+  return codexArgv({
     model,
-    ...(provider.codexProvider ? ['-c', `model_provider=${provider.codexProvider}`] : []),
-    ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),
-    '--sandbox',
-    isVerifier ? 'read-only' : 'workspace-write',
-  ];
+    effort,
+    provider,
+    sandbox: isVerifier ? 'read-only' : 'workspace-write',
+  });
 };
 
-export const resolveRole = (config, name, { provider: asked, money, cheap, probe } = {}) => {
+export const resolveRole = (
+  config,
+  name,
+  { provider: asked, money, cheap, probe, ticket, extra = [] } = {},
+) => {
   const role = config.roles[name];
   if (!role) {
     throw new SetupError(`unknown role "${name}": ${Object.keys(config.roles).join(', ')}`);
@@ -202,12 +253,29 @@ export const resolveRole = (config, name, { provider: asked, money, cheap, probe
     (!probe || probe(providerOf(config, other).runtime) === undefined);
   const id = useOther ? other : own;
   const provider = providerOf(config, id);
-  let tier = cheap && !money ? 'cheap' : role.tier;
+  let tier = money ? (role.money ?? role.tier) : cheap ? 'cheap' : role.tier;
   if (isVerifier) {
     tier = verifierTier(config, money);
     tier = useOther ? tier : aboveImplementer(config, provider, id, tier);
   }
   const model = modelOf(provider, id, tier);
+  const argv =
+    name === 'lead' && ticket
+      ? leadArgv({
+          runtime: provider.runtime,
+          model,
+          effort: role.effort,
+          provider,
+          ticket,
+          extra,
+        })
+      : argvFor({
+          runtime: provider.runtime,
+          model,
+          effort: role.effort,
+          provider,
+          isVerifier,
+        });
   return {
     role: name,
     provider: id,
@@ -215,14 +283,8 @@ export const resolveRole = (config, name, { provider: asked, money, cheap, probe
     model,
     effort: role.effort,
     env: provider.env ?? {},
-    argv: argvFor({
-      runtime: provider.runtime,
-      model,
-      effort: role.effort,
-      provider,
-      isVerifier,
-    }),
-    timeoutSec: TIMEOUT_SECONDS,
+    argv,
+    timeoutSec: name === 'lead' ? LEAD_TIMEOUT_SECONDS : TIMEOUT_SECONDS,
     ...(isVerifier ? { sameProvider: !useOther } : {}),
   };
 };
@@ -237,6 +299,8 @@ const AGENT_ROLES = {
   tester: 'qa',
   docs: 'documenter',
   operator: 'reporter',
+  implementer: 'implementer',
+  reporter: 'reporter',
 };
 
 const tierModel = (config, runtime, role) => {
@@ -260,6 +324,40 @@ export const renderAgentModels = (content, name, config) => {
   }, content);
 };
 
+const finalText = (runtime, stdout) => {
+  if (runtime !== 'claude') {
+    return stdout;
+  }
+  try {
+    return JSON.parse(stdout).result ?? stdout;
+  } catch {
+    return stdout;
+  }
+};
+
+const runLead = (picked) => {
+  const problem = preflight(picked.runtime);
+  if (problem) {
+    throw new SetupError(problem);
+  }
+  const [command, ...args] = picked.argv;
+  const child = spawnSync(command, args, {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, ...picked.env },
+    timeout: picked.timeoutSec * 1000,
+  });
+  if (child.error) {
+    throw new SetupError(`${command} did not finish: ${child.error.message}`);
+  }
+  const result = finalText(picked.runtime, child.stdout);
+  const found = child.status === 0 ? [...result.matchAll(OUTCOME_LINE)].at(-1) : undefined;
+  const outcome = found?.[1] ?? 'failed';
+  process.stdout.write(`${JSON.stringify({ outcome, url: found?.[2], result })}\n`);
+  process.exitCode = OUTCOME_EXIT_CODES[outcome];
+};
+
 const main = () => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -272,9 +370,17 @@ const main = () => {
     },
   });
   const { config } = loadConfig(process.cwd(), { base: values.base });
-  const picked = resolveRole(config, positionals[0], { ...values, probe: preflight });
+  const [name, ticket, ...extra] = positionals;
+  const picked = resolveRole(config, name, { ...values, ticket, extra, probe: preflight });
   if (!values.run) {
     process.stdout.write(`${JSON.stringify(picked)}\n`);
+    return;
+  }
+  if (name === 'lead') {
+    if (!ticket) {
+      throw new SetupError('lead --run needs a ticket key or a work-order path');
+    }
+    runLead(picked);
     return;
   }
   const [command, ...args] = picked.argv;

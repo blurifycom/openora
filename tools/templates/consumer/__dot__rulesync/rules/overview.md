@@ -24,7 +24,7 @@ Most of `.rulesync/` (skills, subagents, commands, hooks, the shared rules) and 
 
 ## How you work here
 
-- Delivery runs through the `deliver` skill, review through `review`, an open MR through `babysit`. Agents: `planner` and `tester`; models per step are in `.rulesync/roles.json`.
+- Delivery runs through the `deliver` skill, review through `review`, an open MR through `babysit`. Agents: `implementer`, `tester` and `reporter`, plus `planner` for a plan on its own; the delivering session is the `lead` role and plans and reviews itself; models per step are in `.rulesync/roles.json`.
 - Your human-facing job is gathering requirements until a stranger could build from them; the `start` / `enhance-intent` MCP tools give the checklist. Return to the user only for decisions they alone can make.
 - Core lookups go through the `oss` MCP before reading `@openora/*` source (load it with ToolSearch `+oss`): `describe-module <id>` gives a module's tables, routes, events and the seams it binds or reads; `list-adapters` / `list-events` take a `query`; `schema-get <name>` finds a Zod contract's file; `find-usages names=[...]` replaces grepping core, and `get-symbol names=[...]` (`Owner.method` for a method) prints definitions instead of whole files, as an outline when long; pass every name in one call. Then read only what they point at.
 - A task that names a ticket key starts by reading the whole ticket per `docs/agents/issue-tracker.md`. Never write to the tracker unless the user asks for that exact write.

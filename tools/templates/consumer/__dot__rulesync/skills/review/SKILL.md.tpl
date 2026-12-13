@@ -11,7 +11,7 @@ description: >
 
 # review ({{name}})
 
-One reviewer in a fresh context, every lens in one pass. A session that wrote the diff always starts one new agent for it (the `verifier` model in the check report, told it starts no agents and gets this file's path); it never reviews its own work. Report-only unless `--fix`.
+One reviewer in a fresh context, every lens in one pass. A session that wrote the diff always starts one new agent for it (the `verifier` model in the check report, told it starts no agents and gets this file's path); it never reviews its own work. A session that wrote none of it reviews itself and starts no reviewer, unless `verifier.otherProvider` names another vendor. Report-only unless `--fix`.
 
 ## 1. Check first
 
@@ -31,7 +31,7 @@ The ticket and its acceptance criteria per `docs/agents/issue-tracker.md`, the M
 
 ## 4. Lenses
 
-Read and run every file in [lenses/](lenses/) the diff touches: correctness, contract, security, money-rg, tests-vs-ac, ui, cleanup, deps. `money-rg` always runs when `moneyPaths` is not empty. Assume the change is broken until traced working: for each changed entry point follow the request from caller to response and side effects, and open every caller `git grep -w` finds for a changed export, table or SQL name.
+Read `git diff <base>...HEAD` first, then the acceptance criteria, then only the touched module's contract, schema and `plugin.ts`; never re-read a whole module. Read and run every file in [lenses/](lenses/) the diff touches: correctness, contract, security, money-rg, tests-vs-ac, ui, cleanup, deps. `money-rg` always runs when `moneyPaths` is not empty. Assume the change is broken until traced working: for each changed entry point follow the request from caller to response and side effects, and open every caller `git grep -w` finds for a changed export, table or SQL name.
 
 ## 5. Findings
 

@@ -101,16 +101,22 @@
     }
   },
   "roles": {
+    "lead": {
+      "tier": "deep",
+      "effort": "high"
+    },
     "planner": {
       "tier": "deep",
       "effort": "high"
     },
     "implementer": {
       "tier": "cheap",
+      "money": "deep",
       "effort": "medium"
     },
     "escalation": {
       "tier": "mid",
+      "money": "deep",
       "effort": "high"
     },
     "qa": {
