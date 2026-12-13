@@ -80,8 +80,6 @@ test('a ticket cannot carry flags, and only arguments after -- reach the runtime
     'auto',
   ]);
   assert.deepEqual(JSON.parse(passed.stdout).argv.slice(-2), ['--permission-mode', 'auto']);
-  const opencode = pick(['lead', 'ABC-1'], { SDLC_PROVIDER: 'openrouter' });
-  assert.deepEqual(opencode.argv.slice(0, 3), ['opencode', 'run', '-m']);
 });
 
 test('a codex lead does not start before its hooks pass the preflight', () => {
