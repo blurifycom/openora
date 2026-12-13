@@ -70,10 +70,16 @@ test('the lead exit code says plan approval, blocked, opened or failed', () => {
 test('a ticket cannot carry flags, and only arguments after -- reach the runtime', () => {
   assert.equal(role(['lead', 'ABC-1 --no-plan-approval']).status, 2);
   assert.equal(role(['lead', 'ABC-1', 'DEF-2']).status, 2);
-  assert.deepEqual(pick(['lead', 'ABC-1', '--', '--permission-mode', 'auto']).argv.slice(-2), [
+  const passed = sdlc.run('tools/sdlc/role.mjs', [
+    'lead',
+    'ABC-1',
+    '--base',
+    'dev',
+    '--',
     '--permission-mode',
     'auto',
   ]);
+  assert.deepEqual(JSON.parse(passed.stdout).argv.slice(-2), ['--permission-mode', 'auto']);
   const opencode = pick(['lead', 'ABC-1'], { SDLC_PROVIDER: 'openrouter' });
   assert.deepEqual(opencode.argv.slice(0, 3), ['opencode', 'run', '-m']);
 });
