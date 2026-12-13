@@ -136,7 +136,7 @@
     "otherProvider": null
   },
   "moneyPaths": [
-    "(^|[-_./])(wallets?|payments?|custody|ledger|bonus(es)?|limits?|kyc|aml|audit|self-exclusion|exclusion|responsible-gambling|rg|geo|money|outbox|sealed|deposits?|withdraw(s|al|als)?|wager(s|ing)?|payouts?|cashouts?|settle(d|ment|ments)?|balances?)([-_./]|$)"
+    "(^|[-_./])(wallets?|payments?|custody|ledger|bonus(es)?|limits?|kyc|aml|audit|self-exclusion|exclusions?|responsible-gambling|rng|on-ramp|swaps?|turnover|eligibility|aggregator|exchange-rate|sportsbook|promo|compliance|gaming-commands|rg|geo|money|outbox|sealed|deposits?|withdraw(s|al|als)?|wager(s|ing)?|payouts?|cashouts?|settle(d|ment|ments)?|balances?)([-_./]|$)"
   ],
   "locked": [
     "^\\.github/",

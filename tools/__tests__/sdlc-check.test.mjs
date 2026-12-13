@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, renameSync } from 'node:fs';
+import { readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { fixture, root } from './sdlc-repo.mjs';
@@ -38,6 +38,14 @@ test('every known money file is on a money path', () => {
     'compliance/sealed.ts',
     'contracts/adapters/bonus-',
     'contracts/adapters/deposit-hold.ts',
+    'contracts/adapters/rng.ts',
+    'contracts/adapters/on-ramp.ts',
+    'contracts/adapters/swap.ts',
+    'contracts/adapters/turnover.ts',
+    'contracts/adapters/play-eligibility.ts',
+    'contracts/adapters/aggregator.ts',
+    'contracts/adapters/gaming-commands.ts',
+    'contracts/adapters/exchange-rate-provider.ts',
     'contracts/adapters/deposit-admission.ts',
     'contracts/adapters/game-geo-check.ts',
     'contracts/adapters/geo-ip.ts',
@@ -175,4 +183,20 @@ test('the consumer template ships the same scripts', () => {
     const read = (dir) => readFileSync(join(root, dir, name), 'utf8');
     assert.equal(read('tools/templates/consumer/tools/sdlc'), read('tools/sdlc'), name);
   }
+});
+
+test('--head judges the commit, not a working tree that puts the files back', () => {
+  put('packages/core/src/wallet/ledger.ts', 'export {};\n');
+  const head = commit('feat: ledger');
+  rmSync(join(sdlc.repo, 'packages/core/src/wallet/ledger.ts'));
+  const { report } = check(['build', '--static', '--head', head]);
+  assert.deepEqual(report.moneyPaths, ['packages/core/src/wallet/ledger.ts']);
+});
+
+test('a GO record without a round does not count', () => {
+  put('a.md', 'x\n');
+  const head = commit('docs: a');
+  put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO' }));
+  const { lines } = check(['build', '--static', '--verdict']);
+  assert.match(lines('review-verdict')[0], /no "round"/);
 });

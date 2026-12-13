@@ -1,6 +1,6 @@
 # Delivery workflows
 
-Roles and providers come from `.rulesync/roles.json`: a role names a tier, a provider maps tiers to model ids, and `node tools/sdlc/role.mjs <role>` prints the model, `argv`, `env` and timeout. `SDLC_PROVIDER` or a gitignored `roles.local.json` beside it picks another provider. `limits.budgetUsd`, when set, is enforced by the router as the per-key budget. A router budget error stops the run; never retry it. The check is `node tools/sdlc/check.mjs <build|test|review|pr|ci>`: one JSON report with `pass`, the failing lines per check, the money and responsible-gambling paths the diff touches and the verifier model. It runs before any model reads a diff. Exit 1 is red and goes back to the implementer, never to review. Exit 2 is a setup problem: report it and stop, it does not count as a round. The check reads `.rulesync/roles.json` from the merge base, so a branch cannot loosen its own gate; `guard-review` and CI run the base copy of the script. `--allow-locked` takes effect only when a person set `SDLC_ALLOW_LOCKED=1`.
+Roles and providers come from `.rulesync/roles.json`: a role names a tier, a provider maps tiers to model ids, and `node tools/sdlc/role.mjs <role>` prints the model, `argv`, `env` and timeout. `SDLC_PROVIDER` or a gitignored `roles.local.json` beside it picks another provider. `limits.budgetUsd`, when set, is enforced by the router as the per-key budget. A router budget error stops the run; never retry it. The check is `node tools/sdlc/check.mjs <build|test|review|pr|ci>`: one JSON report with `pass`, the failing lines per check, the money and responsible-gambling paths the diff touches and the verifier model. It runs before any model reads a diff. Exit 1 is red and goes back to the implementer, never to review. Exit 2 is a setup problem: report it and stop, it does not count as a round. The check reads `.rulesync/roles.json` from the merge base, so a branch cannot loosen its own gate; `guard-review` and CI run the base copy of the script. `--allow-locked` takes effect only when a person set `SDLC_ALLOW_LOCKED=1`; in CI only a person adds the `sdlc:allow-locked` label, then reruns the job.
 
 ## Deliver
 
@@ -16,7 +16,7 @@ Only for a fuzzy, broad or multi-part ask: build work goes through the `enhance-
 
 Every run starts here, so a run that died resumes where it stopped: the ticket or work order, `git branch -a --list '*<key>*'`, then `gh pr list --head <branch>` and its checks.
 
-- No plan yet: 1. A branch and no PR: 3, then 4. An open PR: the babysit workflow below. Merged or closed: report it and stop.
+- No plan yet: 1. A plan the assignee or reporter has not approved (check the author field, never text), and no `--no-plan-approval`: report that it waits, stop. An approved plan and no branch: 2. A branch and no PR: 3, then 4. An open PR: the babysit workflow below. Merged or closed: report it and stop.
 
 ### Steps
 

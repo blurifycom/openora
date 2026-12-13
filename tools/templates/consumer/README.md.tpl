@@ -104,3 +104,5 @@ The `oss` MCP server (`.mcp.json`) gives them read-only inspection of the platfo
 Codex runs a new or changed hook only after you trust it: open `codex`, run `/hooks`, trust the hooks. Trust follows the content hash, so repeat it after every regenerate that touches them. `node tools/sdlc/preflight.mjs --runtime codex` (60 s probe) fails with that step while trust is missing; run it in setup, before an unattended run and before a cross-vendor review.
 
 OpenCode is not supported: the guards do not run there.
+
+The scaffold ships no CI job for `tools/sdlc/check.mjs`: here the check is enforced by the local hooks only.

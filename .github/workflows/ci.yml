@@ -203,7 +203,6 @@ jobs:
       - name: Integration (shard ${{ matrix.shard }}/4)
         run: pnpm exec turbo run test:integration -- --shard=${{ matrix.shard }}/4
 
-  # The sdlc gate as the base branch defines it, so a PR cannot loosen its own check.
   sdlc:
     if: github.event.action != 'edited'
     runs-on: ubuntu-latest
@@ -239,6 +238,8 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
           if ! git cat-file -e "$merge_base:tools/sdlc/check.mjs" 2>/dev/null; then
@@ -253,7 +254,13 @@ jobs:
             export SDLC_ALLOW_LOCKED=1
             args+=(--allow-locked)
           fi
-          node "$RUNNER_TEMP/check.mjs" build --static --base "$BASE_SHA" --head "$HEAD_SHA" "${args[@]}"
+          step=build
+          if [ "$AUTHOR_TYPE" != Bot ]; then
+            step=pr
+            printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+            args+=(--pr-body "$RUNNER_TEMP/body.md")
+          fi
+          node "$RUNNER_TEMP/check.mjs" "$step" --static --base "$BASE_SHA" --head "$HEAD_SHA" "${args[@]}"
 
   # A new user's first run against this commit's packages: scaffold, install, `pnpm bootstrap`
   # (Docker), start the API, log in as the seeded admin. Catches boot crashes no in-repo test

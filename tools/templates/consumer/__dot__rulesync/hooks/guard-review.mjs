@@ -219,9 +219,12 @@ const configuredBase = (checkouts) => {
 
 const trustedCheck = (top, mainCheckout, head, base) => {
   const mergeBase = git(top, 'merge-base', `origin/${base}`, head);
-  const sources = SCRIPTS.map(
-    (name) => mergeBase && git(top, 'show', `${mergeBase}:tools/sdlc/${name}`),
-  );
+  if (!mergeBase) {
+    deny(
+      `Blocked: the sdlc check cannot run, base ref origin/${base} is missing: git fetch origin. A setup problem and not a review round.`,
+    );
+  }
+  const sources = SCRIPTS.map((name) => git(top, 'show', `${mergeBase}:tools/sdlc/${name}`));
   if (sources.every(Boolean)) {
     const dir = mkdtempSync(join(tmpdir(), 'sdlc-base-'));
     SCRIPTS.forEach((name, index) => writeFileSync(join(dir, name), `${sources[index]}\n`));
@@ -330,6 +333,9 @@ const check = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
 
 const payload = readPayload();
 const rawCommand = extractCommand(payload);
+if (/\b(?:gh|glab)\s/.test(rawCommand) && rawCommand.includes('sdlc:allow-locked')) {
+  deny('Blocked: only a person adds the sdlc:allow-locked label.');
+}
 let cwd = payload.cwd ?? process.cwd();
 let headMoved = false;
 for (const segment of segments(rawCommand)) {

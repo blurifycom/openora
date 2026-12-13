@@ -226,10 +226,10 @@ const reviewVerdict = ({ config, root, head, moneyPaths, isPipeline }) => {
     return result('review-verdict', ['no GO verdict for HEAD in .claude/reviews']);
   }
   const { reviewRounds } = config.limits;
-  const inRounds = approved.filter((record) => !(record.round > reviewRounds));
+  const inRounds = approved.filter((record) => record.round <= reviewRounds);
   if (inRounds.length === 0) {
     return result('review-verdict', [
-      `the GO is past ${reviewRounds} review rounds: a person decides`,
+      `the GO record has no "round" or is past ${reviewRounds} review rounds: a person decides`,
     ]);
   }
   const models = moneyPaths.length > 0 ? moneyVerifierModels(config) : undefined;
@@ -284,15 +284,19 @@ const ciStatus = ({ isPipeline }) => {
   );
 };
 
-const precheckMoney = (mergeBase) => {
+const precheckMoney = (mergeBase, isCommitted) => {
   const tool = join('tools', 'review-precheck.mjs');
   if (!existsSync(tool)) {
     return { paths: [], failure: undefined };
   }
-  const child = spawnSync(process.execPath, [tool, '--base', mergeBase, '--worktree'], {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  const child = spawnSync(
+    process.execPath,
+    [tool, '--base', mergeBase, ...(isCommitted ? [] : ['--worktree'])],
+    {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    },
+  );
   if (child.status !== 0) {
     return { paths: [], failure: result('money-precheck', tail(child)) };
   }
@@ -325,9 +329,9 @@ const run = () => {
   const checkedOut = gitOutput(root, ['rev-parse', 'HEAD']).trim();
   const head = values.head ?? checkedOut;
   const other = head === checkedOut ? undefined : head;
-  const { changes, untracked } = changed(mergeBase, other);
+  const { changes, untracked } = changed(mergeBase, values.head && head);
   const paths = changes.map(({ path }) => path);
-  const precheck = precheckMoney(mergeBase);
+  const precheck = precheckMoney(mergeBase, Boolean(values.head));
   const moneyPaths = [
     ...new Set([...matching(paths, config.moneyPaths, words), ...precheck.paths]),
   ];

@@ -28,7 +28,10 @@ for (const hooks of HOOKS) {
       sdlc.reset();
       sdlc.put(path, `${Math.random()}\n`);
       const sha = sdlc.commit('feat: x');
-      sdlc.put('.claude/reviews/topic.json', JSON.stringify({ sha, verdict: 'GO', ...record }));
+      sdlc.put(
+        '.claude/reviews/topic.json',
+        JSON.stringify({ sha, verdict: 'GO', round: 1, ...record }),
+      );
       return hook(sdlc, 'guard-review.mjs', { tool_input: { command: 'git push' } }, env);
     };
     assert.equal(push('a.md').status, 0);
@@ -67,5 +70,6 @@ test('every hook command finds its script from the repository root', () => {
     const content = readFileSync(join(root, path), 'utf8');
     assert.doesNotMatch(content, /CLAUDE_PROJECT_DIR/);
     assert.match(content, /git rev-parse --show-toplevel/);
+    assert.match(content, /--git-common-dir\)\/\.\.\/\.rulesync\/hooks\/guard-review\.mjs/);
   }
 });

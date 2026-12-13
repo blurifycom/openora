@@ -105,7 +105,8 @@ export const loadConfig = (cwd, { base } = {}) => {
   }
   const tracked = tryGit(root, 'show', `${mergeBase}:${CONFIG}`);
   const config = tracked ? parse(tracked, `${CONFIG} at ${baseRef}`) : fileConfig(root);
-  const local = [root, mainCheckout(root)].map((dir) => join(dir, LOCAL)).find(existsSync);
+  const own = join(mainCheckout(root), LOCAL);
+  const local = !process.env.CI && existsSync(own) ? own : undefined;
   const overrides = local ? parse(readFileSync(local, 'utf8'), local) : {};
   for (const key of LOCAL_KEYS.filter((name) => name in overrides)) {
     config[key] = overrides[key];

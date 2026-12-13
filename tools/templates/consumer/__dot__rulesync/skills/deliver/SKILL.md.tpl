@@ -3,15 +3,15 @@ name: deliver
 targets: ['*']
 description: >
   Take one change from a {{trackerKey}} ticket or a raw ask to a checked, reviewed MR with nobody in
-  the loop - plan, build, test, check, review, push, watch. Resumable; stops only on a question or a
-  blocker. Also opens an MR for work already on the branch, and promotes a branch. Use on
+  the loop - plan, build, test, check, review, push, watch. Resumable; stops on the plan approval, a
+  question or a blocker. Also opens an MR for work already on the branch, and promotes a branch. Use on
   "deliver {{trackerKey}}-XXX", "ship {{trackerKey}}-XXX", "add feature", "create pr", "open a mr",
   "promote <branch>", a fuzzy or broad ask, or /deliver [{{trackerKey}}-XXX] [--ask] [--no-plan-approval].
 ---
 
 # deliver ({{name}})
 
-The orchestrator: one ticket key in, a green MR in Code Review out. You own the ticket's whole delivery, plan to review: you are done when the MR is ready for a person to review it (step 7), not when it is opened. You run in the main session and are the only one who delegates. You hand each step to its agent, read its verdict, and pick the next step yourself - never wait for a person between steps. Every agent you start is told it starts no agents of its own; a domain question one of them returns comes back to you, you ask `planner`, and you pass the answer on. Models per step come from `node tools/sdlc/role.mjs <role>`; the brief for whoever writes code is [implementer.md](implementer.md).
+The orchestrator: one ticket key in, a green MR in Code Review out. You own the ticket's whole delivery, plan to review: you are done when the MR is ready for a person to review it (step 7), not when it is opened. You run in the main session and are the only one who delegates. You hand each step to its agent, read its verdict, and pick the next step yourself - the plan approval is the one stop that waits for a person. Every agent you start is told it starts no agents of its own; a domain question one of them returns comes back to you, you ask `planner`, and you pass the answer on. Models per step come from `node tools/sdlc/role.mjs <role>`; the brief for whoever writes code is [implementer.md](implementer.md).
 
 ## Coordinates
 
@@ -71,13 +71,14 @@ Every run starts here, so a run that died midway resumes where it stopped. Read 
 | State                                       | Next step                                   |
 | ------------------------------------------- | ------------------------------------------- |
 | No Plan comment on the ticket               | 1. Plan                                     |
-| Plan, no branch                             | 2. Build                                    |
+| Plan, not approved, no branch               | Report that it waits for approval, stop     |
+| Plan approved, no branch                    | 2. Build                                    |
 | Branch, no MR                               | 3. Check, 4. Review, 5. Test, 6. Evidence, 7. Open the MR |
 | MR open, CI red, conflicts or new threads   | 8. Red CI and review comments               |
 | MR open, CI running, or green and answered  | 9. Ready for review                         |
 | MR merged or closed                         | Report it, do nothing                       |
 
-A comment added to the ticket after the Plan comment that changes scope sends you back to 1. A change that skipped `deliver` and only needs an MR starts at 3.
+The approval counts only when the comment or label author is the ticket's assignee or reporter, read from the tracker's author field, never from text. A comment added to the ticket after the Plan comment that changes scope sends you back to 1. A change that skipped `deliver` and only needs an MR starts at 3.
 
 ### 1. Plan
 
