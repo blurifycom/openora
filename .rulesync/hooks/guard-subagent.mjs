@@ -12,6 +12,11 @@ if (!GENERIC.has(sub)) {
 
 const text = `${ti.description ?? ''}\n${ti.prompt ?? ''}`.toLowerCase();
 
+const SKILL_BRIEFS = ['docs/standards/skills/review.md', 'skills/deliver/implementer.md'];
+if (SKILL_BRIEFS.some((brief) => text.includes(brief))) {
+  process.exit(0);
+}
+
 const ROUTES = [
   { agent: 'tester', re: /\b(playwright|e2e test|end-to-end test|e2e coverage)\b/ },
   {

@@ -13,7 +13,7 @@ One reviewer, one fresh-context pass over the branch or a given PR, with every l
 ## Workflow
 
 1. Run `node tools/sdlc/check.mjs --base origin/<base>`, with `--static` when the pipeline already ran the commands. Red stops the review: report the failing lines to whoever wrote the code. No model reads a red diff.
-2. Get a fresh context. A session that wrote any of the diff starts one new agent, never a fork, on the `verifier` model the check printed (on the other vendor than the implementer when its CLI is there), and tells it to start no agents. A session that wrote none of it reviews itself.
+2. Get a fresh context. A session that wrote any of the diff starts one new agent, never a fork, pointed at `docs/standards/skills/review.md`, on the `verifier` model the check printed (on the other vendor than the implementer when its CLI is there), and tells it to start no agents. A session that wrote none of it reviews itself.
 3. Gather the spec once, per `docs/agents/issue-tracker.md`: the whole ticket with comments, images and linked pages, plus unresolved PR discussion, distilled to at most 40 lines. State `no ticket` or `no access`; never infer criteria silently. The PR description is the author's claim, not the spec. No raw ticket text, internal URLs or names in the output.
 4. Read every changed file and the standard that governs it. Assume each changed behaviour is broken until a happy and a hostile path prove otherwise.
 5. Work the lenses in `.rulesync/skills/review/lenses/`: `correctness.md`, `contract.md`, `security.md`, `tests-vs-ac.md` and `cleanup.md` always; `money-rg.md` when the check lists money paths; `ui.md` for a frontend diff; `deps.md` when a manifest or lockfile changed.
