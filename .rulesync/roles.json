@@ -109,12 +109,12 @@
     },
     "implementer": {
       "tier": "cheap",
-      "money": "deep",
+      "money": "mid",
       "effort": "medium"
     },
     "escalation": {
       "tier": "mid",
-      "money": "deep",
+      "money": "mid",
       "effort": "high"
     },
     "qa": {

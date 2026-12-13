@@ -26,10 +26,31 @@ test('the lead resolves to the deep model at high effort', () => {
   );
 });
 
-test('a money diff puts the implementer and its escalation on the deep model', () => {
+test('a money diff puts the implementer on mid, even on a budget downgrade', () => {
   assert.equal(pick(['implementer']).model, 'claude-haiku-5-5');
-  assert.equal(pick(['implementer', '--money']).model, 'claude-opus-5-5');
-  assert.equal(pick(['escalation', '--money']).model, 'claude-opus-5-5');
+  for (const args of [
+    ['implementer', '--money'],
+    ['implementer', '--money', '--cheap'],
+    ['escalation', '--money', '--cheap'],
+  ]) {
+    assert.equal(pick(args).model, 'claude-sonnet-5-5', args.join(' '));
+  }
+});
+
+test('the money verifier is never the money implementer model', () => {
+  assert.notEqual(pick(['verifier', '--money']).model, pick(['implementer', '--money']).model);
+});
+
+test('a config that sends money work to the cheap tier is refused', () => {
+  const original = read('.rulesync/roles.json');
+  const config = JSON.parse(original);
+  config.roles.implementer.money = 'cheap';
+  sdlc.put('.rulesync/roles.json', JSON.stringify(config));
+  sdlc.commit('cheap money');
+  const child = sdlc.run('tools/sdlc/role.mjs', ['implementer', '--money', '--base', 'HEAD']);
+  sdlc.put('.rulesync/roles.json', original);
+  sdlc.commit('restore roles');
+  assert.equal(child.status, 2, child.stdout);
 });
 
 test('the lead launch argv carries the model, effort and deliver prompt', () => {

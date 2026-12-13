@@ -13,7 +13,7 @@ Run `/deliver` with a ticket id, a work-order path, or just a description of the
 It runs on its own and stops only for a question or a blocker:
 
 1. The lead, one deep-model session, reads the input and the code it touches and writes a plan with test cases, or asks the questions only you can answer. Answer them and run `/deliver` again.
-2. An `implementer` on the cheap model (the deep one for money, KYC, responsible gambling and audit) builds the plan in its own worktree and `tester` drives and attacks it. Two failed tries at one failure move it to the stronger model.
+2. An `implementer` on the cheap model (the mid one for money, KYC, responsible gambling and audit) builds the plan in its own worktree and `tester` drives and attacks it. Two failed tries at one failure move it to the stronger model.
 3. `pnpm sdlc:check` gates the diff, then one fresh-context review reads it.
 4. It opens a draft PR and watches it until green. Run `/deliver` with the same ticket id later and it fixes red CI or handles new review comments.
 

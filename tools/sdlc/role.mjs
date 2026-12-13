@@ -86,7 +86,7 @@ const validate = (config) => {
     [Boolean(config.providers?.constructor === Object), 'providers must be an object'],
     [
       Object.values(config.roles ?? {}).every(
-        (role) => TIERS.includes(role.tier) && [undefined, ...TIERS].includes(role.money),
+        (role) => TIERS.includes(role.tier) && [undefined, 'mid', 'deep'].includes(role.money),
       ) && TIERS.includes(config.roles?.verifier?.money),
       'roles must each name a tier, and verifier a money tier',
     ],
@@ -155,8 +155,9 @@ const verifierTier = (config, money) => {
   return (config.billing === 'api' && role.api) || role.tier;
 };
 
-const aboveImplementer = (config, provider, id, tier) => {
-  const implementer = modelOf(provider, id, config.roles.implementer.tier);
+const aboveImplementer = (config, provider, id, { tier, money }) => {
+  const role = config.roles.implementer;
+  const implementer = modelOf(provider, id, (money && role.money) || role.tier);
   const climb = TIERS.slice(TIERS.indexOf(tier)).find(
     (next) => provider.models?.[next] && provider.models[next] !== implementer,
   );
@@ -257,7 +258,7 @@ export const resolveRole = (
   let tier = money ? (role.money ?? role.tier) : cheap ? 'cheap' : role.tier;
   if (isVerifier) {
     tier = verifierTier(config, money);
-    tier = useOther ? tier : aboveImplementer(config, provider, id, tier);
+    tier = useOther ? tier : aboveImplementer(config, provider, id, { tier, money });
   }
   const model = modelOf(provider, id, tier);
   const argv =
