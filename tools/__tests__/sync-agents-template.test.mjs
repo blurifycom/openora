@@ -31,6 +31,8 @@ test('a file the template no longer renders is deleted, unless the consumer trac
   put('.rulesync/skills/add-feature/SKILL.md', 'old');
   put('.rulesync/subagents/qa.md', 'old');
   put('.rulesync/subagents/kept.md', 'mine');
+  put('.claude/skills/ship/SKILL.md', 'generated');
+  put('.claude/agents/builder.md', 'generated');
   put('notes.md', 'outside the synced roots');
   put(
     '.gitignore',
@@ -55,6 +57,8 @@ test('a file the template no longer renders is deleted, unless the consumer trac
 
   assert.equal(existsSync(join(consumer, '.rulesync/skills/add-feature')), false);
   assert.equal(existsSync(join(consumer, '.rulesync/subagents/qa.md')), false);
+  assert.equal(existsSync(join(consumer, '.claude/skills/ship')), false);
+  assert.equal(existsSync(join(consumer, '.claude/agents/builder.md')), false);
   assert.equal(readFileSync(join(consumer, '.rulesync/subagents/kept.md'), 'utf8'), 'mine');
   assert.equal(readFileSync(join(consumer, 'notes.md'), 'utf8'), 'outside the synced roots');
   assert.ok(existsSync(join(consumer, '.rulesync/skills/deliver/SKILL.md')));

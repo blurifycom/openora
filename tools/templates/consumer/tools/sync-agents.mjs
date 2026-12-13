@@ -60,6 +60,12 @@ const RETIRED = [
   '.rulesync/subagents/compliance-reviewer.md',
 ];
 
+const RETIRED_OUTPUTS = RETIRED.map((path) =>
+  path
+    .replace('.rulesync/skills/', '.claude/skills/')
+    .replace('.rulesync/subagents/', '.claude/agents/'),
+);
+
 const die = (message) => {
   console.error(`sync:agents - ${message}`);
   process.exit(1);
@@ -214,8 +220,12 @@ const parentIsReal = (path) => {
     return false;
   }
 };
-const stale = [...new Set([...lastBlock, ...lastRendered, ...RETIRED])]
-  .filter((path) => SYNCED_ROOTS.some((root) => path.startsWith(root)) && !path.includes('..'))
+const stale = [...new Set([...lastBlock, ...lastRendered, ...RETIRED, ...RETIRED_OUTPUTS])]
+  .filter(
+    (path) =>
+      RETIRED_OUTPUTS.includes(path) ||
+      (SYNCED_ROOTS.some((root) => path.startsWith(root)) && !path.includes('..')),
+  )
   .filter((path) => !ignored.some((file) => file.path === path) && !consumerOwned.has(path))
   .filter(parentIsReal);
 // Never one this repo has since started tracking. (No paths: ls-files would list them all.)
