@@ -90,7 +90,7 @@ Plan the ticket or the brief yourself, following `.rulesync/subagents/planner.md
 
 ### 2. Build
 
-Add a worktree for the ticket branch off the freshly fetched `{{mrTarget}}`, per the repo's worktree rules (its own database and Redis db). One `implementer` agent (on the model `role.mjs implementer --money` prints, as the subagent's model override, when the plan touches a `moneyPaths` file or money, KYC, responsible gambling or audit), briefed with [implementer.md](implementer.md), the plan and its test cases) builds the whole plan, with no review in between. After `escalateAfter` failed tries at the same failure the `escalation` role takes over. Run the **create-plugin** skill's steps through it for each overlay, adapter or page in the plan.
+Add a worktree for the ticket branch off the freshly fetched `{{mrTarget}}`, per the repo's worktree rules (its own database and Redis db). One `implementer` agent (on the model `role.mjs implementer --money` prints, as the subagent's model override, when the plan touches a `moneyPaths` file or money, KYC, responsible gambling or audit), briefed with [implementer.md](implementer.md), the plan and its test cases) builds the whole plan, with no review in between. After `escalateAfter` failed tries at the same failure the `escalation` role takes over, resolved with `--money` on those diffs too. Run the **create-plugin** skill's steps through it for each overlay, adapter or page in the plan.
 
 - `Blocked:` -> post the reason as one comment on the ticket, report it, stop.
 - Done -> check `git status` is clean and the reply holds the gate output from HEAD. Missing either: send it back once, then treat it as blocked.
@@ -135,12 +135,12 @@ Run the **babysit** skill's loop on the MR until `green`. Ready means: the pipel
 
 ## Create the merge request
 
+`reporter` does steps 3 and 4 and writes the body file; you do the rest and write none of that text yourself.
+
 `docs/agents/forge.md` is the source of truth for the forge CLI and where a change lands; never hardcode a forge command.
 
 1. Take the source branch from `git branch --show-current` and the target from "Where a change lands" in `docs/agents/forge.md`.
 2. A paired OSS change (`{{ossDir}}/.worktrees/<branch, / as +>` or a same-named branch there) lands first, per [core-changes.md](core-changes.md), under the OSS repo's own delivery rules.
-`reporter` does steps 3 and 4 and writes the body file; you do the rest and write none of that text yourself.
-
 3. Stage only this work's files; report foreign edits and leave them. Conventional commit, scope from the commitlint enum, ticket key at the end of the subject (`feat(web): add deposit limits ({{trackerKey}}-123)`).
 4. Run `pnpm verify` on the committed, clean tree; `guard-mr` refuses to open the request until that record matches HEAD.
 5. Run `node <main-checkout>/tools/sdlc/check.mjs pr --base origin/{{mrTarget}} --pr-body <file>`. Then push, open the request as a draft with the command in `docs/agents/forge.md`. Reuse an open request for the same source and target.

@@ -6,8 +6,6 @@ One-time setup (once per clone): run `pnpm run setup`, which starts Docker, migr
 
 First time on the platform? Let it onboard you - it interviews you for requirements, then delegates the build to the right agents. Run `/start`, optionally followed by a description such as a tournaments feature.
 
-An unattended run starts with `node tools/sdlc/role.mjs lead <key> --run`; the deliver workflow in `docs/standards/skills/delivery.md` has the exit codes and the Orca and T3 forms.
-
 ## Implement a feature (end to end)
 
 Run `/deliver` with a ticket id, a work-order path, or just a description of the feature. Add `--ask` to approve the plan and the push yourself.

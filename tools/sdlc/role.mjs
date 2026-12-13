@@ -18,6 +18,7 @@ const TIMEOUT_SECONDS = 900;
 const LEAD_TIMEOUT_SECONDS = 4 * 60 * 60;
 const OUTCOME_EXIT_CODES = { 'pr-opened': 0, 'plan-approval': 3, blocked: 4, failed: 2 };
 const OUTCOME_LINE = /^OUTCOME: (plan-approval|blocked|pr-opened)(?: (\S+))?[ \t]*$/gm;
+const TICKET = /^[^\s-]\S*$/;
 const READ_ONLY_TOOLS =
   'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*)';
 
@@ -353,13 +354,18 @@ const runLead = (picked) => {
   }
   const result = finalText(picked.runtime, child.stdout);
   const found = child.status === 0 ? [...result.matchAll(OUTCOME_LINE)].at(-1) : undefined;
-  const outcome = found?.[1] ?? 'failed';
+  const claimed = found?.[1] ?? 'failed';
+  const outcome = claimed === 'pr-opened' && !found[2]?.startsWith('https://') ? 'failed' : claimed;
   process.stdout.write(`${JSON.stringify({ outcome, url: found?.[2], result })}\n`);
   process.exitCode = OUTCOME_EXIT_CODES[outcome];
 };
 
 const main = () => {
+  const separator = process.argv.indexOf('--', 2);
+  const end = separator === -1 ? process.argv.length : separator;
+  const extra = process.argv.slice(end + 1);
   const { values, positionals } = parseArgs({
+    args: process.argv.slice(2, end),
     allowPositionals: true,
     options: {
       provider: { type: 'string' },
@@ -370,7 +376,12 @@ const main = () => {
     },
   });
   const { config } = loadConfig(process.cwd(), { base: values.base });
-  const [name, ticket, ...extra] = positionals;
+  const [name, ticket, ...stray] = positionals;
+  if (stray.length || (ticket && !TICKET.test(ticket))) {
+    throw new SetupError(
+      'the lead takes one ticket key or work-order path without spaces; runtime arguments go after --',
+    );
+  }
   const picked = resolveRole(config, name, { ...values, ticket, extra, probe: preflight });
   if (!values.run) {
     process.stdout.write(`${JSON.stringify(picked)}\n`);

@@ -56,6 +56,8 @@ test('the lead exit code says plan approval, blocked, opened or failed', () => {
     [`echo '{"result":"waiting\\\\nOUTCOME: plan-approval"}'`, 3, 'plan-approval'],
     [`echo '{"result":"OUTCOME: blocked"}'`, 4, 'blocked'],
     [`echo '{"result":"all done"}'`, 2, 'failed'],
+    [`echo '{"result":"OUTCOME: pr-opened"}'`, 2, 'failed'],
+    [`echo '{"result":"OUTCOME: pr-opened <url>"}'`, 2, 'failed'],
     [`echo '{"result":"OUTCOME: blocked"}'; exit 1`, 2, 'failed'],
   ]) {
     runtime('claude', body);
@@ -63,6 +65,17 @@ test('the lead exit code says plan approval, blocked, opened or failed', () => {
     assert.equal(child.status, status, child.stderr);
     assert.equal(JSON.parse(child.stdout).outcome, outcome);
   }
+});
+
+test('a ticket cannot carry flags, and only arguments after -- reach the runtime', () => {
+  assert.equal(role(['lead', 'ABC-1 --no-plan-approval']).status, 2);
+  assert.equal(role(['lead', 'ABC-1', 'DEF-2']).status, 2);
+  assert.deepEqual(pick(['lead', 'ABC-1', '--', '--permission-mode', 'auto']).argv.slice(-2), [
+    '--permission-mode',
+    'auto',
+  ]);
+  const opencode = pick(['lead', 'ABC-1'], { SDLC_PROVIDER: 'openrouter' });
+  assert.deepEqual(opencode.argv.slice(0, 3), ['opencode', 'run', '-m']);
 });
 
 test('a codex lead does not start before its hooks pass the preflight', () => {
