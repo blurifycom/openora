@@ -22,7 +22,7 @@ const stub = (dir, name, body) => {
   chmodSync(join(dir, name), 0o755);
 };
 
-export const GITLEAKS_STUB = `if [ -n "$LEAK_UNTRACKED" ] && [ "$1" = dir ]; then
+const GITLEAKS_STUB = `if [ -n "$LEAK_UNTRACKED" ] && [ "$1" = dir ]; then
   echo '[{"File":"notes.txt","StartLine":1,"RuleID":"generic-api-key"}]'
   exit 1
 fi

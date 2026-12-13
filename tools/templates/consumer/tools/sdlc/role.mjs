@@ -33,7 +33,7 @@ const tryGit = (cwd, ...args) => {
   }
 };
 
-export const repoRoot = (cwd) => {
+const repoRoot = (cwd) => {
   const root = tryGit(cwd, 'rev-parse', '--show-toplevel')?.trim();
   if (!root) {
     throw new SetupError(`not a git repository: ${cwd}`);
