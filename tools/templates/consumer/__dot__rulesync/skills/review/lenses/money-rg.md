@@ -15,3 +15,6 @@ Read the operator's jurisdiction and licence from the repo's rules in `.claude/r
 - [ ] Geo and jurisdiction rules come from config or the platform deny list, never a hardcoded country list in overlay code.
 - [ ] Rounding follows the platform helper.
 - [ ] No PII copied into an overlay table outside the platform's export and erasure workflow.
+- [ ] No notification, chat promo or campaign re-engages a self-excluded or cooled-off player.
+- [ ] AML and SAR records are append-only.
+- [ ] Every audit record holds who, what, before and after.

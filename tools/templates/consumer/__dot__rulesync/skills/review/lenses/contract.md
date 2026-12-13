@@ -6,3 +6,4 @@
 - [ ] A breaking change to a route, event payload, export, adapter port or config field has a migration path and the MR says so.
 - [ ] A generated migration per table change; no `DROP`, `RENAME` or type change in the same release as the reader change.
 - [ ] Every state-changing action leaves an audit entry, on failure and refund branches too.
+- [ ] TypeScript: no `any`, no `interface`, no non-null `!`, no bare cast, no default export (a plugin entry excepted), no deep `dist` import.

@@ -7,3 +7,4 @@
 - [ ] Tables only in the owning module's schema, no cross-module foreign key, a generated migration per table change, `timestamptz` and snake_case.
 - [ ] Every state-changing action leaves an audit entry, on failure and refund branches too, with the action declared in the typed action list.
 - [ ] Core encodes no single operator's jurisdiction rule, vendor, limit or flow without a seam others can bind.
+- [ ] TypeScript: no `any`, no `interface`, no non-null `!`, no bare cast, no default export (a plugin entry excepted), no deep `dist` import.

@@ -6,3 +6,4 @@
 - [ ] Reset, verification and 2FA tokens are single-use, expiring, never logged and leak no account existence; 2FA cannot be skipped; attempts are limited.
 - [ ] External input is Zod-validated; no interpolated SQL; vendor calls only through adapters; webhooks verified.
 - [ ] No rebind path around a `SealedToken` service.
+- [ ] Sessions are created, read and revoked only through the better-auth integration.

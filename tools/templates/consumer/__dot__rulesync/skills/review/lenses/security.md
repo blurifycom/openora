@@ -8,3 +8,4 @@
 - [ ] No rebind path around a sealed compliance token, and no client-only authz: the server enforces what the UI hides.
 - [ ] Nothing secret reaches `NEXT_PUBLIC_*` or the browser bundle; staff-supplied URLs shown to players have an allowed scheme and host.
 - [ ] A seed or fixture that deletes or overwrites rows refuses to run outside local and test environments.
+- [ ] Sessions are created, read and revoked only through the better-auth integration.

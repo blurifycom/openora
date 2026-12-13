@@ -98,3 +98,9 @@ a DI token wins).
 The `deliver`, `review` and `babysit` skills run the work end to end; models per step are in `.rulesync/roles.json`, and `node tools/sdlc/check.mjs` gates a diff before any model reads it (it needs `gitleaks` on the PATH).
 
 The `oss` MCP server (`.mcp.json`) gives them read-only inspection of the platform surface.
+
+## Codex hook trust
+
+Codex runs a new or changed hook only after you trust it: open `codex`, run `/hooks`, trust the hooks. Trust follows the content hash, so repeat it after every regenerate that touches them. `node tools/sdlc/preflight.mjs --runtime codex` (60 s probe) fails with that step while trust is missing; run it in setup, before an unattended run and before a cross-vendor review.
+
+OpenCode is not supported: the guards do not run there.

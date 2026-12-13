@@ -29,6 +29,6 @@ A core change is proven only once something downstream consumes it: run `pnpm li
 ## Finish
 
 - While iterating run only what the edit touches. Run `pnpm verify` once, at the end. A failing test is pre-existing only after it also fails on the base commit. List each acceptance criterion and confirm it.
-- Commit on the branch you were given, only the files the work needs, with a conventional message. Never push.
+- Commit on the branch you were given, only the files the work needs, with a conventional message. Never push. `git status` is clean before you reply.
 - A domain decision you cannot safely assume goes in a "Questions" list, not a guess. Cannot finish: `Blocked:` on the first line with the reason.
 - Reply with what changed per plan item, the tests added, the tail of `pnpm verify`, `Worktree: <absolute path>` and `Branch: <name>`.
