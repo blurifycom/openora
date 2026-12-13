@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseArgs } from 'node:util';
+import { parseArgs, stripVTControlCharacters } from 'node:util';
 
 const MAX_LINES = 40;
 const TEMPLATE = '.github/pull_request_template.md';
@@ -46,7 +46,9 @@ const run = (name, command, args) => {
   if (child.status === 0) {
     return result(name, []);
   }
-  const output = rows(`${child.stdout ?? ''}\n${child.stderr ?? ''}`).slice(-MAX_LINES);
+  const output = rows(
+    stripVTControlCharacters(`${child.stdout ?? ''}\n${child.stderr ?? ''}`),
+  ).slice(-MAX_LINES);
   return result(name, output.length > 0 ? output : [`${command} failed: ${child.error?.message}`]);
 };
 
