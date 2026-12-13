@@ -4,7 +4,8 @@
     ".": {
       "entry": ["extensions.config.ts", ".rulesync/hooks/*.mjs"],
       "ignore": ["tools/templates/**"],
-      "ignoreDependencies": ["valibot", "vite"]
+      "ignoreDependencies": ["valibot", "vite"],
+      "ignoreBinaries": ["gitleaks"]
     },
     "packages/core": {
       "entry": [
