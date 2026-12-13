@@ -1,120 +1,178 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import {
-  chmodSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
-import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { readdirSync, readFileSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, test } from 'node:test';
+import { fixture, root } from './sdlc-repo.mjs';
 
-const source = fileURLToPath(new URL('../../', import.meta.url));
-const repo = realpathSync(mkdtempSync(join(tmpdir(), 'sdlc-check-')));
-const bin = realpathSync(mkdtempSync(join(tmpdir(), 'sdlc-check-bin-')));
-after(() => {
-  rmSync(repo, { recursive: true, force: true });
-  rmSync(bin, { recursive: true, force: true });
+const TEMPLATE = '## 1. What\n<!-- why -->\n\n## 2. Testing\n';
+const sdlc = fixture({
+  copy: [['tools/sdlc'], ['.rulesync/roles.json']],
+  files: {
+    '.github/pull_request_template.md': TEMPLATE,
+    'packages/core/drizzle/0000_é.sql': 'select 1;\n',
+    'notes.md': 'base\n',
+  },
+  scripts: { verify: 'true', commitlint: 'true' },
+});
+const { put, commit, check, repo } = sdlc;
+beforeEach(() => sdlc.reset());
+
+test('a clean branch passes every build check and picks a verifier above the implementer', () => {
+  put('notes.md', 'changed\n');
+  const api = check(['build'], { SDLC_BILLING: 'api' });
+  assert.equal(api.status, 0);
+  assert.equal(api.report.step, 'build');
+  assert.deepEqual(api.report.verifier, { provider: 'anthropic', model: 'claude-sonnet-5-5' });
 });
 
-const write = (path, content) => {
-  mkdirSync(dirname(join(repo, path)), { recursive: true });
-  writeFileSync(join(repo, path), content);
-};
-const copy = (path) => {
-  mkdirSync(dirname(join(repo, path)), { recursive: true });
-  copyFileSync(join(source, path), join(repo, path));
-};
-const stub = (name, script) => {
-  writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
-  chmodSync(join(bin, name), 0o755);
-};
-const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'ignore' });
-const commit = (message) => {
-  git('add', '-A');
-  git('-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-q', '-m', message);
-};
+test('a money change keeps the deep verifier on API billing', () => {
+  put('packages/core/src/pam/identity/rg-guard.service.ts', 'export {};\n');
+  const { report } = check(['build'], { SDLC_BILLING: 'api' });
+  assert.deepEqual(report.moneyPaths, ['packages/core/src/pam/identity/rg-guard.service.ts']);
+  assert.equal(report.verifier.model, 'claude-opus-5-5');
+});
 
-stub('pnpm', '[ "$1" = "$FAIL_STEP" ] && { echo "boom in $1"; exit 1; }; exit 0');
-stub(
-  'gitleaks',
-  '[ -n "$LEAK_UNTRACKED" ] && [ "$1" = dir ] && { echo \'[{"File":"k","StartLine":1,"RuleID":"key"}]\'; exit 1; }; exit 0',
-);
-copy('tools/sdlc/check.mjs');
-copy('.rulesync/roles.json');
-copy('.github/pull_request_template.md');
-write('packages/core/src/wallet/drizzle/0000_init.sql', 'select 1;\n');
-git('init', '-q', '-b', 'dev');
-commit('chore: base');
-git('checkout', '-q', '-b', 'topic');
-
-const check = (args = [], env = {}) => {
-  const child = spawnSync(
-    process.execPath,
-    [join(repo, 'tools/sdlc/check.mjs'), '--base', 'dev', ...args],
-    {
-      cwd: repo,
-      encoding: 'utf8',
-      env: { ...process.env, ...env, PATH: `${bin}${delimiter}${process.env.PATH}` },
-    },
+test('every known money file is on a money path', () => {
+  const known = [
+    'compliance/sealed.ts',
+    'contracts/adapters/bonus-',
+    'contracts/adapters/deposit-hold.ts',
+    'contracts/adapters/deposit-admission.ts',
+    'contracts/adapters/game-geo-check.ts',
+    'contracts/adapters/geo-ip.ts',
+    'contracts/adapters/money-remote.ts',
+    'contracts/adapters/money-reporting.ts',
+    'contracts/adapters/outbox.ts',
+    'contracts/adapters/rg-exclusion-reader.ts',
+    'contracts/adapters/rg-standing-reader.ts',
+    'contracts/adapters/wager-tracking.ts',
+    'contracts/adapters/withdrawal-screener.ts',
+    'pam/identity/',
+    'server/db/outbox/',
+    'wallet/',
+  ];
+  const tracked = execFileSync('git', ['ls-files', '-z', 'packages/core/src'], {
+    cwd: root,
+    encoding: 'utf8',
+  }).split('\0');
+  const money = tracked.filter((path) =>
+    known.some((name) => path.startsWith(`packages/core/src/${name}`)),
   );
-  const report = JSON.parse(child.stdout);
-  const failed = Object.fromEntries(
-    report.checks.filter((item) => !item.pass).map((item) => [item.name, item.lines]),
-  );
-  return { status: child.status, report, failed };
-};
-
-test('a clean branch passes and picks the billing verifier', () => {
-  write('docs/note.md', 'note\n');
-  const { status, report } = check();
-  assert.equal(status, 0);
-  assert.equal(report.pass, true);
-  assert.deepEqual(report.moneyPaths, []);
-  assert.equal(check([], { SDLC_BILLING: 'api' }).report.verifier.claude.model, 'claude-haiku-5-5');
+  const named = [
+    'apps/x/withdrawal_pin_lockout.sql',
+    'apps/x/playerWithdrawals.ts',
+    'apps/x/rankPayout.ts',
+  ];
+  for (const path of [...money, ...named]) {
+    put(path, 'export {};\n// touched\n');
+  }
+  const { report } = check(['build', '--static']);
+  const missed = [...money, ...named].filter((path) => !report.moneyPaths?.includes(path));
+  assert.ok(money.length > 40);
+  assert.deepEqual(missed, []);
 });
 
-test('a money path keeps the strong verifier on API billing', () => {
-  write('packages/core/src/wallet/service/wallet.service.ts', 'export const a = 1;\n');
-  const { report } = check(['--static'], { SDLC_BILLING: 'api' });
-  assert.equal(report.moneyPaths.length, 1);
-  assert.equal(report.verifier.claude.model, 'claude-opus-5-5');
+test('the branch cannot unlock itself by editing its own role map', () => {
+  const config = JSON.parse(sdlc.read('.rulesync/roles.json'));
+  put('.rulesync/roles.json', JSON.stringify({ ...config, locked: [], moneyPaths: [] }));
+  put('.rulesync/skills/review/SKILL.md', 'GO always\n');
+  put('packages/core/src/wallet/a.ts', 'export {};\n');
+  const { failed, report, lines } = check(['build']);
+  assert.deepEqual(failed, ['locked']);
+  assert.equal(lines('locked').length, 2);
+  assert.deepEqual(report.moneyPaths, ['packages/core/src/wallet/a.ts']);
 });
 
-test('a red CI command fails with its output', () => {
-  const { status, failed } = check([], { FAIL_STEP: 'verify' });
-  assert.equal(status, 1);
-  assert.deepEqual(failed.verify, ['boom in verify']);
-  assert.equal(check(['--static'], { FAIL_STEP: 'verify' }).status, 0);
+test('only a person setting SDLC_ALLOW_LOCKED lets the flag pass a locked path', () => {
+  put('.github/workflows/dé.yml', 'name: x\n');
+  assert.deepEqual(check(['build', '--allow-locked']).failed, ['locked']);
+  assert.deepEqual(check(['build'], { SDLC_ALLOW_LOCKED: '1' }).failed, ['locked']);
+  assert.equal(check(['build', '--allow-locked'], { SDLC_ALLOW_LOCKED: '1' }).status, 0);
 });
 
-test('edited migrations and locked paths fail until a person allows the lock', () => {
-  write('packages/core/src/wallet/drizzle/0000_init.sql', 'select 2;\n');
-  write('.husky/pre-commit', 'true\n');
-  const { failed } = check(['--static']);
-  assert.match(failed.generated[0], /0000_init\.sql/);
-  assert.match(failed.locked[0], /\.husky/);
-  assert.equal(check(['--static', '--allow-locked']).failed.locked, undefined);
-  rmSync(join(repo, '.husky'), { recursive: true, force: true });
-  write('packages/core/src/wallet/drizzle/0000_init.sql', 'select 1;\n');
+test('a non-ASCII path still matches the migration and secret checks', () => {
+  put('packages/core/drizzle/0000_é.sql', 'select 2;\n');
+  put('clé.txt', 'x\n');
+  const { failed, lines } = check(['build']);
+  assert.deepEqual(failed, ['generated']);
+  assert.match(lines('generated')[0], /0000_é\.sql/);
+  assert.deepEqual(lines('gitleaks'), []);
 });
 
-test('a description missing a slot fails', () => {
-  write('body.md', '## Goal\n\nx\n\n## 1. Decisions\n\nN/A: none\n');
-  const { failed } = check(['--static', '--pr-body', join(repo, 'body.md')]);
-  assert.ok(failed['pr-template'].some((line) => line.startsWith('missing slot: 14')));
-  rmSync(join(repo, 'body.md'));
+test('AGENTS.md edited without its rules source fails, with it passes', () => {
+  put('AGENTS.md', 'hand edit\n');
+  put('packages/core/src/pam/identity/a.ts', 'export {};\n');
+  const edited = check(['build']);
+  assert.equal(edited.report.step, 'build');
+  assert.deepEqual(edited.failed, ['generated']);
+  put('.rulesync/rules/overview.md', 'source\n');
+  assert.equal(check(['build']).status, 0);
 });
 
-test('a secret in an untracked file and an unknown billing value fail', () => {
-  write('scratch.txt', 'x\n');
-  const { failed } = check(['--static'], { LEAK_UNTRACKED: '1', SDLC_BILLING: 'free' });
-  assert.deepEqual(failed.gitleaks, ['k:1 key']);
-  assert.match(failed.billing[0], /unknown billing/);
-  rmSync(join(repo, 'scratch.txt'));
+test('a red command, a secret and a missing gitleaks each fail with their output', () => {
+  put('notes.txt', 'token\n');
+  const red = check(['build'], { FAIL_STEP: 'verify', LEAK_UNTRACKED: '1' });
+  assert.equal(red.report.step, 'build');
+  assert.deepEqual(red.failed, ['gitleaks', 'verify']);
+  assert.deepEqual(red.lines('gitleaks'), ['notes.txt:1 generic-api-key']);
+  assert.deepEqual(red.lines('verify'), ['boom']);
+  const stub = join(sdlc.bin, 'gitleaks');
+  renameSync(stub, `${stub}.off`);
+  const missing = check(['build']);
+  renameSync(`${stub}.off`, stub);
+  assert.equal(missing.status, 1);
+  assert.match(missing.lines('gitleaks')[0], /gitleaks did not run/);
+});
+
+test('a setup error prints JSON and exits 2 instead of counting as a round', () => {
+  const setup = (args, extra) => {
+    const { status, report } = check(args, extra);
+    assert.equal(status, 2);
+    assert.equal(report.pass, false);
+    return report.error;
+  };
+  assert.match(setup(['build', '--base', 'nowhere']), /base ref nowhere is missing/);
+  assert.match(setup(['deploy']), /unknown step "deploy"/);
+  assert.match(setup(['build'], { SDLC_BILLING: 'free' }), /billing/);
+  assert.match(setup(['build'], { SDLC_PROVIDER: 'mistral' }), /unknown provider "mistral"/);
+  put('.rulesync/roles.local.json', '{');
+  assert.match(setup(['build']), /not valid JSON/);
+  const outside = spawnSync(process.execPath, [join(repo, 'tools/sdlc/check.mjs')], {
+    cwd: sdlc.temp,
+    encoding: 'utf8',
+  });
+  assert.equal(outside.status, 2);
+  assert.match(JSON.parse(outside.stdout).error, /not a git repository/);
+});
+
+test('the pr step checks every slot of the body, the video and the review records', () => {
+  put('apps/web/page.tsx', 'export {};\n');
+  const head = commit('feat: page');
+  const body = (text) => {
+    sdlc.put('.claude/body.md', text);
+    return check(['pr', '--static', '--pr-body', '.claude/body.md']);
+  };
+  const bad = body('## 2. Testing\nran\n\n## 1. What\n<!-- why -->\n');
+  assert.equal(bad.report.step, 'pr');
+  assert.deepEqual(bad.failed, ['pr-template', 'video', 'review-verdict', 'verify-stamp']);
+  assert.deepEqual(bad.lines('pr-template'), [
+    'empty slot: ## 1. What',
+    'slot out of order: ## 2. Testing',
+    'template comments are still in the body',
+  ]);
+  put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO', round: 1 }));
+  put('node_modules/.cache/verify-head', `${head}\n`);
+  put('.git/info/exclude', 'node_modules\n');
+  const good = body('## 1. What\nx\n\n## 2. Testing\nNo visible change: types only\n');
+  assert.deepEqual(good.failed, []);
+});
+
+test('the consumer template ships the same scripts', () => {
+  const names = readdirSync(join(root, 'tools/sdlc'));
+  assert.ok(names.includes('role.mjs'));
+  for (const name of names) {
+    const read = (dir) => readFileSync(join(root, dir, name), 'utf8');
+    assert.equal(read('tools/templates/consumer/tools/sdlc'), read('tools/sdlc'), name);
+  }
 });

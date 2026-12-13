@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -23,6 +24,12 @@ const put = (path, content) => {
   writeFileSync(join(consumer, path), content);
 };
 const git = (...args) => execFileSync('git', args, { cwd: consumer, stdio: 'ignore' });
+const hash = (content) => createHash('sha256').update(content).digest('hex');
+const rendered = (...paths) =>
+  put(
+    'node_modules/.cache/sync-agents.json',
+    JSON.stringify(Object.fromEntries(paths.map((path) => [path, hash('old')]))),
+  );
 
 test('a file the template no longer renders is deleted, unless the consumer tracks it', () => {
   put('node_modules/@openora/create/package.json', '{"name":"@openora/create"}');
@@ -33,6 +40,11 @@ test('a file the template no longer renders is deleted, unless the consumer trac
   put('.rulesync/subagents/kept.md', 'mine');
   put('.claude/skills/ship/SKILL.md', 'generated');
   put('.claude/agents/builder.md', 'generated');
+  rendered(
+    '.rulesync/skills/add-feature/SKILL.md',
+    '.rulesync/subagents/qa.md',
+    '.rulesync/subagents/kept.md',
+  );
   put('notes.md', 'outside the synced roots');
   put(
     '.gitignore',
@@ -57,7 +69,10 @@ test('a file the template no longer renders is deleted, unless the consumer trac
 
   assert.equal(existsSync(join(consumer, '.rulesync/skills/add-feature')), false);
   assert.equal(existsSync(join(consumer, '.rulesync/subagents/qa.md')), false);
-  assert.equal(existsSync(join(consumer, '.claude/skills/ship')), false);
+  assert.match(
+    readFileSync(join(consumer, '.rulesync/skills/ship/SKILL.md'), 'utf8'),
+    /Use the deliver skill/,
+  );
   assert.equal(existsSync(join(consumer, '.claude/agents/builder.md')), false);
   assert.equal(readFileSync(join(consumer, '.rulesync/subagents/kept.md'), 'utf8'), 'mine');
   assert.equal(readFileSync(join(consumer, 'notes.md'), 'utf8'), 'outside the synced roots');
@@ -71,7 +86,7 @@ test('a file the template no longer renders is deleted, unless the consumer trac
 
 test('after a branch switch already brought the new block, the last render is still pruned', () => {
   put('.rulesync/subagents/qa.md', 'old');
-  put('node_modules/.cache/sync-agents.json', JSON.stringify(['.rulesync/subagents/qa.md']));
+  rendered('.rulesync/subagents/qa.md');
 
   execFileSync('node', [join(template, 'tools/sync-agents.mjs')], {
     cwd: consumer,
@@ -81,24 +96,28 @@ test('after a branch switch already brought the new block, the last render is st
   assert.equal(existsSync(join(consumer, '.rulesync/subagents/qa.md')), false);
   assert.ok(existsSync(join(consumer, '.rulesync/sync.json')));
   assert.ok(
-    JSON.parse(
-      readFileSync(join(consumer, 'node_modules/.cache/sync-agents.json'), 'utf8'),
-    ).includes('.rulesync/subagents/tester.md'),
+    '.rulesync/subagents/tester.md' in
+      JSON.parse(readFileSync(join(consumer, 'node_modules/.cache/sync-agents.json'), 'utf8')),
+  );
+  assert.match(
+    readFileSync(join(consumer, '.rulesync/subagents/tester.md'), 'utf8'),
+    /model: claude-haiku-5-5/,
   );
 });
 
-test('the first run after an upgrade by the previous script still prunes the retired files', () => {
-  rmSync(join(consumer, 'node_modules/.cache/sync-agents.json'));
-  put('.rulesync/skills/add-feature/SKILL.md', 'old');
-  put('.rulesync/subagents/qa.md', 'old');
+test('a retired file that differs from the last render is kept and named', () => {
+  rendered('.rulesync/subagents/qa.md');
+  put('.rulesync/subagents/qa.md', 'edited by hand');
+  put('.rulesync/skills/add-feature/SKILL.md', 'never recorded');
 
-  execFileSync('node', [join(template, 'tools/sync-agents.mjs')], {
+  const run = spawnSync('node', [join(template, 'tools/sync-agents.mjs')], {
     cwd: consumer,
-    stdio: 'ignore',
+    encoding: 'utf8',
   });
 
-  assert.equal(existsSync(join(consumer, '.rulesync/skills/add-feature')), false);
-  assert.equal(existsSync(join(consumer, '.rulesync/subagents/qa.md')), false);
+  assert.equal(readFileSync(join(consumer, '.rulesync/subagents/qa.md'), 'utf8'), 'edited by hand');
+  assert.ok(existsSync(join(consumer, '.rulesync/skills/add-feature/SKILL.md')));
+  assert.match(run.stderr, /delete by hand: .*qa\.md/);
 });
 
 test('a stale path through a symlinked directory never deletes outside the checkout', () => {

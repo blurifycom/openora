@@ -20,8 +20,10 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const ROOT = process.cwd();
 const SYNCED_ROOTS = [
@@ -47,9 +49,7 @@ const RETIRED = [
   '.rulesync/skills/add-feature/SKILL.md',
   '.rulesync/skills/add-feature/handoff.md',
   '.rulesync/subagents/qa.md',
-  '.rulesync/skills/ship/SKILL.md',
   '.rulesync/skills/ship/handoff.md',
-  '.rulesync/skills/create-pr/SKILL.md',
   '.rulesync/skills/enhance-prompt/SKILL.md',
   '.rulesync/subagents/builder.md',
   '.rulesync/subagents/expert.md',
@@ -137,11 +137,29 @@ const render = (file) => {
   return { path: isTpl ? rel.slice(0, -4) : rel, content: isTpl ? substitute(raw) : raw };
 };
 
-const rendered = walk(templateRoot)
+const hashOf = (content) => createHash('sha256').update(content).digest('hex');
+
+const templated = walk(templateRoot)
   .filter((file) => !SKIPPED_BASENAMES.has(file.split(sep).at(-1)))
   .map(render)
   .filter(({ path }) => SYNCED_ROOTS.some((root) => path.startsWith(root)))
   .filter(({ path }) => !consumerOwned.has(path));
+
+const rolesPath = '.rulesync/roles.json';
+const roles = (() => {
+  const owned = join(ROOT, rolesPath);
+  const content =
+    templated.find(({ path }) => path === rolesPath)?.content ??
+    (existsSync(owned) ? readFileSync(owned, 'utf8') : undefined);
+  return content && JSON.parse(content);
+})();
+const { renderAgentModels } = await import(
+  pathToFileURL(join(templateRoot, 'tools', 'sdlc', 'role.mjs')).href
+);
+const rendered = templated.map(({ path, content }) => {
+  const agent = path.match(/^\.rulesync\/subagents\/([\w-]+)\.md$/)?.[1];
+  return { path, content: agent && roles ? renderAgentModels(content, agent, roles) : content };
+});
 
 // A new template variable must not brick `pnpm install` (which is also how the bump MR that
 // would add it gets built) - leave the placeholder in place and say what to add.
@@ -194,14 +212,17 @@ if (start !== -1 && end === -1) {
 // but after a branch switch the committed block already names the new set, so the manifest
 // (outside git, per checkout) remembers what this checkout actually has on disk.
 const manifest = join(ROOT, 'node_modules/.cache/sync-agents.json');
-const lastRendered = (() => {
+const lastHashes = (() => {
   try {
-    const paths = JSON.parse(readFileSync(manifest, 'utf8'));
-    return Array.isArray(paths) ? paths.filter((path) => typeof path === 'string') : [];
+    const stored = JSON.parse(readFileSync(manifest, 'utf8'));
+    return Array.isArray(stored)
+      ? Object.fromEntries(stored.map((path) => [path, undefined]))
+      : { ...stored };
   } catch {
-    return [];
+    return {};
   }
 })();
+const lastRendered = Object.keys(lastHashes);
 const lastBlock =
   start === -1
     ? []
@@ -230,7 +251,20 @@ const stale = [...new Set([...lastBlock, ...lastRendered, ...RETIRED, ...RETIRED
   .filter(parentIsReal);
 // Never one this repo has since started tracking. (No paths: ls-files would list them all.)
 const staleTracked = new Set(stale.length > 0 ? gitTracked(stale) : []);
-for (const path of stale.filter((path) => !staleTracked.has(path))) {
+const isEdited = (path) => {
+  const target = join(ROOT, path);
+  return (
+    !RETIRED_OUTPUTS.includes(path) &&
+    existsSync(target) &&
+    lastHashes[path] !== hashOf(readFileSync(target, 'utf8'))
+  );
+};
+const removable = stale.filter((path) => !staleTracked.has(path));
+const kept = removable.filter(isEdited);
+const keptOutputs = new Set(
+  kept.map((path) => RETIRED_OUTPUTS[RETIRED.indexOf(path)]).filter(Boolean),
+);
+for (const path of removable.filter((path) => !kept.includes(path) && !keptOutputs.has(path))) {
   const target = join(ROOT, path);
   if (existsSync(target)) {
     unlinkSync(target);
@@ -243,6 +277,11 @@ for (const path of stale.filter((path) => !staleTracked.has(path))) {
     }
   }
 }
+if (kept.length > 0) {
+  console.warn(
+    `sync:agents - retired by the template but not identical to the last render, delete by hand: ${kept.join(', ')}`,
+  );
+}
 const updated =
   start === -1
     ? `${current.trimEnd()}\n\n${block}\n`.trimStart()
@@ -251,7 +290,15 @@ if (updated !== current) {
   writeFileSync(gitignore, updated);
 }
 mkdirSync(dirname(manifest), { recursive: true });
-writeFileSync(manifest, JSON.stringify(ignored.map(({ path }) => path)));
+writeFileSync(
+  manifest,
+  JSON.stringify(
+    Object.fromEntries([
+      ...kept.map((path) => [path, lastHashes[path]]),
+      ...ignored.map(({ path, content }) => [path, hashOf(content)]),
+    ]),
+  ),
+);
 
 console.log(`sync:agents - ${rendered.length - owned.length} template-owned file(s) rendered.`);
 if (owned.length > 0) {

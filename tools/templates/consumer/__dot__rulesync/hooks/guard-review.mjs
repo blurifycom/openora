@@ -11,20 +11,23 @@
 // `glab mr merge`) unless the person set AGENT_MAY_MERGE=1 for the session. Git errors fail open,
 // like every other guard.
 
-import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { deny, extractCommand, readPayload } from './_shared.mjs';
 
-const wiresGate = (root) => {
-  try {
-    return readFileSync(join(root, '.claude', 'settings.json'), 'utf8').includes(
-      'guard-review.mjs',
-    );
-  } catch {
-    return false;
-  }
-};
+const wiresGate = (root) =>
+  [
+    ['.rulesync', 'hooks.json'],
+    ['.claude', 'settings.json'],
+  ].some((file) => {
+    try {
+      return readFileSync(join(root, ...file), 'utf8').includes('guard-review.mjs');
+    } catch {
+      return false;
+    }
+  });
 const SHARED = /^(?:origin\/)?(?:main|master|dev|develop|stage|staging|prod|production)$/;
 const PREFIX = String.raw`^(?:(?:env\s+)?\w+=\S*\s+)*(?:(?:command|env|time|nohup)\s+)?(?:\S*/)?`;
 const GIT_PUSH = new RegExp(`${PREFIX}git((?:\\s+(?:-[cC]\\s+\\S+|--\\S+))*)\\s+push\\b(.*)$`);
@@ -201,6 +204,67 @@ const isApproved = (dirs, head) =>
 // The branches a push writes or deletes: each refspec's destination (`HEAD`/`@` is the checked-out
 // branch, a glob may be any branch), or with no refspec where git sends this branch (`@{push}`,
 // which follows push.default and remote.<name>.push). `--all` and `--mirror` write every branch.
+const SCRIPTS = ['check.mjs', 'role.mjs', 'preflight.mjs'];
+
+const configuredBase = (checkouts) => {
+  for (const dir of checkouts) {
+    try {
+      return JSON.parse(readFileSync(join(dir, '.rulesync', 'roles.json'), 'utf8')).base;
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+};
+
+const trustedCheck = (top, mainCheckout, head, base) => {
+  const mergeBase = git(top, 'merge-base', `origin/${base}`, head);
+  const sources = SCRIPTS.map(
+    (name) => mergeBase && git(top, 'show', `${mergeBase}:tools/sdlc/${name}`),
+  );
+  if (sources.every(Boolean)) {
+    const dir = mkdtempSync(join(tmpdir(), 'sdlc-base-'));
+    SCRIPTS.forEach((name, index) => writeFileSync(join(dir, name), `${sources[index]}\n`));
+    return { script: join(dir, 'check.mjs'), cleanup: dir };
+  }
+  const rendered = join(mainCheckout, 'tools', 'sdlc', 'check.mjs');
+  const isRender = !git(mainCheckout, 'ls-files', 'tools/sdlc/check.mjs');
+  return existsSync(rendered) && isRender ? { script: rendered } : undefined;
+};
+
+const runCheck = (top, mainCheckout, head) => {
+  const base = configuredBase([mainCheckout, top]);
+  const trusted = base && trustedCheck(top, mainCheckout, head, base);
+  if (!trusted) {
+    return;
+  }
+  const child = spawnSync(
+    process.execPath,
+    [trusted.script, 'build', '--static', '--verdict', '--allow-locked', '--head', head],
+    { cwd: top, encoding: 'utf8' },
+  );
+  if (trusted.cleanup) {
+    rmSync(trusted.cleanup, { recursive: true, force: true });
+  }
+  if (child.status === 0) {
+    return;
+  }
+  let report = {};
+  try {
+    report = JSON.parse(child.stdout);
+  } catch {
+    report = { error: child.stderr.trim() };
+  }
+  const failures = (report.checks ?? [])
+    .filter((entry) => !entry.pass)
+    .flatMap((entry) => entry.lines.map((line) => `${entry.name}: ${line}`));
+  deny(
+    child.status === 1
+      ? `Blocked: the sdlc check is red.\n${failures.join('\n')}`
+      : `Blocked: the sdlc check cannot run, a setup problem and not a review round: ${report.error}`,
+  );
+};
+
 const pushesShared = (dir, pushArgs, branch) => {
   if (/\s--(?:all|mirror)\b/.test(pushArgs)) {
     return true;
@@ -261,6 +325,7 @@ const check = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
       `Blocked: no GO review of HEAD ${head.slice(0, 9)}. Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says GO, then push. A person can still push from their own terminal.`,
     );
   }
+  runCheck(top, mainCheckout, head);
 };
 
 const payload = readPayload();

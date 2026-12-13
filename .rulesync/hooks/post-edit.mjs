@@ -2,24 +2,24 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { extractFilePath, readPayload } from './_shared.mjs';
+import { extractFilePaths, projectRoot, readPayload } from './_shared.mjs';
 
 const CAP_LINES = 40;
 const CAP_CHARS = 2000;
 
-const filePath = extractFilePath(readPayload());
-if (!filePath) {
-  process.exit(0);
-}
-if (!/\.(ts|tsx)$/.test(filePath) || filePath.endsWith('d.ts')) {
-  process.exit(0);
-}
-if (filePath.includes('/templates/') || filePath.includes('/generated/')) {
+const isLintable = (path) =>
+  /\.(ts|tsx)$/.test(path) &&
+  !path.endsWith('d.ts') &&
+  !path.includes('/templates/') &&
+  !path.includes('/generated/');
+
+const files = extractFilePaths(readPayload()).filter(isLintable);
+if (files.length === 0) {
   process.exit(0);
 }
 
 function bin(name) {
-  const local = join(process.env.CLAUDE_PROJECT_DIR ?? process.cwd(), 'node_modules/.bin', name);
+  const local = join(projectRoot(), 'node_modules/.bin', name);
   return existsSync(local) ? local : name;
 }
 
@@ -28,14 +28,15 @@ function cap(text) {
   return out.length < text.length ? `${out}\n... (truncated)` : out;
 }
 
-spawnSync(bin('oxfmt'), [filePath], { stdio: 'pipe' });
-
-try {
-  execFileSync(bin('oxlint'), [filePath], { stdio: 'pipe' });
-} catch (e) {
-  const output = (e.stdout?.toString() ?? '') + (e.stderr?.toString() ?? '');
-  if (/error/i.test(output)) {
-    process.stderr.write(`oxlint reported an error after editing ${filePath}:\n${cap(output)}`);
-    process.exit(2);
+for (const filePath of files.filter((path) => existsSync(path))) {
+  spawnSync(bin('oxfmt'), [filePath], { stdio: 'pipe' });
+  try {
+    execFileSync(bin('oxlint'), [filePath], { stdio: 'pipe' });
+  } catch (e) {
+    const output = (e.stdout?.toString() ?? '') + (e.stderr?.toString() ?? '');
+    if (/error/i.test(output)) {
+      process.stderr.write(`oxlint reported an error after editing ${filePath}:\n${cap(output)}`);
+      process.exit(2);
+    }
   }
 }

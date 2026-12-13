@@ -1,0 +1,298 @@
+#!/usr/bin/env node
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, join, resolve as resolvePath } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { preflight } from './preflight.mjs';
+
+export class SetupError extends Error {}
+
+const CONFIG = '.rulesync/roles.json';
+const LOCAL = '.rulesync/roles.local.json';
+const LOCAL_KEYS = ['provider', 'allowedProviders', 'providers', 'prices', 'verifier', 'billing'];
+const TIERS = ['cheap', 'mid', 'deep'];
+const RUNTIMES = ['claude', 'codex', 'opencode'];
+const BASE_BRANCH = /^(?:main|master|dev|develop|stage|staging)$/;
+const TIMEOUT_SECONDS = 900;
+const READ_ONLY_TOOLS =
+  'Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*)';
+
+export const gitOutput = (cwd, args) =>
+  execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+const tryGit = (cwd, ...args) => {
+  try {
+    return gitOutput(cwd, args);
+  } catch {
+    return undefined;
+  }
+};
+
+export const repoRoot = (cwd) => {
+  const root = tryGit(cwd, 'rev-parse', '--show-toplevel')?.trim();
+  if (!root) {
+    throw new SetupError(`not a git repository: ${cwd}`);
+  }
+  return root;
+};
+
+export const mainCheckout = (root) =>
+  dirname(resolvePath(root, gitOutput(root, ['rev-parse', '--git-common-dir']).trim()));
+
+const parse = (text, source) => {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new SetupError(`${source} is not valid JSON: ${error.message}`);
+  }
+};
+
+const fileConfig = (root) => {
+  const scriptRoot = resolvePath(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const found = [mainCheckout(root), scriptRoot, root]
+    .map((dir) => join(dir, CONFIG))
+    .find((path) => existsSync(path));
+  if (!found) {
+    throw new SetupError(`${CONFIG} is missing`);
+  }
+  return parse(readFileSync(found, 'utf8'), found);
+};
+
+const isList = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+const isCount = (value) => Number.isInteger(value) && value > 0;
+
+const validate = (config) => {
+  const problems = [
+    [BASE_BRANCH.test(config.base ?? ''), 'base must be a shared branch name'],
+    [['subscription', 'api'].includes(config.billing), 'billing must be subscription or api'],
+    [isList(config.moneyPaths), 'moneyPaths must be a list of patterns'],
+    [isList(config.locked), 'locked must be a list of patterns'],
+    [isCount(config.limits?.rounds), 'limits.rounds must be a positive integer'],
+    [isCount(config.limits?.reviewRounds), 'limits.reviewRounds must be a positive integer'],
+    [
+      config.limits?.budgetUsd === undefined || config.limits.budgetUsd > 0,
+      'limits.budgetUsd must be a positive number',
+    ],
+    [typeof config.provider === 'string', 'provider must be a string'],
+    [Boolean(config.providers?.constructor === Object), 'providers must be an object'],
+    [
+      Object.values(config.roles ?? {}).every((role) => TIERS.includes(role.tier)) &&
+        TIERS.includes(config.roles?.verifier?.money),
+      'roles must each name a tier, and verifier a money tier',
+    ],
+  ].flatMap(([ok, message]) => (ok ? [] : [message]));
+  if (problems.length > 0) {
+    throw new SetupError(`${CONFIG}: ${problems.join('; ')}`);
+  }
+  return config;
+};
+
+export const loadConfig = (cwd, { base } = {}) => {
+  const root = repoRoot(cwd);
+  const branch = fileConfig(root).base;
+  if (!base && !BASE_BRANCH.test(branch ?? '')) {
+    throw new SetupError(`${CONFIG}: base must be a shared branch name`);
+  }
+  const baseRef = base ?? `origin/${branch}`;
+  const mergeBase = tryGit(root, 'merge-base', baseRef, 'HEAD')?.trim();
+  if (!mergeBase) {
+    throw new SetupError(`base ref ${baseRef} is missing: git fetch origin`);
+  }
+  const tracked = tryGit(root, 'show', `${mergeBase}:${CONFIG}`);
+  const config = tracked ? parse(tracked, `${CONFIG} at ${baseRef}`) : fileConfig(root);
+  const local = [root, mainCheckout(root)].map((dir) => join(dir, LOCAL)).find(existsSync);
+  const overrides = local ? parse(readFileSync(local, 'utf8'), local) : {};
+  for (const key of LOCAL_KEYS.filter((name) => name in overrides)) {
+    config[key] = overrides[key];
+  }
+  if (process.env.SDLC_PROVIDER) {
+    config.provider = process.env.SDLC_PROVIDER;
+  }
+  config.billing = process.env.SDLC_BILLING ?? config.billing;
+  return { config: validate(config), root, baseRef, mergeBase };
+};
+
+const providerOf = (config, id) => {
+  const provider = config.providers[id];
+  if (!provider) {
+    throw new SetupError(
+      `unknown provider "${id}": ${Object.keys(config.providers).join(', ')} are defined`,
+    );
+  }
+  if (!(config.allowedProviders ?? [config.provider]).includes(id)) {
+    throw new SetupError(`provider "${id}" is not in allowedProviders`);
+  }
+  if (!RUNTIMES.includes(provider.runtime)) {
+    throw new SetupError(`provider "${id}" has unknown runtime "${provider.runtime}"`);
+  }
+  return provider;
+};
+
+const modelOf = (provider, id, tier) => {
+  const model = provider.models?.[tier];
+  if (!model) {
+    throw new SetupError(`provider "${id}" has no "${tier}" model`);
+  }
+  return model;
+};
+
+const verifierTier = (config, money) => {
+  const role = config.roles.verifier;
+  if (money) {
+    return role.money;
+  }
+  return (config.billing === 'api' && role.api) || role.tier;
+};
+
+const aboveImplementer = (config, provider, id, tier) => {
+  const implementer = modelOf(provider, id, config.roles.implementer.tier);
+  const climb = TIERS.slice(TIERS.indexOf(tier)).find(
+    (next) => provider.models?.[next] && provider.models[next] !== implementer,
+  );
+  if (!climb) {
+    throw new SetupError(`provider "${id}" has no verifier model other than the implementer's`);
+  }
+  return climb;
+};
+
+const argvFor = ({ runtime, model, effort, provider, isVerifier }) => {
+  if (runtime === 'claude') {
+    return [
+      'claude',
+      '-p',
+      '--model',
+      model,
+      ...(isVerifier ? ['--allowedTools', READ_ONLY_TOOLS] : []),
+    ];
+  }
+  if (runtime === 'opencode') {
+    return ['opencode', 'run', '-m', model];
+  }
+  return [
+    'codex',
+    'exec',
+    '-m',
+    model,
+    ...(provider.codexProvider ? ['-c', `model_provider=${provider.codexProvider}`] : []),
+    ...(effort ? ['-c', `model_reasoning_effort=${effort}`] : []),
+    '--sandbox',
+    isVerifier ? 'read-only' : 'workspace-write',
+  ];
+};
+
+export const resolveRole = (config, name, { provider: asked, money, cheap, probe } = {}) => {
+  const role = config.roles[name];
+  if (!role) {
+    throw new SetupError(`unknown role "${name}": ${Object.keys(config.roles).join(', ')}`);
+  }
+  const own = asked ?? config.provider;
+  providerOf(config, own);
+  const isVerifier = name === 'verifier';
+  const other = isVerifier ? config.verifier?.otherProvider : undefined;
+  const useOther =
+    Boolean(other) &&
+    other !== own &&
+    (config.allowedProviders ?? [config.provider]).includes(other) &&
+    (!probe || probe(providerOf(config, other).runtime) === undefined);
+  const id = useOther ? other : own;
+  const provider = providerOf(config, id);
+  let tier = cheap && !money ? 'cheap' : role.tier;
+  if (isVerifier) {
+    tier = verifierTier(config, money);
+    tier = useOther ? tier : aboveImplementer(config, provider, id, tier);
+  }
+  const model = modelOf(provider, id, tier);
+  return {
+    role: name,
+    provider: id,
+    runtime: provider.runtime,
+    model,
+    effort: role.effort,
+    env: provider.env ?? {},
+    argv: argvFor({
+      runtime: provider.runtime,
+      model,
+      effort: role.effort,
+      provider,
+      isVerifier,
+    }),
+    timeoutSec: TIMEOUT_SECONDS,
+    ...(isVerifier ? { sameProvider: !useOther } : {}),
+  };
+};
+
+export const moneyVerifierModels = (config) =>
+  [undefined, () => 'unavailable'].map(
+    (probe) => resolveRole(config, 'verifier', { money: true, probe }).model,
+  );
+
+const AGENT_ROLES = {
+  planner: 'planner',
+  tester: 'qa',
+  docs: 'documenter',
+  operator: 'reporter',
+};
+
+const tierModel = (config, runtime, role) => {
+  const ids = [config.provider, ...Object.keys(config.providers)];
+  const id = ids.find((key) => config.providers[key]?.runtime === runtime);
+  return id && config.providers[id].models[config.roles[role].tier];
+};
+
+export const renderAgentModels = (content, name, config) => {
+  const role = AGENT_ROLES[name];
+  if (!role) {
+    return content;
+  }
+  return [
+    ['claudecode', 'claude'],
+    ['codexcli', 'codex'],
+  ].reduce((text, [block, runtime]) => {
+    const model = tierModel(config, runtime, role);
+    const line = new RegExp(`^(${block}:\\n(?:  .*\\n)*?  model: )\\S+$`, 'm');
+    return model ? text.replace(line, `$1${model}`) : text;
+  }, content);
+};
+
+const main = () => {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      provider: { type: 'string' },
+      base: { type: 'string' },
+      money: { type: 'boolean', default: false },
+      cheap: { type: 'boolean', default: false },
+      run: { type: 'boolean', default: false },
+    },
+  });
+  const { config } = loadConfig(process.cwd(), { base: values.base });
+  const picked = resolveRole(config, positionals[0], { ...values, probe: preflight });
+  if (!values.run) {
+    process.stdout.write(`${JSON.stringify(picked)}\n`);
+    return;
+  }
+  const [command, ...args] = picked.argv;
+  const child = spawnSync(command, args, {
+    stdio: 'inherit',
+    env: { ...process.env, ...picked.env },
+    timeout: picked.timeoutSec * 1000,
+  });
+  if (child.error) {
+    throw new SetupError(`${command} did not finish: ${child.error.message}`);
+  }
+  process.exitCode = child.status ?? 2;
+};
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (error) {
+    process.stderr.write(`role: ${error.message}\n`);
+    process.exitCode = 2;
+  }
+}

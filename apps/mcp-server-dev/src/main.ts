@@ -266,7 +266,7 @@ function buildPlaybook(kind: IntentKind, ctx: { modules: string[]; tokens: strin
         '2. Run `scaffold-plugin <vendor>-<category>` (or in a consumer: `pnpm gen adapter`).',
         '3. Implement the interface, then bind your impl to the token in `register(ctx)`. Ensure the overlay loads AFTER the default-binding module in extensions.config.ts (last registration wins).',
         '4. Never inline fetch/axios - all vendor calls go through the adapter.',
-        '5. Run `run-verify`. Delegate the build to the `plugin-author` agent.',
+        '5. Run `run-verify`. Build it with the `plugin-author` skill.',
       ].join('\n');
     case 'ui-page':
       return [
