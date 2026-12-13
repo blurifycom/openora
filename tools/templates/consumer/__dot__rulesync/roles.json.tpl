@@ -106,7 +106,7 @@
   "roles": {
     "lead": {
       "tier": "deep",
-      "effort": "high"
+      "effort": "medium"
     },
     "planner": {
       "tier": "deep",

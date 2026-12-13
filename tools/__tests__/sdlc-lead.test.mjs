@@ -13,15 +13,15 @@ const runtime = (name, body) => {
 };
 const read = (path) => readFileSync(join(root, path), 'utf8');
 
-test('the lead resolves to the deep model at high effort', () => {
+test('the lead resolves to the deep model at medium effort', () => {
   assert.deepEqual(
     [pick(['lead']), pick(['lead'], { SDLC_PROVIDER: 'openai' })].map(({ model, effort }) => [
       model,
       effort,
     ]),
     [
-      ['claude-opus-5-5', 'high'],
-      ['gpt-6.2-sol', 'high'],
+      ['claude-opus-5-5', 'medium'],
+      ['gpt-6.2-sol', 'medium'],
     ],
   );
 });
@@ -88,7 +88,7 @@ test('the lead launch argv carries the model, effort and deliver prompt', () => 
     '--model',
     'claude-opus-5-5',
     '--effort',
-    'high',
+    'medium',
     '--output-format',
     'json',
   ]);
