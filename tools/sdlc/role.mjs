@@ -12,6 +12,7 @@ const CONFIG = '.rulesync/roles.json';
 const LOCAL = '.rulesync/roles.local.json';
 const LOCAL_KEYS = ['provider', 'allowedProviders', 'providers', 'prices', 'verifier', 'billing'];
 const TIERS = ['cheap', 'mid', 'deep'];
+const BUILDERS = ['implementer', 'escalation'];
 const RUNTIMES = ['claude', 'codex', 'opencode'];
 const BASE_BRANCH = /^(?:main|master|dev|develop|stage|staging)$/;
 const TIMEOUT_SECONDS = 900;
@@ -75,6 +76,10 @@ const validate = (config) => {
     [BASE_BRANCH.test(config.base ?? ''), 'base must be a shared branch name'],
     [['subscription', 'api'].includes(config.billing), 'billing must be subscription or api'],
     [isList(config.moneyPaths), 'moneyPaths must be a list of patterns'],
+    [
+      BUILDERS.every((name) => [undefined, 'mid'].includes(config.roles?.[name]?.money)),
+      'money work is built on the mid tier: implementer.money and escalation.money must be mid',
+    ],
     [isList(config.locked), 'locked must be a list of patterns'],
     [isCount(config.limits?.rounds), 'limits.rounds must be a positive integer'],
     [isCount(config.limits?.reviewRounds), 'limits.reviewRounds must be a positive integer'],
@@ -86,7 +91,7 @@ const validate = (config) => {
     [Boolean(config.providers?.constructor === Object), 'providers must be an object'],
     [
       Object.values(config.roles ?? {}).every(
-        (role) => TIERS.includes(role.tier) && [undefined, 'mid', 'deep'].includes(role.money),
+        (role) => TIERS.includes(role.tier) && [undefined, ...TIERS].includes(role.money),
       ) && TIERS.includes(config.roles?.verifier?.money),
       'roles must each name a tier, and verifier a money tier',
     ],
@@ -147,6 +152,8 @@ const modelOf = (provider, id, tier) => {
   return model;
 };
 
+const moneyTier = (name, role) => role.money ?? (BUILDERS.includes(name) ? 'mid' : role.tier);
+
 const verifierTier = (config, money) => {
   const role = config.roles.verifier;
   if (money) {
@@ -157,7 +164,7 @@ const verifierTier = (config, money) => {
 
 const aboveImplementer = (config, provider, id, { tier, money }) => {
   const role = config.roles.implementer;
-  const implementer = modelOf(provider, id, (money && role.money) || role.tier);
+  const implementer = modelOf(provider, id, money ? moneyTier('implementer', role) : role.tier);
   const climb = TIERS.slice(TIERS.indexOf(tier)).find(
     (next) => provider.models?.[next] && provider.models[next] !== implementer,
   );
@@ -255,7 +262,7 @@ export const resolveRole = (
     (!probe || probe(providerOf(config, other).runtime) === undefined);
   const id = useOther ? other : own;
   const provider = providerOf(config, id);
-  let tier = money ? (role.money ?? role.tier) : cheap ? 'cheap' : role.tier;
+  let tier = money ? moneyTier(name, role) : cheap ? 'cheap' : role.tier;
   if (isVerifier) {
     tier = verifierTier(config, money);
     tier = useOther ? tier : aboveImplementer(config, provider, id, { tier, money });

@@ -35,6 +35,7 @@
       },
       "models": {
         "deep": "eu.anthropic.claude-opus-5-5-v1:0",
+        "mid": "eu.anthropic.claude-sonnet-5-5-v1:0",
         "cheap": "eu.anthropic.claude-haiku-5-5-v1:0"
       }
     },
@@ -43,6 +44,7 @@
       "codexProvider": "azure",
       "models": {
         "deep": "sol-eu-deployment",
+        "mid": "terra-eu-deployment",
         "cheap": "luna-eu-deployment"
       }
     },
@@ -50,6 +52,7 @@
       "runtime": "opencode",
       "models": {
         "deep": "openrouter/anthropic/claude-opus-5-5",
+        "mid": "openrouter/anthropic/claude-sonnet-5-5",
         "cheap": "openrouter/openai/gpt-6-luna"
       }
     },

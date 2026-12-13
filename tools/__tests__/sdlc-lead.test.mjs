@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fixture, root } from './sdlc-repo.mjs';
@@ -41,16 +41,43 @@ test('the money verifier is never the money implementer model', () => {
   assert.notEqual(pick(['verifier', '--money']).model, pick(['implementer', '--money']).model);
 });
 
-test('a config that sends money work to the cheap tier is refused', () => {
+test('a config that moves money work off the mid tier is refused', () => {
   const original = read('.rulesync/roles.json');
   const config = JSON.parse(original);
-  config.roles.implementer.money = 'cheap';
+  config.roles.implementer.money = 'deep';
   sdlc.put('.rulesync/roles.json', JSON.stringify(config));
-  sdlc.commit('cheap money');
+  sdlc.commit('deep money');
   const child = sdlc.run('tools/sdlc/role.mjs', ['implementer', '--money', '--base', 'HEAD']);
   sdlc.put('.rulesync/roles.json', original);
   sdlc.commit('restore roles');
   assert.equal(child.status, 2, child.stdout);
+});
+
+test('money work resolves on every provider the config defines', () => {
+  const config = JSON.parse(read('.rulesync/roles.json'));
+  sdlc.put(
+    '.rulesync/roles.local.json',
+    JSON.stringify({ allowedProviders: Object.keys(config.providers) }),
+  );
+  for (const provider of Object.keys(config.providers)) {
+    const [builder, verifier] = ['implementer', 'verifier'].map((name) =>
+      pick([name, '--money', '--provider', provider]),
+    );
+    assert.notEqual(builder.model, verifier.model, provider);
+  }
+  rmSync(join(sdlc.repo, '.rulesync/roles.local.json'), { force: true });
+});
+
+test('a config without a money tier still builds money work on mid', () => {
+  const original = read('.rulesync/roles.json');
+  const config = JSON.parse(original);
+  delete config.roles.implementer.money;
+  sdlc.put('.rulesync/roles.json', JSON.stringify(config));
+  sdlc.commit('no money tier');
+  const child = sdlc.run('tools/sdlc/role.mjs', ['implementer', '--money', '--base', 'HEAD']);
+  sdlc.put('.rulesync/roles.json', original);
+  sdlc.commit('restore roles');
+  assert.equal(JSON.parse(child.stdout).model, 'claude-sonnet-5-5', child.stderr);
 });
 
 test('the lead launch argv carries the model, effort and deliver prompt', () => {
