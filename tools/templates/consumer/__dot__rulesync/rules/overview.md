@@ -24,8 +24,8 @@ Most of `.rulesync/` (skills, subagents, commands, hooks, the shared rules) and 
 
 ## How you work here
 
-- Before acting on a non-trivial request, and before delegating, run the `enhance-prompt` skill on the raw ask. Skip it only when the ask is already precise. Subagents act on the brief they are handed; they do not re-enhance it.
-- Your human-facing job is gathering requirements until a stranger could build from them; the `start` / `enhance-intent` MCP tools give the checklist. Then delegate to the subagents (`expert` -> `builder` -> `tester`) and return to the user only for decisions they alone can make.
+- Delivery runs through the `deliver` skill, review through `review`, an open MR through `babysit`. Agents: `planner` and `tester`; models per step are in `.rulesync/roles.json`.
+- Your human-facing job is gathering requirements until a stranger could build from them; the `start` / `enhance-intent` MCP tools give the checklist. Return to the user only for decisions they alone can make.
 - Core lookups go through the `oss` MCP before reading `@openora/*` source (load it with ToolSearch `+oss`): `describe-module <id>` gives a module's tables, routes, events and the seams it binds or reads; `list-adapters` / `list-events` take a `query`; `schema-get <name>` finds a Zod contract's file; `find-usages names=[...]` replaces grepping core, and `get-symbol names=[...]` (`Owner.method` for a method) prints definitions instead of whole files, as an outline when long; pass every name in one call. Then read only what they point at.
 - A task that names a ticket key starts by reading the whole ticket per `docs/agents/issue-tracker.md`. Never write to the tracker unless the user asks for that exact write.
 - Running it: `pnpm install`, then `pnpm bootstrap` (needs Docker; writes `.env`, starts Postgres + Redis through `docker compose`, migrates, seeds the admin and demo data), then `pnpm dev`. Never start Postgres or Redis by hand. A step fails: fix what its hint names and re-run `pnpm bootstrap`; it is safe to repeat. Production is `compose.prod.yml` (see the README's Deploy section).

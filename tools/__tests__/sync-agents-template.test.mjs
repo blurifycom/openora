@@ -57,7 +57,7 @@ test('a file the template no longer renders is deleted, unless the consumer trac
   assert.equal(existsSync(join(consumer, '.rulesync/subagents/qa.md')), false);
   assert.equal(readFileSync(join(consumer, '.rulesync/subagents/kept.md'), 'utf8'), 'mine');
   assert.equal(readFileSync(join(consumer, 'notes.md'), 'utf8'), 'outside the synced roots');
-  assert.ok(existsSync(join(consumer, '.rulesync/skills/ship/SKILL.md')));
+  assert.ok(existsSync(join(consumer, '.rulesync/skills/deliver/SKILL.md')));
   assert.ok(existsSync(join(consumer, '.rulesync/subagents/tester.md')));
   assert.match(
     readFileSync(join(consumer, '.gitignore'), 'utf8'),

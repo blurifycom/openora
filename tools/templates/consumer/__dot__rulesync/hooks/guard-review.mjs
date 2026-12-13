@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // PreToolUse guard: no push and no new merge/pull request until the `review` skill approved HEAD.
-// `review` (and `ship`, which runs it) saves `.claude/reviews/<pr or branch>.json` in the main
+// `review` (and `deliver`, which runs it) saves `.claude/reviews/<pr or branch>.json` in the main
 // checkout with the reviewed `sha` and the `verdict`. A push, `gh stack submit|push`, or a new
 // MR/PR is denied unless one of those files records the current HEAD as APPROVED (or GO), in a
 // repo whose tracked .claude/settings.json wires this hook; any other repo needs no review. A
@@ -258,7 +258,7 @@ const check = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
   }
   if (!isApproved(checkouts, head)) {
     deny(
-      `Blocked: no APPROVED review of HEAD ${head.slice(0, 9)}. Run \`ship\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
+      `Blocked: no GO review of HEAD ${head.slice(0, 9)}. Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says GO, then push. A person can still push from their own terminal.`,
     );
   }
 };

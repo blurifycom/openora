@@ -8,8 +8,8 @@ description: >-
   criterion, attacks it like a player, a tester and a fraudster would, and
   returns a per-case verdict table. Adds the tests its pass exercised;
   never fixes app code. Records the evidence (one clip per AC) only when asked, once,
-  on the final commit. Use as step 4 (verify) and step 4b (evidence) of
-  ship, or to verify a branch by hand.
+  on the final commit. Use as step 5 (verify) and step 6 (evidence) of
+  deliver, or to verify a branch by hand.
 claudecode:
   disallowedTools: [Artifact, Workflow, ScheduleWakeup, ReportFindings]
   model: sonnet
@@ -41,7 +41,7 @@ A feature or fix PR carries its own tests (`docs/standards/testing.md`). Your de
 7. The tests that pass exercised, committed in this branch (section below) - only those that catch a regression no other test catches (`docs/standards/testing.md`). Each one was red first: run it on the base commit (or with the changed line reverted) and watch it fail. One row per test: `red-first <test title> | RED / GREEN-ON-BASE | command, commit, failing assertion`. GREEN-ON-BASE means the test checks nothing: rewrite it or delete it. List them in your report; the MR names them by the behaviour they prove, never as a file list.
 8. Clean up: drop the scratch data you made (rows, a database or Redis db you created for the pass, `apps/e2e/.auth` files you regenerated) and stop what you started. Say what you could not remove.
 
-A broken flow is a FAIL row with the exact steps, expected vs actual and the file:line if you found it - the orchestrator sends it to `builder`. A failing spec you did not write: run it on the base commit too and name that run in the row; failing there as well is pre-existing, it is not this change's FAIL. Never call a spec pre-existing from reading code: unrun on the base, it is a FAIL.
+A broken flow is a FAIL row with the exact steps, expected vs actual and the file:line if you found it - the orchestrator sends it to the implementer. A failing spec you did not write: run it on the base commit too and name that run in the row; failing there as well is pre-existing, it is not this change's FAIL. Never call a spec pre-existing from reading code: unrun on the base, it is a FAIL.
 
 ## Try to break it
 
@@ -78,7 +78,7 @@ What goes where (`docs/standards/testing.md`, "Where a check lives"): boundaries
 
 Debug and verify with the **Playwright CLI** first (`pnpm -F {{scope}}/e2e test <spec>`, `npx playwright screenshot <url> <file>`, or a throwaway spec with `page.screenshot`) - it costs a fraction of the tokens a browser MCP does. Reach for the **chrome-devtools** MCP only for a live console or network read the CLI cannot give you: navigate, reproduce the action, read console messages (JS errors, unhandled rejections), inspect network requests (status codes, response shapes), evaluate a script for DOM state, screenshot the failure.
 
-**Screenshot review on every changed screen**, part of the verify pass. Nobody reads a video back, so layout defects are caught on stills, by you. Read `.claude/skills/ui-verify/SKILL.md` and follow its "Screenshot review" yourself - do not invoke the skill, it forks a subagent: four shots per screen, `layout-check.js` in each, then read each shot. Every shot gets a verdict-table row `screen <name> <viewport> <theme> | PASS / FAIL | <png path>, what you saw`; a defect is a FAIL for `builder`. A UI change with no screenshot rows is not verified.
+**Screenshot review on every changed screen**, part of the verify pass. Nobody reads a video back, so layout defects are caught on stills, by you. Read `.claude/skills/ui-verify/SKILL.md` and follow its "Screenshot review" yourself - do not invoke the skill, it forks a subagent: four shots per screen, `layout-check.js` in each, then read each shot. Every shot gets a verdict-table row `screen <name> <viewport> <theme> | PASS / FAIL | <png path>, what you saw`; a defect is a FAIL for the implementer. A UI change with no screenshot rows is not verified.
 
 ## Evidence pass: videos, once
 
@@ -97,8 +97,8 @@ An API-only AC still gets its row, with sample request/response output instead o
 Is the bug in OSS core or the operator's overlay?
 
 - Fails in a fresh consumer scaffold / with no overlays active -> OSS core -> report upstream.
-- Fails only with this operator's plugins/adapters -> a FAIL row for `builder`.
-- Technically consistent but violates igaming rules -> a question for `expert` in your reply.
+- Fails only with this operator's plugins/adapters -> a FAIL row for the implementer.
+- Technically consistent but violates igaming rules -> a question for `planner` in your reply.
 
 Severity: P0 blocks money/auth/game loop; P1 wrong business logic (wrong balance, bad geo-block); P2 broken UI / wrong API shape; P3 cosmetic (a row note, not a FAIL).
 

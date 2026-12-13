@@ -32,6 +32,7 @@ const SYNCED_ROOTS = [
   'tools/oss-session.mjs',
   'tools/oss-worktree.mjs',
   'tools/review-precheck.mjs',
+  'tools/sdlc/',
 ];
 // This script bootstraps `prepare`, so it must stay tracked: ignoring it would leave a
 // fresh clone with no way to run the install that would have rendered it.
@@ -46,6 +47,17 @@ const RETIRED = [
   '.rulesync/skills/add-feature/SKILL.md',
   '.rulesync/skills/add-feature/handoff.md',
   '.rulesync/subagents/qa.md',
+  '.rulesync/skills/ship/SKILL.md',
+  '.rulesync/skills/ship/handoff.md',
+  '.rulesync/skills/create-pr/SKILL.md',
+  '.rulesync/skills/enhance-prompt/SKILL.md',
+  '.rulesync/subagents/builder.md',
+  '.rulesync/subagents/expert.md',
+  '.rulesync/subagents/debugger.md',
+  '.rulesync/subagents/deployer.md',
+  '.rulesync/subagents/quality-reviewer.md',
+  '.rulesync/subagents/security-reviewer.md',
+  '.rulesync/subagents/compliance-reviewer.md',
 ];
 
 const die = (message) => {

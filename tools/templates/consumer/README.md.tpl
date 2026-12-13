@@ -92,10 +92,9 @@ a DI token wins).
 
 `.claude/agents/` ships agents scoped to this repo, generated from `.rulesync/subagents/`:
 
-- `planner` - plan a ticket: the blocking questions, or a plan with risk-driven test cases
-- `builder` - configure extensions, swap adapters, write overlays, customize UI
-- `expert` - turn product asks into requirements + acceptance criteria
+- `planner` - plan a ticket or answer a domain question: the blocking questions, or a plan with acceptance criteria and risk-driven test cases
 - `tester` - attack a built change against the running stack, return a verdict table, add the tests, triage bugs; once tests and review pass, record the evidence (one clip per AC) on the final commit
-- `debugger`, `deployer`, `quality-reviewer`, `security-reviewer`, `compliance-reviewer` - root-cause, packaging, review
+
+The `deliver`, `review` and `babysit` skills run the work end to end; models per step are in `.rulesync/roles.json`, and `node tools/sdlc/check.mjs` gates a diff before any model reads it (it needs `gitleaks` on the PATH).
 
 The `oss` MCP server (`.mcp.json`) gives them read-only inspection of the platform surface.
