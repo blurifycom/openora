@@ -15,7 +15,7 @@ const sdlc = fixture({
   },
   scripts: { verify: 'true', commitlint: 'true' },
 });
-const { put, commit, check, repo } = sdlc;
+const { put, git, commit, check, repo } = sdlc;
 beforeEach(() => sdlc.reset());
 
 test('a clean branch passes every build check and picks a verifier above the implementer', () => {
@@ -197,6 +197,26 @@ test('a GO record without a round does not count', () => {
   put('a.md', 'x\n');
   const head = commit('docs: a');
   put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO' }));
+  const { lines } = check(['build', '--static', '--verdict']);
+  assert.match(lines('review-verdict')[0], /no "round"/);
+});
+
+test('--head hands the pushed commit to the precheck, not the checked-out one', () => {
+  put('src/plain.ts', 'export {};\n');
+  const head = commit('feat: plain');
+  git('switch', '-q', 'dev');
+  put(
+    'tools/review-precheck.mjs',
+    `if (process.argv.includes('--head') && process.argv.includes('${head}')) console.log('DOMAIN-HIT: compliance src/plain.ts:1 - hit');\n`,
+  );
+  const { report } = check(['build', '--static', '--head', head]);
+  assert.deepEqual(report.moneyPaths, ['src/plain.ts']);
+});
+
+test('a GO record with a null round does not count', () => {
+  put('a.md', 'x\n');
+  const head = commit('docs: a');
+  put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO', round: null }));
   const { lines } = check(['build', '--static', '--verdict']);
   assert.match(lines('review-verdict')[0], /no "round"/);
 });

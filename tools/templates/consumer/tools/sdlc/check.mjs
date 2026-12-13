@@ -226,7 +226,9 @@ const reviewVerdict = ({ config, root, head, moneyPaths, isPipeline }) => {
     return result('review-verdict', ['no GO verdict for HEAD in .claude/reviews']);
   }
   const { reviewRounds } = config.limits;
-  const inRounds = approved.filter((record) => record.round <= reviewRounds);
+  const inRounds = approved.filter(
+    (record) => Number.isInteger(record.round) && record.round >= 1 && record.round <= reviewRounds,
+  );
   if (inRounds.length === 0) {
     return result('review-verdict', [
       `the GO record has no "round" or is past ${reviewRounds} review rounds: a person decides`,
@@ -284,14 +286,14 @@ const ciStatus = ({ isPipeline }) => {
   );
 };
 
-const precheckMoney = (mergeBase, isCommitted) => {
+const precheckMoney = (mergeBase, committed) => {
   const tool = join('tools', 'review-precheck.mjs');
   if (!existsSync(tool)) {
     return { paths: [], failure: undefined };
   }
   const child = spawnSync(
     process.execPath,
-    [tool, '--base', mergeBase, ...(isCommitted ? [] : ['--worktree'])],
+    [tool, '--base', mergeBase, ...(committed ? ['--head', committed] : ['--worktree'])],
     {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
@@ -331,7 +333,7 @@ const run = () => {
   const other = head === checkedOut ? undefined : head;
   const { changes, untracked } = changed(mergeBase, values.head && head);
   const paths = changes.map(({ path }) => path);
-  const precheck = precheckMoney(mergeBase, Boolean(values.head));
+  const precheck = precheckMoney(mergeBase, values.head);
   const moneyPaths = [
     ...new Set([...matching(paths, config.moneyPaths, words), ...precheck.paths]),
   ];

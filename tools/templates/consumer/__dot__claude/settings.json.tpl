@@ -37,7 +37,7 @@
           },
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --path-format=absolute --git-common-dir)/../.rulesync/hooks/guard-review.mjs\""
+            "command": "node \"$(git rev-parse --path-format=absolute --git-common-dir)/../.rulesync/hooks/guard-review.mjs\" || exit 2"
           },
           {
             "type": "command",

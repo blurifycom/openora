@@ -239,7 +239,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
-          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
           if ! git cat-file -e "$merge_base:tools/sdlc/check.mjs" 2>/dev/null; then
@@ -257,7 +256,7 @@ jobs:
           step=build
           if [ "$AUTHOR_TYPE" != Bot ]; then
             step=pr
-            printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
             args+=(--pr-body "$RUNNER_TEMP/body.md")
           fi
           node "$RUNNER_TEMP/check.mjs" "$step" --static --base "$BASE_SHA" --head "$HEAD_SHA" "${args[@]}"
