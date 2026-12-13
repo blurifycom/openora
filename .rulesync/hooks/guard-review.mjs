@@ -223,7 +223,7 @@ const check = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
   }
   if (!isApproved(checkouts, head)) {
     deny(
-      `Blocked: no APPROVED review of HEAD ${head.slice(0, 9)}. Run \`ship\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
+      `Blocked: no APPROVED review of HEAD ${head.slice(0, 9)}. Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
     );
   }
 };

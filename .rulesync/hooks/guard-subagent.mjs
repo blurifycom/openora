@@ -15,40 +15,16 @@ const text = `${ti.description ?? ''}\n${ti.prompt ?? ''}`.toLowerCase();
 const ROUTES = [
   { agent: 'tester', re: /\b(playwright|e2e test|end-to-end test|e2e coverage)\b/ },
   {
-    agent: 'security-reviewer',
-    re: /\bsecurity (review|audit)\b|\baudit\b[^.]*\bvulnerabilit|\b(authz|owasp)\b/,
-  },
-  {
-    agent: 'contract-reviewer',
-    re: /\b(breaking change|boundary violation|schema drift)\b|\breview (the )?(pr|diff|changed files)\b/,
-  },
-  {
     agent: 'docs',
     re: /\b(docs? drift|documentation drift|update (the )?docs|sync the docs)\b|\bagents\.md\b/,
-  },
-  {
-    agent: 'module-author',
-    re: /\bscaffold (a |the )?module\b|\bnew module\b|\bauthor (a |the )?module\b/,
-  },
-  {
-    agent: 'plugin-author',
-    re: /\b(overlay plugin|defineplugin|extension plugin)\b|\bscaffold (a |the )?plugin\b/,
   },
   {
     agent: 'operator',
     re: /\b(operator readiness|launch blocker|readiness audit)\b|\bas an? operator\b/,
   },
   {
-    agent: 'expert',
+    agent: 'planner',
     re: /\b(acceptance criteria|responsible gaming|regulatory requirement)\b/,
-  },
-  {
-    agent: 'cleaner',
-    re: /\b(clean ?up (the )?(diff|branch|code)|remove (the )?(dead code|unused)|delete (the )?(dead code|unused)|simplify (the )?(diff|branch))\b/,
-  },
-  {
-    agent: 'quality-reviewer',
-    re: /\b(quality review|code quality|over-engineer(ed|ing)?|simplification review|duplication review)\b/,
   },
 ];
 

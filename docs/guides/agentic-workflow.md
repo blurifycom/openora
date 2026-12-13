@@ -8,31 +8,27 @@ First time on the platform? Let it onboard you - it interviews you for requireme
 
 ## Implement a feature (end to end)
 
-Run `/ship` with a ticket id, a work-order path, or just a description of the feature.
+Run `/deliver` with a ticket id, a work-order path, or just a description of the feature. Add `--ask` to approve the plan and the push yourself.
 
 It runs on its own and stops only for a question or a blocker:
 
-1. `planner` reads the input and the code it touches and returns a plan with test cases, or the questions only you can answer. Answer them and run `/ship` again.
-2. `builder` (or `module-author` / `plugin-author`) builds it in its own worktree, `tester` drives and attacks it, then the reviewers the precheck's roster names review it. Failures go back to the builder, up to three rounds.
-3. It pushes the branch and opens the PR. Run `/ship` with the same ticket id again later and it fixes red CI or answers new review comments.
-
-Want to approve the plan and the push yourself? Add the `--ask` flag to `/ship`.
-
-Fuzzy idea instead of a ticket? Start with the domain expert, then feed its output to step 1: ask the `expert` agent to turn your idea into requirements with acceptance criteria, then pass the resulting spec to `/ship`.
+1. `planner` reads the input and the code it touches and returns a plan with test cases, or the questions only you can answer. Answer them and run `/deliver` again.
+2. An implementer on the cheap model builds the plan in its own worktree and `tester` drives and attacks it. Two failed tries at one failure move it to the stronger model.
+3. `pnpm sdlc:check` gates the diff, then one fresh-context review reads it.
+4. It opens a draft PR and watches it until green. Run `/deliver` with the same ticket id later and it fixes red CI or handles new review comments.
 
 ## Review code
 
-Everyday review of your branch (cheap, works on capped plans). `/review` with no argument reviews the current branch against `dev`. Variations:
+`/review` reviews the current branch against `dev` in one fresh-context pass. Variations:
 
-- `/review` followed by a PR number reviews that GitHub PR.
+- `/review` followed by a PR number reviews your GitHub PR.
 - The `--base` flag picks a different base branch, for example `stage`.
-- The `--agents` flag forces the fan-out width.
 - The `--fix` flag also applies BLOCK and WARN fixes in the working tree.
-- The `--ci` flag runs non-interactively and exits 1 on NO-GO.
+- The `--ci` flag runs non-interactively and ends on a verdict line.
 
 ## Add a module / route / plugin by hand
 
-When you want to drive implementation yourself instead of `/ship`:
+When you want to drive implementation yourself instead of `/deliver`:
 
 - `/scaffold-module` with a module name creates a new domain module, registered, with a working list route.
 - `/scaffold-route` with a module name, an HTTP method, and a path adds a route stub to it.
@@ -49,7 +45,7 @@ Fill in the regions the scaffold marks with an `AGENT: implement here` comment (
 ## Ship it
 
 - `/pre-pr` runs the full local gate, including the drift check CI runs.
-- `/create-pr` commits, pushes (asks first), and opens the PR.
+- `/deliver` opens the PR for work already on the branch, and `/babysit` looks after it until it merges.
 
 ## Record an architecture decision
 
