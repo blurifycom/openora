@@ -13,7 +13,9 @@ import {
   OnRampOptionsSchema,
   SwapQuoteSchema,
   SwapResultSchema,
+  TurnoverEntriesPageSchema,
 } from '@openora/core/wallet/contract';
+import { TurnoverSummarySchema } from '@openora/core/contracts';
 import { wallet, walletTransaction } from '@openora/core/wallet/schema';
 import { ledgerPlayEligibilityProjection } from '@openora/core/wallet/seed';
 import { registerAndMaterializePlayer } from '../index.js';
@@ -59,6 +61,7 @@ beforeAll(async () => {
     plugin('testing-swap-vendor', './support/test-swap-vendor-plugin.ts'),
     plugin('testing-on-ramp', '../test-on-ramp-plugin.ts'),
     plugin('testing-geo-ip', '../test-geo-ip-plugin.ts'),
+    plugin('testing-turnover-config', '../test-turnover-config-plugin.ts'),
   ]);
   bare = await bootWalletE2e();
   const created = await e2e.admin.post('/wallet/admin/assets', {
@@ -366,6 +369,34 @@ describe('player swap', () => {
     expect(
       (await walletFindingsOfRun(e2e, runId)).filter((row) => row.currency === from.currency),
     ).toEqual([]);
+  });
+
+  it('counts a swapped-in currency at its USD value when swap_in is a credit type, and never refuses the swap', async () => {
+    const from = await fundedScenario('10');
+    const to = await targetCurrency();
+    const summary = async () =>
+      TurnoverSummarySchema.parse(await (await from.client.get('/wallet/turnover')).json());
+
+    const deposited = await summary();
+    expect(deposited.pendingCount).toBe(0);
+    expect(deposited.required).toBe(money('15'));
+
+    const res = await from.client.post('/wallet/swap', swapBody(from, to, '2'));
+    expect(res.status).toBe(200);
+    expect(SwapResultSchema.parse(await res.json())).toMatchObject({
+      status: 'completed',
+      toAmount: money('4'),
+    });
+
+    const entries = TurnoverEntriesPageSchema.parse(
+      await (await from.client.get('/wallet/turnover/entries')).json(),
+    ).items.filter(({ source }) => source === 'swap_in');
+    expect(entries).toMatchObject([{ currency: to, status: 'counted' }]);
+    expect(entries[0]?.amount).toBe(money('4'));
+    expect(Number(entries[0]?.required)).toBe(6);
+    expect((await summary()).required).toBe(money('21'));
+    expect(await balanceOf(e2e, from.userId, from.currency)).toBe(money('8'));
+    expect(await balanceOf(e2e, from.userId, to)).toBe(money('4'));
   });
 
   it('an unauthenticated caller requesting a swap is refused with 401', async () => {

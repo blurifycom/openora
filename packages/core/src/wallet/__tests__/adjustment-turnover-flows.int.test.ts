@@ -494,52 +494,6 @@ it('clears a remainder under a configured 0.20 dust threshold and keeps a larger
   ).rejects.toMatchObject({ code: 'CONFLICT', data: { reason: 'turnover_requirement_unmet' } });
 });
 
-it('counts a swapped-in currency at its USD value when swap_in is a credit type, and never refuses the swap', async () => {
-  const { userId, walletId } = await seedWallet(db, { USD: '10', BTC: '0.5' });
-  await db.drizzle.db.insert(exchangeRateQuote).values({
-    baseCurrency: 'ETH',
-    quoteCurrency: 'USD',
-    rate: '2500',
-    providerAsOf: new Date(),
-  });
-  const world = walletWorld(db, redis, {
-    turnover: true,
-    turnoverConfig: { creditTypes: ['deposit', 'swap_in'] },
-    swap: {
-      execute: async ({ idempotencyKey }) => ({
-        externalId: idempotencyKey,
-        status: 'completed',
-        toAmount: '0.004',
-      }),
-    },
-  });
-  await depositUsd(world, userId, '100');
-  expect((await turnoverRow(userId)).pendingCount).toBe(0);
-  expect(moneyCompare((await turnoverRow(userId)).required, '100')).toBe(0);
-
-  const swapped = await world.swap.swap({
-    userId,
-    fromCurrency: 'BTC',
-    toCurrency: 'ETH',
-    fromAmount: '0.1',
-    idempotencyKey: randomUUID(),
-  });
-
-  expect(swapped).toMatchObject({ status: 'completed', toAmount: '0.004' });
-  const entries = (
-    await db.drizzle.db
-      .select()
-      .from(walletTurnoverEntry)
-      .where(eq(walletTurnoverEntry.userId, userId))
-  ).filter(({ source }) => source === 'swap_in');
-  expect(entries).toMatchObject([{ currency: 'ETH', status: 'counted' }]);
-  expect(moneyCompare(entries[0]!.amount, '0.004')).toBe(0);
-  expect(Number(entries[0]!.required)).toBe(10);
-  expect(moneyCompare((await turnoverRow(userId)).required, '110')).toBe(0);
-  expect(moneyCompare(await balanceOf(db, walletId, 'BTC'), '0.4')).toBe(0);
-  expect(moneyCompare(await balanceOf(db, walletId, 'ETH'), '0.004')).toBe(0);
-});
-
 it('once the requirement is met only the bonus lock holds back a withdrawal', async () => {
   const { userId } = await seedWallet(db, { USD: '200' });
   const world = walletWorld(db, redis, { turnover: true, blockBonusWithdrawals: true });

@@ -110,3 +110,35 @@ describe('a deposit limit changed by the player', () => {
     expect(moneyEquals(presentAmount((await depositLimitView(player)).amount), '100')).toBe(true);
   });
 });
+
+const depositRequest = (player: Player, amount: string) =>
+  player.client.post('/wallet/deposit', { amount, currency: 'USD', idempotencyKey: randomUUID() });
+
+async function depositLimitUsed(player: Player): Promise<string> {
+  const used = (await depositLimitView(player)).used;
+  if (!used) {
+    throw new Error('no deposit limit usage');
+  }
+  return used;
+}
+
+describe('a deposit over the player deposit limit', () => {
+  it('is refused and leaves the balance and the used amount unchanged', async () => {
+    const player = await newPlayer('deposit-limit');
+    expect((await setDepositLimit(player, '100')).status).toBe(200);
+
+    const first = await depositRequest(player, '60');
+    expect(first.status, await first.clone().text()).toBe(200);
+    const usedBefore = await depositLimitUsed(player);
+    expect(moneyEquals(usedBefore, '60')).toBe(true);
+    const balanceBefore = await balanceOf(player);
+    expect(moneyEquals(balanceBefore, '60')).toBe(true);
+
+    const second = await depositRequest(player, '60');
+    expect(second.status).toBe(409);
+    expect(await readJson(second)).toMatchObject({ code: 'CONFLICT' });
+
+    expect(await depositLimitUsed(player)).toBe(usedBefore);
+    expect(await balanceOf(player)).toBe(balanceBefore);
+  });
+});
