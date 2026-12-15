@@ -139,6 +139,59 @@ it('cooling off revokes all sessions and blocks play until its recorded expiry',
   });
 });
 
+it('the sweep closes a cooling off whose end has passed and clears the sign-in block', async () => {
+  const { db } = testDb.drizzle;
+  const { rg, eligibility } = rgServices();
+  const userId = randomUUID();
+  const endedAt = new Date('2020-01-01T00:00:00Z');
+  await db.insert(user).values({
+    id: userId,
+    name: 'Cooling off ended',
+    username: userId,
+    email: `${userId}@example.test`,
+    rgBlocked: true,
+    rgBlockedUntil: endedAt,
+  });
+  const [exclusion] = await db
+    .insert(rgExclusion)
+    .values({
+      userId,
+      kind: 'cooling_off',
+      status: 'active',
+      reason: 'Take a break from play',
+      isPermanent: false,
+      startsAt: new Date('2019-12-31T00:00:00Z'),
+      expiresAt: endedAt,
+      createdBy: userId,
+    })
+    .returning({ id: rgExclusion.id });
+  const exclusionId = exclusion?.id ?? '';
+
+  await rg.expireLapsedCoolingOffs();
+
+  expect(
+    await db
+      .select({ status: rgExclusion.status })
+      .from(rgExclusion)
+      .where(eq(rgExclusion.id, exclusionId)),
+  ).toEqual([{ status: 'expired' }]);
+  expect(await userEvents(db, userId, 'rg.cooling_off.expired')).toEqual([
+    {
+      payload: expect.objectContaining({ exclusionId, expiresAt: endedAt.toISOString() }),
+    },
+  ]);
+  expect(
+    await db
+      .select({ rgBlocked: user.rgBlocked, rgBlockedUntil: user.rgBlockedUntil })
+      .from(user)
+      .where(eq(user.id, userId)),
+  ).toEqual([{ rgBlocked: false, rgBlockedUntil: null }]);
+  expect(await eligibility.isRestricted(userId)).toBe(false);
+  expect(
+    (await db.transaction((tx) => readExclusionFacts(tx, userId, new Date()))).activeExclusions,
+  ).toEqual([]);
+});
+
 it('an admin can lower a wager limit but cannot raise it again', async () => {
   const { db } = testDb.drizzle;
   const { rg } = rgServices();

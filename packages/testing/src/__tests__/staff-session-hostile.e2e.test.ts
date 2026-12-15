@@ -126,6 +126,9 @@ describe('staff session against every player route family', () => {
     const staffClient = await asPlayer(e2e.app.app, { email: staff.email, password: PASSWORD });
     const playerClient = await asPlayer(e2e.app.app, { email: player.email, password: PASSWORD });
 
+    expect((await playerClient.get('/wallet/balances')).status).toBe(200);
+    expect((await playerClient.get('/profile')).status).toBe(200);
+
     for (const probe of playerFacingRoutes) {
       const label = `${probe.method} ${probe.path}`;
       const refused = await send(staffClient, probe);
@@ -146,6 +149,17 @@ describe('staff session against every player route family', () => {
 
     expect(streamed).toContain('event: error');
     expect(streamed).toContain('staff_session_not_allowed');
+  });
+
+  it('opens no wallet balance stream for staff', async () => {
+    const staff = await newStaff(e2e.app, 'hostile-wallet-stream', 'super-admin');
+    const client = await asPlayer(e2e.app.app, { email: staff.email, password: PASSWORD });
+
+    const res = await client.get('/wallet/balance/stream');
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get('content-type')).not.toContain('text/event-stream');
+    expect(await res.text()).toContain('staff_session_not_allowed');
   });
 
   it('does not mount the better-auth handler', async () => {

@@ -12,6 +12,8 @@ import {
   WalletTurnoverConfigSchema,
   type PaymentAdapter,
   type PaymentWebhookEvent,
+  type SwapAdapter,
+  type WalletTurnoverConfig,
 } from '@openora/core/contracts';
 import {
   AdminGuard,
@@ -59,6 +61,7 @@ import { LedgerPlayEligibilityService } from '../wallet/service/ledger-play-elig
 import { ReconciliationService } from '../wallet/service/reconciliation.service.js';
 import { TurnoverService } from '../wallet/service/turnover.service.js';
 import { WalletCommandsService } from '../wallet/service/wallet-commands.service.js';
+import { SwapService } from '../wallet/service/swap.service.js';
 import { WalletService, type WalletServiceDeps } from '../wallet/service/wallet.service.js';
 
 const clientMeta = { ip: null, userAgent: null };
@@ -72,6 +75,8 @@ export function walletWorld(
     payment?: Partial<PaymentAdapter>;
     webhook?: PaymentWebhookEvent;
     turnover?: boolean;
+    turnoverConfig?: Partial<WalletTurnoverConfig>;
+    swap?: Partial<SwapAdapter>;
     blockBonusWithdrawals?: boolean;
     depositHold?: WalletServiceDeps['depositHold'];
     significantAmountThresholds?: Record<string, string>;
@@ -117,6 +122,7 @@ export function walletWorld(
   };
   const turnoverConfig = WalletTurnoverConfigSchema.parse({
     multiplier: options.turnover ? '1' : '0',
+    ...options.turnoverConfig,
   });
   const platformConfig = definePlatformConfig({
     autoWithdrawal: { enabled: options.autoWithdrawal ?? false },
@@ -158,6 +164,20 @@ export function walletWorld(
     depositHold: options.depositHold,
     bonusFundLocks,
   });
+  const swap = new SwapService({
+    drizzle,
+    events,
+    audit,
+    platformConfig,
+    turnover,
+    adapter: {
+      getQuote: async () => null,
+      execute: async () => {
+        throw new Error('swap adapter is not configured for this wallet world');
+      },
+      ...options.swap,
+    },
+  });
   const reconciliation = new ReconciliationService({
     drizzle,
     events,
@@ -196,6 +216,7 @@ export function walletWorld(
   });
   return {
     service,
+    swap,
     reconciliation,
     commands,
     realtime,

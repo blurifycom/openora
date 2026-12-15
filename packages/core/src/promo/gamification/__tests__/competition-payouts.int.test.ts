@@ -96,6 +96,72 @@ describe('competition payout', () => {
     expect(moneyEquals(standing?.wagered ?? '0', '20')).toBe(true);
   });
 
+  it('pays the top two race places by wagered amount and nothing to the rest', async () => {
+    const players = await Promise.all([
+      seedCasinoRound(db, '50'),
+      seedCasinoRound(db, '50'),
+      seedCasinoRound(db, '50'),
+    ]);
+    const { drizzle } = db;
+    const now = Date.now();
+    const endAt = new Date(now + 7_200_000);
+    const race = findOneOrThrow(
+      await drizzle.db
+        .insert(promoRace)
+        .values({
+          name: randomUUID(),
+          currency: 'USD',
+          startAt: new Date(now - 7_200_000),
+          endAt,
+          prizePool: '15',
+          positions: [
+            { position: 1, prize: '10' },
+            { position: 2, prize: '5' },
+          ],
+          eligibleProducts: ['casino'],
+        })
+        .returning(),
+      new Error('Missing race'),
+    );
+    const { rates, identity } = dependencies;
+    const standings = new RaceService(drizzle, rates, logger, identity);
+    const payouts = new RacePayoutService({
+      ...dependencies,
+      drizzle,
+      payoutCurrency: 'USD',
+      logger,
+    });
+    const [leader, runnerUp, last] = players;
+    if (!leader || !runnerUp || !last) {
+      throw new Error('Missing race player');
+    }
+    for (const [player, amount] of [
+      [leader, '30'],
+      [runnerUp, '20'],
+      [last, '10'],
+    ] as const) {
+      await drizzle.db.transaction((tx) =>
+        standings.recordWager(tx, wager(player.base.userId, amount)),
+      );
+    }
+
+    expect(await payouts.closeDue(endAt)).toHaveLength(2);
+    const rows = await drizzle.db
+      .select()
+      .from(promoRacePayout)
+      .where(eq(promoRacePayout.raceId, race.id));
+    expect(rows.map(({ userId, position, outcome }) => ({ userId, position, outcome }))).toEqual(
+      expect.arrayContaining([
+        { userId: leader.base.userId, position: 1, outcome: 'granted' },
+        { userId: runnerUp.base.userId, position: 2, outcome: 'granted' },
+      ]),
+    );
+    expect(rows).toHaveLength(2);
+    expect(Number(await leader.balance())).toBeCloseTo(60, 9);
+    expect(Number(await runnerUp.balance())).toBeCloseTo(55, 9);
+    expect(Number(await last.balance())).toBeCloseTo(50, 9);
+  });
+
   it('awards a first-to-reach tier to one of two players who cross it in parallel', async () => {
     const { drizzle } = db;
     const tier = findOneOrThrow(

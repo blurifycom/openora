@@ -131,13 +131,17 @@ describe('a loss limit on the round start route', () => {
 
     const first = await stake(capped, '50');
     expect(first.status, await first.clone().text()).toBe(200);
+    const cappedBefore = await balanceOf(capped);
     const refused = await stake(capped, '0.01');
 
     expect(refused.status).toBe(409);
     expect(await readJson(refused)).toMatchObject({
       data: { reason: 'wager_limit_exceeded', limitType: 'loss', period: 'daily' },
     });
+    expect(await balanceOf(capped)).toBe(cappedBefore);
+    const freeBefore = await balanceOf(free);
     expect((await stake(free, '60')).status).toBe(200);
+    expect(await balanceOf(free)).toBe(freeBefore - 60);
   });
 
   it('takes a deposit from a player at the loss limit', async () => {
@@ -187,12 +191,15 @@ describe('a loss limit on the round start route', () => {
     const player = await funded('loss-change');
     const limit = await setLossLimit(player, '100');
     expect((await stake(player, '40')).status).toBe(200);
+    const afterStake = await balanceOf(player);
 
     await setLossLimit(player, '30');
     expect((await stake(player, '0.01')).status).toBe(409);
+    expect(await balanceOf(player)).toBe(afterStake);
 
     expect((await setLossLimit(player, '80')).pendingKind).toBe('increase');
     expect((await stake(player, '0.01')).status).toBe(409);
+    expect(await balanceOf(player)).toBe(afterStake);
     const early = await player.client.post(`/compliance/limits/${limit.id}/pending/confirm`);
     expect(early.status).toBe(409);
     expect(await readJson(early)).toMatchObject({ data: { reason: 'cooldown_not_elapsed' } });
@@ -236,5 +243,29 @@ describe('a loss limit on the round start route', () => {
     ).toEqual([{ kind: 'rg_limits_drift' }]);
     expect(await projectedLoss(drifted.userId)).toHaveLength(1);
     expect((await stake(drifted, '5.01')).status).toBe(409);
+  });
+});
+
+describe('a wager limit on the round start route', () => {
+  it('refuses the stake past the wager limit and leaves the balance alone', async () => {
+    const capped = await funded('wager-capped');
+    const set = await capped.client.put('/compliance/limits', {
+      type: 'wager',
+      period: 'daily',
+      amount: '50',
+      currency: 'USD',
+      minutes: null,
+    });
+    expect(set.status, await set.clone().text()).toBe(200);
+    expect((await stake(capped, '50')).status).toBe(200);
+    const before = await balanceOf(capped);
+
+    const refused = await stake(capped, '0.01');
+
+    expect(refused.status).toBe(409);
+    expect(await readJson(refused)).toMatchObject({
+      data: { reason: 'wager_limit_exceeded', limitType: 'wager', period: 'daily' },
+    });
+    expect(await balanceOf(capped)).toBe(before);
   });
 });

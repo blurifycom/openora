@@ -117,4 +117,71 @@ describe('the change-email code mail', () => {
     ).not.toContain('Zz9-Owner');
     expect(capturedEmailsFor(requester.email).filter(isCodeMail)).toEqual([]);
   });
+
+  it('shows the code the player has at the moment of each request', async () => {
+    const requester = await playerWithCode('change-mail-later', 'Kp2-Falcon', 'en');
+    const firstEmail = `fresh-${randomUUID()}@e2e.test`;
+    await requester.client.post(CHANGE_REQUEST_PATH, {
+      newEmail: firstEmail,
+      currentPassword: 'password1234',
+    });
+    expect((await waitForEmail(firstEmail, isCodeMail)).text).toContain(
+      'Your anti-phishing code: Kp2-Falcon',
+    );
+
+    await db()
+      .update(user)
+      .set({ antiPhishingCode: 'Nu7-Heron' })
+      .where(eq(user.id, requester.userId));
+    const secondEmail = `fresh-${randomUUID()}@e2e.test`;
+    await requester.client.post(CHANGE_REQUEST_PATH, {
+      newEmail: secondEmail,
+      currentPassword: 'password1234',
+    });
+
+    const second = await waitForEmail(secondEmail, isCodeMail);
+    expect(second.text).toContain('Your anti-phishing code: Nu7-Heron');
+    expect(second.text).not.toContain('Kp2-Falcon');
+  });
+
+  it('gives two players asking at the same moment only their own code', async () => {
+    const first = await playerWithCode('change-mail-first', 'Aa1-First', 'en');
+    const second = await playerWithCode('change-mail-second', 'Bb2-Second', 'en');
+    const firstEmail = `fresh-${randomUUID()}@e2e.test`;
+    const secondEmail = `fresh-${randomUUID()}@e2e.test`;
+
+    const [firstRes, secondRes] = await Promise.all([
+      first.client.post(CHANGE_REQUEST_PATH, {
+        newEmail: firstEmail,
+        currentPassword: 'password1234',
+      }),
+      second.client.post(CHANGE_REQUEST_PATH, {
+        newEmail: secondEmail,
+        currentPassword: 'password1234',
+      }),
+    ]);
+    expect(firstRes.status).toBe(200);
+    expect(secondRes.status).toBe(200);
+
+    const toFirst = await waitForEmail(firstEmail, isCodeMail);
+    const toSecond = await waitForEmail(secondEmail, isCodeMail);
+    expect(toFirst.text).toContain('Aa1-First');
+    expect(toFirst.text).not.toContain('Bb2-Second');
+    expect(toSecond.text).toContain('Bb2-Second');
+    expect(toSecond.text).not.toContain('Aa1-First');
+  });
+
+  it('puts the code of the account on the password reset mail', async () => {
+    const requester = await playerWithCode('reset-mail', 'Kp2-Falcon', 'en');
+
+    const res = await requester.client.post('/identity/password/forgot', {
+      email: requester.email,
+    });
+    expect(res.status).toBe(200);
+
+    const mail = await waitForEmail(requester.email, (candidate) =>
+      /password/i.test(candidate.subject),
+    );
+    expect(mail.text).toContain('Your anti-phishing code: Kp2-Falcon');
+  });
 });

@@ -559,6 +559,31 @@ describe('player on-ramp purchase', () => {
     expect(await swapLegs(userId, ON_RAMP_CURRENCY)).toHaveLength(1);
   });
 
+  it('a completed on-ramp order stays completed when the vendor later reports pending, processing, failed, cancelled or expired', async () => {
+    const { client } = await newPlayer();
+    const created = await client.post('/wallet/on-ramp/checkout', checkoutBody());
+    const { purchaseId } = OnRampCheckoutSchema.parse(await created.json());
+    const txHash = `hash-${randomUUID()}`;
+    const report = (status: string) => {
+      const rawBody = JSON.stringify({ purchaseId, externalId: purchaseId, status, txHash });
+      return e2e.app.app.request('/wallet/on-ramp/webhook', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [TEST_ON_RAMP_SIGNATURE_HEADER]: signTestOnRampWebhook(rawBody),
+        },
+        body: rawBody,
+      });
+    };
+    expect((await report('completed')).status).toBe(200);
+
+    for (const status of ['pending', 'processing', 'failed', 'cancelled', 'expired']) {
+      expect((await report(status)).status).toBe(200);
+      const order = await client.get(`/wallet/on-ramp/orders/${purchaseId}`);
+      expect(OnRampOrderSchema.parse(await order.json()).status).toBe('completed');
+    }
+  });
+
   it('an on-ramp webhook with an invalid signature is rejected and credits nothing', async () => {
     const { client, userId } = await newPlayer();
     const created = await client.post('/wallet/on-ramp/checkout', checkoutBody());

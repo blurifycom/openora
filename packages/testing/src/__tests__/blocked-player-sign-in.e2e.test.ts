@@ -5,7 +5,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DRIZZLE, loadExtensions } from '@openora/core/server';
 import { user } from '@openora/core/pam/schema/identity';
 import { player } from '@openora/core/pam/schema/profile';
-import { bootE2e, closeE2e, newPlayer, readJson, type E2e } from '../index.js';
+import {
+  asAdmin,
+  asPlayer,
+  bootE2e,
+  closeE2e,
+  newPlayer,
+  readJson,
+  type E2e,
+  type TestClient,
+} from '../index.js';
 import { sentSmsCodes } from './support/test-sms-plugin.js';
 
 const PASSWORD = 'password1234';
@@ -116,11 +125,73 @@ describe('sign-in refusal for a suspended or closed player', () => {
 
   it('does not reveal a closed account to a wrong password', async () => {
     const { email } = await blockedPlayer('closed');
+    const active = await newPlayer(e2e.app, 'wrong-password-active');
     const res = await signIn(email, 'not-the-password');
+    const activeRes = await signIn(active.email, 'not-the-password');
 
     expect(res.status).toBe(401);
+    expect(activeRes.status).toBe(401);
     const raw = await res.text();
     expect(raw).not.toContain('accountStatus');
     expect(raw).not.toContain('closed');
+    expect(JSON.parse(raw).data.code).toBe('INVALID_EMAIL_OR_PASSWORD');
+    expect(JSON.parse(raw)).toEqual(await readJson(activeRes));
+  });
+
+  it('an admin close via status ends the live session', async () => {
+    const account = await newPlayer(e2e.app, 'live-close');
+    const client = await asPlayer(e2e.app.app, { email: account.email, password: PASSWORD });
+    expect(await hasLiveSession(client)).toBe(true);
+
+    const admin = await asAdmin(e2e.app.app);
+    expect((await admin.patch(`/players/${account.playerId}`, { status: 'closed' })).status).toBe(
+      200,
+    );
+
+    expect(await hasLiveSession(client)).toBe(false);
+    expect((await client.get('/profile')).status).toBe(401);
+  });
+
+  it('an admin suspension ends the live session', async () => {
+    const account = await newPlayer(e2e.app, 'live-suspend');
+    const client = await asPlayer(e2e.app.app, { email: account.email, password: PASSWORD });
+    expect(await hasLiveSession(client)).toBe(true);
+
+    const admin = await asAdmin(e2e.app.app);
+    expect(
+      (await admin.patch(`/players/${account.playerId}`, { status: 'suspended' })).status,
+    ).toBe(200);
+
+    expect(await hasLiveSession(client)).toBe(false);
+  });
+
+  it('an admin removal ends the live session', async () => {
+    const account = await newPlayer(e2e.app, 'live-remove');
+    const client = await asPlayer(e2e.app.app, { email: account.email, password: PASSWORD });
+    expect(await hasLiveSession(client)).toBe(true);
+
+    const admin = await asAdmin(e2e.app.app);
+    expect((await admin.del(`/players/${account.playerId}`)).status).toBe(200);
+
+    expect(await hasLiveSession(client)).toBe(false);
+  });
+
+  it('a closed player an admin reinstates signs in again', async () => {
+    const account = await newPlayer(e2e.app, 'reinstated');
+    const admin = await asAdmin(e2e.app.app);
+    await admin.patch(`/players/${account.playerId}`, { status: 'closed' });
+    expect((await signIn(account.email, PASSWORD)).status).toBe(403);
+
+    expect((await admin.patch(`/players/${account.playerId}`, { status: 'active' })).status).toBe(
+      200,
+    );
+
+    expect((await signIn(account.email, PASSWORD)).status).toBe(200);
   });
 });
+
+async function hasLiveSession(client: TestClient) {
+  const response = await client.get('/identity/me');
+  expect(response.status).toBe(200);
+  return (await readJson(response)) !== null;
+}
