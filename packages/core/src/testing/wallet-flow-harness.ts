@@ -170,6 +170,8 @@ export function walletWorld(
     audit,
     platformConfig,
     turnover,
+    limiter,
+    bonusFundLocks,
     adapter: {
       getQuote: async () => null,
       execute: async () => {

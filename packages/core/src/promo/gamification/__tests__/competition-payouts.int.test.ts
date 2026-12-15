@@ -157,9 +157,17 @@ describe('competition payout', () => {
       ]),
     );
     expect(rows).toHaveLength(2);
-    expect(Number(await leader.balance())).toBeCloseTo(60, 9);
-    expect(Number(await runnerUp.balance())).toBeCloseTo(55, 9);
-    expect(Number(await last.balance())).toBeCloseTo(50, 9);
+    for (const [player, expected] of [
+      [leader, '60'],
+      [runnerUp, '55'],
+      [last, '50'],
+    ] as const) {
+      const balance = await player.balance();
+      if (balance === undefined) {
+        throw new Error('Missing race player balance');
+      }
+      expect(moneyEquals(balance, expected)).toBe(true);
+    }
   });
 
   it('awards a first-to-reach tier to one of two players who cross it in parallel', async () => {

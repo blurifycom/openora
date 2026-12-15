@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
-import { findOneOrThrow } from '@openora/core/server';
+import { findOneOrThrow, moneyEquals } from '@openora/core/server';
 import { seedDefaultWeightProfile } from '@openora/core/promo/seed/bonus';
 import { createCasinoLedger, seedCasinoRound } from '../../../testing/casino-ledger-harness.js';
 import { rewardDependencies } from '../../../testing/gamification-reward-harness.js';
@@ -65,12 +65,12 @@ const bootRankedPlayer = async (terms: TierTerms) => {
     'margin',
   );
   const ledger = createCasinoLedger(testDb, { wagerTracking: rank });
-  const closeDaily = () => {
-    const opened = lastCompletePeriod('daily', new Date(), anchors).end;
+  const closeDaily = (at: Date) => {
+    const opened = lastCompletePeriod('daily', at, anchors).end;
     return new Date(opened.getTime() + DAY_MS);
   };
-  const settleDaily = async (userId: string) => {
-    const events = await payout.payPeriodic('daily', closeDaily());
+  const settleDaily = async (userId: string, at: Date) => {
+    const events = await payout.payPeriodic('daily', closeDaily(at));
     const granted = events.find((event) => event.userId === userId && 'grantedAmount' in event);
     return granted && 'grantedAmount' in granted ? granted.grantedAmount : null;
   };
@@ -78,8 +78,10 @@ const bootRankedPlayer = async (terms: TierTerms) => {
 };
 
 const expectDailyGrant = (actual: string | null, expected: string) => {
-  expect(actual, 'daily grant').not.toBeNull();
-  expect(Number(actual)).toBeCloseTo(Number(expected), 9);
+  if (actual === null) {
+    throw new Error('daily grant missing');
+  }
+  expect(moneyEquals(actual, expected), actual).toBe(true);
 };
 
 describe('rank periodic bonus shares under the tier caps', () => {
@@ -90,11 +92,12 @@ describe('rank periodic bonus shares under the tier caps', () => {
       dailyNetLossPercent: '1.5',
     });
     const { base } = await seedCasinoRound(testDb, '2000');
+    const now = new Date();
     const bet = { ...base, amount: '1000', providerRefId: randomUUID() };
     expect(await ledger.api.bet(bet)).toMatchObject({ status: 'applied' });
     expect(await ledger.api.closeRound(base)).toMatchObject({ status: 'closed' });
 
-    expectDailyGrant(await settleDaily(base.userId), '10');
+    expectDailyGrant(await settleDaily(base.userId, now), '10');
   });
 
   it('pays only the net loss share when the tier has no house edge share', async () => {
@@ -104,12 +107,13 @@ describe('rank periodic bonus shares under the tier caps', () => {
       dailyNetLossPercent: '10',
     });
     const { base } = await seedCasinoRound(testDb, '600');
+    const now = new Date();
     const bet = { ...base, amount: '200', providerRefId: randomUUID() };
     const win = { ...base, amount: '50', providerRefId: randomUUID() };
     expect(await ledger.api.bet(bet)).toMatchObject({ status: 'applied' });
     expect(await ledger.api.win(win)).toMatchObject({ status: 'applied' });
     expect(await ledger.api.closeRound(base)).toMatchObject({ status: 'closed' });
 
-    expectDailyGrant(await settleDaily(base.userId), '15');
+    expectDailyGrant(await settleDaily(base.userId, now), '15');
   });
 });

@@ -15,7 +15,7 @@ import {
   promoRankPeriodicReward,
   promoRankTier,
 } from '@openora/core/promo/schema/gamification';
-import { DRIZZLE } from '@openora/core/server';
+import { DRIZZLE, moneyAdd, moneyCompare, moneyEquals } from '@openora/core/server';
 import { wallet, walletBalance, walletTransaction } from '@openora/core/wallet/schema';
 import {
   asAdmin,
@@ -136,13 +136,13 @@ async function insertReward(
   return row.id;
 }
 
-async function balanceOf(userId: string, currency = 'USD'): Promise<number> {
+async function balanceOf(userId: string, currency = 'USD'): Promise<string> {
   const [row] = await db()
     .select({ amount: walletBalance.amount })
     .from(walletBalance)
     .innerJoin(wallet, eq(wallet.id, walletBalance.walletId))
     .where(and(eq(wallet.userId, userId), eq(walletBalance.currency, currency)));
-  return Number(row?.amount ?? '0');
+  return row?.amount ?? '0';
 }
 
 async function rewardCredits(userId: string) {
@@ -233,10 +233,10 @@ async function readRankConfig() {
 }
 
 async function runJob(name: string, payload: object) {
-  const completedKey = `bull:${name}:completed`;
-  const before = await redis.zCard(completedKey);
-  await e2e.app.container.get(JOB_QUEUE).enqueue(queue(name), payload);
-  await expect.poll(() => redis.zCard(completedKey), { timeout: 30_000 }).toBe(before + 1);
+  const { id } = await e2e.app.container.get(JOB_QUEUE).enqueue(queue(name), payload);
+  await expect
+    .poll(() => redis.zScore(`bull:${name}:completed`, id), { timeout: 30_000 })
+    .not.toBeNull();
 }
 
 async function refuseRankGrantsFor(userId: string) {
@@ -324,19 +324,23 @@ describe('claiming a rank periodic reward', () => {
     expect(first.status).toBe(200);
     const body = await readJson(first);
     expect(body).toMatchObject({ rewardId, kind: 'weekly', currency: 'USD' });
-    expect(Number(body.amount)).toBe(4.5);
+    expect(moneyEquals(body.amount, '4.5')).toBe(true);
 
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + 4.5, 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, '4.5'))).toBe(true);
     const credits = await rewardCredits(player.userId);
     expect(credits).toHaveLength(1);
-    expect(credits[0]).toMatchObject({ providerRefId: rewardId });
-    expect(Number(credits[0]?.amount)).toBeCloseTo(4.5, 6);
+    const [credit] = credits;
+    if (!credit) {
+      throw new Error('reward credit missing');
+    }
+    expect(credit).toMatchObject({ providerRefId: rewardId });
+    expect(moneyEquals(credit.amount, '4.5')).toBe(true);
 
     const row = await rewardRow(rewardId);
     expect(row).toMatchObject({
       status: 'claimed',
       idempotencyKey: key,
-      transactionId: credits[0]?.id,
+      transactionId: credit.id,
     });
 
     const listed = await playerRewards(player.client);
@@ -360,7 +364,7 @@ describe('claiming a rank periodic reward', () => {
     const replay = await claim(player.client, rewardId, key);
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual(body);
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + 4.5, 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, '4.5'))).toBe(true);
     expect(await rewardCredits(player.userId)).toHaveLength(1);
   });
 
@@ -415,14 +419,17 @@ describe('claiming a rank periodic reward', () => {
     const grants = await rankGrantsOf(player.userId);
     expect(grants.map((grant) => grant.sourceRef)).toEqual([dailyPinned.periodKey]);
     const [daily] = grants;
-    expect(Number(daily?.wageringRequired)).toBeGreaterThan(0);
+    if (!daily) {
+      throw new Error('daily rank grant missing');
+    }
+    expect(moneyCompare(daily.wageringRequired, '0')).toBe(1);
 
     const reward = await onlyClaimable(player.client);
     const before = await balanceOf(player.userId);
     const claimed = await claim(player.client, reward.id);
     expect(claimed.status).toBe(200);
     expect(await claimed.json()).toMatchObject({ rewardId: reward.id, kind: 'weekly' });
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + Number(reward.amount), 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, reward.amount))).toBe(true);
     const credits = await rewardCredits(player.userId);
     expect(credits).toHaveLength(1);
     const after = await playerRewards(player.client);
@@ -518,7 +525,7 @@ describe('claiming a rank periodic reward', () => {
     const before = await balanceOf(player.userId);
     const claimed = await claim(player.client, reward.id);
     expect(claimed.status).toBe(200);
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + Number(reward.amount), 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, reward.amount))).toBe(true);
   });
 
   it('a BTC claim is converted at the rate of the period close and keeps that amount after a later rate change', async () => {
@@ -536,8 +543,8 @@ describe('claiming a rank periodic reward', () => {
 
     const reward = await onlyClaimable(player.client);
     expect(reward.currency).toBe('BTC');
-    const stored = Number(reward.amount);
-    expect(stored).toBeCloseTo(1 / 50_000, 8);
+    const stored = reward.amount;
+    expect(moneyEquals(stored, '0.00002')).toBe(true);
 
     await db()
       .update(exchangeRateQuote)
@@ -551,7 +558,7 @@ describe('claiming a rank periodic reward', () => {
 
     expect(claimed.status).toBe(200);
     expect(await claimed.json()).toMatchObject({ currency: 'BTC' });
-    expect(await balanceOf(player.userId, 'BTC')).toBeCloseTo(before + stored, 8);
+    expect(moneyEquals(await balanceOf(player.userId, 'BTC'), moneyAdd(before, stored))).toBe(true);
   });
 
   it('answers a key sent twice, in parallel and later, with one body and one payment, and refuses that key on another reward', async () => {
@@ -571,7 +578,7 @@ describe('claiming a rank periodic reward', () => {
     const body = await a.json();
     expect(await b.json()).toEqual(body);
     expect(await later.json()).toEqual(body);
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + 2, 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, '2'))).toBe(true);
 
     const reused = await claim(player.client, second, key);
     expect(reused.status).toBe(409);
@@ -593,7 +600,7 @@ describe('claiming a rank periodic reward', () => {
     expect(attempts.map((res) => res.status).sort((x, y) => x - y)).toEqual([200, 409]);
     const loser = attempts.find((res) => res.status === 409);
     expect(await loser?.text()).toContain('already_claimed');
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + 2, 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, '2'))).toBe(true);
     expect(await rewardCredits(player.userId)).toHaveLength(1);
   });
 
@@ -607,7 +614,7 @@ describe('claiming a rank periodic reward', () => {
 
     expect((await claim(other.client, rewardId)).status).toBe(404);
     expect((await claim(other.client, randomUUID())).status).toBe(404);
-    expect(await balanceOf(other.userId)).toBe(otherBefore);
+    expect(moneyEquals(await balanceOf(other.userId), otherBefore)).toBe(true);
     expect((await playerRewards(other.client)).claimable).toHaveLength(0);
 
     const anonymous = await e2e.app.app.request(`${CLAIM_PATH}/${rewardId}/claim`, {
@@ -638,7 +645,7 @@ describe('claiming a rank periodic reward', () => {
     const paid = await claim(owner.client, paidId);
     expect(paid.status).toBe(409);
     expect(await paid.text()).toContain('already_claimed');
-    expect(await balanceOf(owner.userId)).toBe(ownerBefore);
+    expect(moneyEquals(await balanceOf(owner.userId), ownerBefore)).toBe(true);
     expect(await rewardCredits(owner.userId)).toHaveLength(0);
   });
 
@@ -671,7 +678,7 @@ describe('claiming a rank periodic reward', () => {
     await expect
       .poll(async () => (await rewardsOf(player.userId)).map((row) => row.status).sort())
       .toEqual(['auto_paid', 'auto_paid']);
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + 4.25, 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, '4.25'))).toBe(true);
     const credits = await rewardCredits(player.userId);
     expect(credits).toHaveLength(2);
     expect((await adminRewardsOf(player.userId)).every((row) => row.transactionId !== null)).toBe(
@@ -679,7 +686,7 @@ describe('claiming a rank periodic reward', () => {
     );
 
     await runJob(SWEEP_QUEUE, {});
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + 4.25, 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, '4.25'))).toBe(true);
     expect(await rewardCredits(player.userId)).toHaveLength(2);
   });
 
@@ -691,14 +698,14 @@ describe('claiming a rank periodic reward', () => {
     await startCoolingOff(player.userId);
     expect((await claim(player.client, rewardId)).status).toBe(401);
     await expect(asPlayer(e2e.app.app, { email: player.email })).rejects.toThrow(/403.*RG_BLOCKED/);
-    expect(await balanceOf(player.userId)).toBe(before);
+    expect(moneyEquals(await balanceOf(player.userId), before)).toBe(true);
     expect((await adminRewardsOf(player.userId))[0]?.status).toBe('claimable');
 
     await liftCoolingOff(player.userId);
     const released = await asPlayer(e2e.app.app, { email: player.email });
     expect((await playerRewards(released)).claimBlockedBy).toBeNull();
     expect((await claim(released, rewardId)).status).toBe(200);
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + 2, 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, '2'))).toBe(true);
   });
 
   it('ends the session and refuses sign-in on a suspended account, keeps the reward claimable, and pays it once the account is active again', async () => {
@@ -711,13 +718,13 @@ describe('claiming a rank periodic reward', () => {
     await expect(asPlayer(e2e.app.app, { email: player.email })).rejects.toThrow(
       /403.*ACCOUNT_SUSPENDED/,
     );
-    expect(await balanceOf(player.userId)).toBe(before);
+    expect(moneyEquals(await balanceOf(player.userId), before)).toBe(true);
     expect((await adminRewardsOf(player.userId))[0]?.status).toBe('claimable');
 
     await setPlayerStatus(player, 'active');
     const returned = await asPlayer(e2e.app.app, { email: player.email });
     expect((await claim(returned, rewardId)).status).toBe(200);
-    expect(await balanceOf(player.userId)).toBeCloseTo(before + 2, 6);
+    expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, '2'))).toBe(true);
   });
 
   it('pays a BTC reward in BTC at the stored amount', async () => {
@@ -729,6 +736,8 @@ describe('claiming a rank periodic reward', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ currency: 'BTC' });
-    expect(await balanceOf(player.userId, 'BTC')).toBeCloseTo(before + 0.001, 8);
+    expect(moneyEquals(await balanceOf(player.userId, 'BTC'), moneyAdd(before, '0.001'))).toBe(
+      true,
+    );
   });
 });

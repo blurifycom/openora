@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LimitViewSchema, type LimitView } from '@openora/core/compliance/contract';
+import { moneyEquals } from '@openora/core/server';
 import {
   bootE2e,
   closeE2e,
@@ -22,6 +23,13 @@ afterAll(() => closeE2e(e2e));
 
 const newPlayer = (prefix: string) => registerEligiblePlayer(e2e, prefix);
 
+function presentAmount(amount: string | null): string {
+  if (amount === null) {
+    throw new Error('limit amount missing');
+  }
+  return amount;
+}
+
 const setDepositLimit = (player: Player, amount: string) =>
   player.client.put('/compliance/limits', {
     type: 'deposit',
@@ -41,10 +49,10 @@ async function depositLimitView(player: Player): Promise<LimitView> {
   return view as LimitView;
 }
 
-async function balanceOf(player: Player): Promise<number> {
+async function balanceOf(player: Player): Promise<string> {
   const res = await player.client.get('/wallet/balance');
   expect(res.status).toBe(200);
-  return Number(((await readJson(res)) as { balance: string }).balance);
+  return ((await readJson(res)) as { balance: string }).balance;
 }
 
 async function rgHistoryActions(player: Player): Promise<string[]> {
@@ -63,15 +71,15 @@ describe('a deposit limit changed by the player', () => {
     expect(lowered.status, await lowered.clone().text()).toBe(200);
     expect(await readJson(lowered)).toMatchObject({ pendingKind: null });
     const afterLower = await depositLimitView(player);
-    expect(Number(afterLower.amount)).toBe(100);
+    expect(moneyEquals(presentAmount(afterLower.amount), '100')).toBe(true);
     expect(afterLower.pendingStatus).toBeNull();
 
     const raised = await setDepositLimit(player, '500');
     expect(raised.status, await raised.clone().text()).toBe(200);
     expect(await readJson(raised)).toMatchObject({ pendingKind: 'increase' });
     const pending = await depositLimitView(player);
-    expect(Number(pending.amount)).toBe(100);
-    expect(Number(pending.pendingAmount)).toBe(500);
+    expect(moneyEquals(presentAmount(pending.amount), '100')).toBe(true);
+    expect(moneyEquals(presentAmount(pending.pendingAmount), '500')).toBe(true);
     expect(pending.pendingStatus).toBe('waiting');
     const hours = (Date.parse(pending.pendingEffectiveAt ?? '') - Date.now()) / 3_600_000;
     expect(hours).toBeGreaterThan(23);
@@ -98,7 +106,7 @@ describe('a deposit limit changed by the player', () => {
     expect(await readJson(deposit)).toMatchObject({
       data: { reason: 'deposit_limit_exceeded', limitType: 'deposit' },
     });
-    expect(await balanceOf(player)).toBe(before);
-    expect(Number((await depositLimitView(player)).amount)).toBe(100);
+    expect(moneyEquals(await balanceOf(player), before)).toBe(true);
+    expect(moneyEquals(presentAmount((await depositLimitView(player)).amount), '100')).toBe(true);
   });
 });

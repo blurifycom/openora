@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WAGER_TRACKING } from '@openora/core/contracts';
-import { loadExtensions, DRIZZLE } from '@openora/core/server';
+import { DRIZZLE, loadExtensions, moneyAdd, moneyEquals } from '@openora/core/server';
 import { gamification } from '@openora/core/promo/contracts';
 import { wallet, walletBalance } from '@openora/core/wallet/schema';
 import {
@@ -98,7 +98,7 @@ async function usdBalance(userId: string) {
     .from(walletBalance)
     .innerJoin(wallet, eq(wallet.id, walletBalance.walletId))
     .where(and(eq(wallet.userId, userId), eq(walletBalance.currency, 'USD')));
-  return Number(row?.amount ?? '0');
+  return row?.amount ?? '0';
 }
 
 describe('rakeback claim', () => {
@@ -109,20 +109,28 @@ describe('rakeback claim', () => {
     const before = gamification.RakebackSummarySchema.parse(
       await (await player.client.get(SUMMARY_PATH)).json(),
     );
-    expect(before.unclaimed.map((row) => Number(row.amount))).toEqual([expect.closeTo(0.1, 9)]);
+    expect(before.unclaimed.map((row) => moneyEquals(row.amount, '0.1'))).toEqual([true]);
     const balanceBefore = await usdBalance(player.userId);
+    const key = randomUUID();
 
-    const claimed = await player.client.post(CLAIM_PATH, { idempotencyKey: randomUUID() });
+    const claimed = await player.client.post(CLAIM_PATH, { idempotencyKey: key });
     expect(claimed.status).toBe(200);
-    const paid = gamification.RakebackClaimResultSchema.parse(await claimed.json()).paid;
-    expect(paid.map((row) => [row.currency, Number(row.amount)])).toEqual([
-      ['USD', expect.closeTo(0.1, 9)],
+    const claimedBody = await claimed.json();
+    const paid = gamification.RakebackClaimResultSchema.parse(claimedBody).paid;
+    expect(paid.map((row) => [row.currency, moneyEquals(row.amount, '0.1')])).toEqual([
+      ['USD', true],
     ]);
-    expect(await usdBalance(player.userId)).toBeCloseTo(balanceBefore + 0.1, 6);
+    const balanceAfterClaim = moneyAdd(balanceBefore, '0.1');
+    expect(moneyEquals(await usdBalance(player.userId), balanceAfterClaim)).toBe(true);
+
+    const replayed = await player.client.post(CLAIM_PATH, { idempotencyKey: key });
+    expect(replayed.status).toBe(200);
+    expect(await replayed.json()).toEqual(claimedBody);
+    expect(moneyEquals(await usdBalance(player.userId), balanceAfterClaim)).toBe(true);
 
     const again = await player.client.post(CLAIM_PATH, { idempotencyKey: randomUUID() });
     expect(again.status).toBe(409);
-    expect(await usdBalance(player.userId)).toBeCloseTo(balanceBefore + 0.1, 6);
+    expect(moneyEquals(await usdBalance(player.userId), balanceAfterClaim)).toBe(true);
     const after = gamification.RakebackSummarySchema.parse(
       await (await player.client.get(SUMMARY_PATH)).json(),
     );

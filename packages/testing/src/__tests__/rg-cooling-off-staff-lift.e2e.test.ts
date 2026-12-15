@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RgSectionSchema } from '@openora/core/compliance/contract';
 import { auditLog } from '@openora/core/audit/schema';
@@ -42,12 +42,12 @@ async function startBreak(admin: TestClient, userId: string, durationHours = 24)
   expect(res.status, await res.clone().text()).toBe(200);
 }
 
-async function auditActionCount(e2e: E2e, action: string) {
+async function auditActionCount(e2e: E2e, action: string, resourceId: string) {
   const rows = await e2e.app.container
     .get(DRIZZLE)
     .db.select({ id: auditLog.id })
     .from(auditLog)
-    .where(eq(auditLog.action, action));
+    .where(and(eq(auditLog.action, action), eq(auditLog.resourceId, resourceId)));
   return rows.length;
 }
 
@@ -75,6 +75,22 @@ describe('a cooling-off when staff may lift it (default)', () => {
     expect(res.status, await res.clone().text()).toBe(200);
 
     expect(await coolingOff(b.admin, userId)).toBeNull();
+  });
+
+  it('lets exactly one of two lift calls at once through and refuses the other with 404', async () => {
+    const { userId, playerId } = await registerEligiblePlayer(b.e2e, 'break');
+    await startBreak(b.admin, userId);
+
+    const lifts = await Promise.all(
+      ['first', 'second'].map((reason) =>
+        b.admin.post(`/compliance/players/${userId}/cooling-off/lift`, { reason }),
+      ),
+    );
+
+    expect(lifts.map((res) => res.status).sort()).toEqual([200, 404]);
+    expect(await coolingOff(b.admin, userId)).toBeNull();
+    await flushAudit(b.e2e.app);
+    expect(await auditActionCount(b.e2e, 'rg.cooling_off.lifted', playerId)).toBe(1);
   });
 });
 
@@ -119,7 +135,7 @@ describe('a cooling-off when staffCanLiftCoolingOff is false', () => {
     expect(await readJson(login)).toMatchObject({ data: { code: 'RG_BLOCKED' } });
 
     await flushAudit(b.e2e.app);
-    expect(await auditActionCount(b.e2e, 'rg.cooling_off.lifted')).toBe(0);
+    expect(await auditActionCount(b.e2e, 'rg.cooling_off.lifted', player.playerId)).toBe(0);
   });
 
   it('refuses two lift calls at once with 409 each and the break stays', async () => {
