@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { User } from '@openora/core/contracts';
+import { moneyEquals } from '@openora/core/server';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import { LimitThresholdDetailSchema } from '../../contract/index.js';
@@ -78,7 +79,7 @@ describe('limit threshold flag on a limit of 0', () => {
       const detail = LimitThresholdDetailSchema.parse(flags[0]?.detail);
       expect(detail.pct).toBe(100);
       expect(detail.actual).toBe('20.70');
-      expect(Number(detail.limit)).toBe(0);
+      expect(moneyEquals(String(detail.limit), '0')).toBe(true);
     },
   );
 
@@ -172,7 +173,7 @@ describe('limit threshold flag on a limit of 0', () => {
       expect(flags[0]?.status).toBe('active');
       const detail = LimitThresholdDetailSchema.parse(flags[0]?.detail);
       expect(detail).toMatchObject({ pct: 100, period: 'daily' });
-      expect(Number(detail.limit)).toBe(0);
+      expect(moneyEquals(String(detail.limit), '0')).toBe(true);
     },
   );
 });

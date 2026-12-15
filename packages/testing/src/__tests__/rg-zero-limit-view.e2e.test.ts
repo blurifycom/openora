@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LimitViewSchema } from '@openora/core/compliance/contract';
+import { moneyEquals } from '@openora/core/server';
 import { bootE2e, closeE2e, readJson, registerEligiblePlayer, type E2e } from '../index.js';
 
 type Player = Awaited<ReturnType<typeof registerEligiblePlayer>>;
@@ -79,8 +80,8 @@ describe('a raise from a deposit limit of 0', () => {
     expect(await readJson(raised)).toMatchObject({ pendingKind: 'increase' });
 
     const view = await limitView(player, 'deposit');
-    expect(Number(view?.amount)).toBe(0);
-    expect(Number(view?.pendingAmount)).toBe(50);
+    expect(moneyEquals(String(view?.amount), '0')).toBe(true);
+    expect(moneyEquals(String(view?.pendingAmount), '50')).toBe(true);
     expect(view?.pendingStatus).toBe('waiting');
     expect(view?.pct).toBe(100);
   });

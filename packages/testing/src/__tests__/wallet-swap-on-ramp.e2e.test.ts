@@ -393,7 +393,7 @@ describe('player swap', () => {
     ).items.filter(({ source }) => source === 'swap_in');
     expect(entries).toMatchObject([{ currency: to, status: 'counted' }]);
     expect(entries[0]?.amount).toBe(money('4'));
-    expect(Number(entries[0]?.required)).toBe(6);
+    expect(entries[0]?.required).toBe(money('6'));
     expect((await summary()).required).toBe(money('21'));
     expect(await balanceOf(e2e, from.userId, from.currency)).toBe(money('8'));
     expect(await balanceOf(e2e, from.userId, to)).toBe(money('4'));
