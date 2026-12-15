@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WAGER_TRACKING } from '@openora/core/contracts';
-import { loadExtensions,DRIZZLE } from '@openora/core/server';
+import { loadExtensions, DRIZZLE } from '@openora/core/server';
 import { gamification } from '@openora/core/promo/contracts';
 import { wallet, walletBalance } from '@openora/core/wallet/schema';
 import {
