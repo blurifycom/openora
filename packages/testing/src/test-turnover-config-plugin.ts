@@ -8,7 +8,7 @@ import { TEST_REGISTRATION_CONFIG } from './test-registration-config-plugin.js';
 
 export default {
   id: 'testing-turnover-config',
-  dependsOn: ['wallet'],
+  dependsOn: ['wallet', 'testing-registration-config'],
   register(ctx) {
     ctx.provide(PLATFORM_CONFIG, () =>
       definePlatformConfig({

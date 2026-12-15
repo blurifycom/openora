@@ -98,8 +98,8 @@ beforeEach(async () => {
   await testDb.drizzle.db.delete(promoRankPeriodPayout);
 });
 
-const closeOfOpenPeriod = (kind: RankPeriodKind) => {
-  const opened = lastCompletePeriod(kind, new Date(), anchors).end;
+const closeOfOpenPeriod = (kind: RankPeriodKind, at = new Date()) => {
+  const opened = lastCompletePeriod(kind, at, anchors).end;
   if (kind === 'daily') {
     return new Date(opened.getTime() + DAY_MS);
   }
@@ -463,19 +463,24 @@ describe('rank periodic bonus shares under the tier caps', () => {
 
   it('caps the combined house edge and net loss shares at the tier daily bonus', async () => {
     await setNetLossTier({ dailyBonus: '10' });
+    const startedAt = new Date();
     const { base } = await seedCasinoRound(testDb, '2000');
     const bet = { ...base, amount: '1000', providerRefId: randomUUID() };
     expect(await ledger.api.bet(bet)).toMatchObject({ status: 'applied' });
     expect(await ledger.api.closeRound(base)).toMatchObject({ status: 'closed' });
 
     expectAmounts(
-      paidDaily(await payout.payPeriodic('daily', closeOfOpenPeriod('daily')), base.userId),
+      paidDaily(
+        await payout.payPeriodic('daily', closeOfOpenPeriod('daily', startedAt)),
+        base.userId,
+      ),
       { daily: '10' },
     );
   });
 
   it('pays only the net loss share when the tier has no house edge share', async () => {
     await setNetLossTier({ dailyBonus: '50', dailyBonusPercent: null, dailyNetLossPercent: '10' });
+    const startedAt = new Date();
     const { base } = await seedCasinoRound(testDb, '600');
     const bet = { ...base, amount: '200', providerRefId: randomUUID() };
     const win = { ...base, amount: '50', providerRefId: randomUUID() };
@@ -484,7 +489,10 @@ describe('rank periodic bonus shares under the tier caps', () => {
     expect(await ledger.api.closeRound(base)).toMatchObject({ status: 'closed' });
 
     expectAmounts(
-      paidDaily(await payout.payPeriodic('daily', closeOfOpenPeriod('daily')), base.userId),
+      paidDaily(
+        await payout.payPeriodic('daily', closeOfOpenPeriod('daily', startedAt)),
+        base.userId,
+      ),
       { daily: '15' },
     );
   });
