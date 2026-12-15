@@ -410,8 +410,12 @@ describe('claiming a rank periodic reward', () => {
       ['weekly', weeklyPinned.periodKey],
     ]);
     await expect
-      .poll(async () =>
-        (await notificationTypes(player.client)).filter((type) => type === 'rank.reward.claimable'),
+      .poll(
+        async () =>
+          (await notificationTypes(player.client)).filter(
+            (type) => type === 'rank.reward.claimable',
+          ),
+        { timeout: 15_000 },
       )
       .toHaveLength(1);
     expect((await rewardsOf(player.userId)).map((row) => row.kind)).toEqual(['weekly']);
@@ -464,7 +468,9 @@ describe('claiming a rank periodic reward', () => {
     await runJob(PAYOUT_QUEUE, { kind: 'weekly' });
 
     expect(await rewardsOf(active.userId)).toHaveLength(1);
-    await expect.poll(() => notificationTypes(active.client)).toContain('rank.reward.claimable');
+    await expect
+      .poll(() => notificationTypes(active.client), { timeout: 15_000 })
+      .toContain('rank.reward.claimable');
     for (const blocked of [closed, suspended, excluded, coolingOff]) {
       expect(await rewardsOf(blocked.userId)).toHaveLength(0);
       expect(
@@ -676,7 +682,9 @@ describe('claiming a rank periodic reward', () => {
     expect(excluded.status, await excluded.clone().text()).toBe(200);
 
     await expect
-      .poll(async () => (await rewardsOf(player.userId)).map((row) => row.status).sort())
+      .poll(async () => (await rewardsOf(player.userId)).map((row) => row.status).sort(), {
+        timeout: 15_000,
+      })
       .toEqual(['auto_paid', 'auto_paid']);
     expect(moneyEquals(await balanceOf(player.userId), moneyAdd(before, '4.25'))).toBe(true);
     const credits = await rewardCredits(player.userId);

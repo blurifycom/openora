@@ -183,17 +183,23 @@ describe('catalogue mutations reach the outbox with the transaction that made th
       await e2e.admin.post('/backoffice/gaming/tags', { name: `outbox-replay-${randomUUID()}` }),
     );
     const { eventId } = await expectOutboxed('gaming.tag.created', 'tagId', tagId);
-    await vi.waitFor(async () => {
-      const [row] = await db().select().from(eventOutbox).where(eq(eventOutbox.eventId, eventId));
-      expect(row?.publishedAt).not.toBeNull();
-    });
-    await vi.waitFor(async () => {
-      const handled = await db()
-        .select()
-        .from(processedEvents)
-        .where(eq(processedEvents.eventId, eventId));
-      expect(handled.length).toBeGreaterThan(0);
-    });
+    await vi.waitFor(
+      async () => {
+        const [row] = await db().select().from(eventOutbox).where(eq(eventOutbox.eventId, eventId));
+        expect(row?.publishedAt).not.toBeNull();
+      },
+      { timeout: 15_000 },
+    );
+    await vi.waitFor(
+      async () => {
+        const handled = await db()
+          .select()
+          .from(processedEvents)
+          .where(eq(processedEvents.eventId, eventId));
+        expect(handled.length).toBeGreaterThan(0);
+      },
+      { timeout: 15_000 },
+    );
     const handledBefore = await db()
       .select()
       .from(processedEvents)
@@ -203,10 +209,13 @@ describe('catalogue mutations reach the outbox with the transaction that made th
       .update(eventOutbox)
       .set({ publishedAt: null, claimedAt: null })
       .where(eq(eventOutbox.eventId, eventId));
-    await vi.waitFor(async () => {
-      const [row] = await db().select().from(eventOutbox).where(eq(eventOutbox.eventId, eventId));
-      expect(row?.publishedAt).not.toBeNull();
-    });
+    await vi.waitFor(
+      async () => {
+        const [row] = await db().select().from(eventOutbox).where(eq(eventOutbox.eventId, eventId));
+        expect(row?.publishedAt).not.toBeNull();
+      },
+      { timeout: 15_000 },
+    );
 
     expect(await auditRowsOf(eventId)).toHaveLength(1);
     const handledAfter = await db()

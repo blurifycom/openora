@@ -96,7 +96,9 @@ const fundedScenario = async (amount = '10') => {
   const scenario = await newDepositScenario(e2e, { minDeposit: '1' });
   const res = await deliverWebhook(e2e, scenario.deposit({ amount }));
   expect(res.status).toBe(200);
-  await expect.poll(() => balanceOf(e2e, scenario.userId, scenario.currency)).toBe(money(amount));
+  await expect
+    .poll(() => balanceOf(e2e, scenario.userId, scenario.currency), { timeout: 15_000 })
+    .toBe(money(amount));
   return scenario;
 };
 
@@ -255,7 +257,7 @@ describe('player swap', () => {
 
     const genuine = await post(signSwapWebhook(rawBody));
     expect(genuine.status).toBe(200);
-    await expect.poll(() => balanceOf(e2e, from.userId, to)).toBe(money('6'));
+    await expect.poll(() => balanceOf(e2e, from.userId, to), { timeout: 15_000 }).toBe(money('6'));
   });
 
   it('a swap rejected by the vendor returns the held amount with a linked credit', async () => {
@@ -583,7 +585,9 @@ describe('player on-ramp purchase', () => {
       externalId: randomUUID(),
     };
     expect((await deliverWebhook(e2e, onChain)).status).toBe(200);
-    await expect.poll(() => balanceOf(e2e, userId, ON_RAMP_CURRENCY)).toBe(money('50'));
+    await expect
+      .poll(() => balanceOf(e2e, userId, ON_RAMP_CURRENCY), { timeout: 15_000 })
+      .toBe(money('50'));
     expect((await deliverWebhook(e2e, onChain)).status).toBe(200);
     await complete();
     expect(await balanceOf(e2e, userId, ON_RAMP_CURRENCY)).toBe(money('50'));

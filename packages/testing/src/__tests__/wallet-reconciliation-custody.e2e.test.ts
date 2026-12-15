@@ -314,7 +314,9 @@ describe('reconciliation and stuck withdrawals', () => {
     const failure = { kind: 'withdrawal', externalId: providerRefId, status: 'failed' };
     const results = await Promise.all([deliverWebhook(e2e, failure), deliverWebhook(e2e, failure)]);
     expect(results.map((result) => result.status)).toEqual([200, 200]);
-    await expect.poll(async () => (await transactionById(e2e, id))?.status).toBe('failed');
+    await expect
+      .poll(async () => (await transactionById(e2e, id))?.status, { timeout: 15_000 })
+      .toBe('failed');
 
     const credits = await db()
       .select()

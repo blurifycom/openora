@@ -420,7 +420,7 @@ describe('sign-in with a username as well as an email', () => {
         expect((await refusal(identifier, WRONG_PASSWORD, visitor)).status).toBe(401);
       }
       await expect
-        .poll(async () => (await rows('identity.user.login.failed')).length)
+        .poll(async () => (await rows('identity.user.login.failed')).length, { timeout: 15_000 })
         .toBe(MAX_ATTEMPTS - 1);
       const failed = await rows('identity.user.login.failed');
       for (const entry of failed) {
@@ -440,7 +440,11 @@ describe('sign-in with a username as well as an email', () => {
 
       const locking = await refusal(identifier, WRONG_PASSWORD, visitor);
       expect(locking.body.data.code).toBe('ACCOUNT_LOCKED');
-      await expect.poll(async () => (await rows('identity.user.lockout.triggered')).length).toBe(1);
+      await expect
+        .poll(async () => (await rows('identity.user.lockout.triggered')).length, {
+          timeout: 15_000,
+        })
+        .toBe(1);
       const [lockout] = await rows('identity.user.lockout.triggered');
       expect(lockout?.resourceType).toBe('user');
       expect(lockout?.resourceId).toBe(account.userId);

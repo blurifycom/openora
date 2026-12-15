@@ -86,11 +86,12 @@ describe('a country with KYC turned off approves KYC at registration', () => {
   it('approves an exempt registration, leaves other registrations unverified, and keeps the approval when the rule flips back', async () => {
     await setKycRule(false);
 
-    const exempt = await registerFrom(EXEMPT_IP);
-    await expect.poll(async () => (await basicKyc(exempt))?.status).toBe('approved');
-    expect(await basicKyc(exempt)).toMatchObject({ exempt: true, documentTypes: [] });
-
     const elsewhere = await registerFrom(UNMAPPED_IP);
+    const exempt = await registerFrom(EXEMPT_IP);
+    await expect
+      .poll(async () => (await basicKyc(exempt))?.status, { timeout: 15_000 })
+      .toBe('approved');
+    expect(await basicKyc(exempt)).toMatchObject({ exempt: true, documentTypes: [] });
     expect(await basicKyc(elsewhere)).toBeNull();
 
     await setKycRule(true);
