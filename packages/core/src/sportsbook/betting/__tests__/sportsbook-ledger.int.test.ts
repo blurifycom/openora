@@ -121,6 +121,7 @@ describe('sportsbook settlement', () => {
     expect(await balanceOf(h.testDb, bettor.walletId)).toBe(money(100));
     expect(await sportsbookWalletRows(h.testDb, bettor.walletId)).toEqual(walletAfterFirst);
     expect((await txRows(args.providerBetId)).filter((t) => t.kind === 'cancel')).toHaveLength(1);
+    expect(await betRows(args.providerBetId)).toMatchObject([{ status: 'cancelled' }]);
   });
 
   it('a repeated settle with the same fingerprint returns the stored outcome and writes nothing', async () => {

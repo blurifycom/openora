@@ -12,6 +12,7 @@ import {
   WalletTurnoverConfigSchema,
   type PaymentAdapter,
   type PaymentWebhookEvent,
+  type WalletTurnoverConfig,
 } from '@openora/core/contracts';
 import {
   AdminGuard,
@@ -72,6 +73,7 @@ export function walletWorld(
     payment?: Partial<PaymentAdapter>;
     webhook?: PaymentWebhookEvent;
     turnover?: boolean;
+    turnoverConfig?: Partial<WalletTurnoverConfig>;
     blockBonusWithdrawals?: boolean;
     depositHold?: WalletServiceDeps['depositHold'];
     significantAmountThresholds?: Record<string, string>;
@@ -117,6 +119,7 @@ export function walletWorld(
   };
   const turnoverConfig = WalletTurnoverConfigSchema.parse({
     multiplier: options.turnover ? '1' : '0',
+    ...options.turnoverConfig,
   });
   const platformConfig = definePlatformConfig({
     autoWithdrawal: { enabled: options.autoWithdrawal ?? false },

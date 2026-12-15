@@ -14,7 +14,14 @@ import {
   WithdrawalQueueItemSchema,
   WithdrawalQueueSummarySchema,
 } from '@openora/core/wallet/contract';
-import { assignTag, newStaff, type TestClient } from '../index.js';
+import {
+  assignTag,
+  newStaff,
+  secretFromTotpUri,
+  totpCode,
+  waitForEmail,
+  type TestClient,
+} from '../index.js';
 import {
   autoWithdrawalPlugin,
   balanceOf,
@@ -812,5 +819,233 @@ describe('manual balance adjustment', () => {
     expect(attempts.map((attempt) => attempt.status)).toEqual([403, 403, 403]);
     expect(await balanceOf(e2e, player.userId, player.currency)).toBe(amountOf('100'));
     expect(await manualRows(player.userId, player.currency)).toEqual([]);
+  });
+});
+
+const PASSWORD = 'password1234';
+const LOCKED_MAIL_SUBJECT = 'Withdrawals locked after incorrect PIN attempts';
+const TOTP_STEP_MS = 30_000;
+const withdrawalRowsFor = (currency: string) =>
+  db()
+    .select({ id: walletTransaction.id })
+    .from(walletTransaction)
+    .where(and(eq(walletTransaction.type, 'withdrawal'), eq(walletTransaction.currency, currency)));
+const emailOf = async (userId: string) => {
+  const [row] = await db().select({ email: user.email }).from(user).where(eq(user.id, userId));
+  if (!row) {
+    throw new Error(`user ${userId} is missing`);
+  }
+  return row.email;
+};
+const setWithdrawalPin = (client: TestClient, pin: string) =>
+  client.post('/identity/security/withdrawal-pin', {
+    pin,
+    confirmPin: pin,
+    currentPassword: PASSWORD,
+  });
+const removeWithdrawalPin = (client: TestClient, body: Record<string, unknown>) =>
+  client.request('/identity/security/withdrawal-pin', {
+    method: 'DELETE',
+    headers: ReleaseHeaders,
+    body: JSON.stringify({ currentPassword: PASSWORD, ...body }),
+  });
+const WithdrawalAddressListSchema = z.array(z.object({ id: z.string(), address: z.string() }));
+
+function clientWithSession(cookie: string): TestClient {
+  const call = async (path: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    headers.set('cookie', cookie);
+    return e2e.app.app.request(path, { ...init, headers });
+  };
+  const withBody = (method: string) => (path: string, body?: unknown) =>
+    call(path, {
+      method,
+      ...(body === undefined
+        ? {}
+        : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+    });
+  return {
+    request: call,
+    get: (path) => call(path, { method: 'GET' }),
+    post: withBody('POST'),
+    put: withBody('PUT'),
+    patch: withBody('PATCH'),
+    del: (path) => call(path, { method: 'DELETE' }),
+  };
+}
+
+async function enrolTwoFactor(client: TestClient) {
+  const enable = await client.post('/identity/2fa/enable', { password: PASSWORD });
+  expect(enable.status).toBe(200);
+  const { totpUri } = z.object({ totpUri: z.string() }).parse(await enable.json());
+  const secret = secretFromTotpUri(totpUri);
+  const confirm = await client.post('/identity/2fa/verify', { code: totpCode(secret) });
+  expect(confirm.status).toBe(200);
+  const cookie = confirm.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+  if (!cookie) {
+    throw new Error('two-factor verification rotated no session cookie');
+  }
+  return { secret, client: clientWithSession(cookie) };
+}
+
+describe('withdrawal amount limits', () => {
+  it('a withdrawal above the available balance is refused, the balance is unchanged and no withdrawal row is written', async () => {
+    const player = await funded('100');
+
+    const res = await postWithdrawal(player.client, player, { amount: '100.01' });
+
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toMatch(/insufficient/i);
+    expect(await balanceOf(e2e, player.userId, player.currency)).toBe(amountOf('100'));
+    expect(await withdrawalRowsFor(player.currency)).toEqual([]);
+  });
+
+  it('a withdrawal below the asset minimum is refused, the balance is unchanged and no withdrawal row is written', async () => {
+    const player = await funded('100');
+
+    const res = await postWithdrawal(player.client, player, { amount: '0.5' });
+
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toMatch(/minimum/i);
+    expect(await balanceOf(e2e, player.userId, player.currency)).toBe(amountOf('100'));
+    expect(await withdrawalRowsFor(player.currency)).toEqual([]);
+  });
+});
+
+describe('withdrawal PIN and address re-authentication', () => {
+  it('a withdrawal PIN must match its confirmation, gates every withdrawal, and its removal needs the password and a two-factor code', async () => {
+    const player = await funded('100');
+
+    const mismatch = await player.client.post('/identity/security/withdrawal-pin', {
+      pin: '1234',
+      confirmPin: '4321',
+      currentPassword: PASSWORD,
+    });
+    expect(mismatch.status).toBe(400);
+    expect((await setWithdrawalPin(player.client, '1234')).status).toBe(200);
+
+    const unpinned = await postWithdrawal(player.client, player, { amount: '10' });
+    expect(unpinned.status).toBe(409);
+    expect(JSON.stringify(unpinned.body)).toContain('withdrawal_pin_required');
+    const pinned = await postWithdrawal(player.client, player, {
+      amount: '10',
+      withdrawalPin: '1234',
+    });
+    expect(pinned.status).toBe(200);
+
+    const enrolled = await enrolTwoFactor(player.client);
+    const withoutCode = await removeWithdrawalPin(enrolled.client, {});
+    expect(withoutCode.status).toBeGreaterThanOrEqual(400);
+    const withCode = await removeWithdrawalPin(enrolled.client, {
+      totpCode: totpCode(enrolled.secret, Date.now() + TOTP_STEP_MS),
+    });
+    expect(withCode.status).toBe(200);
+
+    const afterRemoval = await postWithdrawal(enrolled.client, player, { amount: '10' });
+    expect(afterRemoval.status).toBe(200);
+  });
+
+  it('five wrong PINs lock withdrawals, mail the player, and refuse even the right PIN until the lock runs', async () => {
+    const player = await funded('100');
+    expect((await setWithdrawalPin(player.client, '1234')).status).toBe(200);
+
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const wrong = await postWithdrawal(player.client, player, {
+        amount: '10',
+        withdrawalPin: '0000',
+      });
+      expect(wrong.status).toBe(409);
+      expect(JSON.stringify(wrong.body)).toContain('withdrawal_pin_incorrect');
+    }
+    const fifth = await postWithdrawal(player.client, player, {
+      amount: '10',
+      withdrawalPin: '0000',
+    });
+    expect(fifth.status).toBe(409);
+    expect(JSON.stringify(fifth.body)).toContain('withdrawal_pin_locked');
+
+    const mail = await waitForEmail(
+      await emailOf(player.userId),
+      (candidate) => candidate.subject === LOCKED_MAIL_SUBJECT,
+    );
+    expect(mail.subject).toBe(LOCKED_MAIL_SUBJECT);
+
+    const rightWhileLocked = await postWithdrawal(player.client, player, {
+      amount: '10',
+      withdrawalPin: '1234',
+    });
+    expect(rightWhileLocked.status).toBe(409);
+    expect(JSON.stringify(rightWhileLocked.body)).toContain('withdrawal_pin_locked');
+    expect(await balanceOf(e2e, player.userId, player.currency)).toBe(amountOf('100'));
+    expect(await withdrawalRowsFor(player.currency)).toEqual([]);
+  });
+
+  it('adding a withdrawal address needs the password and a two-factor code, and the new address is listed', async () => {
+    const player = await funded('100');
+    const enrolled = await enrolTwoFactor(player.client);
+    const address = `dest-${randomUUID()}`;
+    const body = {
+      label: 'e2e second payout',
+      currency: player.currency,
+      network: 'TESTCHAIN',
+      address,
+    };
+
+    const withoutCode = await enrolled.client.post('/wallet/withdrawal-addresses', {
+      ...body,
+      currentPassword: PASSWORD,
+    });
+    expect(withoutCode.status).toBeGreaterThanOrEqual(400);
+    const wrongCode = await enrolled.client.post('/wallet/withdrawal-addresses', {
+      ...body,
+      currentPassword: PASSWORD,
+      totpCode: '000000',
+    });
+    expect(wrongCode.status).toBeGreaterThanOrEqual(400);
+
+    const saved = await enrolled.client.post('/wallet/withdrawal-addresses', {
+      ...body,
+      currentPassword: PASSWORD,
+      totpCode: totpCode(enrolled.secret, Date.now() + TOTP_STEP_MS),
+    });
+    expect(saved.status).toBe(200);
+    const listed = WithdrawalAddressListSchema.parse(
+      await (await enrolled.client.get('/wallet/withdrawal-addresses')).json(),
+    );
+    expect(listed.map((row) => row.address)).toContain(address);
+  });
+
+  it('another player cannot see, delete or withdraw to a withdrawal address they do not own', async () => {
+    const owner = await funded('100');
+    const stranger = await funded('100');
+    const [ownerAddress] = WithdrawalAddressListSchema.parse(
+      await (await owner.client.get('/wallet/withdrawal-addresses')).json(),
+    ).filter((row) => row.address === owner.destinationAddress);
+    expect(ownerAddress).toBeDefined();
+    const pending = await requestWithdrawalId(owner.client, owner, { amount: '10' });
+
+    const strangerView = WithdrawalAddressListSchema.parse(
+      await (await stranger.client.get('/wallet/withdrawal-addresses')).json(),
+    );
+    expect(strangerView.map((row) => row.address)).not.toContain(owner.destinationAddress);
+
+    const strangerDelete = await stranger.client.del(
+      `/wallet/withdrawal-addresses/${ownerAddress!.id}`,
+    );
+    expect(strangerDelete.status).toBe(200);
+    expect(await strangerDelete.json()).toBe(false);
+
+    const strangerWithdraw = await postWithdrawal(stranger.client, {
+      currency: stranger.currency,
+      destinationAddress: owner.destinationAddress,
+    });
+    expect(strangerWithdraw.status).toBe(409);
+    expect(JSON.stringify(strangerWithdraw.body)).toContain('not approved');
+    expect(await withdrawalRowsFor(stranger.currency)).toEqual([]);
+
+    const ownerDelete = await owner.client.del(`/wallet/withdrawal-addresses/${ownerAddress!.id}`);
+    expect(ownerDelete.status).toBe(200);
+    expect(await ownerDelete.json()).toBe(true);
+    expect((await transactionById(e2e, pending))?.status).toBe('pending');
   });
 });

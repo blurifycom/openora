@@ -223,3 +223,30 @@ describe('limit threshold flag with several limits of one type', () => {
     expect(await activeFlagsOf(userId)).toHaveLength(1);
   });
 });
+
+describe('limit threshold flag on a deposit limit', () => {
+  it('raises the flag at exactly 80% of a daily deposit limit', async () => {
+    const userId = randomUUID();
+    await db.drizzle.db.insert(userLimit).values({
+      userId,
+      type: 'deposit',
+      amount: '100.00',
+      currency: 'USD',
+      period: 'daily',
+    });
+
+    await monitorWithSpend({ 'daily:USD': '80.00' }).evaluateUser(
+      userId,
+      'wallet.deposit.completed',
+    );
+
+    const [flag] = await flagsOf(userId);
+    expect(flag?.flagType).toBe('limit_threshold');
+    expect(flag?.limitType).toBe('deposit');
+    expect(LimitThresholdDetailSchema.parse(flag?.detail)).toMatchObject({
+      actual: '80.00',
+      period: 'daily',
+      pct: 80,
+    });
+  });
+});

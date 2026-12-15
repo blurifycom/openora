@@ -167,6 +167,52 @@ describe('saving the rank challenge ladder over a claimed tier', () => {
     ]);
   });
 
+  it('removes an open tier from the admin ladder and from the public ladder', async () => {
+    const empty = await ladder();
+    const saved = await parsed(
+      await e2e.admin.put(LADDER_PATH, {
+        version: empty.version,
+        currency: CURRENCY,
+        tiers: [
+          {
+            key: 'bronze',
+            name: 'Bronze',
+            position: 0,
+            wagerThreshold: '100',
+            cashAmount: '10',
+            physicalItem: null,
+          },
+          {
+            key: 'silver',
+            name: 'Silver',
+            position: 1,
+            wagerThreshold: '1000',
+            cashAmount: '20',
+            physicalItem: null,
+          },
+        ],
+      }),
+      gamification.RankChallengeAdminLadderSchema,
+    );
+    const bronze = saved.tiers.find((t) => t.key === 'bronze');
+    if (!bronze) {
+      throw new Error('the ladder did not keep bronze');
+    }
+
+    const res = await e2e.admin.put(LADDER_PATH, {
+      version: saved.version,
+      currency: CURRENCY,
+      tiers: [submitted(bronze)],
+    });
+
+    expect(res.status).toBe(200);
+    expect((await ladder()).tiers.map((t) => t.key)).toEqual(['bronze']);
+    const publicLadder = gamification.RankChallengeLadderSchema.parse(
+      await (await e2e.app.app.request('/promo/rank-challenge/ladder')).json(),
+    );
+    expect(publicLadder.tiers.map((t) => t.key)).toEqual(['bronze']);
+  });
+
   it('refuses a currency change once a tier is claimed', async () => {
     const { ladder: current, bronze, silver } = await seedClaimedLadder();
 

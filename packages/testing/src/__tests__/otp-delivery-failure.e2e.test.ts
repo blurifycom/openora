@@ -87,11 +87,14 @@ const verifyPhoneLogin = (phone: string, code: string) =>
 async function expectDeliveryFailure(res: Response, phone: string) {
   expect(res.status).toBe(503);
   const raw = await res.text();
-  expect(JSON.parse(raw)).toMatchObject({
+  expect(JSON.parse(raw)).toEqual({
+    defined: false,
     code: 'SERVICE_UNAVAILABLE',
+    status: 503,
     message: 'Could not send your verification code. Please try again.',
     data: { reason: 'otp_delivery_failed' },
   });
+  expect(raw).not.toMatch(/\b\d{6}\b/);
   expect(raw).not.toContain('vendor');
   expect(raw).not.toContain('invalid sender id');
   expect(raw).not.toContain(phone.slice(1));

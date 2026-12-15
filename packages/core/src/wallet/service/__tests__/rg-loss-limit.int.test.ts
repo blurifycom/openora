@@ -142,6 +142,7 @@ describe('a loss limit at the stake gate', () => {
   it('lets a stake reach the limit exactly and refuses one cent past it', async () => {
     const reached = await player({ type: 'loss', amount: '50' });
     await moved(stake(reached.userId, '50'));
+    expect(await balanceOf(h.testDb, reached.walletId)).toBe(money(950));
 
     expect(await refusal(stake(reached.userId, '0.01'))).toEqual({
       reason: 'wager_limit_exceeded',
@@ -151,6 +152,7 @@ describe('a loss limit at the stake gate', () => {
       used: 50,
       currency: 'USD',
     });
+    expect(await balanceOf(h.testDb, reached.walletId)).toBe(money(950));
 
     const fresh = await player({ type: 'loss', amount: '50' });
     expect(await refusal(stake(fresh.userId, '50.01'))).toMatchObject({
@@ -192,6 +194,7 @@ describe('a loss limit at the stake gate', () => {
     expect(await refusal(stake(capped.userId, '0.01'))).toEqual(
       refused({ limitType: 'loss', used: 20 }),
     );
+    expect(await balanceOf(h.testDb, capped.walletId)).toBe(money(980));
   });
 
   it('answers a replayed accepted stake from the ledger after the limit dropped to 0', async () => {
@@ -233,6 +236,26 @@ describe('a loss limit at the stake gate', () => {
     });
     expect(await betRows(racing.walletId)).toHaveLength(1);
     expect(await balanceOf(h.testDb, racing.walletId)).toBe(money(970));
+  });
+
+  it('lets exactly three of ten stakes racing for a limit that fits three through', async () => {
+    const racing = await player({ type: 'loss', amount: '10' });
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 10 }, () => stake(racing.userId, '3')),
+    );
+
+    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(3);
+    const refusals = results.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason] : [],
+    );
+    expect(refusals).toEqual(
+      Array.from({ length: 7 }, () =>
+        expect.objectContaining({ data: refused({ limitType: 'loss' }) }),
+      ),
+    );
+    expect(await betRows(racing.walletId)).toHaveLength(3);
+    expect(await balanceOf(h.testDb, racing.walletId)).toBe(money(991));
   });
 
   it('converts a stake into the limit currency and refuses without a rate or a currency', async () => {
