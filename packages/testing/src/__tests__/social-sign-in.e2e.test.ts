@@ -33,6 +33,9 @@ const ALLOWED_COUNTRY_IP = '203.0.113.20';
 const POLL_MS = 50;
 const POLL_TIMEOUT_MS = 10_000;
 
+const PROVIDER_PHOTO = 'https://lh3.googleusercontent.com/a/provider-photo';
+const X_PROVIDER_PHOTO = 'https://pbs.twimg.com/profile_images/1/provider-photo.jpg';
+
 type GoogleIdentity = { sub: string; email: string; emailVerified: boolean; name: string };
 type XIdentity = { id: string; name: string; username: string; confirmedEmail?: string };
 type Provider = 'google' | 'twitter';
@@ -61,6 +64,7 @@ function unsignedIdToken(identity: GoogleIdentity): string {
       email: identity.email,
       email_verified: identity.emailVerified,
       name: identity.name,
+      picture: PROVIDER_PHOTO,
       iat: now,
       exp: now + 3600,
     }),
@@ -101,7 +105,12 @@ function stubProviders() {
         });
       }
       return Response.json({
-        data: { id: xIdentity.id, name: xIdentity.name, username: xIdentity.username },
+        data: {
+          id: xIdentity.id,
+          name: xIdentity.name,
+          username: xIdentity.username,
+          profile_image_url: X_PROVIDER_PHOTO,
+        },
       });
     }
     return realFetch(input, init);
@@ -287,6 +296,15 @@ describe('social sign-in', () => {
     );
   });
 
+  it('asks X for the profile and email scopes but never offline access', async () => {
+    xIdentity = { id: uniqueId('x'), name: 'Scope', username: 'scope' };
+    const res = await startSignIn('twitter', nextIp());
+    expect(res.status).toBe(200);
+    const { url } = (await res.json()) as { url: string };
+    const scopes = (new URL(url).searchParams.get('scope') ?? '').split(' ').sort();
+    expect(scopes).toEqual(['tweet.read', 'users.email', 'users.read']);
+  });
+
   it('signs up a new google player with consent, the registered event and a session', async () => {
     const email = uniqueEmail('new-google');
     const ip = nextIp();
@@ -297,7 +315,9 @@ describe('social sign-in', () => {
     expect(location.href).toBe(CALLBACK_URL);
     const created = await userByEmail(email);
     expect(created).toMatchObject({ emailVerified: true, role: 'player' });
-    expect(created?.username).toMatch(/^ada_lovelace\d*$/);
+    expect(created?.username).toMatch(/^player\d{8}$/);
+    expect(created?.name).toBe(created?.username);
+    expect(created?.image).toBeNull();
     expect((await currentUser(cookie))?.id).toBe(created?.id);
     const [playerRow] = await db()
       .select()
@@ -415,6 +435,8 @@ describe('social sign-in', () => {
     expect(location.href).toBe(CALLBACK_URL);
     const created = await userByEmail(email);
     expect((await currentUser(cookie))?.id).toBe(created?.id);
+    expect(created?.username).toMatch(/^player\d{8}$/);
+    expect(created?.image).toBeNull();
     expect(await registeredEvent(created?.id ?? '')).toMatchObject({ provider: 'twitter' });
   });
 
@@ -645,21 +667,65 @@ describe('social sign-in', () => {
     });
   });
 
-  it('suffixes a username that is already taken, compared case-insensitively', async () => {
-    await registerPlayer(e2e.app, { email: uniqueEmail('taken'), username: 'Taken_Name' });
-    const { userId } = await socialPlayer('taken name');
-    const [created] = await db().select().from(user).where(eq(user.id, userId));
-    expect(created?.username).toMatch(/^taken_name\d+$/);
-  });
-
-  it('never hands out a reserved username', async () => {
-    const email = `support.team.${Date.now()}@social.test`;
-    googleIdentity = { sub: uniqueId('google'), email, emailVerified: true, name: 'Support' };
+  it('never derives the username from the provider name or the email', async () => {
+    const email = `jane.doe.${Date.now()}@social.test`;
+    googleIdentity = { sub: uniqueId('google'), email, emailVerified: true, name: 'Jane Doe' };
 
     const { location } = await socialSignIn('google');
 
     expect(location.href).toBe(CALLBACK_URL);
-    expect((await userByEmail(email))?.username).toMatch(/^player\d*$/);
+    const created = await userByEmail(email);
+    expect(created?.username).toMatch(/^player\d{8}$/);
+    expect(created?.name).toBe(created?.username);
+  });
+
+  it('keeps the generated username, name and avatar when the provider profile changes', async () => {
+    const email = uniqueEmail('stable');
+    const sub = uniqueId('google');
+    googleIdentity = { sub, email, emailVerified: true, name: 'First Name' };
+    await socialSignIn('google');
+    const before = await userByEmail(email);
+
+    googleIdentity = { sub, email, emailVerified: true, name: 'Second Name' };
+    const { location } = await socialSignIn('google');
+
+    expect(location.href).toBe(CALLBACK_URL);
+    const after = await userByEmail(email);
+    expect(after).toMatchObject({
+      username: before?.username,
+      name: before?.name,
+      image: null,
+    });
+  });
+
+  it('keeps the avatar of an existing player when google is linked', async () => {
+    const email = uniqueEmail('link-avatar');
+    const userId = await registerPlayer(e2e.app, { email });
+    googleIdentity = { sub: uniqueId('google'), email, emailVerified: true, name: 'Linker' };
+    const before = await userByEmail(email);
+
+    await socialSignIn('google');
+
+    const after = await userByEmail(email);
+    expect(after).toMatchObject({ id: userId, username: before?.username, image: before?.image });
+    expect(after?.image).toBeNull();
+  });
+
+  it('reports a social player as having no password and the provider as linked', async () => {
+    const { cookie } = await socialPlayer();
+    const res = await e2e.app.app.request('/identity/security/me', { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ hasPassword: false, linkedProviders: ['google'] });
+  });
+
+  it('reports a password player who links google as having both', async () => {
+    const email = uniqueEmail('both');
+    await registerPlayer(e2e.app, { email });
+    googleIdentity = { sub: uniqueId('google'), email, emailVerified: true, name: 'Both' };
+    const { cookie } = await socialSignIn('google');
+    const res = await e2e.app.app.request('/identity/security/me', { headers: { cookie } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ hasPassword: true, linkedProviders: ['google'] });
   });
 
   it('refuses a sign-up whose state lost its consent context', async () => {

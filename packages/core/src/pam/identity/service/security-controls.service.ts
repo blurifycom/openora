@@ -1,7 +1,29 @@
 import type { DrizzleService } from '@openora/core/server';
-import { E164PhoneSchema, type SecurityControls, type User } from '@openora/core/contracts';
-import { eq } from 'drizzle-orm';
-import { user } from '../schema/index.js';
+import {
+  E164PhoneSchema,
+  SOCIAL_PROVIDERS,
+  type SecurityControls,
+  type User,
+} from '@openora/core/contracts';
+import { and, eq, inArray } from 'drizzle-orm';
+import { account, user } from '../schema/index.js';
+
+const CREDENTIAL_PROVIDER_ID = 'credential';
+
+async function signInMethodsOf(drizzle: DrizzleService, userId: User['id']) {
+  const rows = await drizzle.db
+    .select({ providerId: account.providerId })
+    .from(account)
+    .where(
+      and(
+        eq(account.userId, userId),
+        inArray(account.providerId, [CREDENTIAL_PROVIDER_ID, ...SOCIAL_PROVIDERS]),
+      ),
+    );
+  const providerIds = new Set(rows.map((row) => row.providerId));
+  const linkedProviders = SOCIAL_PROVIDERS.filter((provider) => providerIds.has(provider));
+  return { hasPassword: providerIds.has(CREDENTIAL_PROVIDER_ID), linkedProviders };
+}
 
 export async function getSecurityControls(
   drizzle: DrizzleService,
@@ -31,6 +53,7 @@ export async function getSecurityControls(
   const { withdrawalPinHash, ...rest } = row;
   return {
     ...rest,
+    ...(await signInMethodsOf(drizzle, userId)),
     phoneNumber: phone.success ? phone.data : null,
     phoneVerified: phone.success && row.phoneVerified,
     twoFactorEnabled: row.twoFactorEnabled ?? false,

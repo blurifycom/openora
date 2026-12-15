@@ -1,9 +1,14 @@
+import { runWithRequestState } from '@better-auth/core/context';
+import { twitter } from 'better-auth/social-providers';
 import { describe, expect, it } from 'vitest';
 import {
+  SOCIAL_CALLBACK_PATH,
   enabledSocialProviders,
   normalizeSocialRedirect,
   resolveSocialAuthConfig,
+  socialBetterAuthOptions,
   toSocialSignInError,
+  type SocialAuthOptions,
 } from '../social.js';
 
 const BASE_ENV = {
@@ -146,5 +151,78 @@ describe('normalizeSocialRedirect', () => {
         CONFIG,
       ),
     ).toBe('https://play.example.test/?error=unknown');
+  });
+});
+
+const CREDENTIALS = { clientId: 'client-id', clientSecret: 'client-secret' } as const;
+
+function socialOptions(prepareUser: SocialAuthOptions['hooks']['prepareUser']): SocialAuthOptions {
+  return {
+    ...CONFIG,
+    providers: { google: CREDENTIALS, twitter: CREDENTIALS },
+    hooks: {
+      prepareUser,
+      onUserCreated: async () => null,
+      reviewLink: async () => null,
+      onAccountLinked: async () => {},
+      reviewSession: async () => ({ kind: 'allow' }),
+    },
+  };
+}
+
+describe('socialBetterAuthOptions', () => {
+  const options = socialBetterAuthOptions(socialOptions(async () => ({ username: 'player1' })));
+
+  it('requests no offline access from X', async () => {
+    const { twitter: twitterOptions } = options.socialProviders;
+    expect(twitterOptions).toBeDefined();
+    if (!twitterOptions) {
+      return;
+    }
+    const url = await twitter(twitterOptions).createAuthorizationURL({
+      state: 'state',
+      codeVerifier: 'verifier',
+      redirectURI: `${CONFIG.baseURL}/api/auth/callback/twitter`,
+    });
+    const scopes = (url.searchParams.get('scope') ?? '').split(/[ ,]/);
+    expect(scopes.sort()).toEqual(['tweet.read', 'users.email', 'users.read']);
+  });
+
+  it('never rewrites a player from the provider profile after sign-up', () => {
+    expect(options.socialProviders.google?.overrideUserInfoOnSignIn).toBe(false);
+    expect(options.socialProviders.twitter?.overrideUserInfoOnSignIn).toBe(false);
+    expect(options.account.accountLinking.updateUserInfoOnLink).toBe(false);
+  });
+
+  it('hands the new user a generated username, the default avatar and nothing from the provider', async () => {
+    const received: unknown[] = [];
+    const hooked = socialBetterAuthOptions(
+      socialOptions(async (args) => {
+        received.push(args);
+        return { username: 'player12345678' };
+      }),
+    );
+    const providerUser = {
+      emailVerified: true,
+      email: 'jane.doe@x.test',
+      name: 'Jane Doe',
+      image: 'https://lh3.googleusercontent.com/a/photo',
+    };
+    const created = await runWithRequestState(new WeakMap(), () =>
+      hooked.beforeUserCreate(providerUser, { path: SOCIAL_CALLBACK_PATH }),
+    );
+    expect(created).toEqual({ username: 'player12345678', name: 'player12345678', image: null });
+    expect(received).toEqual([{ serverContext: undefined }]);
+  });
+
+  it('leaves an email sign-up untouched', async () => {
+    const created = await options.beforeUserCreate({ emailVerified: false }, { path: '/sign-up' });
+    expect(created).toBeNull();
+  });
+
+  it('refuses a social sign-up with an unverified provider email', async () => {
+    await expect(
+      options.beforeUserCreate({ emailVerified: false }, { path: SOCIAL_CALLBACK_PATH }),
+    ).rejects.toMatchObject({ body: { code: 'provider_email_unverified' } });
   });
 });

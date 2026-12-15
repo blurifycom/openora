@@ -314,6 +314,8 @@ export const AUTO_LOGOUT_MINUTES: Record<AutoLogoutDuration, number> = {
 export const ADMIN_IDLE_MINUTES = 30;
 
 export const SecurityControlsSchema = z.object({
+  hasPassword: z.boolean(),
+  linkedProviders: z.array(SocialProviderSchema),
   passwordMeetsPolicy: z.boolean(),
   emailVerified: z.boolean(),
   phoneNumber: E164PhoneSchema.nullable(),
