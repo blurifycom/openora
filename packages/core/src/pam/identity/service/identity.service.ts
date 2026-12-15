@@ -1155,7 +1155,11 @@ export class IdentityService {
       operatorReserved: this.platformConfig.reservedUsernames ?? [],
       takenAmong: (candidates) => this.takenUsernames(candidates),
     });
-    return username ? { username } : { refused: 'unknown' };
+    if (!username) {
+      identityLogger.warn('every generated social sign-up username is reserved or taken');
+      return { refused: 'unknown' };
+    }
+    return { username };
   }
 
   private async onSocialUserCreated({

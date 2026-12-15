@@ -6,7 +6,7 @@ import { hashPassword } from 'better-auth/crypto';
 import { findOneOrThrow } from '@openora/core/server';
 import type { DrizzleService, DrizzleTx } from '@openora/core/server';
 import type { User, UserCommands } from '@openora/core/contracts';
-import { account, user } from '../schema/index.js';
+import { CREDENTIAL_PROVIDER_ID, account, user } from '../schema/index.js';
 import { assertUsernameAllowed, isSameUsername } from '../../shared/username.js';
 import type { PlayEligibilityPublisher } from './play-eligibility.service.js';
 
@@ -79,7 +79,7 @@ export class DrizzleUserCommands implements UserCommands {
       await db.insert(account).values({
         userId: created.id,
         accountId: created.id,
-        providerId: 'credential',
+        providerId: CREDENTIAL_PROVIDER_ID,
         password: passwordHash,
       });
       return created;

@@ -1,7 +1,7 @@
 import { findOneOrThrow, type DrizzleDb } from '@openora/core/server';
 import { and, eq, sql } from 'drizzle-orm';
 import { hashPassword } from 'better-auth/crypto';
-import { account, user } from '@openora/core/pam/schema/identity';
+import { CREDENTIAL_PROVIDER_ID, account, user } from '@openora/core/pam/schema/identity';
 import { assignRoleByKey } from '@openora/core/iam/seed';
 import { player } from '@openora/core/pam/schema/profile';
 import { wallet, walletBalance, walletTransaction } from '@openora/core/wallet/schema';
@@ -812,7 +812,7 @@ async function ensureUser(
     await db
       .update(account)
       .set({ password: await hashPassword(input.password) })
-      .where(and(eq(account.userId, existing.id), eq(account.providerId, 'credential')));
+      .where(and(eq(account.userId, existing.id), eq(account.providerId, CREDENTIAL_PROVIDER_ID)));
   }
   const role = existing.role === 'admin' || input.role === 'admin' ? 'admin' : input.role;
   const patch: Partial<typeof user.$inferInsert> = {

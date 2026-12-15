@@ -6,9 +6,7 @@ import {
   type User,
 } from '@openora/core/contracts';
 import { and, eq, inArray } from 'drizzle-orm';
-import { account, user } from '../schema/index.js';
-
-const CREDENTIAL_PROVIDER_ID = 'credential';
+import { CREDENTIAL_PROVIDER_ID, account, user } from '../schema/index.js';
 
 async function signInMethodsOf(drizzle: DrizzleService, userId: User['id']) {
   const rows = await drizzle.db
@@ -30,22 +28,25 @@ export async function getSecurityControls(
   userId: User['id'],
   trustedDeviceDays: number,
 ): Promise<SecurityControls | null> {
-  const [row] = await drizzle.db
-    .select({
-      passwordMeetsPolicy: user.passwordMeetsPolicy,
-      emailVerified: user.emailVerified,
-      phoneNumber: user.phoneNumber,
-      phoneVerified: user.phoneVerified,
-      twoFactorEnabled: user.twoFactorEnabled,
-      loginWithdrawalAlertsEnabled: user.loginWithdrawalAlertsEnabled,
-      autoLogoutDuration: user.autoLogoutDuration,
-      requireTwoFactorOnLogin: user.requireTwoFactorOnLogin,
-      withdrawalPinHash: user.withdrawalPinHash,
-      antiPhishingCode: user.antiPhishingCode,
-    })
-    .from(user)
-    .where(eq(user.id, userId))
-    .limit(1);
+  const [[row], signInMethods] = await Promise.all([
+    drizzle.db
+      .select({
+        passwordMeetsPolicy: user.passwordMeetsPolicy,
+        emailVerified: user.emailVerified,
+        phoneNumber: user.phoneNumber,
+        phoneVerified: user.phoneVerified,
+        twoFactorEnabled: user.twoFactorEnabled,
+        loginWithdrawalAlertsEnabled: user.loginWithdrawalAlertsEnabled,
+        autoLogoutDuration: user.autoLogoutDuration,
+        requireTwoFactorOnLogin: user.requireTwoFactorOnLogin,
+        withdrawalPinHash: user.withdrawalPinHash,
+        antiPhishingCode: user.antiPhishingCode,
+      })
+      .from(user)
+      .where(eq(user.id, userId))
+      .limit(1),
+    signInMethodsOf(drizzle, userId),
+  ]);
   if (!row) {
     return null;
   }
@@ -53,7 +54,7 @@ export async function getSecurityControls(
   const { withdrawalPinHash, ...rest } = row;
   return {
     ...rest,
-    ...(await signInMethodsOf(drizzle, userId)),
+    ...signInMethods,
     phoneNumber: phone.success ? phone.data : null,
     phoneVerified: phone.success && row.phoneVerified,
     twoFactorEnabled: row.twoFactorEnabled ?? false,

@@ -305,6 +305,41 @@ describe('social sign-in', () => {
     expect(scopes).toEqual(['tweet.read', 'users.email', 'users.read']);
   });
 
+  it('ignores provider scopes a client adds to the sign-in start', async () => {
+    xIdentity = { id: uniqueId('x'), name: 'Scope', username: 'scope' };
+    const res = await e2e.app.app.request('/identity/social/sign-in', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-real-ip': nextIp() },
+      body: JSON.stringify({
+        provider: 'twitter',
+        acceptedTerms: true,
+        acceptedAge: true,
+        callbackURL: CALLBACK_URL,
+        errorCallbackURL: ERROR_CALLBACK_URL,
+        scopes: ['offline.access'],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const { url } = (await res.json()) as { url: string };
+    expect(new URL(url).searchParams.get('scope')).not.toContain('offline.access');
+  });
+
+  it.each(['/api/auth/sign-in/social', '/api/auth/link-social'])(
+    'does not expose the provider auth endpoint %s',
+    async (path) => {
+      const res = await e2e.app.app.request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: WEB_ORIGIN },
+        body: JSON.stringify({
+          provider: 'twitter',
+          callbackURL: CALLBACK_URL,
+          scopes: ['offline.access'],
+        }),
+      });
+      expect(res.status).toBe(404);
+    },
+  );
+
   it('signs up a new google player with consent, the registered event and a session', async () => {
     const email = uniqueEmail('new-google');
     const ip = nextIp();

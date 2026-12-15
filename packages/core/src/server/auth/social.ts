@@ -23,7 +23,7 @@ export const SOCIAL_CALLBACK_PATH = '/callback/:id';
 
 const TWO_FACTOR_CHALLENGE_MAX_AGE_SEC = 600;
 
-export const TWITTER_SCOPES = ['users.read', 'tweet.read', 'users.email'] as const;
+const TWITTER_SCOPES = ['users.read', 'tweet.read', 'users.email'] as const;
 
 const PROVIDER_ENV = {
   google: { clientId: 'GOOGLE_CLIENT_ID', clientSecret: 'GOOGLE_CLIENT_SECRET' },
