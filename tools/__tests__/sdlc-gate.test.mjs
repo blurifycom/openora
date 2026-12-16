@@ -120,6 +120,55 @@ for (const hooks of HOOKS) {
   });
 }
 
+const sideBranch = (sdlc, path) => {
+  sdlc.git('switch', '-q', '-c', 'other', 'dev');
+  sdlc.put(path, `${Math.random()}\n`);
+  const sha = sdlc.commit('feat: other');
+  sdlc.git('switch', '-q', 'topic');
+  return sha;
+};
+const pushing = (sdlc, command) => hook(sdlc, 'guard-review.mjs', { tool_input: { command } });
+
+for (const hooks of HOOKS) {
+  test(`guard-review judges the commit a refspec sends, not HEAD (${hooks})`, () => {
+    const sdlc = gate(hooks);
+    approve(sdlc, 'a.md');
+    const sha = sideBranch(sdlc, 'b.md');
+    assert.equal(pushing(sdlc, 'git push origin topic').status, 0);
+    assert.equal(pushing(sdlc, 'git push origin +HEAD:refs/heads/topic').status, 0);
+    for (const command of [
+      'git push origin other',
+      `git push origin ${sha}:refs/heads/topic2`,
+      'git push origin topic other',
+      'git push origin refs/heads/other:refs/heads/topic2',
+    ]) {
+      const denied = pushing(sdlc, command);
+      assert.equal(denied.status, DENIED, command);
+      assert.match(denied.stderr, /no (APPROVED|GO) review of commit/, command);
+    }
+  });
+
+  test(`guard-review runs the check on the commit a refspec sends (${hooks})`, () => {
+    const sdlc = gate(hooks);
+    approve(sdlc, 'a.md');
+    const sha = sideBranch(sdlc, '.husky/pre-push');
+    sdlc.put('.claude/reviews/other.json', JSON.stringify({ sha, verdict: 'GO', round: 1 }));
+    const denied = pushing(sdlc, 'git push origin other');
+    assert.equal(denied.status, DENIED);
+    assert.match(denied.stderr, /\.husky\/pre-push: locked path/);
+  });
+
+  test(`guard-review denies a wildcard or unknown push source (${hooks})`, () => {
+    const sdlc = gate(hooks);
+    approve(sdlc, 'a.md');
+    assert.match(
+      pushing(sdlc, "git push origin 'refs/heads/*:refs/heads/z'").stderr,
+      /wildcard source/,
+    );
+    assert.match(pushing(sdlc, 'git push origin nosuch').stderr, /not a commit here/);
+  });
+}
+
 const RENDERED = [
   'tools/sdlc/check.mjs',
   '.rulesync/roles.json',

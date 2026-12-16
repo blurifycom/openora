@@ -145,6 +145,40 @@ const sentCommit = (dir, source) =>
       git(dir, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${source}^{commit}`)
     : git(dir, 'rev-parse', 'HEAD');
 
+const pushedCommits = (dir, pushArgs) => {
+  const sources = pushWords(pushArgs)
+    .refs.map(
+      (spec) =>
+        spec
+          .replace(/['"\\]/g, '')
+          .replace(/^\+/, '')
+          .split(':')[0],
+    )
+    .filter(Boolean);
+  if (sources.length === 0) {
+    return [git(dir, 'rev-parse', 'HEAD')];
+  }
+  return sources.map((source) => {
+    if (source.includes('*')) {
+      deny(
+        `Blocked: \`git push\` names the wildcard source ${source}; push each branch by name so its review can be checked.`,
+      );
+    }
+    if (/^(?:HEAD|@)$/.test(source)) {
+      return git(dir, 'rev-parse', 'HEAD');
+    }
+    const commit = [source, `refs/heads/${source}`, `refs/remotes/origin/${source}`]
+      .map((name) => git(dir, 'rev-parse', '--verify', '-q', `${name}^{commit}`))
+      .find(Boolean);
+    if (!commit) {
+      deny(
+        `Blocked: \`${source}\` is not a commit here, so the review of what the push sends cannot be checked; fetch it, then retry.`,
+      );
+    }
+    return commit;
+  });
+};
+
 const isApproved = (dirs, head) =>
   dirs.some((dir) => {
     try {
@@ -306,7 +340,6 @@ const check = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
   }
   const top = git(dir, 'rev-parse', '--show-toplevel');
   const common = git(dir, 'rev-parse', '--git-common-dir');
-  const head = sentCommit(dir, source);
   if (!top || !common || (opensReview && !source && SHARED.test(branch))) {
     return;
   }
@@ -315,18 +348,27 @@ const check = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
   }
   const mainCheckout = dirname(isAbsolute(common) ? common : resolve(dir, common));
   const checkouts = [...new Set([top, mainCheckout])];
-  if (!head) {
+  const heads = [
+    ...new Set(
+      (pushArgs === undefined ? [sentCommit(dir, source)] : pushedCommits(dir, pushArgs)).filter(
+        Boolean,
+      ),
+    ),
+  ];
+  if (heads.length === 0) {
     if (source) {
       deny(`Blocked: \`${source}\` is not a local or fetched branch here; fetch it, then retry.`);
     }
     return;
   }
-  if (!isApproved(checkouts, head)) {
-    deny(
-      `Blocked: no APPROVED review of HEAD ${head.slice(0, 9)}. Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
-    );
+  for (const head of heads) {
+    if (!isApproved(checkouts, head)) {
+      deny(
+        `Blocked: no APPROVED review of commit ${head.slice(0, 9)}. Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
+      );
+    }
+    runCheck(top, mainCheckout, head);
   }
-  runCheck(top, mainCheckout, head);
 };
 
 const payload = readPayload();
