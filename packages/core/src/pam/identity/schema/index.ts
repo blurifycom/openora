@@ -99,6 +99,8 @@ export const session = pgTable(
   (t) => [index('session_user_id_idx').on(t.userId)],
 );
 
+export const CREDENTIAL_PROVIDER_ID = 'credential';
+
 export const account = pgTable(
   'account',
   {

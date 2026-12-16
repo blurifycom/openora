@@ -1136,12 +1136,8 @@ export class IdentityService {
   }
 
   private async prepareSocialUser({
-    email,
-    name,
     serverContext,
   }: {
-    email: string;
-    name: string;
     serverContext: SocialServerContext;
   }): Promise<{ username: string } | { refused: SocialSignInError }> {
     if (
@@ -1155,14 +1151,15 @@ export class IdentityService {
     if (geo && !geo.allowed) {
       return { refused: 'registration_unavailable' };
     }
-    const username = await generateSocialUsername(
-      { name, email },
-      {
-        operatorReserved: this.platformConfig.reservedUsernames ?? [],
-        takenAmong: (candidates) => this.takenUsernames(candidates),
-      },
-    );
-    return username ? { username } : { refused: 'unknown' };
+    const username = await generateSocialUsername({
+      operatorReserved: this.platformConfig.reservedUsernames ?? [],
+      takenAmong: (candidates) => this.takenUsernames(candidates),
+    });
+    if (!username) {
+      identityLogger.warn('every generated social sign-up username is reserved or taken');
+      return { refused: 'unknown' };
+    }
+    return { username };
   }
 
   private async onSocialUserCreated({
