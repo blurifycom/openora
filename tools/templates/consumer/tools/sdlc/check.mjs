@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
 import {
@@ -82,39 +83,68 @@ const script = (name, { scripts, isStatic }, args = [name]) => {
   return result(name, output.length > 0 ? output : [`pnpm failed: ${child.error?.message}`]);
 };
 
-const gitleaks = ({ mergeBase, head, untracked }) => {
+const GITLEAKS_DEFAULTS = '[extend]\nuseDefault = true\n';
+
+const trustedGitleaksFiles = (root, baseRef) => {
+  const dir = mkdtempSync(join(tmpdir(), 'sdlc-gitleaks-'));
+  const config = join(dir, 'gitleaks.toml');
+  const ignore = join(dir, 'gitleaksignore');
+  const show = (name) => {
+    try {
+      return gitOutput(root, ['show', `${baseRef}:${name}`]);
+    } catch {
+      return undefined;
+    }
+  };
+  writeFileSync(config, show('.gitleaks.toml') ?? GITLEAKS_DEFAULTS);
+  writeFileSync(ignore, show('.gitleaksignore') ?? '');
+  return { dir, config, ignore };
+};
+
+const gitleaks = ({ root, baseRef, mergeBase, head, untracked }) => {
   const scopes = [
     ['git', '--log-opts', `${mergeBase}..${head}`, '.'],
     ['git', '--pre-commit', '.'],
     ['git', '--staged', '.'],
     ...untracked.map((path) => ['dir', path]),
   ];
-  const lines = scopes.flatMap((scope) => {
-    const child = spawnSync(
-      'gitleaks',
-      [
-        ...scope,
-        '--redact',
-        '--no-banner',
-        '--log-level',
-        'error',
-        '--report-format',
-        'json',
-        '--report-path',
-        '-',
-      ],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-    );
-    if (child.status === 0) {
-      return [];
-    }
-    if (child.error || !child.stdout?.trim().startsWith('[')) {
-      const reason = child.error?.message ?? stripVTControlCharacters(child.stderr).trim();
-      return [`gitleaks did not run: ${reason}`];
-    }
-    return JSON.parse(child.stdout).map((leak) => `${leak.File}:${leak.StartLine} ${leak.RuleID}`);
-  });
-  return result('gitleaks', [...new Set(lines)]);
+  const trusted = trustedGitleaksFiles(root, baseRef);
+  try {
+    const lines = scopes.flatMap((scope) => {
+      const child = spawnSync(
+        'gitleaks',
+        [
+          ...scope,
+          '--config',
+          trusted.config,
+          '--gitleaks-ignore-path',
+          trusted.ignore,
+          '--redact',
+          '--no-banner',
+          '--log-level',
+          'error',
+          '--report-format',
+          'json',
+          '--report-path',
+          '-',
+        ],
+        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      );
+      if (child.status === 0) {
+        return [];
+      }
+      if (child.error || !child.stdout?.trim().startsWith('[')) {
+        const reason = child.error?.message ?? stripVTControlCharacters(child.stderr).trim();
+        return [`gitleaks did not run: ${reason}`];
+      }
+      return JSON.parse(child.stdout).map(
+        (leak) => `${leak.File}:${leak.StartLine} ${leak.RuleID}`,
+      );
+    });
+    return result('gitleaks', [...new Set(lines)]);
+  } finally {
+    rmSync(trusted.dir, { recursive: true, force: true });
+  }
 };
 
 const generated = ({ changes, paths }) => {
@@ -346,6 +376,7 @@ const run = () => {
   const context = {
     config,
     root,
+    baseRef,
     mergeBase,
     changes,
     paths,

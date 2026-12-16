@@ -151,6 +151,7 @@
     "^\\.github/",
     "^\\.gitlab-ci\\.ya?ml$",
     "^\\.husky/",
+    "^\\.gitleaks(\\.toml|ignore)$",
     "^\\.claude/settings\\.json$",
     "^\\.rulesync/(hooks/|hooks\\.json$|roles\\.json$)",
     "^tools/sdlc/",
