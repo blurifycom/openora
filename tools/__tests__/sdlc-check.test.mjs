@@ -264,3 +264,83 @@ test('a GO record is judged against the base the check runs with', () => {
   assert.deepEqual(verdict('lower'), []);
   assert.match(verdict('dev')[0], /no GO verdict for HEAD/);
 });
+
+const BUDGET =
+  'review budget used (2 rounds): one verify round on the fix diff is allowed, then a person must review or push';
+const SPENT =
+  'review budget and verify round used: a person must review or push from their own terminal';
+
+const afterCap = () => {
+  put('a.md', 'x\n');
+  const reviewed = commit('docs: a');
+  put('b.md', 'y\n');
+  const fixed = commit('fix: b');
+  const record = (name, fields) =>
+    put(`.claude/reviews/${name}.json`, JSON.stringify({ base: 'dev', ...fields }));
+  record('topic', { sha: reviewed, verdict: 'NO-GO', round: 2 });
+  const verify = (fields, name = 'topic.verify') =>
+    record(name, {
+      sha: fixed,
+      verdict: 'GO',
+      round: 3,
+      kind: 'verify',
+      previous: reviewed,
+      ...fields,
+    });
+  const verdict = () => check(['build', '--static', '--verdict']).lines('review-verdict');
+  return { reviewed, fixed, record, verify, verdict };
+};
+
+test('one verify round on the fix diff is allowed once the review rounds are spent', () => {
+  const { verify, verdict } = afterCap();
+  assert.deepEqual(verdict(), [BUDGET]);
+  verify();
+  assert.deepEqual(verdict(), []);
+});
+
+test('a second verify round is denied', () => {
+  const { reviewed, verify, verdict } = afterCap();
+  verify({ sha: reviewed, verdict: 'NO-GO' }, 'topic.verify-first');
+  verify();
+  assert.deepEqual(verdict(), [SPENT]);
+});
+
+test('a verify round that is not a GO leaves the branch to a person', () => {
+  const { verify, verdict } = afterCap();
+  verify({ verdict: 'NO-GO' });
+  assert.deepEqual(verdict(), [SPENT]);
+});
+
+test('a verify round whose previous sha is not an ancestor of HEAD is denied', () => {
+  const { reviewed, verify, verdict } = afterCap();
+  git('switch', '-q', '-c', 'side', 'dev');
+  put('side.md', 'z\n');
+  const stray = commit('docs: side');
+  git('switch', '-q', 'topic');
+  verify({ previous: stray });
+  assert.match(verdict()[0], /ancestor of HEAD/);
+  verify({ previous: reviewed.slice(0, 12) });
+  assert.match(verdict()[0], /ancestor of HEAD/);
+});
+
+test('a verify round must follow the last full round and carry round 3', () => {
+  const { fixed, record, verify, verdict } = afterCap();
+  record('topic', { sha: fixed, verdict: 'NO-GO', round: 1 });
+  verify();
+  assert.match(verdict()[0], /not the sha of full round 2/);
+  verify({ round: 4 });
+  assert.match(verdict()[0], /needs "round" 3/);
+});
+
+test('a verify round made against another base does not count', () => {
+  const { verify, verdict } = afterCap();
+  verify({ base: 'main' });
+  assert.deepEqual(verdict(), [BUDGET]);
+});
+
+test('a third full review round is still denied', () => {
+  const { fixed, record, verdict } = afterCap();
+  record('topic', { sha: fixed, verdict: 'GO', round: 3 });
+  assert.match(verdict()[0], /round 3, past 2 review rounds/);
+  assert.match(verdict()[0], /one verify round on the fix diff is allowed/);
+});

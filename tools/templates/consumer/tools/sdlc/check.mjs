@@ -260,32 +260,85 @@ const records = (root) =>
       });
   });
 
+const FULL_SHA = /^[0-9a-f]{40}$/;
+const shaOf = (record) => String(record?.sha ?? '').toLowerCase();
+const isVerify = (record) => record?.kind === 'verify';
+const sameBase = (record, baseRef) =>
+  String(record?.base ?? '').replace(/^origin\//, '') === baseRef.replace(/^origin\//, '');
+const isAncestor = (root, older, newer) =>
+  FULL_SHA.test(older) &&
+  spawnSync('git', ['-C', root, 'merge-base', '--is-ancestor', older, newer]).status === 0;
+
+const budgetUsed = (rounds) =>
+  `review budget used (${rounds} rounds): one verify round on the fix diff is allowed, then a person must review or push`;
+const verifyUsed =
+  'review budget and verify round used: a person must review or push from their own terminal';
+
+const verifyProblem = ({ record, full, verifies, root, head, rounds }) => {
+  const previous = String(record.previous ?? '').toLowerCase();
+  if (record.round !== rounds + 1) {
+    return `a verify record needs "round" ${rounds + 1}, the round after the ${rounds} full rounds`;
+  }
+  if (!FULL_SHA.test(previous) || previous === head || !isAncestor(root, previous, head)) {
+    return 'a verify record needs "previous", the full sha of the last reviewed commit, an ancestor of HEAD';
+  }
+  if (!full.some((entry) => shaOf(entry) === previous && entry.round === rounds)) {
+    return `"previous" is not the sha of full round ${rounds}: a verify round follows the last full round only`;
+  }
+  if (
+    verifies.filter((entry) => String(entry.previous ?? '').toLowerCase() === previous).length > 1
+  ) {
+    return verifyUsed;
+  }
+  return undefined;
+};
+
 const reviewVerdict = ({ config, root, baseRef, head, moneyPaths, isPipeline }) => {
   if (isPipeline) {
     return skipped('review-verdict', 'review records stay on the machine that reviewed');
   }
-  const approved = records(root).filter(
-    (record) =>
-      String(record?.sha ?? '').toLowerCase() === head &&
-      GO.test(String(record?.verdict ?? '')) &&
-      String(record?.base ?? '').replace(/^origin\//, '') === baseRef.replace(/^origin\//, ''),
+  const { reviewRounds } = config.limits;
+  const pool = records(root).filter((record) => sameBase(record, baseRef));
+  const verifies = pool.filter(isVerify);
+  const full = pool.filter((record) => !isVerify(record));
+  const approved = pool.filter(
+    (record) => shaOf(record) === head && GO.test(String(record?.verdict ?? '')),
   );
   if (approved.length === 0) {
-    return result('review-verdict', ['no GO verdict for HEAD in .claude/reviews']);
-  }
-  const { reviewRounds } = config.limits;
-  const inRounds = approved.filter(
-    (record) => Number.isInteger(record.round) && record.round >= 1 && record.round <= reviewRounds,
-  );
-  if (inRounds.length === 0) {
+    const inHistory = (record) => isAncestor(root, shaOf(record), head);
+    const capped = full.some((record) => record.round >= reviewRounds && inHistory(record));
     return result('review-verdict', [
-      `the GO record has no "round" or is past ${reviewRounds} review rounds: a person decides`,
+      verifies.some(inHistory)
+        ? verifyUsed
+        : capped
+          ? budgetUsed(reviewRounds)
+          : 'no GO verdict for HEAD in .claude/reviews',
     ]);
+  }
+  const outcomes = approved.map((record) => {
+    if (isVerify(record)) {
+      const problem = verifyProblem({ record, full, verifies, root, head, rounds: reviewRounds });
+      return problem ? { problem } : { record };
+    }
+    if (!Number.isInteger(record.round) || record.round < 1) {
+      return { problem: 'the GO record has no "round"' };
+    }
+    return record.round <= reviewRounds
+      ? { record }
+      : {
+          problem: `the GO record is round ${record.round}, past ${reviewRounds} review rounds: ${
+            verifies.length > 0 ? verifyUsed : budgetUsed(reviewRounds)
+          }`,
+        };
+  });
+  const valid = outcomes.flatMap((outcome) => (outcome.record ? [outcome.record] : []));
+  if (valid.length === 0) {
+    return result('review-verdict', [...new Set(outcomes.map((outcome) => outcome.problem))]);
   }
   const models = moneyPaths.length > 0 ? moneyVerifierModels(config) : undefined;
   return result(
     'review-verdict',
-    !models || inRounds.some((record) => models.includes(record.model))
+    !models || valid.some((record) => models.includes(record.model))
       ? []
       : [
           `money paths changed: the GO record needs "model" to be the money verifier (${[...new Set(models)].join(' or ')})`,
