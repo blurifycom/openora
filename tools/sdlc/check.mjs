@@ -250,7 +250,9 @@ const reviewVerdict = ({ config, root, head, moneyPaths, isPipeline }) => {
   }
   const approved = records(root).filter(
     (record) =>
-      String(record?.sha ?? '').toLowerCase() === head && GO.test(String(record?.verdict ?? '')),
+      String(record?.sha ?? '').toLowerCase() === head &&
+      GO.test(String(record?.verdict ?? '')) &&
+      (!record.base || String(record.base).replace(/^origin\//, '') === config.base),
   );
   if (approved.length === 0) {
     return result('review-verdict', ['no GO verdict for HEAD in .claude/reviews']);

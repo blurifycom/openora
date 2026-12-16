@@ -220,3 +220,15 @@ test('a GO record with a null round does not count', () => {
   const { lines } = check(['build', '--static', '--verdict']);
   assert.match(lines('review-verdict')[0], /no "round"/);
 });
+
+test('a GO record made against another base does not count', () => {
+  put('a.md', 'x\n');
+  const head = commit('docs: a');
+  const verdict = (base) => {
+    put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO', round: 1, base }));
+    return check(['build', '--static', '--verdict']).lines('review-verdict');
+  };
+  assert.match(verdict('main')[0], /no GO verdict for HEAD/);
+  assert.deepEqual(verdict('origin/dev'), []);
+  assert.deepEqual(verdict('dev'), []);
+});
