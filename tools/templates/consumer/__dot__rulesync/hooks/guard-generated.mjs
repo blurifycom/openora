@@ -22,9 +22,13 @@ const generated = [
 
 const rendered = [/^tools\/sdlc\//, /^\.rulesync\/roles\.json$/, /^\.rulesync\/hooks\//];
 const isRenderedCheckout =
-  spawnSync('git', ['ls-files', '--', 'tools/templates/consumer'], {
-    encoding: 'utf8',
-  }).stdout.trim() === '';
+  spawnSync(
+    'git',
+    ['ls-tree', '-r', '--name-only', 'origin/HEAD', '--', 'tools/templates/consumer'],
+    {
+      encoding: 'utf8',
+    },
+  ).stdout.trim() === '';
 
 for (const filePath of extractFilePaths(readPayload())) {
   // Repo-relative (hooks run with cwd = repo root) - name-agnostic.
