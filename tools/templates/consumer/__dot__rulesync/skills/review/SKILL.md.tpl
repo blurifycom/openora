@@ -39,7 +39,7 @@ Read `git diff <base>...HEAD` first, then the acceptance criteria, then only the
 
 ## 6. Rounds
 
-A later round re-checks only the open findings and the commits since the reviewed sha, in the same reviewer when it is still addressable. A new finding there counts only on a changed line at `[BLOCK]`, or at any severity on a money, audit, KYC, responsible-gambling or security path. After `limits.reviewRounds` (two) rounds, what is still open goes to the person.
+A later round re-checks only the open findings and the commits since the reviewed sha, in the same reviewer when it is still addressable. A new finding there counts only on a changed line at `[BLOCK]`, or at any severity on a money, audit, KYC, responsible-gambling or security path. After `limits.reviewRounds` (two) rounds, one verify round follows: the reviewer gets the previous findings and the diff since the last reviewed sha and judges only whether each is fixed and whether the fix added a problem. Its record is its own file, `.claude/reviews/<mr or branch>.verify.json`, with `kind` `verify`, `round` three and `previous`, the full sha of round two; a second verify round is never run, and a NO-GO there goes to the person.
 
 ## 7. Verdict
 
