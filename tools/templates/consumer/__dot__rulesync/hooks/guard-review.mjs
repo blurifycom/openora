@@ -217,14 +217,13 @@ const configuredBase = (checkouts) => {
   return undefined;
 };
 
-const trustedCheck = (top, mainCheckout, head, base) => {
-  const mergeBase = git(top, 'merge-base', `origin/${base}`, head);
-  if (!mergeBase) {
+const trustedCheck = (top, mainCheckout, base) => {
+  if (!git(top, 'rev-parse', '--verify', '-q', `origin/${base}^{commit}`)) {
     deny(
       `Blocked: the sdlc check cannot run, base ref origin/${base} is missing: git fetch origin. A setup problem and not a review round.`,
     );
   }
-  const sources = SCRIPTS.map((name) => git(top, 'show', `${mergeBase}:tools/sdlc/${name}`));
+  const sources = SCRIPTS.map((name) => git(top, 'show', `origin/${base}:tools/sdlc/${name}`));
   if (sources.every(Boolean)) {
     const dir = mkdtempSync(join(tmpdir(), 'sdlc-base-'));
     SCRIPTS.forEach((name, index) => writeFileSync(join(dir, name), `${sources[index]}\n`));
@@ -237,13 +236,23 @@ const trustedCheck = (top, mainCheckout, head, base) => {
 
 const runCheck = (top, mainCheckout, head) => {
   const base = configuredBase([mainCheckout, top]);
-  const trusted = base && trustedCheck(top, mainCheckout, head, base);
+  const trusted = base && trustedCheck(top, mainCheckout, base);
   if (!trusted) {
     return;
   }
   const child = spawnSync(
     process.execPath,
-    [trusted.script, 'build', '--static', '--verdict', '--allow-locked', '--head', head],
+    [
+      trusted.script,
+      'build',
+      '--static',
+      '--verdict',
+      '--allow-locked',
+      '--base',
+      `origin/${base}`,
+      '--head',
+      head,
+    ],
     { cwd: top, encoding: 'utf8' },
   );
   if (trusted.cleanup) {

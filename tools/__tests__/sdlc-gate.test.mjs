@@ -13,6 +13,33 @@ const gate = (hooks) =>
     copy: [['tools/sdlc'], ['.rulesync/roles.json'], [hooks, '.rulesync/hooks']],
     files: { '.claude/settings.json': '{"hooks":"guard-review.mjs"}' },
   });
+const SDLC_SCRIPTS = ['check.mjs', 'role.mjs', 'preflight.mjs'];
+const SETTINGS = '{"hooks":"guard-review.mjs"}';
+const tracked = (path) => readFileSync(join(root, path), 'utf8');
+const oldFork = (hooks) => {
+  const olderRoles = { ...JSON.parse(tracked('.rulesync/roles.json')), locked: [] };
+  const sdlc = fixture({
+    copy: [[hooks, '.rulesync/hooks']],
+    files: {
+      '.claude/settings.json': SETTINGS,
+      '.rulesync/roles.json': JSON.stringify(olderRoles),
+    },
+  });
+  sdlc.git('switch', '-q', 'dev');
+  for (const name of SDLC_SCRIPTS) {
+    sdlc.put(`tools/sdlc/${name}`, tracked(`tools/sdlc/${name}`));
+  }
+  sdlc.put('.rulesync/roles.json', tracked('.rulesync/roles.json'));
+  sdlc.commit('chore: add the sdlc check');
+  sdlc.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+  sdlc.git('switch', '-q', 'topic');
+  return sdlc;
+};
+const approve = (sdlc, path) => {
+  sdlc.put(path, `${Math.random()}\n`);
+  const sha = sdlc.commit('feat: x');
+  sdlc.put('.claude/reviews/topic.json', JSON.stringify({ sha, verdict: 'GO', round: 1 }));
+};
 const hook = (sdlc, name, payload, env) =>
   spawnSync(process.execPath, [join(sdlc.repo, '.rulesync/hooks', name)], {
     cwd: sdlc.repo,
@@ -43,6 +70,16 @@ for (const hooks of HOOKS) {
     const late = push('a.md', { round: 3 });
     assert.equal(late.status, DENIED);
     assert.match(late.stderr, /past 2 review rounds/);
+  });
+}
+
+for (const hooks of HOOKS) {
+  test(`guard-review checks a branch forked before the check landed against the base tip (${hooks})`, () => {
+    const sdlc = oldFork(hooks);
+    approve(sdlc, '.husky/pre-push');
+    const pushed = hook(sdlc, 'guard-review.mjs', { tool_input: { command: 'git push' } });
+    assert.equal(pushed.status, DENIED);
+    assert.match(pushed.stderr, /\.husky\/pre-push: locked path/);
   });
 }
 

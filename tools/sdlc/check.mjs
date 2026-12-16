@@ -325,7 +325,10 @@ const run = () => {
   if (!STEPS[step]) {
     throw new SetupError(`unknown step "${step}": ${Object.keys(STEPS).join(', ')}`);
   }
-  const { config, root, baseRef, mergeBase } = loadConfig(process.cwd(), { base: values.base });
+  const { config, root, baseRef, mergeBase } = loadConfig(process.cwd(), {
+    base: values.base,
+    head: values.head,
+  });
   const body = values['pr-body'] && resolve(values['pr-body']);
   process.chdir(root);
   const checkedOut = gitOutput(root, ['rev-parse', 'HEAD']).trim();

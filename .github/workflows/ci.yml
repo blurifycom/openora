@@ -241,13 +241,12 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
         run: |
-          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
-          if ! git cat-file -e "$merge_base:tools/sdlc/check.mjs" 2>/dev/null; then
-            echo "::notice::the base branch has no tools/sdlc/check.mjs yet"
+          if ! git cat-file -e "$BASE_SHA:tools/sdlc/check.mjs" 2>/dev/null; then
+            echo "::notice::the base branch tip has no tools/sdlc/check.mjs yet"
             exit 0
           fi
           for script in check role preflight; do
-            git show "$merge_base:tools/sdlc/$script.mjs" > "$RUNNER_TEMP/$script.mjs"
+            git show "$BASE_SHA:tools/sdlc/$script.mjs" > "$RUNNER_TEMP/$script.mjs"
           done
           args=()
           if gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -qx 'sdlc:allow-locked'; then

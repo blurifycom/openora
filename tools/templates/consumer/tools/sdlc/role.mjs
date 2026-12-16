@@ -102,18 +102,18 @@ const validate = (config) => {
   return config;
 };
 
-export const loadConfig = (cwd, { base } = {}) => {
+export const loadConfig = (cwd, { base, head = 'HEAD' } = {}) => {
   const root = repoRoot(cwd);
-  const branch = fileConfig(root).base;
+  const branch = base ? undefined : fileConfig(root).base;
   if (!base && !BASE_BRANCH.test(branch ?? '')) {
     throw new SetupError(`${CONFIG}: base must be a shared branch name`);
   }
   const baseRef = base ?? `origin/${branch}`;
-  const mergeBase = tryGit(root, 'merge-base', baseRef, 'HEAD')?.trim();
+  const mergeBase = tryGit(root, 'merge-base', baseRef, head)?.trim();
   if (!mergeBase) {
     throw new SetupError(`base ref ${baseRef} is missing: git fetch origin`);
   }
-  const tracked = tryGit(root, 'show', `${mergeBase}:${CONFIG}`);
+  const tracked = tryGit(root, 'show', `${baseRef}:${CONFIG}`);
   const config = tracked ? parse(tracked, `${CONFIG} at ${baseRef}`) : fileConfig(root);
   const own = join(mainCheckout(root), LOCAL);
   const local = !process.env.CI && existsSync(own) ? own : undefined;
