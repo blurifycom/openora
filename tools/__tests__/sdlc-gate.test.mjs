@@ -184,6 +184,13 @@ for (const hooks of HOOKS) {
     ]) {
       assert.match(pushing(sdlc, command).stderr, /without a refspec/, command);
     }
+    for (const command of [
+      'git config remote.origin.push refs/heads/evil:refs/heads/topic && git push origin',
+      'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=matching git push origin',
+      'git --config-env=remote.origin.push=V push origin',
+    ]) {
+      assert.match(pushing(sdlc, command).stderr, /without a refspec/, command);
+    }
     sdlc.git('config', 'remote.origin.push', 'refs/heads/evil:refs/heads/topic');
     assert.match(pushing(sdlc, 'git push origin').stderr, /without a refspec/);
     sdlc.git('config', '--unset-all', 'remote.origin.push');
@@ -218,16 +225,25 @@ test('the consumer guard-generated lets the template source repo edit the gate',
   const sdlc = gate(HOOKS[1]);
   sdlc.put('tools/templates/consumer/README.md.tpl', 'x\n');
   sdlc.commit('chore: template');
+  sdlc.git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
   for (const path of RENDERED) {
     assert.equal(edit(sdlc, path).status, 0, path);
   }
 });
 
-test('the consumer guard-generated is not switched off by an untracked template directory', () => {
-  const sdlc = gate(HOOKS[1]);
-  sdlc.put('tools/templates/consumer/README.md.tpl', 'x\n');
-  for (const path of RENDERED) {
-    assert.equal(edit(sdlc, path).status, DENIED, path);
+test('the consumer guard-generated is not switched off by a template the base tip lacks', () => {
+  for (const place of ['untracked', 'staged', 'committed']) {
+    const sdlc = gate(HOOKS[1]);
+    sdlc.put('tools/templates/consumer/README.md.tpl', 'x\n');
+    if (place === 'staged') {
+      sdlc.git('add', 'tools/templates/consumer/README.md.tpl');
+    }
+    if (place === 'committed') {
+      sdlc.commit('chore: template');
+    }
+    for (const path of RENDERED) {
+      assert.equal(edit(sdlc, path).status, DENIED, `${place} ${path}`);
+    }
   }
 });
 

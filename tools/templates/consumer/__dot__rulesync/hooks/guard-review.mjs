@@ -176,7 +176,10 @@ const sentCommit = (dir, source) =>
       git(dir, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${source}^{commit}`)
     : git(dir, 'rev-parse', 'HEAD');
 
+const CONFIGURES_PUSH = /GIT_CONFIG|--config-env|\bgit\s+(?:-\S+\s+)*config\b/;
+
 const configuredRefspecs = (dir, pushOptions) =>
+  CONFIGURES_PUSH.test(rawCommand) ||
   /(?:^|\s)-c\s+\S*(?:push|remote\.)/i.test(pushOptions) ||
   git(dir, 'config', '--get-regexp', String.raw`^remote\..*\.push$`) !== '' ||
   git(dir, 'config', '--get', 'push.default') === 'matching';
