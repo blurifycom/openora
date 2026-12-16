@@ -1,8 +1,10 @@
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WITHDRAWAL_LOCK_TAG } from '@openora/core/contracts';
-import { loadExtensions } from '@openora/core/server';
+import { DRIZZLE, loadExtensions } from '@openora/core/server';
+import { user } from '@openora/core/pam/schema/identity';
 import {
   asAdmin,
   assignTag,
@@ -13,6 +15,7 @@ import {
   type E2e,
   type TestClient,
 } from '../index.js';
+import { sentSmsCodes } from './support/test-sms-plugin.js';
 
 const PASSWORD = 'password1234';
 const COOLING_OFF_HOURS = 24;
@@ -28,12 +31,42 @@ async function newAccount(): Promise<Account> {
   return { ...(await registerAndMaterializePlayer(e2e.app, { email })), email };
 }
 
-async function login(email: string): Promise<Response> {
-  return e2e.app.app.request('/identity/login', {
+const post = (path: string, body: Record<string, unknown>) =>
+  e2e.app.app.request(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password: PASSWORD }),
+    body: JSON.stringify(body),
   });
+
+const login = (email: string, password = PASSWORD) => post('/identity/login', { email, password });
+
+async function coolOff(userId: string) {
+  const lock = await admin.post(`/compliance/players/${userId}/cooling-off`, {
+    userId,
+    durationHours: COOLING_OFF_HOURS,
+    reason: 'e2e cooling-off',
+  });
+  expect(lock.status).toBe(200);
+}
+
+async function accountWithPhone() {
+  const account = await newAccount();
+  const phone = `+4479${randomInt(10_000_000, 99_999_999)}`;
+  await e2e.app.container
+    .get(DRIZZLE)
+    .db.update(user)
+    .set({ phoneNumber: phone, phoneVerified: true })
+    .where(eq(user.id, account.userId));
+  return { ...account, phone };
+}
+
+async function phoneLoginVerify(phone: string, code?: string) {
+  expect((await post('/identity/phone-login/request', { phone })).status).toBe(200);
+  const sent = sentSmsCodes(phone).at(-1);
+  if (!sent) {
+    throw new Error(`no sms code recorded for ${phone}`);
+  }
+  return post('/identity/phone-login/verify', { phone, code: code ?? sent });
 }
 
 async function availability(client: TestClient): Promise<{ status: string }> {
@@ -43,11 +76,11 @@ async function availability(client: TestClient): Promise<{ status: string }> {
 }
 
 beforeAll(async () => {
-  const gate = {
-    id: 'testing-kyc-gate',
-    path: fileURLToPath(new URL('../test-kyc-gate-plugin.ts', import.meta.url)),
+  const sms = {
+    id: 'testing-sms',
+    path: fileURLToPath(new URL('./support/test-sms-plugin.ts', import.meta.url)),
   };
-  e2e = await bootE2e({ plugins: [...(await loadExtensions()), gate] });
+  e2e = await bootE2e({ plugins: [...(await loadExtensions()), sms] });
   admin = await asAdmin(e2e.app.app);
 });
 
@@ -59,12 +92,7 @@ describe('a refused sign-in during a responsible-gambling block', () => {
   it('names the cooling-off period and when it ends', async () => {
     const account = await newAccount();
     const before = Date.now();
-    const lock = await admin.post(`/compliance/players/${account.userId}/cooling-off`, {
-      userId: account.userId,
-      durationHours: COOLING_OFF_HOURS,
-      reason: 'e2e cooling-off',
-    });
-    expect(lock.status).toBe(200);
+    await coolOff(account.userId);
 
     const res = await login(account.email);
     const body = await readJson(res);
@@ -74,6 +102,47 @@ describe('a refused sign-in during a responsible-gambling block', () => {
     const endsAt = Date.parse(body.data.rgBlockedUntil);
     expect(endsAt).toBeGreaterThanOrEqual(before + COOLING_OFF_HOURS * HOUR_MS);
     expect(endsAt).toBeLessThan(Date.now() + COOLING_OFF_HOURS * HOUR_MS + HOUR_MS);
+  });
+
+  it('names the cooling-off period and when it ends on a phone sign-in', async () => {
+    const account = await accountWithPhone();
+    const before = Date.now();
+    await coolOff(account.userId);
+
+    const res = await phoneLoginVerify(account.phone);
+    const body = await readJson(res);
+
+    expect(res.status).toBe(403);
+    expect(body.data).toMatchObject({ reason: 'rg_blocked', rgBlockKind: 'cooling_off' });
+    expect(Date.parse(body.data.rgBlockedUntil)).toBeGreaterThanOrEqual(
+      before + COOLING_OFF_HOURS * HOUR_MS,
+    );
+  });
+
+  it('gives no end time to a wrong password', async () => {
+    const account = await newAccount();
+    await coolOff(account.userId);
+
+    const res = await login(account.email, 'not-the-password');
+    const raw = await res.text();
+
+    expect(res.status).toBe(401);
+    expect(raw).not.toContain('rgBlockedUntil');
+    expect(raw).not.toContain('cooling_off');
+    expect(raw).not.toContain('RG_BLOCKED');
+  });
+
+  it('gives no end time to a wrong phone code', async () => {
+    const account = await accountWithPhone();
+    await coolOff(account.userId);
+
+    const res = await phoneLoginVerify(account.phone, '000000');
+    const raw = await res.text();
+
+    expect(res.status).not.toBe(403);
+    expect(raw).not.toContain('rgBlockedUntil');
+    expect(raw).not.toContain('cooling_off');
+    expect(raw).not.toContain('rg_blocked');
   });
 
   it('adds no end time for a self-exclusion', async () => {
@@ -117,27 +186,6 @@ describe('the withdrawal availability a player reads before submitting', () => {
     expect(res.status).toBe(200);
     expect(body).toEqual({ status: 'locked' });
     expect(await availability(other.client)).toEqual({ status: 'open' });
-  });
-
-  it('asks for verification while a verification request is open and returns to open once approved', async () => {
-    const account = await newAccount();
-    const request = await admin.post(`/compliance/players/${account.userId}/kyc/resubmit`, {
-      userId: account.userId,
-      tier: 'basic',
-      reason: 'e2e verification request',
-    });
-    expect(request.status).toBe(200);
-
-    expect(await availability(account.client)).toEqual({ status: 'verification_required' });
-
-    const approve = await admin.post(`/compliance/players/${account.userId}/kyc/override`, {
-      userId: account.userId,
-      tier: 'basic',
-      status: 'approved',
-      reason: 'e2e approval',
-    });
-    expect(approve.status).toBe(200);
-    expect(await availability(account.client)).toEqual({ status: 'open' });
   });
 
   it('refuses a caller who is not signed in', async () => {

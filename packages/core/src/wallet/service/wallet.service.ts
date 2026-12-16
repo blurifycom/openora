@@ -1567,16 +1567,8 @@ export class WalletService {
     if (!this.platformConfig?.kyc?.gateWithdrawals) {
       return false;
     }
-    if (
-      (await this.identityReader.getPlayerKycStatusByUserId(userId)) !== 'resubmission_requested'
-    ) {
-      return false;
-    }
-    return this.kycPolicy.requiresKycForWithdrawal({
-      userId,
-      pivotAmount: null,
-      pivotCurrency: resolveExchangeRatePivot(this.platformConfig.exchangeRate),
-    });
+    const pivotCurrency = resolveExchangeRatePivot(this.platformConfig.exchangeRate);
+    return this.kycBlocksWithdrawal(userId, '0', pivotCurrency);
   }
 
   private async assertWithdrawalsNotLocked(userId: User['id']) {
