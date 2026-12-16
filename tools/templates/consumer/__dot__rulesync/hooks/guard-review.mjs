@@ -206,15 +206,31 @@ const isApproved = (dirs, head) =>
 // which follows push.default and remote.<name>.push). `--all` and `--mirror` write every branch.
 const SCRIPTS = ['check.mjs', 'role.mjs', 'preflight.mjs'];
 
-const configuredBase = (checkouts) => {
-  for (const dir of checkouts) {
+const BASE_BRANCH = /^(?:main|master|dev|develop|stage|staging)$/;
+const ROLES = '.rulesync/roles.json';
+
+const readRoles = (dir) => {
+  try {
+    return readFileSync(join(dir, ROLES), 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+const configuredBase = (top, checkouts) => {
+  const trackedAtOrigin = git(top, 'show', `origin/HEAD:${ROLES}`) || null;
+  const texts = [trackedAtOrigin, ...checkouts.map(readRoles)].filter((text) => text !== null);
+  for (const text of texts) {
     try {
-      return JSON.parse(readFileSync(join(dir, '.rulesync', 'roles.json'), 'utf8')).base;
+      const { base } = JSON.parse(text);
+      if (BASE_BRANCH.test(base ?? '')) {
+        return { base, hasRoles: true };
+      }
     } catch {
       continue;
     }
   }
-  return undefined;
+  return { hasRoles: texts.length > 0 };
 };
 
 const trustedCheck = (top, mainCheckout, base) => {
@@ -235,8 +251,16 @@ const trustedCheck = (top, mainCheckout, base) => {
 };
 
 const runCheck = (top, mainCheckout, head) => {
-  const base = configuredBase([mainCheckout, top]);
-  const trusted = base && trustedCheck(top, mainCheckout, base);
+  const { base, hasRoles } = configuredBase(top, [mainCheckout, top]);
+  if (!hasRoles) {
+    return;
+  }
+  if (!base) {
+    deny(
+      `Blocked: the sdlc check cannot run, ${ROLES} names no valid shared-branch "base" at origin/HEAD or in this checkout. A setup problem and not a review round.`,
+    );
+  }
+  const trusted = trustedCheck(top, mainCheckout, base);
   if (!trusted) {
     return;
   }

@@ -78,6 +78,7 @@ export const fixture = ({ copy = [], files = {}, scripts = {} } = {}) => {
   }
   commit('chore: base');
   git('update-ref', 'refs/remotes/origin/dev', 'HEAD');
+  git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/dev');
   git('switch', '-q', '-c', 'topic');
 
   const run = (script, args, extra) =>

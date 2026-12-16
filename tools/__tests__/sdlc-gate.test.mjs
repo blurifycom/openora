@@ -83,6 +83,43 @@ for (const hooks of HOOKS) {
   });
 }
 
+const withoutBase = () => {
+  const roles = JSON.parse(tracked('.rulesync/roles.json'));
+  delete roles.base;
+  return JSON.stringify(roles);
+};
+const push = (sdlc) => hook(sdlc, 'guard-review.mjs', { tool_input: { command: 'git push' } });
+
+for (const hooks of HOOKS) {
+  test(`guard-review refuses a push when roles.json names no base (${hooks})`, () => {
+    const sdlc = gate(hooks);
+    sdlc.git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
+    sdlc.put('.rulesync/roles.json', withoutBase());
+    approve(sdlc, 'a.md');
+    const pushed = push(sdlc);
+    assert.equal(pushed.status, DENIED);
+    assert.match(pushed.stderr, /no valid shared-branch "base"/);
+  });
+
+  test(`guard-review takes the base from origin/HEAD, so a branch cannot drop it (${hooks})`, () => {
+    const sdlc = gate(hooks);
+    sdlc.put('.rulesync/roles.json', withoutBase());
+    approve(sdlc, 'a.md');
+    const pushed = push(sdlc);
+    assert.equal(pushed.status, DENIED);
+    assert.match(pushed.stderr, /\.rulesync\/roles\.json: locked path/);
+  });
+
+  test(`guard-review needs no check in a repo without roles.json (${hooks})`, () => {
+    const sdlc = fixture({
+      copy: [[hooks, '.rulesync/hooks']],
+      files: { '.claude/settings.json': SETTINGS },
+    });
+    approve(sdlc, 'a.md');
+    assert.equal(push(sdlc).status, 0);
+  });
+}
+
 test('guards read Codex tool payloads', () => {
   const sdlc = gate('.rulesync/hooks');
   const patch = {
