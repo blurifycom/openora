@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gamification } from '@openora/core/promo/contracts';
-import { asAdmin, bootE2e, closeE2e, type E2e, type TestClient } from '../index.js';
+import {
+  asAdmin,
+  bootE2e,
+  closeE2e,
+  newPlayer,
+  newStaff,
+  type E2e,
+  type TestClient,
+} from '../index.js';
 
 type LadderE2e = E2e & { admin: TestClient };
 
@@ -71,5 +79,18 @@ describe('rank ladder net loss percents', () => {
     });
     expect(refused.status).toBe(400);
     expect(await (await e2e.admin.get(LADDER_PATH)).json()).toEqual(before);
+  });
+});
+
+describe('rank rewards list for the player wallet', () => {
+  const REWARDS_PATH = '/backoffice/promo/ranks/rewards';
+
+  it('refuses the rewards list to staff without bonus view and answers the admin', async () => {
+    const player = await newPlayer(e2e.app, 'rank-rewards-player');
+    const staff = await newStaff(e2e.app, 'rank-rewards-staff', 'payments-manager');
+    const query = `${REWARDS_PATH}?userId=${player.userId}`;
+
+    expect((await staff.client.get(query)).status).toBe(403);
+    expect((await e2e.admin.get(query)).status).toBe(200);
   });
 });

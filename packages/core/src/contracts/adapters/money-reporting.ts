@@ -37,6 +37,7 @@ export const FinancialSummarySchema = z.object({
   bonusCost: z.array(MoneyByCurrencySchema),
   sportsbookPromotionCost: z.array(MoneyByCurrencySchema),
   ngr: z.array(MoneyByCurrencySchema),
+  fees: z.array(MoneyByCurrencySchema),
 });
 export type FinancialSummary = z.infer<typeof FinancialSummarySchema>;
 

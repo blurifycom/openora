@@ -800,7 +800,7 @@ export class IamService {
       locale: 'en',
       template: {
         key: 'adminInvitation',
-        data: { token, expiresAt: expiresAt.toISOString() },
+        data: { token, expiresAt: expiresAt.toISOString(), email: input.email },
       },
       idempotencyKey: `admin-invitation:${row.id}`,
     });

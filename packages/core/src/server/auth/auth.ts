@@ -21,6 +21,7 @@ export type DispatchOtpMail = (args: {
   template: MailTemplate;
   recipientName?: string | null;
   antiPhishingCode?: string | null;
+  ownerUserId?: string;
 }) => Promise<void> | void;
 
 type SendTwoFactorOtp = (args: {
@@ -33,6 +34,7 @@ type SendTwoFactorOtp = (args: {
 type TwoFactorOptions = {
   trustDeviceMaxAgeSec?: number;
   otpPeriodMinutes?: number;
+  issuer?: string | undefined;
   sendOtp?: SendTwoFactorOtp;
 };
 
@@ -130,6 +132,7 @@ export function createAuth(options: AuthOptions): BetterAuthType {
       organization(),
       adminPlugin({ ac, roles, defaultRole: 'player' }),
       twoFactor({
+        ...(options.twoFactor?.issuer ? { issuer: options.twoFactor.issuer } : {}),
         ...(options.twoFactor?.trustDeviceMaxAgeSec !== undefined
           ? { trustDeviceMaxAge: options.twoFactor.trustDeviceMaxAgeSec }
           : {}),
@@ -173,6 +176,7 @@ export function createAuth(options: AuthOptions): BetterAuthType {
                 key: 'emailChangeConfirmation',
                 data: { otp, oldEmail: maskEmail(session.user.email), newEmail: email },
               },
+              ownerUserId: session.user.id,
             });
             return;
           }

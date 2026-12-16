@@ -246,7 +246,8 @@ nothing else, so the provider may retry it or treat it as final.
   locks, when a stake is reserved; the provider's session lookup refuses a player who may not play
   with the same reason. A sportsbook restriction is checked at reserve only. The platform's geo
   check runs at session issue only, and reserve does not repeat it. Responsible-gambling limits are
-  checked only at reserve, by the wallet debit that takes the stake. A promotion-paid stake has no
+  checked only at reserve, by the wallet debit that takes the stake; an open stake counts as lost
+  against a loss limit until a win or a cancel settles it, and a reopen counts it again. A promotion-paid stake has no
   debit, so the reserve's own eligibility check is the only responsible-gambling gate it meets.
   Confirm, cancel, settle and reopen are never gated: a disabled or suspended sportsbook still
   settles every open bet.

@@ -60,6 +60,10 @@ export const WALLET_BET_ALREADY_REVERSED = 'bet already reversed';
 
 export const WALLET_REVERSAL_UNMATCHED = 'bet reversal matches no stake';
 
+export const WALLET_FEE_ALREADY_REFUNDED = 'fee already refunded';
+
+export const WALLET_FEE_REFUND_UNMATCHED = 'fee refund matches no fee';
+
 export type WalletCreditOutcome =
   | {
       ok: true;
@@ -89,7 +93,7 @@ export class WalletCorrectionTypeError extends Error {
   readonly type: string;
 
   constructor(type: string) {
-    super(`a ${type} debit is not allowed here`);
+    super(`a ${type} move is not allowed here`);
     this.name = 'WalletCorrectionTypeError';
     this.type = type;
   }
@@ -219,7 +223,7 @@ export type WalletWithdrawalHoldArgs = {
   reason: string;
 };
 
-export const WALLET_LOCK_EXEMPT_DEBIT_TYPES = ['bet', 'loss', 'manual_debit'] as const;
+export const WALLET_LOCK_EXEMPT_DEBIT_TYPES = ['bet', 'loss', 'manual_debit', 'fee'] as const;
 
 export const WALLET_FUNDS_LOCKS = ['turnover', 'bonus'] as const;
 

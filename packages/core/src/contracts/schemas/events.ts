@@ -56,7 +56,11 @@ import {
   KycTierSchema,
   PlayerStatusSchema,
 } from './player.js';
-import { WalletRailSchema, WalletTransactionTypeSchema } from './wallet-tx.js';
+import {
+  WalletRailSchema,
+  WalletTransactionTypeSchema,
+  WithdrawalFailureReasonSchema,
+} from './wallet-tx.js';
 import {
   SportsbookBetLegSchema,
   SportsbookBetResultSchema,
@@ -495,6 +499,7 @@ export const domainEventSchemas = {
   'wallet.withdrawal.failed': walletTxnBase.extend({
     playerId: UuidSchema.nullable(),
     adminId: UuidSchema.nullable(),
+    reason: WithdrawalFailureReasonSchema.nullable().optional(),
   }),
   'wallet.withdrawal.requeued': walletTxnBase.extend({
     playerId: UuidSchema.nullable(),
@@ -1469,7 +1474,7 @@ export const domainEventVersions: Partial<Record<DomainEventName, number>> = {
   'wallet.withdrawal.requested': 3,
   'wallet.withdrawal.approved': 2,
   'wallet.withdrawal.rejected': 2,
-  'wallet.withdrawal.failed': 3,
+  'wallet.withdrawal.failed': 4,
   'wallet.manual_adjustment.created': 2,
   'wallet.balance.changed': 2,
   'rg.limit.set': 5,

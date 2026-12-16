@@ -63,7 +63,7 @@ export class FinancialAnalyticsService {
   ) {}
 
   async summary(query: FinancialSummaryQuery): Promise<FinancialSummary> {
-    return this.cached('financial.summary.v2', query, () => this.reporting.summary(query));
+    return this.cached('financial.summary.v3', query, () => this.reporting.summary(query));
   }
 
   async ggr(query: FinancialGgrQuery): Promise<GgrSeries[]> {

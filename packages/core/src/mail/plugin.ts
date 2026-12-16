@@ -22,7 +22,8 @@ export default {
   optionalPorts: [
     {
       port: PLAY_ELIGIBILITY,
-      without: 'welcome mails never offer promotions and RG lifted mails are never sent',
+      without:
+        'welcome mails never offer promotions, RG lifted mails are never sent, and every mail to a player renders as play-restricted',
     },
   ],
   controlPorts: [

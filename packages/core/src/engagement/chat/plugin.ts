@@ -217,6 +217,9 @@ export default {
         allowedAttachmentHosts: c.has(PLATFORM_CONFIG)
           ? c.get(PLATFORM_CONFIG).chat.allowedAttachmentHosts
           : [],
+        profanityFilter: c.has(PLATFORM_CONFIG)
+          ? c.get(PLATFORM_CONFIG).chat.profanityFilter
+          : true,
         socialCommands: c.has(SOCIAL_COMMANDS) ? c.get(SOCIAL_COMMANDS) : undefined,
         contextSendPolicy: c.get(CHAT_CONTEXT_SEND_POLICY),
       });

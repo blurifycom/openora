@@ -188,7 +188,7 @@ export class PlayerService implements PlayerActivityTracker {
           ((sortOrder ?? 'desc') === 'asc' ? asc : desc)(
             {
               createdAt: player.createdAt,
-              username: user.username,
+              username: sql`lower(${user.username})`,
               status: player.status,
               kycStatus: player.kycStatus,
               totalWagered: player.totalWagered,

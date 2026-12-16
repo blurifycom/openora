@@ -21,7 +21,7 @@ import {
   type RgLimitsSnapshot,
   type User,
 } from '@openora/core/contracts';
-import { and, asc, desc, eq, gte, inArray, lt, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, ne, notInArray, sql } from 'drizzle-orm';
 import {
   assertFresh,
   beat,
@@ -138,7 +138,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
     amount: string,
     currency: string,
   ): Promise<RgLimitDecision> {
-    return this.check(tx as DrizzleTx, userId, 'deposit', amount, currency);
+    return this.check(tx as DrizzleTx, userId, ['deposit'], amount, currency);
   }
 
   checkWager(
@@ -147,45 +147,45 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
     amount: string,
     currency: string,
   ): Promise<RgLimitDecision> {
-    return this.check(tx as DrizzleTx, userId, 'wager', amount, currency);
+    return this.check(tx as DrizzleTx, userId, ['wager', 'loss'], amount, currency);
   }
 
   async referenceCurrency(tx: unknown, userId: User['id']): Promise<string | null> {
     const [row] = await (tx as DrizzleTx)
       .select({ currency: ledgerUserLimit.currency })
       .from(ledgerUserLimit)
-      .where(eq(ledgerUserLimit.userId, userId))
+      .where(and(eq(ledgerUserLimit.userId, userId), ne(ledgerUserLimit.type, 'loss')))
       .orderBy(sql`${ledgerUserLimit.type} = 'deposit' desc`, desc(ledgerUserLimit.changedAt))
       .limit(1);
     return row?.currency?.toUpperCase() ?? null;
   }
 
-  private readLimits(db: DrizzleTx, userId: User['id'], type: GatedType) {
+  private readLimits(db: DrizzleTx, userId: User['id'], types: readonly GatedType[]) {
     return db
       .select()
       .from(ledgerUserLimit)
-      .where(and(eq(ledgerUserLimit.userId, userId), eq(ledgerUserLimit.type, type)))
+      .where(and(eq(ledgerUserLimit.userId, userId), inArray(ledgerUserLimit.type, [...types])))
       .orderBy(asc(ledgerUserLimit.period), asc(ledgerUserLimit.limitId));
   }
 
   private async check(
     db: DrizzleTx,
     userId: User['id'],
-    type: GatedType,
+    types: readonly GatedType[],
     amount: string,
     amountCurrency: string,
   ): Promise<RgLimitDecision> {
     await assertFresh(db, 'rg_limits', this.freshness, this.lateAlert);
-    const scanned = await this.readLimits(db, userId, type);
+    const scanned = await this.readLimits(db, userId, types);
     if (scanned.length === 0) {
       return { allowed: true };
     }
     const slots = [...new Set(scanned.map((row) => limitSlotKey(userId, row.type, row.period)))];
     const limits = await withAdvisoryXactLocks(db, slots, () =>
-      withAdvisoryXactLocks(db, [projectionKey(userId)], () => this.readLimits(db, userId, type)),
+      withAdvisoryXactLocks(db, [projectionKey(userId)], () => this.readLimits(db, userId, types)),
     );
     const now = await databaseNow(db);
-    for (const row of limits) {
+    for (const row of types.flatMap((type) => limits.filter((limit) => limit.type === type))) {
       const refusal = await this.refusalOf(db, row, amount, amountCurrency, now);
       if (refusal) {
         return refusal;
@@ -408,6 +408,9 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
         : await this.playByCurrency(conn, userId, from, type === 'loss' ? LOSS_LEGS : WAGER_LEGS);
     let total = '0';
     for (const group of groups) {
+      if (moneyCompare(group.total, '0') === 0) {
+        continue;
+      }
       if (group.currency === limitCurrency) {
         total = moneyAdd(total, group.total);
         continue;

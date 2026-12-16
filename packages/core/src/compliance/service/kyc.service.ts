@@ -26,6 +26,7 @@ import {
   type KycStatusWriter,
   type KycStatusTransition,
   type KycTier,
+  KYC_TIERS,
   type KycVendorStatus,
   type KycStatus,
   type PlatformConfig,
@@ -386,11 +387,10 @@ export class KycVerificationService {
           ip: meta?.ip ?? null,
           userAgent: meta?.userAgent ?? null,
         });
-        await this.emitDateOfBirthSignal(trx, dob, {
-          userId,
-          playerId,
-          referenceId: result.referenceId,
-          tier: input.tier,
+        await this.applyVendorDateOfBirth(trx, {
+          dob,
+          signal: { userId, playerId, referenceId: result.referenceId, tier: input.tier },
+          approvals: status === 'approved' ? [inserted] : [],
         });
         return {
           duplicate: false as const,
@@ -439,6 +439,7 @@ export class KycVerificationService {
       }
       const targetRows = opts.tier ? rows.filter((row) => row.tier === opts.tier) : rows;
       const reconciled: KycReconcileOutcome[] = [];
+      const confirmedApprovals: KycVerification[] = [];
 
       for (const row of targetRows) {
         const persistedChecks = opts.checks ?? row.checks ?? undefined;
@@ -454,6 +455,9 @@ export class KycVerificationService {
             row.decidedAt &&
             (!dob.underage || row.decisionReason === UNDERAGE_REASON))
         ) {
+          if (!heldUnderage && status === 'approved') {
+            confirmedApprovals.push(row);
+          }
           reconciled.push({
             row,
             playerTransition: null,
@@ -524,9 +528,14 @@ export class KycVerificationService {
       }
 
       const anyChanged = reconciled.some((outcome) => outcome.changed);
+      const datedRepeat = confirmedApprovals.length > 0 && dob.dateOfBirth !== undefined;
       const [primaryOutcome] = reconciled;
-      const highRisk = opts.riskSignals && warrantsHighRiskTag(opts.riskSignals);
-      if (!primaryOutcome || !anyChanged || (dob.dateOfBirth === undefined && !highRisk)) {
+      const highRisk = anyChanged && opts.riskSignals && warrantsHighRiskTag(opts.riskSignals);
+      if (
+        !primaryOutcome ||
+        !(anyChanged || datedRepeat) ||
+        (dob.dateOfBirth === undefined && !highRisk)
+      ) {
         return reconciled;
       }
       const signal = {
@@ -535,7 +544,16 @@ export class KycVerificationService {
         referenceId,
         tier: primaryOutcome.row.tier,
       };
-      await this.emitDateOfBirthSignal(trx, dob, signal);
+      await this.applyVendorDateOfBirth(trx, {
+        dob,
+        signal,
+        approvals: [
+          ...reconciled
+            .filter((outcome) => outcome.changed && outcome.row.status === 'approved')
+            .map((outcome) => outcome.row),
+          ...confirmedApprovals,
+        ],
+      });
       if (opts.riskSignals && highRisk) {
         await this.events.emitInTransaction(trx, 'compliance.kyc.high_risk_signal_detected', {
           ...signal,
@@ -604,33 +622,65 @@ export class KycVerificationService {
     };
   }
 
-  private async emitDateOfBirthSignal(
+  private async applyVendorDateOfBirth(
     trx: DrizzleTx,
-    dob: VendorDateOfBirth,
-    signal: { userId: User['id']; playerId: string | null; referenceId: string; tier: KycTier },
+    {
+      dob,
+      signal,
+      approvals,
+    }: {
+      dob: VendorDateOfBirth;
+      signal: { userId: User['id']; playerId: string | null; referenceId: string; tier: KycTier };
+      approvals: KycVerification[];
+    },
   ) {
     if (dob.underage) {
       await this.events.emitInTransaction(trx, 'compliance.kyc.underage_detected', signal);
       return;
     }
+    if (dob.dateOfBirth === undefined || !this.identityReader.getPlayerDateOfBirthByUserId) {
+      return;
+    }
     if (
-      dob.dateOfBirth !== undefined &&
-      (await this.declaredDateOfBirthDiffers(signal.userId, dob.dateOfBirth, trx))
+      await this.fillDeclaredDateOfBirth(trx, { dateOfBirth: dob.dateOfBirth, signal, approvals })
     ) {
+      return;
+    }
+    const declared = await this.identityReader.getPlayerDateOfBirthByUserId(signal.userId, trx);
+    if (declared !== null && declared !== dob.dateOfBirth) {
       await this.events.emitInTransaction(trx, 'compliance.kyc.dob_mismatch_detected', signal);
     }
   }
 
-  private async declaredDateOfBirthDiffers(
-    userId: User['id'],
-    verified: string,
+  private async fillDeclaredDateOfBirth(
     trx: DrizzleTx,
+    {
+      dateOfBirth,
+      signal,
+      approvals,
+    }: {
+      dateOfBirth: string;
+      signal: { userId: User['id']; referenceId: string };
+      approvals: KycVerification[];
+    },
   ): Promise<boolean> {
-    if (!this.identityReader.getPlayerDateOfBirthByUserId) {
+    if (!(await this.approvalStands(trx, signal.userId, approvals))) {
       return false;
     }
-    const declared = await this.identityReader.getPlayerDateOfBirthByUserId(userId, trx);
-    return declared !== verified;
+    const playerId = await this.statusWriter.fillDateOfBirth?.(signal.userId, dateOfBirth, trx);
+    if (!playerId) {
+      return false;
+    }
+    await this.audit.recordInTransaction(trx, {
+      actorType: 'system',
+      action: 'player.profile.updated',
+      resourceType: 'player',
+      resourceId: playerId,
+      before: { dateOfBirth: null },
+      after: { dateOfBirth },
+      correlationId: signal.referenceId,
+    });
+    return true;
   }
 
   async getForPlayer(userId: User['id']): Promise<PlayerKycView> {
@@ -1081,6 +1131,41 @@ export class KycVerificationService {
       throw new PlayerNotFoundError(userId);
     }
     return row;
+  }
+
+  private async approvalStands(
+    trx: DrizzleTx,
+    userId: User['id'],
+    approvals: KycVerification[],
+  ): Promise<boolean> {
+    if (approvals.length === 0) {
+      return false;
+    }
+    const [lockedPlayer] = await trx
+      .select({ id: player.id })
+      .from(player)
+      .where(eq(player.userId, userId))
+      .for('update');
+    if (!lockedPlayer) {
+      return false;
+    }
+    const latest: (KycVerification | null)[] = [];
+    for (const tier of KYC_TIERS) {
+      latest.push(await this.latestVerification(userId, tier, trx));
+    }
+    const basicPassed = latest.some(
+      (row) =>
+        row?.tier === 'basic' &&
+        (normalizeKycStatus(row.status) === 'approved' || row.status === 'manually_overridden'),
+    );
+    const heldUnderage = latest.some(
+      (row) => row?.status === 'rejected' && row.decisionReason === UNDERAGE_REASON,
+    );
+    return (
+      basicPassed &&
+      !heldUnderage &&
+      approvals.some((approval) => latest.some((row) => row?.id === approval.id))
+    );
   }
 
   private async latestVerification(

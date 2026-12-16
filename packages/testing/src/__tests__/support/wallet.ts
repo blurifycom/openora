@@ -234,7 +234,7 @@ export async function resolveFinding(
 
 export const parseFinding = (body: unknown) => WalletReconciliationFindingSchema.parse(body);
 
-async function saveMaturedWithdrawalAddress(
+export async function saveMaturedWithdrawalAddress(
   { app }: WalletE2e,
   player: { client: TestClient; userId: string },
   currency: string,

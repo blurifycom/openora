@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { User } from '@openora/core/contracts';
+import { moneyEquals } from '@openora/core/server';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import { LimitThresholdDetailSchema } from '../../contract/index.js';
@@ -28,14 +29,22 @@ function monitorWithSpend(spend: string) {
   });
 }
 
+function monitorWithSpendByType(spends: Partial<Record<string, string>>) {
+  return new RgMonitoringService({
+    drizzle: db.drizzle,
+    ledger: { spendFor: async (_tx, _userId, type) => spends[type] ?? '0' },
+  });
+}
+
 async function insertLimit(
   userId: User['id'],
   type: (typeof MONEY_LIMIT_TYPES)[number],
   amount: string,
+  period: 'daily' | 'weekly' = 'daily',
 ) {
   const [row] = await db.drizzle.db
     .insert(userLimit)
-    .values({ userId, type, amount, currency: 'EUR', period: 'daily' })
+    .values({ userId, type, amount, currency: 'EUR', period })
     .returning({ id: userLimit.id });
   return row?.id ?? '';
 }
@@ -70,7 +79,7 @@ describe('limit threshold flag on a limit of 0', () => {
       const detail = LimitThresholdDetailSchema.parse(flags[0]?.detail);
       expect(detail.pct).toBe(100);
       expect(detail.actual).toBe('20.70');
-      expect(Number(detail.limit)).toBe(0);
+      expect(moneyEquals(String(detail.limit), '0')).toBe(true);
     },
   );
 
@@ -116,4 +125,55 @@ describe('limit threshold flag on a limit of 0', () => {
     expect(flags).toHaveLength(1);
     expect(flags[0]?.status).toBe('active');
   });
+
+  it('raises a wager flag at 90% and no loss flag for a loss limit of 0 while the player is net up', async () => {
+    const userId = randomUUID();
+    await insertLimit(userId, 'wager', '10.00');
+    await insertLimit(userId, 'loss', '0');
+
+    await monitorWithSpendByType({ wager: '9.00', loss: '-9.00' }).evaluateUser(
+      userId,
+      'rg.limit.set',
+    );
+
+    const flags = await flagsOf(userId);
+    expect(flags.map((flag) => flag.limitType)).toEqual(['wager']);
+    expect(LimitThresholdDetailSchema.parse(flags[0]?.detail).pct).toBe(90);
+  });
+
+  it.each([
+    { order: 'daily first', periods: ['daily', 'weekly'] },
+    { order: 'weekly first', periods: ['weekly', 'daily'] },
+  ] as const)(
+    'keeps one active wager flag at 100% for a daily limit of 0 beside a weekly limit of 1000, $order',
+    async ({ periods }) => {
+      const userId = randomUUID();
+      const limitIds: Partial<Record<'daily' | 'weekly', string>> = {};
+      for (const period of periods) {
+        limitIds[period] = await insertLimit(
+          userId,
+          'wager',
+          period === 'daily' ? '25.00' : '1000.00',
+          period,
+        );
+      }
+      const monitor = monitorWithSpend('21.00');
+
+      await monitor.evaluateUser(userId, 'rg.limit.set');
+      expect(await flagsOf(userId)).toHaveLength(1);
+
+      await db.drizzle.db
+        .update(userLimit)
+        .set({ amount: '0' })
+        .where(eq(userLimit.id, limitIds.daily ?? ''));
+      await monitor.evaluateUser(userId, 'rg.limit.set');
+
+      const flags = await flagsOf(userId);
+      expect(flags).toHaveLength(1);
+      expect(flags[0]?.status).toBe('active');
+      const detail = LimitThresholdDetailSchema.parse(flags[0]?.detail);
+      expect(detail).toMatchObject({ pct: 100, period: 'daily' });
+      expect(moneyEquals(String(detail.limit), '0')).toBe(true);
+    },
+  );
 });

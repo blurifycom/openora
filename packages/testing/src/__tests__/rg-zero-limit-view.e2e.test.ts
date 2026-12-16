@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LimitViewSchema } from '@openora/core/compliance/contract';
-import { bootE2e, closeE2e, registerEligiblePlayer, type E2e } from '../index.js';
+import { moneyEquals } from '@openora/core/server';
+import { bootE2e, closeE2e, readJson, registerEligiblePlayer, type E2e } from '../index.js';
 
 type Player = Awaited<ReturnType<typeof registerEligiblePlayer>>;
 
@@ -60,5 +61,28 @@ describe('player limit view for a money limit of 0', () => {
     const view = await limitView(player, 'loss');
     expect(Number(view?.amount)).toBe(0);
     expect(view?.pct).toBe(0);
+  });
+});
+
+describe('a raise from a deposit limit of 0', () => {
+  it('is held as pending while the reached usage still reads 100%', async () => {
+    const player = await newPlayer();
+    const deposit = await player.client.post('/wallet/deposit', {
+      amount: '10',
+      currency: 'USD',
+      idempotencyKey: randomUUID(),
+    });
+    expect(deposit.status, await deposit.clone().text()).toBe(200);
+    expect((await setLimit(player, 'deposit', '0')).status).toBe(200);
+
+    const raised = await setLimit(player, 'deposit', '50');
+    expect(raised.status, await raised.clone().text()).toBe(200);
+    expect(await readJson(raised)).toMatchObject({ pendingKind: 'increase' });
+
+    const view = await limitView(player, 'deposit');
+    expect(moneyEquals(String(view?.amount), '0')).toBe(true);
+    expect(moneyEquals(String(view?.pendingAmount), '50')).toBe(true);
+    expect(view?.pendingStatus).toBe('waiting');
+    expect(view?.pct).toBe(100);
   });
 });

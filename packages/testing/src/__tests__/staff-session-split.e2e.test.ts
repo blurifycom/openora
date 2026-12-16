@@ -1,9 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DRIZZLE } from '@openora/core/server';
 import { auditLog } from '@openora/core/audit/schema';
-import { user } from '@openora/core/pam/schema/identity';
+import { session, user } from '@openora/core/pam/schema/identity';
 import { tag, tagRule } from '@openora/core/pam/schema/tag';
 import { tagKeys } from '@openora/core/contracts';
 import {
@@ -215,6 +215,21 @@ describe('staff sessions on a casino host', () => {
     expect(await readJson(await me(client, 'staff'))).toBeNull();
   });
 
+  it('refuses a player sign-in on the staff audience and keeps the player session unset', async () => {
+    const player = await newPlayer(e2e.app, 'split-audience-player');
+
+    const refused = await e2e.app.app.request('/identity/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: player.email, password: PASSWORD, audience: 'staff' }),
+    });
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get('set-cookie')).toBeNull();
+    expect((await readJson(refused)).data?.code).toBe('AUDIENCE_MISMATCH');
+
+    expect(await readJson(await me(await signIn(player.email), 'staff'))).toBeNull();
+  });
+
   it('answers me with null without a session and refuses an unknown audience', async () => {
     expect(await readJson(await e2e.app.app.request('/identity/me'))).toBeNull();
     expect((await e2e.app.app.request('/identity/me?audience=bogus')).status).toBe(400);
@@ -240,7 +255,89 @@ describe('staff sessions on a casino host', () => {
     expect((await client.get('/wallet/balance')).status).toBe(200);
     expect((await client.get('/audit/logs')).status).toBe(403);
   });
+
+  it('refuses a two-factor staff account on the player audience before any code is asked, then signs it in on the staff audience', async () => {
+    const staff = await newStaff(e2e.app, 'split-audience-staff', 'admin');
+    const secret = await enrollTwoFactor(staff.email);
+    const sessionsBefore = await sessionCount(staff.userId);
+
+    const refused = await loginWithAudience(staff.email, 'player');
+    expect(refused.status).toBe(403);
+    const refusedBody = await readJson(refused);
+    expect(refusedBody.data?.code).toBe('AUDIENCE_MISMATCH');
+    expect(refusedBody.twoFactorRedirect).toBeUndefined();
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    expect(await sessionCount(staff.userId)).toBe(sessionsBefore);
+
+    const accepted = await loginWithAudience(staff.email, 'staff');
+    expect(accepted.status).toBe(200);
+    expect((await readJson(accepted)).twoFactorRedirect).toBe(true);
+    const [challenge] = setCookiesNamed(accepted, 'two_factor');
+    const verified = await e2e.app.app.request('/identity/2fa/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: pair(challenge ?? '') },
+      body: JSON.stringify({ code: totpCode(secret, Date.now() + 30_000) }),
+    });
+    expect(verified.status).toBe(200);
+    const signedIn = await e2e.app.app.request('/identity/me?audience=staff', {
+      headers: { cookie: pair(sessionCookie(verified)) },
+    });
+    expect((await readJson(signedIn))?.id).toBe(staff.userId);
+  });
+
+  it('refuses a player on the staff audience and signs the player in on the player audience', async () => {
+    const player = await newPlayer(e2e.app, 'split-audience-player');
+    const sessionsBefore = await sessionCount(player.userId);
+
+    const refused = await loginWithAudience(player.email, 'staff');
+    expect(refused.status).toBe(403);
+    expect((await readJson(refused)).data?.code).toBe('AUDIENCE_MISMATCH');
+    expect(refused.headers.getSetCookie()).toEqual([]);
+    expect(await sessionCount(player.userId)).toBe(sessionsBefore);
+
+    const accepted = await loginWithAudience(player.email, 'player');
+    expect(accepted.status).toBe(200);
+    const signedIn = await e2e.app.app.request('/identity/me?audience=player', {
+      headers: { cookie: pair(sessionCookie(accepted)) },
+    });
+    expect((await readJson(signedIn))?.id).toBe(player.userId);
+  });
 });
+
+async function loginWithAudience(email: string, audience: 'player' | 'staff') {
+  return e2e.app.app.request('/identity/login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password: PASSWORD, audience }),
+  });
+}
+
+async function sessionCount(userId: string) {
+  const rows = await db()
+    .select({ id: session.id })
+    .from(session)
+    .where(and(eq(session.userId, userId), gt(session.expiresAt, new Date())));
+  return rows.length;
+}
+
+async function enrollTwoFactor(email: string) {
+  const first = await login(email);
+  const cookie = pair(sessionCookie(first));
+  const enable = await e2e.app.app.request('/identity/2fa/enable', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ password: PASSWORD }),
+  });
+  expect(enable.status).toBe(200);
+  const secret = secretFromTotpUri((await readJson(enable)).totpUri);
+  const confirm = await e2e.app.app.request('/identity/2fa/verify', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ code: totpCode(secret) }),
+  });
+  expect(confirm.status).toBe(200);
+  return secret;
+}
 
 function setCookiesNamed(res: Response, name: string): string[] {
   return res.headers.getSetCookie().filter((cookie) => cookie.split('=')[0]?.endsWith(name));
