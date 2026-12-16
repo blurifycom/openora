@@ -120,6 +120,42 @@ for (const hooks of HOOKS) {
   });
 }
 
+const RENDERED = [
+  'tools/sdlc/check.mjs',
+  '.rulesync/roles.json',
+  '.rulesync/hooks/guard-review.mjs',
+];
+const edit = (sdlc, path) =>
+  hook(sdlc, 'guard-generated.mjs', {
+    tool_name: 'Write',
+    tool_input: { file_path: join(sdlc.repo, path), content: 'x' },
+  });
+
+test('the consumer guard-generated denies an edit of the rendered sdlc gate', () => {
+  const sdlc = gate(HOOKS[1]);
+  for (const path of RENDERED) {
+    const denied = edit(sdlc, path);
+    assert.equal(denied.status, DENIED, path);
+    assert.match(denied.stderr, /pnpm sync:agents/);
+  }
+  assert.equal(edit(sdlc, 'src/a.ts').status, 0);
+});
+
+test('the consumer guard-generated lets the template source repo edit the gate', () => {
+  const sdlc = gate(HOOKS[1]);
+  sdlc.put('tools/templates/consumer/README.md.tpl', 'x\n');
+  for (const path of RENDERED) {
+    assert.equal(edit(sdlc, path).status, 0, path);
+  }
+});
+
+test('the openora guard-generated leaves the tracked sdlc gate editable', () => {
+  const sdlc = gate(HOOKS[0]);
+  for (const path of RENDERED) {
+    assert.equal(edit(sdlc, path).status, 0, path);
+  }
+});
+
 test('guards read Codex tool payloads', () => {
   const sdlc = gate('.rulesync/hooks');
   const patch = {
