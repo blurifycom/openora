@@ -130,6 +130,7 @@ const gitleaks = ({ root, baseRef, mergeBase, head, untracked }) => {
           trusted.config,
           '--gitleaks-ignore-path',
           trusted.ignore,
+          '--ignore-gitleaks-allow',
           '--redact',
           '--no-banner',
           '--log-level',
@@ -139,7 +140,11 @@ const gitleaks = ({ root, baseRef, mergeBase, head, untracked }) => {
           '--report-path',
           '-',
         ],
-        { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+        {
+          encoding: 'utf8',
+          maxBuffer: 64 * 1024 * 1024,
+          env: { ...process.env, GIT_ATTR_SOURCE: baseRef },
+        },
       );
       if (child.status === 0) {
         return [];

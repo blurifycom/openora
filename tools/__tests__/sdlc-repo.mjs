@@ -24,6 +24,7 @@ const stub = (dir, name, body) => {
 
 const GITLEAKS_STUB = `if [ -n "$GITLEAKS_LOG" ]; then
   echo "ARGV $*" >> "$GITLEAKS_LOG"
+  echo "ATTR $GIT_ATTR_SOURCE" >> "$GITLEAKS_LOG"
   previous=
   for arg in "$@"; do
     if [ "$previous" = --config ]; then cat "$arg" >> "$GITLEAKS_LOG"; fi

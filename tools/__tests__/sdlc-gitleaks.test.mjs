@@ -93,3 +93,13 @@ test('the config of the base tip is the one gitleaks reads, and the temp files a
   assert.ok(!text.includes('branch-only'));
   assert.equal(existsSync(argument(invocations[0], '--config')), false);
 });
+
+test('gitleaks reads git attributes from the base tip and ignores gitleaks:allow markers', () => {
+  const { invocations, text } = scan({
+    branchFiles: { '.gitattributes': '* -diff\n' },
+  });
+  for (const invocation of invocations) {
+    assert.ok(invocation.split('\n')[0].split(' ').includes('--ignore-gitleaks-allow'));
+  }
+  assert.match(text, /^ATTR dev$/m);
+});
