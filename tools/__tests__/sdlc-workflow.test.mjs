@@ -31,3 +31,8 @@ test('the sdlc job pins the same setup-node as bootstrap and clears NODE_OPTIONS
   const check = sdlc.slice(sdlc.indexOf('- name: Check'));
   assert.match(check, /NODE_OPTIONS: ''/);
 });
+
+test('the sdlc job runs again when the pull request body is edited', () => {
+  assert.doesNotMatch(job('sdlc'), /action != 'edited'/);
+  assert.match(job('checks'), /action != 'edited'/);
+});

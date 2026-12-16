@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    # `edited` re-runs only the `commitlint` title check; `verify` skips it (see below).
     types: [opened, synchronize, reopened, edited]
   # Merge queue: required checks `verify` and `commitlint` must report on the queue's
   # temporary branch too, or the group never merges.
@@ -204,7 +203,6 @@ jobs:
         run: pnpm exec turbo run test:integration -- --shard=${{ matrix.shard }}/4
 
   sdlc:
-    if: github.event.action != 'edited'
     runs-on: ubuntu-latest
     permissions:
       contents: read
