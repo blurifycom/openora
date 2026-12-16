@@ -217,9 +217,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - if: github.event_name == 'pull_request'
-        uses: ./.github/actions/bootstrap
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          turbo-cache: 'false'
+          node-version: 26
       - name: Install gitleaks
         if: github.event_name == 'pull_request'
         env:
@@ -234,6 +234,7 @@ jobs:
       - name: Check
         if: github.event_name == 'pull_request'
         env:
+          NODE_OPTIONS: ''
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
