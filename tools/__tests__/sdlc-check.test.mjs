@@ -169,7 +169,10 @@ test('the pr step checks every slot of the body, the video and the review record
     'slot out of order: ## 2. Testing',
     'template comments are still in the body',
   ]);
-  put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO', round: 1 }));
+  put(
+    '.claude/reviews/topic.json',
+    JSON.stringify({ sha: head, verdict: 'GO', round: 1, base: 'dev' }),
+  );
   put('node_modules/.cache/verify-head', `${head}\n`);
   put('.git/info/exclude', 'node_modules\n');
   const good = body('## 1. What\nx\n\n## 2. Testing\nNo visible change: types only\n');
@@ -196,7 +199,7 @@ test('--head judges the commit, not a working tree that puts the files back', ()
 test('a GO record without a round does not count', () => {
   put('a.md', 'x\n');
   const head = commit('docs: a');
-  put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO' }));
+  put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO', base: 'dev' }));
   const { lines } = check(['build', '--static', '--verdict']);
   assert.match(lines('review-verdict')[0], /no "round"/);
 });
@@ -216,7 +219,10 @@ test('--head hands the pushed commit to the precheck, not the checked-out one', 
 test('a GO record with a null round does not count', () => {
   put('a.md', 'x\n');
   const head = commit('docs: a');
-  put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO', round: null }));
+  put(
+    '.claude/reviews/topic.json',
+    JSON.stringify({ sha: head, verdict: 'GO', round: null, base: 'dev' }),
+  );
   const { lines } = check(['build', '--static', '--verdict']);
   assert.match(lines('review-verdict')[0], /no "round"/);
 });
@@ -231,4 +237,30 @@ test('a GO record made against another base does not count', () => {
   assert.match(verdict('main')[0], /no GO verdict for HEAD/);
   assert.deepEqual(verdict('origin/dev'), []);
   assert.deepEqual(verdict('dev'), []);
+});
+
+test('a GO record without a base does not count', () => {
+  put('a.md', 'x\n');
+  const head = commit('docs: a');
+  put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO', round: 1 }));
+  assert.match(
+    check(['build', '--static', '--verdict']).lines('review-verdict')[0],
+    /no GO verdict/,
+  );
+});
+
+test('a GO record is judged against the base the check runs with', () => {
+  put('a.md', 'x\n');
+  commit('docs: a');
+  git('update-ref', 'refs/remotes/origin/lower', 'HEAD');
+  put('b.md', 'y\n');
+  const head = commit('docs: b');
+  const verdict = (base) => {
+    put('.claude/reviews/topic.json', JSON.stringify({ sha: head, verdict: 'GO', round: 1, base }));
+    return check(['build', '--static', '--verdict', '--base', 'origin/lower']).lines(
+      'review-verdict',
+    );
+  };
+  assert.deepEqual(verdict('lower'), []);
+  assert.match(verdict('dev')[0], /no GO verdict for HEAD/);
 });

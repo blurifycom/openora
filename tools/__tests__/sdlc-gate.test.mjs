@@ -38,7 +38,10 @@ const oldFork = (hooks) => {
 const approve = (sdlc, path) => {
   sdlc.put(path, `${Math.random()}\n`);
   const sha = sdlc.commit('feat: x');
-  sdlc.put('.claude/reviews/topic.json', JSON.stringify({ sha, verdict: 'GO', round: 1 }));
+  sdlc.put(
+    '.claude/reviews/topic.json',
+    JSON.stringify({ sha, verdict: 'GO', round: 1, base: 'dev' }),
+  );
 };
 const hook = (sdlc, name, payload, env) =>
   spawnSync(process.execPath, [join(sdlc.repo, '.rulesync/hooks', name)], {
@@ -57,7 +60,7 @@ for (const hooks of HOOKS) {
       const sha = sdlc.commit('feat: x');
       sdlc.put(
         '.claude/reviews/topic.json',
-        JSON.stringify({ sha, verdict: 'GO', round: 1, ...record }),
+        JSON.stringify({ sha, verdict: 'GO', round: 1, base: 'dev', ...record }),
       );
       return hook(sdlc, 'guard-review.mjs', { tool_input: { command: 'git push' } }, env);
     };
@@ -152,7 +155,10 @@ for (const hooks of HOOKS) {
     const sdlc = gate(hooks);
     approve(sdlc, 'a.md');
     const sha = sideBranch(sdlc, '.husky/pre-push');
-    sdlc.put('.claude/reviews/other.json', JSON.stringify({ sha, verdict: 'GO', round: 1 }));
+    sdlc.put(
+      '.claude/reviews/other.json',
+      JSON.stringify({ sha, verdict: 'GO', round: 1, base: 'dev' }),
+    );
     const denied = pushing(sdlc, 'git push origin other');
     assert.equal(denied.status, DENIED);
     assert.match(denied.stderr, /\.husky\/pre-push: locked path/);

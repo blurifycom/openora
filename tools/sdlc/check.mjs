@@ -255,7 +255,7 @@ const records = (root) =>
       });
   });
 
-const reviewVerdict = ({ config, root, head, moneyPaths, isPipeline }) => {
+const reviewVerdict = ({ config, root, baseRef, head, moneyPaths, isPipeline }) => {
   if (isPipeline) {
     return skipped('review-verdict', 'review records stay on the machine that reviewed');
   }
@@ -263,7 +263,7 @@ const reviewVerdict = ({ config, root, head, moneyPaths, isPipeline }) => {
     (record) =>
       String(record?.sha ?? '').toLowerCase() === head &&
       GO.test(String(record?.verdict ?? '')) &&
-      (!record.base || String(record.base).replace(/^origin\//, '') === config.base),
+      String(record?.base ?? '').replace(/^origin\//, '') === baseRef.replace(/^origin\//, ''),
   );
   if (approved.length === 0) {
     return result('review-verdict', ['no GO verdict for HEAD in .claude/reviews']);
