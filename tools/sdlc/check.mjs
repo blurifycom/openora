@@ -96,9 +96,15 @@ const trustedGitleaksFiles = (root, baseRef) => {
       return undefined;
     }
   };
+  const ignoreText = show('.gitleaksignore') ?? '';
   writeFileSync(config, show('.gitleaks.toml') ?? GITLEAKS_DEFAULTS);
-  writeFileSync(ignore, show('.gitleaksignore') ?? '');
-  return { dir, config, ignore };
+  writeFileSync(ignore, ignoreText);
+  return { dir, config, ignore, ignoreText };
+};
+
+const workingIgnoreDiffers = (expected) => {
+  const path = resolve('.gitleaksignore');
+  return (existsSync(path) ? readFileSync(path, 'utf8') : '') !== expected;
 };
 
 const gitleaks = ({ root, baseRef, mergeBase, head, untracked }) => {
@@ -110,6 +116,11 @@ const gitleaks = ({ root, baseRef, mergeBase, head, untracked }) => {
   ];
   const trusted = trustedGitleaksFiles(root, baseRef);
   try {
+    if (workingIgnoreDiffers(trusted.ignoreText)) {
+      return result('gitleaks', [
+        '.gitleaksignore differs from the base tip; gitleaks loads it from the scanned directory, so it cannot be trusted',
+      ]);
+    }
     const lines = scopes.flatMap((scope) => {
       const child = spawnSync(
         'gitleaks',
