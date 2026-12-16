@@ -199,8 +199,17 @@ test('the consumer guard-generated denies an edit of the rendered sdlc gate', ()
 test('the consumer guard-generated lets the template source repo edit the gate', () => {
   const sdlc = gate(HOOKS[1]);
   sdlc.put('tools/templates/consumer/README.md.tpl', 'x\n');
+  sdlc.commit('chore: template');
   for (const path of RENDERED) {
     assert.equal(edit(sdlc, path).status, 0, path);
+  }
+});
+
+test('the consumer guard-generated is not switched off by an untracked template directory', () => {
+  const sdlc = gate(HOOKS[1]);
+  sdlc.put('tools/templates/consumer/README.md.tpl', 'x\n');
+  for (const path of RENDERED) {
+    assert.equal(edit(sdlc, path).status, DENIED, path);
   }
 });
 

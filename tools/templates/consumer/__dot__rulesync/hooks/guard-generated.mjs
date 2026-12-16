@@ -5,8 +5,8 @@
 // sync. Fail-open: only a positive match denies.
 
 import { extractFilePaths, readPayload, deny } from './_shared.mjs';
-import { existsSync } from 'node:fs';
-import { relative, isAbsolute, join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { relative, isAbsolute } from 'node:path';
 
 // Everything rulesync generates from .rulesync/.
 const generated = [
@@ -21,7 +21,10 @@ const generated = [
 ];
 
 const rendered = [/^tools\/sdlc\//, /^\.rulesync\/roles\.json$/, /^\.rulesync\/hooks\//];
-const isRenderedCheckout = !existsSync(join(process.cwd(), 'tools', 'templates', 'consumer'));
+const isRenderedCheckout =
+  spawnSync('git', ['ls-files', '--', 'tools/templates/consumer'], {
+    encoding: 'utf8',
+  }).stdout.trim() === '';
 
 for (const filePath of extractFilePaths(readPayload())) {
   // Repo-relative (hooks run with cwd = repo root) - name-agnostic.
