@@ -113,6 +113,7 @@ const reviewTarget = (segment, cwd) => {
       dir: dir ? within(cwd, dir[1]) : cwd,
       opensReview: false,
       pushArgs: push[2],
+      pushOptions: push[1],
       sendsNothingNew: sendsNothingNew(push[2]),
     };
   }
@@ -145,7 +146,12 @@ const sentCommit = (dir, source) =>
       git(dir, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${source}^{commit}`)
     : git(dir, 'rev-parse', 'HEAD');
 
-const pushedCommits = (dir, pushArgs) => {
+const configuredRefspecs = (dir, pushOptions) =>
+  /(?:^|\s)-c\s+\S*(?:push|remote\.)/i.test(pushOptions) ||
+  git(dir, 'config', '--get-regexp', String.raw`^remote\..*\.push$`) !== '' ||
+  git(dir, 'config', '--get', 'push.default') === 'matching';
+
+const pushedCommits = (dir, pushArgs, pushOptions) => {
   const sources = pushWords(pushArgs)
     .refs.map(
       (spec) =>
@@ -156,6 +162,15 @@ const pushedCommits = (dir, pushArgs) => {
     )
     .filter(Boolean);
   if (sources.length === 0) {
+    const { args } = pushWords(pushArgs);
+    if (
+      args.some((arg) => /^--(?:all|mirror|branches)$/.test(arg)) ||
+      configuredRefspecs(dir, pushOptions)
+    ) {
+      deny(
+        'Blocked: `git push` without a refspec would send more than HEAD (--all, --mirror, or a configured push refspec or push.default=matching); name the branch to push.',
+      );
+    }
     return [git(dir, 'rev-parse', 'HEAD')];
   }
   return sources.map((source) => {
@@ -328,7 +343,7 @@ const pushesShared = (dir, pushArgs, branch) => {
   });
 };
 
-const check = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
+const check = ({ dir, opensReview, pushArgs, pushOptions, sendsNothingNew, source }) => {
   const branch = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
   if (pushArgs !== undefined && branch && pushesShared(dir, pushArgs, branch)) {
     deny(
@@ -350,9 +365,10 @@ const check = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
   const checkouts = [...new Set([top, mainCheckout])];
   const heads = [
     ...new Set(
-      (pushArgs === undefined ? [sentCommit(dir, source)] : pushedCommits(dir, pushArgs)).filter(
-        Boolean,
-      ),
+      (pushArgs === undefined
+        ? [sentCommit(dir, source)]
+        : pushedCommits(dir, pushArgs, pushOptions)
+      ).filter(Boolean),
     ),
   ];
   if (heads.length === 0) {

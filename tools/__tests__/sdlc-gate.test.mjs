@@ -173,6 +173,24 @@ for (const hooks of HOOKS) {
     );
     assert.match(pushing(sdlc, 'git push origin nosuch').stderr, /not a commit here/);
   });
+
+  test(`guard-review denies a push whose refspec is configured, not named (${hooks})`, () => {
+    const sdlc = gate(hooks);
+    approve(sdlc, 'a.md');
+    assert.equal(pushing(sdlc, 'git push origin').status, 0);
+    for (const command of [
+      'git -c remote.origin.push=refs/heads/evil:refs/heads/topic push origin',
+      'git push --branches origin',
+    ]) {
+      assert.match(pushing(sdlc, command).stderr, /without a refspec/, command);
+    }
+    sdlc.git('config', 'remote.origin.push', 'refs/heads/evil:refs/heads/topic');
+    assert.match(pushing(sdlc, 'git push origin').stderr, /without a refspec/);
+    sdlc.git('config', '--unset-all', 'remote.origin.push');
+    sdlc.git('config', 'push.default', 'matching');
+    assert.match(pushing(sdlc, 'git push origin').stderr, /without a refspec/);
+    assert.equal(pushing(sdlc, 'git push origin topic').status, 0);
+  });
 }
 
 const RENDERED = [
