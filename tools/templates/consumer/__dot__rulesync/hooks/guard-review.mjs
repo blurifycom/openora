@@ -302,10 +302,10 @@ const trustedCheck = (top, mainCheckout, base) => {
   return existsSync(rendered) && isRender ? { script: rendered } : undefined;
 };
 
-const runCheck = (top, mainCheckout, head) => {
+const runCheck = (top, mainCheckout, head, onlyVerdict = false) => {
   const { base, hasRoles } = configuredBase(top, [mainCheckout, top]);
   if (!hasRoles) {
-    return;
+    return [];
   }
   if (!base) {
     deny(
@@ -314,7 +314,7 @@ const runCheck = (top, mainCheckout, head) => {
   }
   const trusted = trustedCheck(top, mainCheckout, base);
   if (!trusted) {
-    return;
+    return [];
   }
   const child = spawnSync(
     process.execPath,
@@ -335,13 +335,18 @@ const runCheck = (top, mainCheckout, head) => {
     rmSync(trusted.cleanup, { recursive: true, force: true });
   }
   if (child.status === 0) {
-    return;
+    return [];
   }
   let report = {};
   try {
     report = JSON.parse(child.stdout);
   } catch {
     report = { error: child.stderr.trim() };
+  }
+  if (onlyVerdict) {
+    return (report.checks ?? [])
+      .filter((entry) => entry.name === 'review-verdict' && !entry.pass)
+      .flatMap((entry) => entry.lines);
   }
   const failures = (report.checks ?? [])
     .filter((entry) => !entry.pass)
@@ -417,8 +422,11 @@ const check = ({ dir, opensReview, pushArgs, pushOptions, sendsNothingNew, sourc
   }
   for (const head of heads) {
     if (!isApproved(checkouts, head)) {
+      const notes = runCheck(top, mainCheckout, head, true).filter(
+        (line) => !line.startsWith('no GO verdict'),
+      );
       deny(
-        `Blocked: no GO review of commit ${head.slice(0, 9)}. Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says GO, then push. A person can still push from their own terminal.`,
+        `Blocked: no GO review of commit ${head.slice(0, 9)}.${notes.map((note) => ` ${note}.`).join('')} Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says GO, then push. A person can still push from their own terminal.`,
       );
     }
     runCheck(top, mainCheckout, head);

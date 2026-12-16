@@ -200,6 +200,57 @@ for (const hooks of HOOKS) {
   });
 }
 
+const afterCap = (sdlc) => {
+  sdlc.put('a.md', `${Math.random()}\n`);
+  const reviewed = sdlc.commit('feat: a');
+  sdlc.put('b.md', `${Math.random()}\n`);
+  const fixed = sdlc.commit('fix: b');
+  const record = (name, fields) =>
+    sdlc.put(`.claude/reviews/${name}.json`, JSON.stringify({ base: 'dev', ...fields }));
+  record('topic', { sha: reviewed, verdict: 'NO-GO', round: 2 });
+  const verify = (fields) =>
+    record('topic.verify', {
+      sha: fixed,
+      verdict: 'GO',
+      round: 3,
+      kind: 'verify',
+      previous: reviewed,
+      ...fields,
+    });
+  return { record, verify };
+};
+
+for (const hooks of HOOKS) {
+  test(`guard-review allows one verify round once the review rounds are spent (${hooks})`, () => {
+    const sdlc = gate(hooks);
+    const { record, verify } = afterCap(sdlc);
+    const budget = pushing(sdlc, 'git push origin topic');
+    assert.equal(budget.status, DENIED);
+    assert.match(
+      budget.stderr,
+      /review budget used \(2 rounds\): one verify round on the fix diff is allowed, then a person must review or push/,
+    );
+    verify();
+    assert.equal(pushing(sdlc, 'git push origin topic').status, 0);
+    verify({ verdict: 'NO-GO' });
+    const spent = pushing(sdlc, 'git push origin topic');
+    assert.equal(spent.status, DENIED);
+    assert.match(
+      spent.stderr,
+      /review budget and verify round used: a person must review or push from their own terminal/,
+    );
+    sdlc.put('.claude/reviews/topic.verify.json', '{}');
+    record('topic.third', {
+      sha: sdlc.git('rev-parse', 'HEAD').trim(),
+      verdict: 'GO',
+      round: 3,
+    });
+    const third = pushing(sdlc, 'git push origin topic');
+    assert.equal(third.status, DENIED);
+    assert.match(third.stderr, /round 3, past 2 review rounds/);
+  });
+}
+
 const RENDERED = [
   'tools/sdlc/check.mjs',
   '.rulesync/roles.json',
