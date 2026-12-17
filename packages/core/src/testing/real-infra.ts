@@ -122,7 +122,7 @@ export function testDatabaseUrl(database: string): string {
 
 export function testDatabasePrefix(): string {
   const runId = process.env['OPENORA_TEST_RUN_ID'];
-  if (!runId || !/^[a-z0-9]{1,24}$/.test(runId)) {
+  if (!runId || !/^[a-z0-9]{1,23}$/.test(runId)) {
     throw new Error('OPENORA_TEST_RUN_ID must be set by the integration global setup');
   }
   return `test_${runId}_`;
