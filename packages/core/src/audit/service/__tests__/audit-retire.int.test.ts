@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
-import { createTestDb, type TestDb } from '@openora/core/testing';
+import { createTestDb, testDatabasePrefix, type TestDb } from '@openora/core/testing';
 import { migrate as migrateAudit, withDatabase } from '../../migrate.js';
 import {
   appendAuditEntries,
@@ -30,8 +30,6 @@ let pools: Pool[];
 let roles: string[];
 let auditDatabase: string;
 let stdout: string[];
-
-const adminOf = (url: string) => withDatabase(url, 'postgres');
 
 function pool(url: string): Pool {
   const created = new Pool({ connectionString: url, max: 2 });
@@ -99,7 +97,7 @@ beforeEach(async () => {
   pools = [];
   db = await createTestDb([migrateServer, migrateAudit]);
   const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-  roles = [`audit_w_${suffix}`, `audit_s_${suffix}`];
+  roles = [`${testDatabasePrefix()}audit_w_${suffix}`, `${testDatabasePrefix()}audit_s_${suffix}`];
   auditDatabase = `${databaseName(db.url)}_a`;
   const mainDatabase = databaseName(db.url);
   env = {
@@ -133,16 +131,6 @@ afterEach(async () => {
     await created.end().catch(() => undefined);
   }
   await db.drop();
-  const admin = new Pool({ connectionString: adminOf(db.url) });
-  try {
-    await admin.query(`DROP DATABASE IF EXISTS "${auditDatabase}" WITH (FORCE)`);
-    await admin.query(`DROP DATABASE IF EXISTS "${databaseName(db.url)}" WITH (FORCE)`);
-    for (const role of roles) {
-      await admin.query(`DROP ROLE IF EXISTS "${role}"`);
-    }
-  } finally {
-    await admin.end();
-  }
 });
 
 function databaseName(url: string): string {
@@ -163,7 +151,10 @@ describe('audit migrate on a split chain', () => {
     async (_, migrators) => {
       const fresh = await createTestDb(migrators);
       const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
-      const freshRoles = [`audit_w_${suffix}`, `audit_s_${suffix}`];
+      const freshRoles = [
+        `${testDatabasePrefix()}audit_w_${suffix}`,
+        `${testDatabasePrefix()}audit_s_${suffix}`,
+      ];
       const freshAudit = `${databaseName(fresh.url)}_a`;
       const login = (role: string, database: string) => {
         const url = new URL(withDatabase(fresh.url, database));
@@ -192,16 +183,6 @@ describe('audit migrate on a split chain', () => {
           await created.end().catch(() => undefined);
         }
         await fresh.drop();
-        const admin = new Pool({ connectionString: adminOf(fresh.url) });
-        try {
-          await admin.query(`DROP DATABASE IF EXISTS "${freshAudit}" WITH (FORCE)`);
-          await admin.query(`DROP DATABASE IF EXISTS "${databaseName(fresh.url)}" WITH (FORCE)`);
-          for (const role of freshRoles) {
-            await admin.query(`DROP ROLE IF EXISTS "${role}"`);
-          }
-        } finally {
-          await admin.end();
-        }
       }
     },
   );
