@@ -7,7 +7,7 @@ description: >-
   (stale paths, removed modules, drifted claims). Edits docs only, never code;
   finishes with `pnpm gen:agents` to refresh generated mirrors.
 claudecode:
-  model: haiku
+  model: claude-haiku-5-5
   tools:
     - Read
     - Edit

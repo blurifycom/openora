@@ -1,4 +1,6 @@
 import {
+  MINUTE_MS,
+  DAY_MS,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
   type ClientMeta,
@@ -13,8 +15,6 @@ import {
 const MAX_AUTHORIZATION_HEADER_LENGTH = 512;
 const BEARER_PATTERN = /^Bearer +([\w\-.~+/]+=*)$/i;
 
-const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
 const LIMITER_UNAVAILABLE_RETRY_AFTER_SECONDS = 30;
 
 const JSON_RPC_SERVER_ERROR = -32000;

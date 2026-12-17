@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { randomUUID } from 'node:crypto';
 import type {
   MessageBrokerAdapter,
@@ -8,6 +9,7 @@ import type {
 } from '@openora/core/contracts';
 import type { RedisClient } from './redis-client.js';
 import { createLogger } from './logger.js';
+import { errorMessage } from './error-message.js';
 import { EVENT_RETENTION_MS } from './event-bus.js';
 
 const STREAM_PREFIX = 'oss:evt:';
@@ -15,10 +17,10 @@ const DLQ_PREFIX = 'oss:dlq:';
 const READ_COUNT = 10;
 const BLOCK_MS = 5_000;
 const CLAIM_INTERVAL_MS = 30_000;
-const CLAIM_MIN_IDLE_MS = 60_000;
+const CLAIM_MIN_IDLE_MS = MINUTE_MS;
 const RETRY_DELAY_MS = 2_000;
 const PENDING_LAG_THRESHOLD = 100;
-const LAG_LOG_INTERVAL_MS = 60_000;
+const LAG_LOG_INTERVAL_MS = MINUTE_MS;
 const MAX_DELIVERIES = 5;
 
 export function streamStartIdFromEnv(raw: string | undefined, splitService: boolean): '$' | '0' {
@@ -79,10 +81,6 @@ export function streamIdAfter(a: string, b: string): boolean {
   const [aTime = 0n, aSeq = 0n] = a.split('-').map(BigInt);
   const [bTime = 0n, bSeq = 0n] = b.split('-').map(BigInt);
   return aTime > bTime || (aTime === bTime && aSeq > bSeq);
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 export function isBusyGroupError(err: unknown): boolean {

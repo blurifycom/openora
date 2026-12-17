@@ -1,11 +1,9 @@
 import type { McpTokenAuthentication, McpTokenAuthenticator } from '@openora/core/contracts';
 import { DrizzleService } from '@openora/core/server';
 import { and, desc, eq, sql } from 'drizzle-orm';
-import { account } from '@openora/core/pam/schema/identity';
+import { CREDENTIAL_PROVIDER_ID, account } from '@openora/core/pam/schema/identity';
 import { mcpToken, type McpToken } from '../schema/index.js';
 import { hashMcpToken, isMcpTokenFormat, mcpTokenAuthentication } from '../shared/mcp-token.js';
-
-const CREDENTIAL_PROVIDER_ID = 'credential';
 
 export class DrizzleMcpTokenAuthenticator implements McpTokenAuthenticator {
   constructor(private readonly drizzle: DrizzleService) {}

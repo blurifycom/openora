@@ -14,4 +14,4 @@ Run these checks and report a pass/fail line per item with the fix command for f
 6. **Stale bundler cache**: if this repo has a Next app and a build error persists after a fix, `rm -rf apps/*/.next` and rebuild (Turbopack caches across the link boundary).
 7. **Generated agent files**: `pnpm gen:agents` runs clean (regenerates from `.rulesync/`).
 
-If everything passes but a build still fails, hand off to the `debugger` agent with the verbatim error - it owns the deeper resolution table (turbopack.root, symlinked tsconfig, externalDir).
+If everything passes but a build still fails, debug it from the verbatim error; the usual causes across the link boundary are `turbopack.root`, a symlinked tsconfig and `externalDir`.

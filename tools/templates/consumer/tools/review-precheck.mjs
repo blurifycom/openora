@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Deterministic facts for the `review` skill, computed before any reviewer agent spends tokens:
+// Deterministic facts for the `review` skill, computed before the reviewer spends tokens:
 // which changed files are worth an agent's attention, mechanical convention hits on the lines
 // this change added, and whether security- or compliance-sensitive code is touched at all.
 //
@@ -481,7 +481,6 @@ const DOMAIN_PATTERNS = {
   ],
 };
 const domainHitFiles = new Map();
-const cappedDomains = [];
 for (const [domain, defaults] of Object.entries(DOMAIN_PATTERNS)) {
   const patterns = [...defaults, ...(config.domainPatterns?.[domain] ?? [])].map(
     (source) => new RegExp(source, 'i'),
@@ -504,8 +503,6 @@ for (const [domain, defaults] of Object.entries(DOMAIN_PATTERNS)) {
       }),
     ),
   ];
-  if (hits.length > MAX_HITS_PER_DOMAIN)
-    cappedDomains.push(`${domain} hits ${hits.length} past the list cap`);
   domainHitFiles.set(
     domain,
     hits.map((hit) => hit.split(' - ')[0].replace(/:\d+$/, '')),
@@ -520,7 +517,7 @@ for (const [domain, defaults] of Object.entries(DOMAIN_PATTERNS)) {
 }
 
 // ---- risk tier ----------------------------------------------------------------------------
-// Picks the reviewer's effort from what the diff touches, never from the title or its size:
+// Ranks the change from what the diff touches, never from the title or its size:
 // a 30-line change can still add a route, a table, or a migration.
 
 const BACKEND_PATHS = [
@@ -600,38 +597,7 @@ console.log(
   `SCOPE: files ${scoped.length} lines +${totals.added}/-${totals.deleted} reviewable ${reviewable.length} (${reviewableChanged} changed lines) skipped ${skipped.length} mode ${mode}`,
 );
 const risk = riskTier();
-const RUNTIME_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|css|scss|sql)$/;
-const roster = () => {
-  const runtime = reviewable.filter((path) => RUNTIME_FILE.test(path) || isBackend(path));
-  const keywordFiles = [
-    ...new Set([...domainHitFiles.values()].flat().filter((path) => !E2E_PATH.test(path))),
-  ];
-  const rows = [];
-  if (runtime.length > 0) {
-    rows.push(
-      /^low\b/.test(risk)
-        ? `ROSTER-ASK: quality - RISK low, ${runtime.length} runtime files, first ${runtime[0]}`
-        : `ROSTER: quality - ${runtime.length} runtime files, first ${runtime[0]}`,
-    );
-  }
-  if (/^(high|critical)\b/.test(risk)) {
-    rows.push(`ROSTER: risk - RISK ${risk}`);
-  } else if (cappedDomains.length > 0) {
-    rows.push(`ROSTER: risk - ${cappedDomains[0]}`);
-  } else if (keywordFiles.length > 0) {
-    rows.push(
-      `ROSTER-ASK: risk - domain keywords in ${keywordFiles.length} files outside server and logic code, first ${keywordFiles[0]}`,
-    );
-  }
-  return rows.length > 0
-    ? rows
-    : [
-        'ROSTER: none - no runtime file and no domain keyword; the orchestrator covers every dimension',
-      ];
-};
-
 console.log(`RISK: ${risk}`);
-roster().forEach((row) => console.log(row));
 notes.forEach((note) => console.log(note));
 reviewable.forEach((path) =>
   console.log(`REVIEWABLE: ${path} +${lines(path).added}/-${lines(path).deleted}`),

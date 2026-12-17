@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as z from 'zod';
 import {
+  errorMessage,
   type DrizzleService,
   moneyCompare,
   moneyScaleBy,
@@ -8,6 +9,7 @@ import {
   createLogger,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   queue,
   UuidSchema,
   type AuditWritePort,
@@ -189,7 +191,7 @@ export class CustodySweepService {
       if (!existing) {
         return null;
       }
-      const staleMs = staleAfterMinutes * 60_000;
+      const staleMs = staleAfterMinutes * MINUTE_MS;
       if (Date.now() - existing.startedAt.getTime() < staleMs) {
         return null;
       }
@@ -411,8 +413,7 @@ export class CustodySweepService {
     status: 'completed' | 'failed' = 'completed',
     err?: unknown,
   ): Promise<void> {
-    const error =
-      err === undefined ? {} : { error: err instanceof Error ? err.message : String(err) };
+    const error = err === undefined ? {} : { error: errorMessage(err) };
     await this.drizzle.db.transaction(async (txn) => {
       const moved = await txn
         .select()

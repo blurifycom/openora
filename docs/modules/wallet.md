@@ -160,6 +160,14 @@ is `SPORTSBOOK_LEDGER` unchanged.
   recently changed limits on every `rg-monitor` tick. See ADR-0057. A `bet` debit checks the
   wager and loss limits together; a loss refusal is `wager_limit_exceeded` with
   `data.limitType: 'loss'`, and the wager limit is reported when both refuse (ADR-0069).
+- **Session time limits are read from `ledger_session_limit`.** Compliance projects the limit with
+  the player's latest active sign-in and its latest expiry; a `bet` debit is refused once the
+  minutes since that sign-in reach it, once the expiry has passed, or while the player has no
+  active sign-in (`startedAt` null), as `wager_limit_exceeded` with `data.limitType: 'session'`,
+  checked before wager and loss rows. The time is `clock_timestamp()`, read after the slot locks,
+  and the wager and loss windows use the same reading. Identity re-publishes through
+  `SESSION_LIMIT_CLOCK` in the transaction that ends a sign-in, so a sign-out refuses the next
+  provider `bet` at once. A snapshot without `session` leaves the row as it is (ADR-0070).
 - **Other modules read wallet money through `WALLET_READER`, never the tables.** Only analytics
   and test seeding import `@openora/core/wallet/schema`. A new read is a reader method that takes
   the caller's `tx`, with a parity case in `wallet-reader-parity.int.test.ts`. See ADR-0058.
@@ -552,8 +560,10 @@ upgrading, and keep a database holding real money on the previous release. Run t
 the previous app version stopped, because the enum rebuild rewrites `wallet_transaction` under an
 exclusive lock.
 
-Migration 0051 rewrites the whole `wallet_transaction` table and its indexes twice (enum to text
-and back), so it takes time and disk in proportion to the ledger's size, and every read and write
-of the table waits for it. Plan a maintenance window on a large ledger. The wallet migrate sets
+Migration 0051 rewrites every table with a column on `wallet_transaction_type`, in any schema
+(the ledger and any copy of it a consumer keeps in another schema), and its indexes twice (enum to
+text and back), so it takes time and disk in proportion to those tables' size, and every read and
+write of them waits for it. The `tip` refusal counts rows in all of those tables. Plan a
+maintenance window on a large ledger. The wallet migrate sets
 `lock_timeout = '5s'` per migration, so a migration that cannot get its lock within 5 seconds fails
 the deploy and rolls back instead of queueing traffic behind it; rerun it once the table is quiet.

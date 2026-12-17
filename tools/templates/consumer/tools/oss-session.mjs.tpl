@@ -101,7 +101,7 @@ const PREAMBLE = [
   `This is a paired OSS change requested by a session in a consumer repo. This worktree is on branch ${branch}: the same branch name in both repos pairs the two requests, so keep it. This worktree is the ship worktree: build, test and commit in it, never add another worktree or branch.`,
   "Follow this repo's rules: AGENTS.md, .rulesync/rules/ and docs/standards/.",
   'This repo is public: no consumer, operator or client name and no ticket id in any file. A ticket id goes only in the commit message and the PR description.',
-  `Deliver it with this repo's ship skill on the brief below, nobody in the loop; this request is the confirmation to push ${branch} and open its PR, as a draft first, per this repo's delivery standard.`,
+  `Deliver it with this repo's deliver skill on the brief below, nobody in the loop; this request is the confirmation to push ${branch} and open its PR, as a draft first, per this repo's delivery standard.`,
   'End your reply with the PR url, the branch, and a short summary of what changed and what the consumer must do.',
 ].join(' ');
 const prompt = `${PREAMBLE}\n\nBrief:\n${brief}`;

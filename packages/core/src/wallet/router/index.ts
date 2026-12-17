@@ -10,6 +10,7 @@ import {
   type OssContext,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   BonusFundsLockedError,
   BonusForfeitNotAcknowledgedError,
   DEFAULT_PAYMENT_PROVIDER,
@@ -110,7 +111,7 @@ import {
 } from '../service/reconciliation.service.js';
 import type { TurnoverService } from '../service/turnover.service.js';
 
-const WALLET_WEBHOOK_RATE_LIMIT = { limit: 120, windowMs: 60 * 1000 };
+const WALLET_WEBHOOK_RATE_LIMIT = { limit: 120, windowMs: MINUTE_MS };
 
 async function dispatchWebhook(
   wallet: WalletService,

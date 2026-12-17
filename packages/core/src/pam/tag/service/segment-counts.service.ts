@@ -1,5 +1,5 @@
 import { and, asc, count, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
-import { tagKeys as TAG_KEYS } from '@openora/core/contracts';
+import { DAY_MS, tagKeys as TAG_KEYS } from '@openora/core/contracts';
 import type { DrizzleService } from '@openora/core/server';
 import { user } from '@openora/core/pam/schema/identity';
 import { player } from '@openora/core/pam/schema/profile';
@@ -10,8 +10,6 @@ import {
 } from '../contract/index.js';
 import { inPopulation } from '../adapters/player-segment-reader.service.js';
 import { playerTag, tag } from '../schema/index.js';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class SegmentCountsService {
   constructor(private readonly drizzle: DrizzleService) {}

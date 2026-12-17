@@ -2,6 +2,11 @@ import { fileURLToPath } from 'node:url';
 import { TURNOVER_STAKE_STATES } from '@openora/core/contracts';
 import { appendOnlyTableSql, runMigrations } from '@openora/core/server/migrate';
 
+const TYPE_REBUILD_FIRST_RELEASE_HASH =
+  '37ca4a70857d7a2f8f45ae1511d9d099fab2f7a37dc7f81e9f085d6c0d2f0ce9';
+const TYPE_REBUILD_ACROSS_SCHEMAS_HASH =
+  'ef0c259af237ef8f8e26a8785315187ea3ab5353a202213d8885cb40d5d1b161';
+
 const LEDGER_RECORD_SQL = appendOnlyTableSql('wallet_transaction', {
   mutableColumns: [
     'status',
@@ -64,9 +69,11 @@ const LEDGER_API_REQUEST_SQL = appendOnlyTableSql('ledger_api_request', { mutabl
 const REFUSE_TIP_ROWS_SQL = `
 DO $$
 DECLARE
-  tip_rows bigint;
+  tip_rows bigint := 0;
+  table_tip_rows bigint;
+  dependent record;
 BEGIN
-  IF to_regclass('wallet_transaction') IS NULL OR NOT EXISTS (
+  IF NOT EXISTS (
     SELECT 1
     FROM pg_enum e
     JOIN pg_type t ON t.oid = e.enumtypid
@@ -75,7 +82,20 @@ BEGIN
   ) THEN
     RETURN;
   END IF;
-  SELECT count(*) INTO tip_rows FROM wallet_transaction WHERE type::text = 'tip';
+  FOR dependent IN
+    SELECT a.attrelid::regclass AS dependent_table, a.attname AS dependent_column
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    WHERE a.atttypid = 'public.wallet_transaction_type'::regtype
+      AND a.attnum > 0
+      AND NOT a.attisdropped
+      AND a.attinhcount = 0
+      AND c.relkind IN ('r', 'p')
+  LOOP
+    EXECUTE format('SELECT count(*) FROM %s WHERE %I::text = ''tip''', dependent.dependent_table, dependent.dependent_column)
+      INTO table_tip_rows;
+    tip_rows := tip_rows + table_tip_rows;
+  END LOOP;
   IF tip_rows > 0 THEN
     RAISE EXCEPTION 'wallet migration refused: % wallet_transaction row(s) have type ''tip''. This release removes the tip transaction type and ledger rows are immutable. On a development or test database, reset it before upgrading; on a database holding real money, stay on the previous release.', tip_rows;
   END IF;
@@ -87,6 +107,9 @@ export function migrate(databaseUrl?: string) {
     migrationsFolder: fileURLToPath(new URL('./drizzle/migrations', import.meta.url)),
     migrationsTable: '__drizzle_migrations_wallet',
     migrationsSchema: 'drizzle',
+    migrationHashAliases: {
+      [TYPE_REBUILD_FIRST_RELEASE_HASH]: [TYPE_REBUILD_ACROSS_SCHEMAS_HASH],
+    },
     preSql: [REFUSE_TIP_ROWS_SQL],
     lockTimeout: '5s',
     postSql: [LEDGER_RECORD_SQL, BALANCE_BASELINE_SQL, LEDGER_API_REQUEST_SQL, TURNOVER_ENTRY_SQL],

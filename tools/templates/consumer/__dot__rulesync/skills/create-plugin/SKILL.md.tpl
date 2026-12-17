@@ -11,7 +11,7 @@ description: >
 
 # create-plugin ({{name}})
 
-The platform is extended from the **outside only** (overlay plugin / adapter rebind / UI page / config) - never by editing `@openora/*`. This skill picks the correct seam and scaffolds it. Domain questions go to `expert` first; review the result with `review`.
+The platform is extended from the **outside only** (overlay plugin / adapter rebind / UI page / config) - never by editing `@openora/*`. This skill picks the correct seam and scaffolds it. Domain questions go to `planner` first; review the result with `review`.
 
 ## 1. Classify the seam (ask if unclear)
 
@@ -28,7 +28,7 @@ If the behavior genuinely cannot be expressed from the outside, STOP - it's an O
 
 - Read `CLAUDE.md` / `AGENTS.md` (the rendered `overview` rule: what you may and may not touch), `.claude/rules/oss-boundaries.md`, and `.claude/rules/db-conventions.md` + `docs/standards/database.md` (if the extension owns tables).
 - Inspect what already exists with the `oss` MCP: `catalog-overview`, `list-adapters` (token + default binding to swap), `list-routes` (collision check), `list-slots`, `list-events`.
-- For a domain rule you can't safely assume (a limit, a KYC threshold, a jurisdiction behavior), spawn `expert` before scaffolding.
+- For a domain rule you can't safely assume (a limit, a KYC threshold, a jurisdiction behavior), spawn `planner` before scaffolding.
 
 ## 3. Scaffold + wire
 
@@ -58,4 +58,4 @@ plugins: [myCustomPspAdapter, walletModule];
 ## Rules
 
 - Extend from the outside; never edit `@openora/*` or `node_modules`.
-- One extension = one concern. Don't commit or push (that's `create-pr`).
+- One extension = one concern. Don't commit or push (that's `deliver`).

@@ -9,6 +9,7 @@ import {
   type OssContext,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
   type GeoCheckCommands,
@@ -52,7 +53,7 @@ import {
   WeightService,
 } from '../service/weight.service.js';
 
-const PUBLIC_OFFERS_RATE_LIMIT = { limit: 60, windowMs: 60 * 1000 };
+const PUBLIC_OFFERS_RATE_LIMIT = { limit: 60, windowMs: MINUTE_MS };
 
 const FORFEIT_PERMISSIONS = [
   { resource: 'bonus', action: 'cancel' },

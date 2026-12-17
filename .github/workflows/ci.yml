@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    # `edited` re-runs only the `commitlint` title check; `verify` skips it (see below).
     types: [opened, synchronize, reopened, edited]
   # Merge queue: required checks `verify` and `commitlint` must report on the queue's
   # temporary branch too, or the group never merges.
@@ -203,6 +202,63 @@ jobs:
       - name: Integration (shard ${{ matrix.shard }}/4)
         run: pnpm exec turbo run test:integration -- --shard=${{ matrix.shard }}/4
 
+  sdlc:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - if: github.event_name == 'pull_request'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Install gitleaks
+        if: github.event_name == 'pull_request'
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/$archive"
+          echo "$SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Check
+        if: github.event_name == 'pull_request'
+        env:
+          NODE_OPTIONS: ''
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+        run: |
+          if ! git cat-file -e "$BASE_SHA:tools/sdlc/check.mjs" 2>/dev/null; then
+            echo "::notice::the base branch tip has no tools/sdlc/check.mjs yet"
+            exit 0
+          fi
+          for script in check role preflight; do
+            git show "$BASE_SHA:tools/sdlc/$script.mjs" > "$RUNNER_TEMP/$script.mjs"
+          done
+          args=()
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq '.[].name' | grep -qx 'sdlc:allow-locked'; then
+            export SDLC_ALLOW_LOCKED=1
+            args+=(--allow-locked)
+          fi
+          step=build
+          if [ "$AUTHOR_TYPE" != Bot ]; then
+            step=pr
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.body // ""' > "$RUNNER_TEMP/body.md"
+            args+=(--pr-body "$RUNNER_TEMP/body.md")
+          fi
+          node "$RUNNER_TEMP/check.mjs" "$step" --static --base "$BASE_SHA" --head "$HEAD_SHA" "${args[@]}"
+
   # A new user's first run against this commit's packages: scaffold, install, `pnpm bootstrap`
   # (Docker), start the API, log in as the seeded admin. Catches boot crashes no in-repo test
   # sees, because `@openora/testing` binds seams a real app has to get from `createApp`.
@@ -238,16 +294,16 @@ jobs:
   # Stable required-check name; aggregates the jobs above.
   verify:
     if: always() && github.event.action != 'edited'
-    needs: [changes, checks, integration, consumer]
+    needs: [changes, checks, integration, consumer, sdlc]
     runs-on: ubuntu-latest
     steps:
       # `integration` may be skipped only when `changes` succeeded and said so.
       - name: Require all verify jobs green
         env:
-          RESULTS: ${{ needs.changes.result }} ${{ needs.checks.result }} ${{ needs.consumer.result }}
+          RESULTS: ${{ needs.changes.result }} ${{ needs.checks.result }} ${{ needs.consumer.result }} ${{ needs.sdlc.result }}
           INTEGRATION: ${{ needs.integration.result }}
           NEEDED: ${{ needs.changes.outputs.integration }}
         run: |
-          echo "changes checks consumer: $RESULTS, integration: $INTEGRATION (needed: $NEEDED)"
-          [ "$RESULTS" = "success success success" ] || exit 1
+          echo "changes checks consumer sdlc: $RESULTS, integration: $INTEGRATION (needed: $NEEDED)"
+          [ "$RESULTS" = "success success success success" ] || exit 1
           [ "$INTEGRATION" = success ] || [ "$INTEGRATION-$NEEDED" = skipped-false ] || exit 1

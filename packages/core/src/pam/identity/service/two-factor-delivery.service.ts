@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DrizzleService } from '@openora/core/server';
+import { DrizzleService, maskEmail } from '@openora/core/server';
 import { eq } from 'drizzle-orm';
 import type {
   MailDispatchPort,
@@ -9,12 +9,6 @@ import type {
 } from '@openora/core/contracts';
 import { user } from '../schema/index.js';
 import { deliverOtp } from '../../shared/otp.js';
-
-export function maskEmail(email: string): string {
-  const [local = '', domain = ''] = email.split('@');
-  const head = local.length > 1 ? local.slice(0, 1) : '';
-  return `${head}***@${domain}`;
-}
 
 export function maskPhone(phone: string): string {
   const tail = phone.slice(-2);

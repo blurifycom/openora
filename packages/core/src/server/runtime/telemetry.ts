@@ -1,6 +1,8 @@
 import { createRequire } from 'node:module';
 import { arch, platform, version as nodeVersion } from 'node:process';
 import {
+  DAY_MS,
+  HOUR_MS,
   CACHE,
   JOB_QUEUE,
   PLAYER_ACTIVITY_TRACKER,
@@ -15,8 +17,6 @@ const TELEMETRY_DEFAULT_URL = 'https://telemetry.openora.ai/api/send';
 const TELEMETRY_DOCS_URL = 'https://openora.ai/documentation/telemetry';
 const UMAMI_WEBSITE_ID = 'c61455d3-0d38-40b9-a7b9-f25978360ff6';
 
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 const SEND_TIMEOUT_MS = 5000;
 const TELEMETRY_QUEUE = queue('telemetry');
 const HEARTBEAT_SCHEDULE_ID = 'telemetry.heartbeat';

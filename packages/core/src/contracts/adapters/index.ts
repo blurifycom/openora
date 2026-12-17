@@ -656,11 +656,13 @@ export type {
   RgLimitExceededData,
   RgLimitLedgerPort,
   RgLimitsSourcePort,
+  SessionLimitClockPort,
 } from './rg-limits.js';
 export {
   RG_LIMITS,
   RG_LIMIT_LEDGER,
   RG_LIMITS_SOURCE,
+  SESSION_LIMIT_CLOCK,
   RgLimitExceededError,
   RgRateUnavailableError,
   limitSlotKey,

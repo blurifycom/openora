@@ -1,5 +1,6 @@
 import { MONEY_SCALE } from '@openora/core/contracts';
 import {
+  MONEY_ZERO,
   moneyAdd,
   moneyCompare,
   moneyMin,
@@ -9,7 +10,6 @@ import {
 } from '@openora/core/server';
 import { weightedStake } from './wagering-weight.js';
 
-const ZERO = '0';
 const MINOR_UNIT = `0.${'1'.padStart(MONEY_SCALE, '0')}`;
 
 export type AttributionGrant<Id> = {
@@ -34,7 +34,7 @@ export function attributeStake<Id>(
     const own = weightedStake(g.bonusStake, g.percent);
     return {
       grant: g,
-      realStake: ZERO,
+      realStake: MONEY_ZERO,
       progress: moneyMin(own, g.headroom),
     };
   });
@@ -43,14 +43,14 @@ export function attributeStake<Id>(
   for (const slot of slots) {
     const { headroom, percent } = slot.grant;
     const room = moneySubtract(headroom, slot.progress);
-    if (moneyCompare(percent, ZERO) <= 0 || moneyCompare(room, ZERO) <= 0) {
+    if (moneyCompare(percent, MONEY_ZERO) <= 0 || moneyCompare(room, MONEY_ZERO) <= 0) {
       continue;
     }
     const weighted = weightedStake(remaining, percent);
     if (moneyCompare(weighted, room) <= 0) {
       slot.progress = moneyAdd(slot.progress, weighted);
       slot.realStake = moneyAdd(slot.realStake, remaining);
-      remaining = ZERO;
+      remaining = MONEY_ZERO;
       break;
     }
     const consumed = stakeToFill(room, percent);

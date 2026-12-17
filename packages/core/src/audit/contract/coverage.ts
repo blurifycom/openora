@@ -68,7 +68,7 @@ export const AUDIT_COVERAGE_GAPS = {
   'compliance.rg_limits.changed': {
     kind: 'exempt',
     reason:
-      'a projection feed for the ledger; the change behind it is audited as the rg.limit.* event or the profile update that wrote it',
+      'a projection feed for the ledger; the change behind it is audited as the rg.limit.* event or the profile update that wrote it, and a re-publish on sign-in or on the sign-out and expiry heal follows a session change identity records itself',
   },
   'gaming.ledger_game.projected': {
     kind: 'exempt',

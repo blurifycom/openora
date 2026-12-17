@@ -124,7 +124,7 @@ test('headless creates the worktree through oss:worktree, runs claude in it and 
   const prompt = valueAfter(claude.argv, '-p');
   assert.match(prompt, /paired OSS change/);
   assert.match(prompt, /no ticket id in any file/);
-  assert.match(prompt, /ship skill/);
+  assert.match(prompt, /deliver skill/);
   assert.match(prompt, /never add another worktree or branch/);
   assert.match(prompt, /open its PR, as a draft first/);
   assert.ok(prompt.endsWith('add a currency filter'));

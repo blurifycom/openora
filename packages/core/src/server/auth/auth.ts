@@ -7,14 +7,9 @@ import { organization, admin as adminPlugin, twoFactor, emailOTP } from 'better-
 import type { DrizzleDb, DrizzleTx } from '../db/index.js';
 import { ac, roles } from './permissions.js';
 import { socialBetterAuthOptions, type SocialAuthOptions } from './social.js';
+import { maskEmail } from './mask-email.js';
 import { staffHostOnlyCookies } from './staff-cookies.js';
 import { OTP_CODE_LENGTH, OTP_EXPIRES_IN_SEC, type MailTemplate } from '@openora/core/contracts';
-
-function maskEmail(email: string): string {
-  const [local = '', domain = ''] = email.split('@');
-  const head = local.length > 1 ? local.slice(0, 1) : '';
-  return `${head}***@${domain}`;
-}
 
 export type DispatchOtpMail = (args: {
   to: string;

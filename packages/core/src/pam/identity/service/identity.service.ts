@@ -7,6 +7,7 @@ import {
   type NodeHeaders,
   DrizzleService,
   assertRateLimit,
+  maskEmail,
   extractClientMeta,
   getCurrentClientMeta,
   findOneOrThrow,
@@ -38,11 +39,7 @@ import type { PlayEligibilityPublisher } from './play-eligibility.service.js';
 import type { SessionService } from './session.service.js';
 import type { TrustedDeviceService } from './trusted-device.service.js';
 import type { TwoFactorLockoutService } from './two-factor-lockout.service.js';
-import {
-  maskEmail,
-  maskPhone,
-  type TwoFactorDeliveryService,
-} from './two-factor-delivery.service.js';
+import { maskPhone, type TwoFactorDeliveryService } from './two-factor-delivery.service.js';
 import type {
   AuditWritePort,
   AvatarPolicy,
@@ -95,6 +92,8 @@ import type {
   Uuid,
 } from '@openora/core/contracts';
 import {
+  MINUTE_MS,
+  DAY_MS,
   AvatarRefusedError,
   RATE_LIMIT_KEYS,
   RegistrationAcquisitionSchema,
@@ -105,6 +104,7 @@ import {
   makeRateLimitKey,
   resolveMinPlayerAge,
 } from '@openora/core/contracts';
+import { nodeHeadersToHeaders } from '../../shared/headers-mapper.js';
 import { assertSupportedLanguage } from '../../shared/language.js';
 import { assertAccountNotBlocked, assertCountryAllowed } from './rg-guard.service.js';
 import { assertUsernameAllowed, isUsernameAllowed } from '../../shared/username.js';
@@ -132,17 +132,6 @@ const TwoFactorVerificationResponseSchema = z.object({
   token: z.string(),
   user: z.object({ id: z.string() }).optional(),
 });
-
-function nodeHeadersToHeaders(nodeHeaders: NodeHeaders) {
-  const headers = new Headers();
-  for (const [key, value] of Object.entries(nodeHeaders)) {
-    if (value === undefined) {
-      continue;
-    }
-    headers.set(key, Array.isArray(value) ? value.join(', ') : value);
-  }
-  return headers;
-}
 
 async function sweepRacedSessionsAfterPasswordChange(
   db: DrizzleService['db'],
@@ -371,7 +360,6 @@ async function isUserInsertFailure(res: globalThis.Response) {
   return body.success && body.data.code === 'FAILED_TO_CREATE_USER';
 }
 
-const MINUTE_MS = 60 * 1000;
 const SESSION_DURATION_IN_SECONDS = 30 * 24 * 60 * 60;
 const LOGIN_RATE_LIMIT = { limit: 10, windowMs: 5 * MINUTE_MS, onUnavailable: 'deny' } as const;
 const DEFAULT_LOGIN_IP_RATE_LIMIT = {
@@ -405,7 +393,7 @@ const VERIFY_EMAIL_RATE_LIMIT = {
 } as const;
 const CHANGE_PASSWORD_RATE_LIMIT = { limit: 5, windowMs: 15 * MINUTE_MS };
 const RACED_SESSION_SWEEP_DELAY_MS = 2_000;
-const DONT_REMEMBER_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const DONT_REMEMBER_SESSION_TTL_MS = DAY_MS;
 const TWO_FACTOR_PASSWORD_RATE_LIMIT = { limit: 5, windowMs: 5 * MINUTE_MS };
 const SEND_2FA_OTP_RATE_LIMIT = {
   limit: 3,
@@ -417,7 +405,7 @@ const ANTI_PHISHING_CODE_RATE_LIMIT = {
   windowMs: 5 * MINUTE_MS,
   onUnavailable: 'deny',
 } as const;
-const FAKE_LOGIN_SHADOW_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const FAKE_LOGIN_SHADOW_TTL_MS = 7 * DAY_MS;
 
 type FakeLoginShadow = {
   failedAttempts: number;
@@ -684,7 +672,7 @@ export class IdentityService {
     try {
       await this.sessions?.endSessionsAfterPasswordReset(userId, meta);
     } catch (err) {
-      identityLogger.error({ err, userId }, 'MCP token revocation after a password reset failed');
+      identityLogger.error({ err, userId }, 'Ending the sessions after a password reset failed');
     }
   }
 
@@ -1136,12 +1124,8 @@ export class IdentityService {
   }
 
   private async prepareSocialUser({
-    email,
-    name,
     serverContext,
   }: {
-    email: string;
-    name: string;
     serverContext: SocialServerContext;
   }): Promise<{ username: string } | { refused: SocialSignInError }> {
     if (
@@ -1155,14 +1139,15 @@ export class IdentityService {
     if (geo && !geo.allowed) {
       return { refused: 'registration_unavailable' };
     }
-    const username = await generateSocialUsername(
-      { name, email },
-      {
-        operatorReserved: this.platformConfig.reservedUsernames ?? [],
-        takenAmong: (candidates) => this.takenUsernames(candidates),
-      },
-    );
-    return username ? { username } : { refused: 'unknown' };
+    const username = await generateSocialUsername({
+      operatorReserved: this.platformConfig.reservedUsernames ?? [],
+      takenAmong: (candidates) => this.takenUsernames(candidates),
+    });
+    if (!username) {
+      identityLogger.warn('every generated social sign-up username is reserved or taken');
+      return { refused: 'unknown' };
+    }
+    return { username };
   }
 
   private async onSocialUserCreated({
@@ -1955,6 +1940,9 @@ export class IdentityService {
     const headers = nodeHeadersToHeaders(reqHeaders);
     const session = await this.auth.api.getSession({ headers });
     const userId = (session?.user as BetterAuthUser | undefined)?.id;
+    if (userId && session) {
+      await this.sessions?.endSignIn(userId, session.session.id);
+    }
     const authResponse = await this.auth.api.signOut({ headers, asResponse: true });
     this.forwardCookies(authResponse, resHeaders);
     if (userId) {

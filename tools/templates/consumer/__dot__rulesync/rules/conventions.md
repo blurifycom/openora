@@ -113,7 +113,7 @@ above) if this repo has no UI apps.
   HEAD). Conventional commits, lowercase subject (PR
   title too - a squash merge turns it into the commit), one PR per ticket (a story or a sub-task),
   however big - never split by size. Never push without explicit confirmation. The description is
-  the review pack from the `create-pr` skill (the bare ticket key, then the same 14 slots in every
+  the review pack from the `deliver` skill (the bare ticket key, then the same 14 slots in every
   PR, `N/A: <reason>` where one does not apply) - but no bare test-file list or CI checklist the diff and pipeline already show, no URLs,
   hostnames, secrets, or PII. Detail: `docs/standards/git-delivery.md`.
 - **Fix the import, never work around a lint or boundary violation.** Agent rules are generated

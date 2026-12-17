@@ -27,9 +27,9 @@ export async function beat(db: Db, projection: LedgerProjection): Promise<void> 
     });
 }
 
-export async function databaseNow(db: Db): Promise<Date> {
+export async function databaseClock(db: Db): Promise<Date> {
   const [row] = await db
-    .select({ now: sql`now()`.mapWith(ledgerProjectionHeartbeat.beatAt) })
+    .select({ now: sql`clock_timestamp()`.mapWith(ledgerProjectionHeartbeat.beatAt) })
     .from(sql`(select 1) as clock`);
   if (!row) {
     throw new Error('the database returned no clock');
