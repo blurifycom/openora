@@ -38,6 +38,7 @@ CLAUDE.md
 .codex/
 .agents/
 .ai/mcp
+.rulesync/roles.local.json
 .claude/*
 !.claude/settings.json
 .github/*

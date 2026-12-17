@@ -116,3 +116,11 @@ test('ignores links to the published docs site', () => {
   const { code } = run({ 'docs/platform/a.md': '[api](/docs/api)\n' });
   assert.equal(code, 0);
 });
+
+test('a skill supporting file needs no frontmatter', () => {
+  const { code } = run({
+    '.rulesync/skills/review/SKILL.md': '---\nname: review\ndescription: x\n---\n',
+    '.rulesync/skills/review/lenses/a.md': '# lens\n',
+  });
+  assert.equal(code, 0);
+});

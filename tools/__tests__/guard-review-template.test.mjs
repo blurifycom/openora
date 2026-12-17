@@ -177,6 +177,7 @@ test('a push to a shared branch is denied even on an approved HEAD', () => {
     assert.equal(exitCode(command), DENIED, command);
   }
   assert.equal(exitCode('git push -u origin HEAD'), ALLOWED);
+  git('branch', 'dev-notes', 'HEAD');
   assert.equal(exitCode('git push origin feat/x:feat/x dev-notes'), ALLOWED);
   assert.equal(exitCode('git push origin @'), ALLOWED);
 });
@@ -244,7 +245,7 @@ test('a single & splits commands, and HEAD movers behind a path or prefix count'
   assert.equal(exitCode(`git switch -c "ma"in && git push -u origin HEAD`), DENIED);
   assert.equal(exitCode('git switch -c ma\\in && git push -u origin HEAD'), DENIED);
   assert.equal(exitCode('time git commit -am x && git push'), DENIED);
-  assert.equal(exitCode('b=$(git symbolic-ref --short HEAD) && git push -u origin "$b"'), ALLOWED);
+  assert.equal(exitCode('b=$(git symbolic-ref --short HEAD) && git push -u origin "$b"'), DENIED);
   assert.equal(exitCode('git bisect log; git push'), ALLOWED);
 });
 
