@@ -25,13 +25,14 @@ import { and, asc, desc, eq, gte, inArray, lt, ne, notInArray, sql } from 'drizz
 import {
   assertFresh,
   beat,
-  databaseNow,
+  databaseClock,
   lateAlertClock,
   type ProjectionFreshness,
 } from './ledger-projection-heartbeat.service.js';
 import {
   LOSS_LEGS,
   WAGER_LEGS,
+  ledgerSessionLimit,
   ledgerUserLimit,
   ledgerUserLimitVersion,
   wallet,
@@ -46,7 +47,10 @@ const log = createLogger('wallet:rg-limits');
 type Db = DrizzleDb | DrizzleTx;
 type GatedType = RgLimitsSnapshot['limits'][number]['type'];
 type LimitRow = typeof ledgerUserLimit.$inferSelect;
+type SessionRow = typeof ledgerSessionLimit.$inferSelect;
 type Refusal = Extract<RgLimitDecision, { allowed: false }>;
+
+const MINUTE_MS = 60_000;
 
 function rowsOf(snapshot: RgLimitsSnapshot): LimitRow[] {
   return snapshot.limits.map((limit) => ({
@@ -60,13 +64,93 @@ function rowsOf(snapshot: RgLimitsSnapshot): LimitRow[] {
   }));
 }
 
+function sessionOf(snapshot: RgLimitsSnapshot): SessionRow | null | undefined {
+  const { session } = snapshot;
+  if (!session) {
+    return session;
+  }
+  return {
+    userId: snapshot.userId,
+    limitId: session.limitId,
+    minutes: session.minutes,
+    startedAt: session.startedAt === null ? null : new Date(session.startedAt),
+    endsAt: session.endsAt ? new Date(session.endsAt) : null,
+  };
+}
+
 const projectionKey = (userId: User['id']) => `rg-limit-projection:${userId}`;
+const sessionSlotKey = (userId: User['id']) => limitSlotKey(userId, 'session', 'session');
 
 const slotsOf = (snapshot: RgLimitsSnapshot) => [
-  ...new Set(
-    snapshot.limits.map((limit) => limitSlotKey(snapshot.userId, limit.type, limit.period)),
-  ),
+  ...new Set([
+    ...snapshot.limits.map((limit) => limitSlotKey(snapshot.userId, limit.type, limit.period)),
+    ...(snapshot.session ? [sessionSlotKey(snapshot.userId)] : []),
+  ]),
 ];
+
+function sameSession(held: SessionRow | null, wanted: SessionRow | null | undefined): boolean {
+  if (wanted === undefined) {
+    return true;
+  }
+  if (held === null || wanted === null) {
+    return held === wanted;
+  }
+  return (
+    held.limitId === wanted.limitId &&
+    held.minutes === wanted.minutes &&
+    (held.startedAt?.getTime() ?? null) === (wanted.startedAt?.getTime() ?? null) &&
+    (held.endsAt?.getTime() ?? null) === (wanted.endsAt?.getTime() ?? null)
+  );
+}
+
+function elapsedMinutes(row: SessionRow, now: Date): number {
+  if (row.startedAt === null || (row.endsAt !== null && row.endsAt <= now)) {
+    return row.minutes;
+  }
+  return Math.floor((now.getTime() - row.startedAt.getTime()) / MINUTE_MS);
+}
+
+function sessionRefusalOf(row: SessionRow, now: Date): Refusal | null {
+  const elapsed = elapsedMinutes(row, now);
+  if (elapsed < row.minutes) {
+    return null;
+  }
+  return {
+    allowed: false,
+    limitType: 'session',
+    period: 'session',
+    limit: String(row.minutes),
+    used: String(elapsed),
+    currency: null,
+  };
+}
+
+async function replaceSession(db: Db, userId: User['id'], row: SessionRow | null | undefined) {
+  if (row === undefined) {
+    return;
+  }
+  if (row === null) {
+    await db.delete(ledgerSessionLimit).where(eq(ledgerSessionLimit.userId, userId));
+    return;
+  }
+  await db
+    .insert(ledgerSessionLimit)
+    .values(row)
+    .onConflictDoUpdate({
+      target: ledgerSessionLimit.userId,
+      set: {
+        limitId: row.limitId,
+        minutes: row.minutes,
+        startedAt: row.startedAt,
+        endsAt: row.endsAt,
+      },
+    });
+}
+
+async function replaceProjection(db: Db, snapshot: RgLimitsSnapshot) {
+  await replaceRows(db, snapshot.userId, rowsOf(snapshot));
+  await replaceSession(db, snapshot.userId, sessionOf(snapshot));
+}
 
 function sameRows(held: readonly LimitRow[], wanted: readonly LimitRow[]): boolean {
   const heldById = new Map(held.map((row) => [row.limitId, row]));
@@ -132,22 +216,40 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
     return beat(this.drizzle.db, 'rg_limits');
   }
 
-  checkDeposit(
+  async checkDeposit(
     tx: unknown,
     userId: User['id'],
     amount: string,
     currency: string,
   ): Promise<RgLimitDecision> {
-    return this.check(tx as DrizzleTx, userId, ['deposit'], amount, currency);
+    const db = tx as DrizzleTx;
+    await assertFresh(db, 'rg_limits', this.freshness, this.lateAlert);
+    return this.check(db, { userId, types: ['deposit'], amount, amountCurrency: currency });
   }
 
-  checkWager(
+  async checkWager(
     tx: unknown,
     userId: User['id'],
     amount: string,
     currency: string,
   ): Promise<RgLimitDecision> {
-    return this.check(tx as DrizzleTx, userId, ['wager', 'loss'], amount, currency);
+    const db = tx as DrizzleTx;
+    await assertFresh(db, 'rg_limits', this.freshness, this.lateAlert);
+    return this.check(db, {
+      userId,
+      types: ['wager', 'loss'],
+      amount,
+      amountCurrency: currency,
+      withSession: true,
+    });
+  }
+
+  private async readSession(db: DrizzleTx, userId: User['id']): Promise<SessionRow | null> {
+    const [row] = await db
+      .select()
+      .from(ledgerSessionLimit)
+      .where(eq(ledgerSessionLimit.userId, userId));
+    return row ?? null;
   }
 
   async referenceCurrency(tx: unknown, userId: User['id']): Promise<string | null> {
@@ -170,21 +272,47 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
 
   private async check(
     db: DrizzleTx,
-    userId: User['id'],
-    types: readonly GatedType[],
-    amount: string,
-    amountCurrency: string,
+    {
+      userId,
+      types,
+      amount,
+      amountCurrency,
+      withSession = false,
+    }: {
+      userId: User['id'];
+      types: readonly GatedType[];
+      amount: string;
+      amountCurrency: string;
+      withSession?: boolean;
+    },
   ): Promise<RgLimitDecision> {
-    await assertFresh(db, 'rg_limits', this.freshness, this.lateAlert);
     const scanned = await this.readLimits(db, userId, types);
-    if (scanned.length === 0) {
+    const scannedSession = withSession ? await this.readSession(db, userId) : null;
+    if (scanned.length === 0 && scannedSession === null) {
       return { allowed: true };
     }
-    const slots = [...new Set(scanned.map((row) => limitSlotKey(userId, row.type, row.period)))];
-    const limits = await withAdvisoryXactLocks(db, slots, () =>
-      withAdvisoryXactLocks(db, [projectionKey(userId)], () => this.readLimits(db, userId, types)),
+    const slots = [
+      ...new Set([
+        ...scanned.map((row) => limitSlotKey(userId, row.type, row.period)),
+        ...(scannedSession ? [sessionSlotKey(userId)] : []),
+      ]),
+    ];
+    const [limits, session] = await withAdvisoryXactLocks(db, slots, () =>
+      withAdvisoryXactLocks(
+        db,
+        [projectionKey(userId)],
+        async () =>
+          [
+            await this.readLimits(db, userId, types),
+            withSession ? await this.readSession(db, userId) : null,
+          ] as const,
+      ),
     );
-    const now = await databaseNow(db);
+    const now = await databaseClock(db);
+    const sessionRefusal = session ? sessionRefusalOf(session, now) : null;
+    if (sessionRefusal) {
+      return sessionRefusal;
+    }
     for (const row of types.flatMap((type) => limits.filter((limit) => limit.type === type))) {
       const refusal = await this.refusalOf(db, row, amount, amountCurrency, now);
       if (refusal) {
@@ -263,7 +391,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
         target: ledgerUserLimitVersion.userId,
         set: { version: sql`excluded.version`, updatedAt: sql`now()` },
       });
-    await replaceRows(db, parsed.userId, rowsOf(parsed));
+    await replaceProjection(db, parsed);
   }
 
   async writeFromRemote(snapshot: RgLimitsSnapshot, tx: unknown): Promise<void> {
@@ -280,7 +408,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
         })
         .returning({ version: ledgerUserLimitVersion.version });
       if (written.length > 0) {
-        await replaceRows(db, parsed.userId, rowsOf(parsed));
+        await replaceProjection(db, parsed);
       }
     });
   }
@@ -303,13 +431,15 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
 
   private async held(userIds: User['id'][]) {
     const db = this.drizzle.db;
-    const [versions, rows] = await Promise.all([
+    const [versions, rows, sessions] = await Promise.all([
       db
         .select()
         .from(ledgerUserLimitVersion)
         .where(inArray(ledgerUserLimitVersion.userId, userIds)),
       db.select().from(ledgerUserLimit).where(inArray(ledgerUserLimit.userId, userIds)),
+      db.select().from(ledgerSessionLimit).where(inArray(ledgerSessionLimit.userId, userIds)),
     ]);
+    const sessionOfUser = new Map(sessions.map((row) => [row.userId, row]));
     const rowsOfUser = new Map<User['id'], LimitRow[]>();
     for (const row of rows) {
       rowsOfUser.set(row.userId, [...(rowsOfUser.get(row.userId) ?? []), row]);
@@ -317,6 +447,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
     return {
       versionOf: new Map(versions.map((row) => [row.userId, row.version])),
       rowsOf: (userId: User['id']) => rowsOfUser.get(userId) ?? [],
+      sessionOf: (userId: User['id']) => sessionOfUser.get(userId) ?? null,
     };
   }
 
@@ -354,7 +485,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
               return false;
             }
           }
-          await replaceRows(tx, snapshot.userId, rowsOf(snapshot));
+          await replaceProjection(tx, snapshot);
           return true;
         }),
       );
@@ -384,12 +515,18 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
     if (newest.length === 0) {
       return [];
     }
-    const { versionOf, rowsOf: heldRowsOf } = await this.held(newest.map((s) => s.userId));
+    const {
+      versionOf,
+      rowsOf: heldRowsOf,
+      sessionOf: heldSessionOf,
+    } = await this.held(newest.map((s) => s.userId));
     return newest.map((snapshot) => ({
       userId: snapshot.userId,
       held: versionOf.get(snapshot.userId) ?? 0,
       wanted: snapshot.version,
-      sameRows: sameRows(heldRowsOf(snapshot.userId), rowsOf(snapshot)),
+      sameRows:
+        sameRows(heldRowsOf(snapshot.userId), rowsOf(snapshot)) &&
+        sameSession(heldSessionOf(snapshot.userId), sessionOf(snapshot)),
     }));
   }
 

@@ -178,6 +178,15 @@ export const RgLimitsSnapshotSchema = z.object({
       changedAt: TimestampSchema,
     }),
   ),
+  session: z
+    .object({
+      limitId: UuidSchema,
+      minutes: z.number().int().positive(),
+      startedAt: TimestampSchema.nullable(),
+      endsAt: TimestampSchema.nullable().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 export type RgLimitsSnapshot = z.infer<typeof RgLimitsSnapshotSchema>;
 

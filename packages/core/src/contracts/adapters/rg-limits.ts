@@ -116,3 +116,10 @@ export type RgLimitsSourcePort = {
 
 export const RG_LIMITS_SOURCE: SealedToken<RgLimitsSourcePort> =
   createSealedToken<RgLimitsSourcePort>('RG_LIMITS_SOURCE');
+
+export type SessionLimitClockPort = {
+  signInsEnded(tx: unknown, userId: string): Promise<void>;
+};
+
+export const SESSION_LIMIT_CLOCK: SealedToken<SessionLimitClockPort> =
+  createSealedToken<SessionLimitClockPort>('SESSION_LIMIT_CLOCK');
