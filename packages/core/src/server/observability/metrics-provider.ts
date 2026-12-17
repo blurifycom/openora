@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import {
   createNoopMeter,
   metrics,
@@ -22,10 +23,10 @@ import { rebindMeters } from './meter-binding.js';
 
 type Env = Record<string, string | undefined>;
 
-const DEFAULT_EXPORT_INTERVAL_MS = 60_000;
+const DEFAULT_EXPORT_INTERVAL_MS = MINUTE_MS;
 const DEFAULT_EXPORT_TIMEOUT_MS = 30_000;
 const DEFAULT_SERVICE_NAME = 'openora';
-const FAILURE_LOG_INTERVAL_MS = 60_000;
+const FAILURE_LOG_INTERVAL_MS = MINUTE_MS;
 const SETTLE_TIMEOUT_MS = 5_000;
 
 const logger = createLogger('metrics');

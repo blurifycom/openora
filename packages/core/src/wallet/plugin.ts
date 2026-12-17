@@ -9,6 +9,7 @@ import {
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
 import {
+  MINUTE_MS,
   ADMIN_USER_DIRECTORY,
   BONUS_GRANTS,
   BONUS_GRANT_LEDGER,
@@ -166,7 +167,7 @@ export default {
     let playEligibility: LedgerPlayEligibilityService | null = null;
     const moneyPortsCallers = parseInternalCallers(process.env['MONEY_PORTS_CALLERS']);
     const remoteWriter = () => moneyPortsCallers.size > 0;
-    const staleMs = envMs('LEDGER_PROJECTION_STALE_MS', 60_000);
+    const staleMs = envMs('LEDGER_PROJECTION_STALE_MS', MINUTE_MS);
     const alertMs = envMs('LEDGER_PROJECTION_ALERT_MS', 30_000);
     if (alertMs >= staleMs) {
       throw new Error(

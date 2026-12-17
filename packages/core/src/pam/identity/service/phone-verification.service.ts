@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { ORPCError } from '@orpc/server';
 import { DatabaseError } from 'pg';
 import { and, eq, gt, sql } from 'drizzle-orm';
@@ -26,7 +27,6 @@ import type { TwoFactorLockoutService } from './two-factor-lockout.service.js';
 import { nodeHeadersToHeaders } from '../../shared/headers-mapper.js';
 import { hashCode, generateCode, deliverOtp } from '../../shared/otp.js';
 
-const MINUTE_MS = 60 * 1000;
 const OTP_TTL_MS = 5 * MINUTE_MS;
 const RESEND_COOLDOWN_MS = MINUTE_MS;
 const MAX_VERIFY_ATTEMPTS = 5;

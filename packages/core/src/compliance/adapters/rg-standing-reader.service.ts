@@ -5,6 +5,7 @@ import {
   type DrizzleTx,
 } from '@openora/core/server';
 import {
+  DAY_MS,
   MAX_RG_STANDING_WINDOWS,
   MAX_RG_STANDING_WINDOW_DAYS,
   type ExchangeRateReader,
@@ -24,8 +25,6 @@ import {
   readLimits,
   readPlayerCurrency,
 } from '../service/rg-standing.service.js';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type RgStandingReaderServiceDeps = {
   drizzle: DrizzleService;

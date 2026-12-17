@@ -14,6 +14,7 @@ import {
   type WagerTrackingCommands,
 } from '@openora/core/contracts';
 import {
+  MONEY_ZERO,
   moneyAdd,
   moneyCompare,
   moneyMultiplyDivide,
@@ -44,14 +45,12 @@ import {
   type FundSplit,
 } from '../shared/fund-buckets.js';
 
-const ZERO = '0';
-
 type RoundKey = Pick<
   BonusCloseRoundArgs,
   'userId' | 'currency' | 'providerName' | 'externalRoundId'
 >;
 
-const isPositive = (amount: string) => moneyCompare(amount, ZERO) > 0;
+const isPositive = (amount: string) => moneyCompare(amount, MONEY_ZERO) > 0;
 
 type RoundStake = {
   grantId: PromoGrant['id'];
@@ -81,7 +80,7 @@ export class WageringService implements BonusWageringCommands {
 
     if (!primary) {
       if (moneyCompare(args.stake, args.realAvailable) > 0) {
-        return { ok: false, reason: 'insufficient_bonus', bonusAvailable: ZERO };
+        return { ok: false, reason: 'insufficient_bonus', bonusAvailable: MONEY_ZERO };
       }
       return this.unattributed(tx, args);
     }
@@ -94,7 +93,7 @@ export class WageringService implements BonusWageringCommands {
       }
     }
 
-    let realLeft = isPositive(args.realAvailable) ? args.realAvailable : ZERO;
+    let realLeft = isPositive(args.realAvailable) ? args.realAvailable : MONEY_ZERO;
     const counters = grants.map(({ grant }) => {
       const clamped = clampCounters({
         real: realLeft,
@@ -110,8 +109,8 @@ export class WageringService implements BonusWageringCommands {
       free: realLeft,
       grants: grants.map((plan, i) => ({
         available: {
-          unlinked: counters[i]?.unlinked ?? ZERO,
-          linked: counters[i]?.linked ?? ZERO,
+          unlinked: counters[i]?.unlinked ?? MONEY_ZERO,
+          linked: counters[i]?.linked ?? MONEY_ZERO,
           bonus: plan.grant.bonusBalance,
         },
         allowed: plan.allowed,
@@ -126,9 +125,9 @@ export class WageringService implements BonusWageringCommands {
               sum,
               sumAllowed(
                 {
-                  free: ZERO,
-                  unlinked: counters[i]?.unlinked ?? ZERO,
-                  linked: counters[i]?.linked ?? ZERO,
+                  free: MONEY_ZERO,
+                  unlinked: counters[i]?.unlinked ?? MONEY_ZERO,
+                  linked: counters[i]?.linked ?? MONEY_ZERO,
                   bonus: plan.grant.bonusBalance,
                 },
                 plan.allowed,
@@ -140,7 +139,7 @@ export class WageringService implements BonusWageringCommands {
       }
       const bonusAvailable = grants
         .filter((plan) => plan.allowed.has('bonus'))
-        .reduce((sum, plan) => moneyAdd(sum, plan.grant.bonusBalance), ZERO);
+        .reduce((sum, plan) => moneyAdd(sum, plan.grant.bonusBalance), MONEY_ZERO);
       return { ok: false, reason: 'insufficient_bonus', bonusAvailable };
     }
 
@@ -153,11 +152,11 @@ export class WageringService implements BonusWageringCommands {
         const own = spent.grants[i] ?? EMPTY_GRANT_SPEND;
         const room = moneySubtract(
           moneySubtract(plan.grant.wageringRequired, plan.grant.wageringProgress),
-          pending.get(plan.grant.id) ?? ZERO,
+          pending.get(plan.grant.id) ?? MONEY_ZERO,
         );
         return {
           id: plan.grant.id,
-          headroom: isPositive(room) ? room : ZERO,
+          headroom: isPositive(room) ? room : MONEY_ZERO,
           percent: plan.percent,
           bonusStake: sumOf(own.bonus, sumOf(own.unlinked, own.linked)),
         };
@@ -165,16 +164,22 @@ export class WageringService implements BonusWageringCommands {
       spent.free,
     );
 
-    const ownTotal = attribution.reduce((sum, share) => moneyAdd(sum, share.bonusStake), ZERO);
-    const progressTotal = attribution.reduce((sum, share) => moneyAdd(sum, share.progress), ZERO);
+    const ownTotal = attribution.reduce(
+      (sum, share) => moneyAdd(sum, share.bonusStake),
+      MONEY_ZERO,
+    );
+    const progressTotal = attribution.reduce(
+      (sum, share) => moneyAdd(sum, share.progress),
+      MONEY_ZERO,
+    );
     if (!isPositive(ownTotal) && !isPositive(progressTotal)) {
       return this.unattributed(tx, args);
     }
 
     const balanceAfter = new Map(grants.map(({ grant }) => [grant.id, grant.bonusBalance]));
     let attributedTo: PromoGrant['id'] | null = null;
-    let bonusSpent = ZERO;
-    let weightedAmount = ZERO;
+    let bonusSpent = MONEY_ZERO;
+    let weightedAmount = MONEY_ZERO;
     for (const [i, share] of attribution.entries()) {
       const plan = grants[i];
       if (!plan) {
@@ -193,7 +198,7 @@ export class WageringService implements BonusWageringCommands {
       const after = await this.spend(
         tx,
         plan.grant.id,
-        { free: ZERO, ...own },
+        { free: MONEY_ZERO, ...own },
         counters[i] ?? EMPTY_COUNTERS,
       );
       if (after === null) {
@@ -212,7 +217,7 @@ export class WageringService implements BonusWageringCommands {
         realAmount: sumOf(share.realStake, sumOf(own.unlinked, own.linked)),
         unlinkedAmount: own.unlinked,
         linkedAmount: own.linked,
-        wageringDelta: ZERO,
+        wageringDelta: MONEY_ZERO,
         wagerInputs: plan.wagerInputs,
         balanceAfter: after.balanceAfter,
         ...round,
@@ -235,8 +240,8 @@ export class WageringService implements BonusWageringCommands {
       ok: true,
       grantId: attributedTo,
       bonusSpent,
-      weightedAmount: realOnly ? ZERO : weightedAmount,
-      bonusBalanceAfter: [...balanceAfter.values()].reduce(sumOf, ZERO),
+      weightedAmount: realOnly ? MONEY_ZERO : weightedAmount,
+      bonusBalanceAfter: [...balanceAfter.values()].reduce(sumOf, MONEY_ZERO),
       walletCredits,
     };
   }
@@ -255,9 +260,9 @@ export class WageringService implements BonusWageringCommands {
     return {
       ok: true,
       grantId: null,
-      bonusSpent: ZERO,
-      weightedAmount: ZERO,
-      bonusBalanceAfter: ZERO,
+      bonusSpent: MONEY_ZERO,
+      weightedAmount: MONEY_ZERO,
+      bonusBalanceAfter: MONEY_ZERO,
       walletCredits,
     };
   }
@@ -298,18 +303,18 @@ export class WageringService implements BonusWageringCommands {
       await (reversal
         ? this.reverseTracking(tx, args, args.amount)
         : this.winTracking(tx, args, args.amount));
-      return { bonusShare: ZERO, realShare: args.amount, completed: [] };
+      return { bonusShare: MONEY_ZERO, realShare: args.amount, completed: [] };
     }
 
     const outstanding = stakes.map((stake) => outstandingOf(stake));
     const totalStake = outstanding.reduce(
       (sum, row) => moneyAdd(sum, moneyAdd(row.bonus, row.realTotal)),
-      ZERO,
+      MONEY_ZERO,
     );
 
     if (!isPositive(totalStake)) {
       await this.settleRound(tx, args, lockedGrantIds);
-      return { bonusShare: ZERO, realShare: ZERO, completed: [] };
+      return { bonusShare: MONEY_ZERO, realShare: MONEY_ZERO, completed: [] };
     }
 
     const applyAmount =
@@ -321,8 +326,8 @@ export class WageringService implements BonusWageringCommands {
       ...outstanding.map((row) => row.unlinked),
       ...outstanding.map((row) => row.free),
     ];
-    const shares = splitAcross(applyAmount, pots) ?? pots.map(() => ZERO);
-    const share = (i: number) => shares[i] ?? ZERO;
+    const shares = splitAcross(applyAmount, pots) ?? pots.map(() => MONEY_ZERO);
+    const share = (i: number) => shares[i] ?? MONEY_ZERO;
     const slices = outstanding.map((row, i) => ({
       row,
       slice: {
@@ -335,14 +340,14 @@ export class WageringService implements BonusWageringCommands {
     const realReturned = slices.reduce(
       (sum, { slice }) =>
         moneyAdd(sum, moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked))),
-      ZERO,
+      MONEY_ZERO,
     );
     await (reversal
       ? this.reverseTracking(tx, args, realReturned)
       : this.winTracking(tx, args, realReturned));
 
-    let settled = ZERO;
-    let forfeited = ZERO;
+    let settled = MONEY_ZERO;
+    let forfeited = MONEY_ZERO;
     for (const { row, slice } of slices) {
       const realSlice = moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked));
       if (!isPositive(slice.bonus) && !isPositive(realSlice)) {
@@ -361,7 +366,7 @@ export class WageringService implements BonusWageringCommands {
             userId: args.userId,
             currency: args.currency,
             type: 'forfeit',
-            bonusAmount: ZERO,
+            bonusAmount: MONEY_ZERO,
             realAmount: slice.bonus,
             balanceAfter: await this.grantBalance(tx, row.stake.grantId),
             providerName: args.providerName,
@@ -381,7 +386,7 @@ export class WageringService implements BonusWageringCommands {
         realAmount: realSlice,
         unlinkedAmount: slice.unlinked,
         linkedAmount: slice.linked,
-        wageringDelta: reversal ? `-${applied.progressReversed}` : ZERO,
+        wageringDelta: reversal ? `-${applied.progressReversed}` : MONEY_ZERO,
         balanceAfter: applied.balanceAfter,
         providerName: args.providerName,
         externalRoundId: args.externalRoundId,
@@ -389,7 +394,7 @@ export class WageringService implements BonusWageringCommands {
     }
 
     const realShareOut = moneySubtract(moneySubtract(applyAmount, settled), forfeited);
-    const realShare = isPositive(realShareOut) ? realShareOut : ZERO;
+    const realShare = isPositive(realShareOut) ? realShareOut : MONEY_ZERO;
 
     if (!args.final && !(reversal && moneyCompare(applyAmount, totalStake) >= 0)) {
       return { bonusShare: settled, realShare, completed: [] };
@@ -448,7 +453,7 @@ export class WageringService implements BonusWageringCommands {
             moneyAdd(row.bonusReturned, row.realReturned),
           ),
         ),
-      ZERO,
+      MONEY_ZERO,
     );
   }
 
@@ -547,7 +552,7 @@ export class WageringService implements BonusWageringCommands {
         and(
           inArray(promoGrantRound.grantId, grantIds),
           isNull(promoGrantRound.settledAt),
-          gt(promoGrantRound.progressPending, ZERO),
+          gt(promoGrantRound.progressPending, MONEY_ZERO),
         ),
       )
       .groupBy(promoGrantRound.grantId);
@@ -591,7 +596,7 @@ export class WageringService implements BonusWageringCommands {
         and(
           roundWhere(args),
           inArray(promoGrantRound.grantId, grantIds),
-          or(isNull(promoGrantRound.settledAt), gt(promoGrantRound.progressPending, ZERO)),
+          or(isNull(promoGrantRound.settledAt), gt(promoGrantRound.progressPending, MONEY_ZERO)),
         ),
       )
       .orderBy(asc(promoGrantRound.grantId))
@@ -601,7 +606,10 @@ export class WageringService implements BonusWageringCommands {
     }
     await tx
       .update(promoGrantRound)
-      .set({ settledAt: sql`coalesce(${promoGrantRound.settledAt}, now())`, progressPending: ZERO })
+      .set({
+        settledAt: sql`coalesce(${promoGrantRound.settledAt}, now())`,
+        progressPending: MONEY_ZERO,
+      })
       .where(
         inArray(
           promoGrantRound.id,
@@ -649,7 +657,7 @@ export class WageringService implements BonusWageringCommands {
       userId: args.userId,
       currency: args.currency,
       type: 'progress',
-      bonusAmount: ZERO,
+      bonusAmount: MONEY_ZERO,
       wageringDelta: credited,
       balanceAfter: grant.bonusBalance,
       providerName: args.providerName,
@@ -704,7 +712,7 @@ export class WageringService implements BonusWageringCommands {
       linked: grant.linkedCash,
     });
     const total = moneyAdd(grant.bonusBalance, moneyAdd(counters.unlinked, counters.linked));
-    if (isDepleted(total, grant.terms.dustThreshold ?? ZERO)) {
+    if (isDepleted(total, grant.terms.dustThreshold ?? MONEY_ZERO)) {
       await this.deplete(tx, grant, total);
     }
     return null;
@@ -715,9 +723,9 @@ export class WageringService implements BonusWageringCommands {
       .update(promoGrant)
       .set({
         status: 'depleted',
-        bonusBalance: ZERO,
-        unlinkedCash: ZERO,
-        linkedCash: ZERO,
+        bonusBalance: MONEY_ZERO,
+        unlinkedCash: MONEY_ZERO,
+        linkedCash: MONEY_ZERO,
         closedAt: sql`now()`,
       })
       .where(eq(promoGrant.id, grant.id));
@@ -728,7 +736,7 @@ export class WageringService implements BonusWageringCommands {
         currency: grant.currency,
         type: 'forfeit',
         bonusAmount: `-${grant.bonusBalance}`,
-        balanceAfter: ZERO,
+        balanceAfter: MONEY_ZERO,
       });
     }
     await this.audit.recordInTransaction(tx, {
@@ -747,7 +755,7 @@ export class WageringService implements BonusWageringCommands {
         userId: grant.userId,
         status: 'depleted',
         remaining: total,
-        dustThreshold: grant.terms.dustThreshold ?? ZERO,
+        dustThreshold: grant.terms.dustThreshold ?? MONEY_ZERO,
       },
     });
   }
@@ -811,7 +819,7 @@ export class WageringService implements BonusWageringCommands {
       .select({ bonusBalance: promoGrant.bonusBalance })
       .from(promoGrant)
       .where(eq(promoGrant.id, grantId));
-    return row?.bonusBalance ?? ZERO;
+    return row?.bonusBalance ?? MONEY_ZERO;
   }
 
   private async creditBonus(tx: DrizzleTx, grantId: PromoGrant['id'], slice: FundSplit) {
@@ -820,7 +828,7 @@ export class WageringService implements BonusWageringCommands {
       .set(returnTo(slice))
       .where(and(eq(promoGrant.id, grantId), eq(promoGrant.status, 'active')))
       .returning({ balanceAfter: promoGrant.bonusBalance });
-    return row ? { balanceAfter: row.balanceAfter, progressReversed: ZERO } : null;
+    return row ? { balanceAfter: row.balanceAfter, progressReversed: MONEY_ZERO } : null;
   }
 
   private async reverseRound(
@@ -835,7 +843,9 @@ export class WageringService implements BonusWageringCommands {
       moneyAdd(slice.unlinked, slice.linked),
     );
     const shareOf = (amount: string) =>
-      isPositive(total) && isPositive(amount) ? moneyMultiplyDivide(amount, returned, total) : ZERO;
+      isPositive(total) && isPositive(amount)
+        ? moneyMultiplyDivide(amount, returned, total)
+        : MONEY_ZERO;
     const progressReversed = shareOf(stake.credited);
     const [row] = await tx
       .update(promoGrant)
@@ -853,7 +863,7 @@ export class WageringService implements BonusWageringCommands {
       .from(promoGrantRound)
       .where(and(roundWhere(args), eq(promoGrantRound.grantId, stake.grantId)))
       .for('update');
-    const pendingReversed = round ? shareOf(round.progressPending) : ZERO;
+    const pendingReversed = round ? shareOf(round.progressPending) : MONEY_ZERO;
     if (round && isPositive(pendingReversed)) {
       await tx
         .update(promoGrantRound)
@@ -880,7 +890,7 @@ function roundWhere(args: RoundKey) {
 }
 
 function sumAllowed(available: FundSplit, allowed: ReadonlySet<FundBucket>): string {
-  return [...allowed].reduce((sum, bucket) => moneyAdd(sum, available[bucket]), ZERO);
+  return [...allowed].reduce((sum, bucket) => moneyAdd(sum, available[bucket]), MONEY_ZERO);
 }
 
 type Outstanding = ReturnType<typeof outstandingOf>;
@@ -895,7 +905,7 @@ function outstandingOf(stake: RoundStake) {
     bonus: moneySubtract(stake.bonusStake, stake.bonusReturned),
     unlinked,
     linked,
-    free: isPositive(free) ? free : ZERO,
+    free: isPositive(free) ? free : MONEY_ZERO,
     realTotal,
   };
 }
@@ -924,9 +934,13 @@ type LiveGrant = Pick<
 
 type GrantSpend = Omit<FundSplit, 'free'>;
 
-const EMPTY_GRANT_SPEND: GrantSpend = { unlinked: ZERO, linked: ZERO, bonus: ZERO };
+const EMPTY_GRANT_SPEND: GrantSpend = {
+  unlinked: MONEY_ZERO,
+  linked: MONEY_ZERO,
+  bonus: MONEY_ZERO,
+};
 
-const EMPTY_COUNTERS = { unlinked: ZERO, linked: ZERO };
+const EMPTY_COUNTERS = { unlinked: MONEY_ZERO, linked: MONEY_ZERO };
 
 const GRANT_SPEND_ORDER = ['unlinked', 'linked', 'bonus'] as const;
 
@@ -940,7 +954,7 @@ function planGrant(grant: LiveGrant, args: BonusWagerArgs, realOnly: boolean) {
     mode,
     referenceEdge: grant.terms.referenceEdge,
   });
-  const percent = realOnly ? ZERO : contribution.effectivePercent;
+  const percent = realOnly ? MONEY_ZERO : contribution.effectivePercent;
   const cls = betClass(args.context, percent);
   const fundRules = realOnly ? DEFAULT_FUND_SETTINGS : settings;
   const allowed = allowedBuckets(fundRules, cls, realOnly || excluded);
@@ -966,10 +980,10 @@ function planGrant(grant: LiveGrant, args: BonusWagerArgs, realOnly: boolean) {
 }
 
 function sumOf(a: string, b: string): string {
-  if (moneyCompare(a, ZERO) === 0) {
+  if (moneyCompare(a, MONEY_ZERO) === 0) {
     return b;
   }
-  if (moneyCompare(b, ZERO) === 0) {
+  if (moneyCompare(b, MONEY_ZERO) === 0) {
     return a;
   }
   return moneyAdd(a, b);
@@ -998,12 +1012,12 @@ export function splitAcrossGrants(args: {
   const take = (available: string) => {
     const taken = moneyCompare(remaining, available) <= 0 ? remaining : available;
     if (!isPositive(taken)) {
-      return ZERO;
+      return MONEY_ZERO;
     }
     remaining = moneySubtract(remaining, taken);
     return taken;
   };
-  const fromFree = args.order === 'first' ? take(args.free) : ZERO;
+  const fromFree = args.order === 'first' ? take(args.free) : MONEY_ZERO;
   const grants = args.grants.map(({ available, allowed }) => {
     const spend: GrantSpend = { ...EMPTY_GRANT_SPEND };
     for (const bucket of GRANT_SPEND_ORDER) {

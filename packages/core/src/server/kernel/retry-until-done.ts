@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export async function retryUntilDone<T>(
@@ -9,7 +10,7 @@ export async function retryUntilDone<T>(
     maxDelayMs?: number;
   },
 ): Promise<T | undefined> {
-  const { signal, onFailure, firstDelayMs = 1_000, maxDelayMs = 60_000 } = options;
+  const { signal, onFailure, firstDelayMs = 1_000, maxDelayMs = MINUTE_MS } = options;
   for (let delay = firstDelayMs; !signal.aborted; delay = Math.min(delay * 2, maxDelayMs)) {
     try {
       return await attempt();

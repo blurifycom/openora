@@ -1,3 +1,4 @@
+import { errorMessage } from '../kernel/error-message.js';
 import type { TokenCatalog } from '@openora/core/contracts';
 import { Container } from '../kernel/index.js';
 import type { ControlPort, Plugin } from './define-plugin.js';
@@ -119,7 +120,7 @@ async function portBinders<C extends TokenCatalog>(
     try {
       await plugin.register(registry);
     } catch (err) {
-      failed.push(`  - ${plugin.id}: ${err instanceof Error ? err.message : String(err)}`);
+      failed.push(`  - ${plugin.id}: ${errorMessage(err)}`);
     }
     for (const port of ports.filter((p) => container.has(p))) {
       binders.set(port, [...(binders.get(port) ?? []), plugin.id]);

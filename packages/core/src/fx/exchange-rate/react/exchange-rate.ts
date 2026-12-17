@@ -1,10 +1,11 @@
 'use client';
 
+import { MINUTE_MS } from '@openora/core/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useOrpcQueryUtils } from '@openora/core/react';
 import { exchangeRateContract } from '../contract/index.js';
 
-const STALE_TIME_MS = 60_000;
+const STALE_TIME_MS = MINUTE_MS;
 
 export function useExchangeRate(from: string, to: string) {
   const utils = useOrpcQueryUtils(exchangeRateContract);

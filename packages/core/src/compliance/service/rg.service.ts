@@ -12,7 +12,7 @@ import {
   type EventBus,
 } from '@openora/core/server';
 import { sql, and, eq, or, gt, lte, desc, inArray } from 'drizzle-orm';
-import { defaultResponsibleGamingConfig, limitSlotKey } from '@openora/core/contracts';
+import { HOUR_MS, defaultResponsibleGamingConfig, limitSlotKey } from '@openora/core/contracts';
 import type {
   AuditWritePort,
   LoginEnforcementPort,
@@ -255,8 +255,6 @@ export async function assertLimitOrdering(
 function isOrderingPeriod(period: LimitRow['period']): period is OrderingPeriod {
   return (LIMIT_ORDERING_PERIODS as readonly string[]).includes(period);
 }
-
-const HOUR_MS = 60 * 60 * 1000;
 
 export { limitSlotKey };
 const exclusionLockKey = (userId: User['id']) => `rg:exclusion:${userId}`;

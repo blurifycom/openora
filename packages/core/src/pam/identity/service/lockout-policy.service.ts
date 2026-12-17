@@ -1,10 +1,11 @@
+import { MINUTE_MS, DAY_MS } from '@openora/core/contracts';
 import { ORPCError } from '@orpc/server';
 import type { LoginSecurityState } from '@openora/core/contracts';
 
 export const DEFAULT_MAX_LOGIN_ATTEMPTS = 5;
-export const DEFAULT_LOCKOUT_DURATION_MS = 15 * 60 * 1000;
-const LOCKOUT_WINDOW_MS = 24 * 60 * 60 * 1000;
-const LOCKOUT_TIER_DURATIONS_MS = [60_000, 5 * 60_000, 15 * 60_000] as const;
+export const DEFAULT_LOCKOUT_DURATION_MS = 15 * MINUTE_MS;
+const LOCKOUT_WINDOW_MS = DAY_MS;
+const LOCKOUT_TIER_DURATIONS_MS = [MINUTE_MS, 5 * MINUTE_MS, 15 * MINUTE_MS] as const;
 
 export function isActiveLockout(lockoutUntil: Date | null | undefined, nowMs = Date.now()) {
   return lockoutUntil !== null && lockoutUntil !== undefined && lockoutUntil.getTime() > nowMs;

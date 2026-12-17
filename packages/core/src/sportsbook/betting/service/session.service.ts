@@ -20,6 +20,7 @@ import type {
   WalletReader,
 } from '@openora/core/contracts';
 import {
+  MINUTE_MS,
   LedgerProjectionStaleError,
   SportsbookProviderSessionSchema,
   SportsbookSessionArgsSchema,
@@ -69,8 +70,6 @@ export const SportsbookProviderUnavailableError = createDomainError<[]>(
   { reason: 'provider_unavailable' },
 );
 const SportsbookSessionNotFoundError = makeNotFoundError('SportsbookSession');
-
-const MINUTE_MS = 60_000;
 
 type Region =
   | { available: true; countryCode: string }

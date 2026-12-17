@@ -13,7 +13,7 @@ import type {
   UserRole,
   ClientMeta,
 } from '@openora/core/contracts';
-import { countGranularityBuckets } from '@openora/core/contracts';
+import { DAY_MS, countGranularityBuckets } from '@openora/core/contracts';
 import {
   createDomainError,
   makeConflictError,
@@ -260,7 +260,7 @@ export class BackofficeService {
     const dateTo = filter.dateTo ? new Date(filter.dateTo) : new Date();
     const dateFrom = filter.dateFrom
       ? new Date(filter.dateFrom)
-      : new Date(dateTo.getTime() - DEFAULT_TREND_RANGE_DAYS * 24 * 60 * 60 * 1000);
+      : new Date(dateTo.getTime() - DEFAULT_TREND_RANGE_DAYS * DAY_MS);
     if (dateFrom > dateTo) {
       throw new GamePerformanceTrendRangeError('dateFrom must be before or equal to dateTo');
     }

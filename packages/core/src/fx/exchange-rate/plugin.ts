@@ -1,6 +1,7 @@
 import { DRIZZLE, createLogger, mapConcurrent } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import {
+  MINUTE_MS,
   CRYPTO_EXCHANGE_RATE_PROVIDER,
   FIAT_EXCHANGE_RATE_PROVIDER,
   EXCHANGE_RATE_READER,
@@ -18,8 +19,8 @@ import { ExchangeRateReaderService } from './adapters/exchange-rate-reader.servi
 
 const logger = createLogger('exchange-rate');
 
-const DEFAULT_FRESH_TTL_MS = 60_000;
-const DEFAULT_HARD_MAX_AGE_MS = 15 * 60_000;
+const DEFAULT_FRESH_TTL_MS = MINUTE_MS;
+const DEFAULT_HARD_MAX_AGE_MS = 15 * MINUTE_MS;
 const DEFAULT_PROVIDER_TIMEOUT_MS = 2_000;
 const DEFAULT_FAILURE_COOLDOWN_MS = 30_000;
 

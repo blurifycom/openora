@@ -16,6 +16,7 @@ import {
   type SQL,
 } from 'drizzle-orm';
 import {
+  errorMessage,
   type DrizzleDb,
   type DrizzleService,
   type DrizzleTx,
@@ -33,6 +34,8 @@ import {
   serializeRow,
 } from '@openora/core/server';
 import {
+  HOUR_MS,
+  MINUTE_MS,
   DEFAULT_PAYMENT_PROVIDER,
   type AuditWritePort,
   type ClientMeta,
@@ -1131,7 +1134,7 @@ export class ReconciliationService {
     until: Date,
     lookbackHours: number,
   ): Promise<{ since: Date; unreconciledHours: number }> {
-    const lookbackStart = new Date(until.getTime() - lookbackHours * 3_600_000);
+    const lookbackStart = new Date(until.getTime() - lookbackHours * HOUR_MS);
     const [last] = await this.drizzle.db
       .select({ finishedAt: walletJobRun.finishedAt })
       .from(walletJobRun)
@@ -1144,11 +1147,11 @@ export class ReconciliationService {
       return { since: lookbackStart, unreconciledHours: 0 };
     }
 
-    const floor = new Date(until.getTime() - lookbackHours * MAX_CATCH_UP_MULTIPLE * 3_600_000);
+    const floor = new Date(until.getTime() - lookbackHours * MAX_CATCH_UP_MULTIPLE * HOUR_MS);
     const since = anchor < floor ? floor : anchor;
     return {
       since,
-      unreconciledHours: Math.round((since.getTime() - anchor.getTime()) / 3_600_000),
+      unreconciledHours: Math.round((since.getTime() - anchor.getTime()) / HOUR_MS),
     };
   }
 
@@ -1269,7 +1272,7 @@ export class ReconciliationService {
     } catch (err) {
       await this.finishRun(jobRunId, 'failed', {
         ...counts,
-        error: err instanceof Error ? err.message : String(err),
+        error: errorMessage(err),
       });
       await this.audit.record({
         actorType: 'system',
@@ -1380,7 +1383,7 @@ export class ReconciliationService {
     } catch (err) {
       await this.finishRun(jobRunId, 'failed', {
         ...counts,
-        error: err instanceof Error ? err.message : String(err),
+        error: errorMessage(err),
       });
       await this.audit.record({
         actorType: 'system',
@@ -1825,7 +1828,7 @@ export class ReconciliationService {
     batchSize: number,
     counts: { unknownAtProvider: number; stuckWithdrawals: number },
   ): Promise<void> {
-    const cutoff = new Date(Date.now() - stuckAfterMinutes * 60 * 1000);
+    const cutoff = new Date(Date.now() - stuckAfterMinutes * MINUTE_MS);
     const alreadyReported = sql<boolean>`EXISTS (
       SELECT 1 FROM ${walletReconciliationFinding}
       WHERE ${walletReconciliationFinding.kind} IN
@@ -2358,7 +2361,7 @@ export class ReconciliationService {
   ): Promise<void> {
     const oldest = await oldestUnrelayedEvent(this.drizzle.db);
     const lagged =
-      oldest && Date.now() - oldest.occurredAt.getTime() > lagAlertMinutes * 60_000
+      oldest && Date.now() - oldest.occurredAt.getTime() > lagAlertMinutes * MINUTE_MS
         ? oldest
         : undefined;
     if (lagged) {
@@ -2466,7 +2469,7 @@ export class ReconciliationService {
     batchSize: number,
     counts: { stuckSwaps: number },
   ): Promise<void> {
-    const cutoff = new Date(Date.now() - stuckSwapAfterMinutes * 60 * 1000);
+    const cutoff = new Date(Date.now() - stuckSwapAfterMinutes * MINUTE_MS);
     const alreadyReported = sql<boolean>`EXISTS (
       SELECT 1 FROM ${walletReconciliationFinding}
       WHERE ${walletReconciliationFinding.kind} = 'stuck_swap'
@@ -2512,7 +2515,7 @@ export class ReconciliationService {
     batchSize: number,
     counts: { stuckWithdrawals: number },
   ): Promise<void> {
-    const cutoff = new Date(Date.now() - STUCK_WITHDRAWAL_REQUESTED_AFTER_MINUTES * 60_000);
+    const cutoff = new Date(Date.now() - STUCK_WITHDRAWAL_REQUESTED_AFTER_MINUTES * MINUTE_MS);
     const alreadyReported = sql<boolean>`EXISTS (
       SELECT 1 FROM ${walletReconciliationFinding}
       WHERE ${walletReconciliationFinding.kind} = 'stuck_withdrawal_requested'
@@ -2566,7 +2569,7 @@ export class ReconciliationService {
     batchSize: number,
     counts: { stuckSweeps: number },
   ): Promise<void> {
-    const cutoff = new Date(Date.now() - unknownAfterMinutes * 60 * 1000);
+    const cutoff = new Date(Date.now() - unknownAfterMinutes * MINUTE_MS);
     const alreadyReportedSweep = sql<boolean>`EXISTS (
       SELECT 1 FROM ${walletReconciliationFinding}
       WHERE ${walletReconciliationFinding.kind} = 'stuck_sweep'
@@ -2637,7 +2640,7 @@ export class ReconciliationService {
     if (!existing) {
       return this.retryClaim(runId, jobName);
     }
-    const staleAfterMs = staleAfterMinutes * 60_000;
+    const staleAfterMs = staleAfterMinutes * MINUTE_MS;
     if (existing.startedAt.getTime() >= Date.now() - staleAfterMs) {
       return null;
     }

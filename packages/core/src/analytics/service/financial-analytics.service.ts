@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import type { CacheAdapter, MoneyReportingPort, PaymentsFlowQuery } from '@openora/core/contracts';
 import { moneyAdd } from '@openora/core/server';
 import {
@@ -23,7 +24,7 @@ import {
   type GgrSummaryInput,
 } from '../contract/index.js';
 
-const ANALYTICS_CACHE_TTL_MS = 60_000;
+const ANALYTICS_CACHE_TTL_MS = MINUTE_MS;
 
 function sumByCurrency(rows: readonly MoneyByCurrencyRail[]): Map<string, string> {
   const sums = new Map<string, string>();

@@ -21,6 +21,7 @@ import type {
 } from '@openora/core/server';
 import type { ChatContextRooms, EventEnvelope, JobQueueAdapter } from '@openora/core/contracts';
 import {
+  isoDay,
   JOB_QUEUE,
   domainEventSchemas,
   queue,
@@ -439,7 +440,7 @@ export default {
         }
         const queueRef = jobQueueRef;
         const due = await purgeRef.listDueRooms(CHAT_ROOM_PURGE_BATCH);
-        const tick = new Date().toISOString().slice(0, 10);
+        const tick = isoDay(new Date());
         for (const roomId of due) {
           await queueRef
             .enqueue(

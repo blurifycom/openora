@@ -10,6 +10,7 @@ import {
 import type { CoreTokenCatalog, DrizzleTx, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
 import {
+  MINUTE_MS,
   ADMIN_USER_DIRECTORY,
   AUDIT_WRITER,
   CACHE,
@@ -121,7 +122,7 @@ function backfillRgLimitsAtBoot(c: TypedContainer<CoreTokenCatalog>) {
   });
 }
 
-const RECENT_LIMIT_CHANGE_MS = 10 * 60_000;
+const RECENT_LIMIT_CHANGE_MS = 10 * MINUTE_MS;
 
 const RG_EVAL_QUEUE = queue('rg-eval');
 const RG_MONITOR_QUEUE = queue('rg-monitor');
@@ -571,7 +572,7 @@ export default {
             events: c.get(EVENT_BUS),
           });
         void jobQueueRef
-          .schedule(RG_MONITOR_QUEUE, 'rg-monitor', {}, { everyMs: 60_000 })
+          .schedule(RG_MONITOR_QUEUE, 'rg-monitor', {}, { everyMs: MINUTE_MS })
           .catch((err) => logger.error({ err }, 'rg-monitor schedule failed'));
         if (projectionHeartbeatArmed(c.get(RG_LIMIT_LEDGER).remote)) {
           void c

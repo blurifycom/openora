@@ -1,3 +1,5 @@
+import { toRoom } from '../shared/to-room.js';
+import { chatRoomLockKey } from '../shared/lock-keys.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   type EventBus,
@@ -41,6 +43,7 @@ import type {
   ChatContextSendPolicy,
 } from '@openora/core/contracts';
 import {
+  HOUR_MS,
   CHAT_SYSTEM_AUTHOR_ID,
   ChatContextSendDecisionSchema,
   ChatContextSendDeniedError,
@@ -351,14 +354,6 @@ function assertAttachmentAllowed(
   if (!result.ok) {
     throw new ChatAttachmentRejectedError(result.reason);
   }
-}
-
-function toRoom(record: typeof chatRoom.$inferSelect) {
-  const { deletedAt: _deletedAt, kind: _kind, contextRef: _contextRef, ...room } = record;
-  return serializeRow(
-    { ...room, isBanned: false, bannedUntil: null },
-    { dateFields: ['createdAt', 'bannedUntil', 'scheduledDeletionAt'] },
-  );
 }
 
 function toRule(record: typeof chatRoomRule.$inferSelect) {
@@ -883,7 +878,7 @@ export class ChatService {
       name ? ilike(chatRoom.name, `%${name}%`) : undefined,
       category ? eq(chatRoom.category, category) : undefined,
     );
-    const since = new Date(Date.now() - activityWindowHours * 60 * 60 * 1000);
+    const since = new Date(Date.now() - activityWindowHours * HOUR_MS);
     const [rows, [{ n }]] = await Promise.all([
       this.drizzle.db
         .select({
@@ -1288,7 +1283,7 @@ export class ChatService {
   } & ClientMeta) {
     await assertRoomModerator(this.drizzle.db, roomId, actorId);
     const updated = await this.drizzle.db.transaction((tx) =>
-      withAdvisoryXactLock(tx, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(tx, chatRoomLockKey(roomId), async () => {
         const before = await this.findRoomConfiguration(tx, roomId);
         const moderatorInviteBefore = before?.moderatorInvite ?? false;
         if (
@@ -1788,7 +1783,7 @@ export class ChatService {
   private assertRoomStillAcceptsSender(t: DrizzleTx, room: SendRoom, userId: User['id']) {
     return withAdvisoryXactLocks(
       t,
-      [`chat-room:${room.id}`],
+      [chatRoomLockKey(room.id)],
       async () => {
         const [config] = await t
           .select({ readOnlyMode: chatRoomConfiguration.readOnlyMode })
@@ -2594,7 +2589,7 @@ export class ChatService {
   } & ClientMeta) {
     const deletedAt = new Date();
     const deleted = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
         const room = findOneOrThrow(
           await t
             .select()
@@ -2671,7 +2666,7 @@ export class ChatService {
       throw new ChatRoomProtectedError();
     }
     const { deleted, expired } = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${id}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(id), async () => {
         const deleted = findOneOrThrow(
           await t
             .update(chatRoom)

@@ -1,3 +1,4 @@
+import { DAY_MS } from '@openora/core/contracts';
 import { and, asc, eq, gt, gte, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type {
@@ -56,7 +57,7 @@ type Logger = {
 
 const BATCH = 500;
 
-const SETTLED_COUNTER_AGE_MS = 35 * 24 * 60 * 60 * 1000;
+const SETTLED_COUNTER_AGE_MS = 35 * DAY_MS;
 
 const PERIOD_BONUS = {
   daily: {

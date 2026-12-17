@@ -547,13 +547,6 @@ export function transitionRefused(
   });
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  return (
-    isUniqueConstraintViolation(err) ||
-    (err instanceof Error && isUniqueConstraintViolation(err.cause))
-  );
-}
-
 const AMOUNT_FIELDS: ReadonlySet<PropertyKey> = new Set([
   'stake',
   'potentialPayout',
@@ -764,7 +757,7 @@ export class SportsbookLedgerService {
     let result: LedgerResult;
     try {
       result = await op().catch((err: unknown) => {
-        if (isUniqueViolation(err) || err instanceof LedgerRaceLost) {
+        if (isUniqueConstraintViolation(err) || err instanceof LedgerRaceLost) {
           return op().catch((retryErr: unknown) => {
             throw retryErr instanceof LedgerRaceLost ? retryErr.refusal : retryErr;
           });

@@ -11,6 +11,8 @@ import {
 } from '@openora/core/server';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import {
+  MINUTE_MS,
+  DAY_MS,
   PhoneLoginErrorReasonSchema,
   PhoneLoginOtpInvalidReasonSchema,
   type PhoneLoginOtpInvalidReason,
@@ -37,12 +39,11 @@ import {
 } from './lockout-policy.service.js';
 import { hashCode, generateCode, deliverOtp } from '../../shared/otp.js';
 
-const MINUTE_MS = 60 * 1000;
 const OTP_TTL_MS = 5 * MINUTE_MS;
 const RESEND_COOLDOWN_MS = MINUTE_MS;
 const MAX_VERIFY_ATTEMPTS = 5;
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-const REMEMBER_ME_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = DAY_MS;
+const REMEMBER_ME_TTL_MS = 30 * DAY_MS;
 
 const OTP_REQUEST_RATE_LIMIT = {
   limit: 3,
@@ -55,7 +56,7 @@ const OTP_VERIFY_RATE_LIMIT = {
   onUnavailable: 'deny',
 } as const;
 
-const FAKE_OTP_SHADOW_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const FAKE_OTP_SHADOW_TTL_MS = 7 * DAY_MS;
 
 type FakeOtpShadow = { createdAt: number; failedAttempts: number };
 

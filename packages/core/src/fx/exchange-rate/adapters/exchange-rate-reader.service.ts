@@ -11,13 +11,13 @@ import type {
   ExchangeRateQuote,
   ExchangeRateReader,
 } from '@openora/core/contracts';
-import { railFor } from '@openora/core/contracts';
+import { MINUTE_MS, railFor } from '@openora/core/contracts';
 import { and, eq, inArray, lte } from 'drizzle-orm';
 import { exchangeRateQuote } from '../schema/index.js';
 
 const logger = createLogger('exchange-rate-reader');
 
-const MAX_PROVIDER_CLOCK_SKEW_MS = 60_000;
+const MAX_PROVIDER_CLOCK_SKEW_MS = MINUTE_MS;
 const MAX_PLAUSIBLE_RATE = 1e12;
 const MAX_FAILURE_ENTRIES = 512;
 

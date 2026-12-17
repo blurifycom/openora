@@ -1,3 +1,4 @@
+import { DAY_MS, isoDay } from './time.js';
 import { z } from 'zod';
 import { MoneyAmountSchema, TimestampSchema } from './common.js';
 
@@ -20,21 +21,17 @@ export const GRANULARITIES = ['day', 'week', 'month'] as const;
 export const GranularitySchema = z.enum(GRANULARITIES);
 export type Granularity = z.infer<typeof GranularitySchema>;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export type DayRange = { dateFrom: string; dateTo: string };
 export type DayRangeInput = Partial<DayRange>;
-
-const isoDay = (epochMs: number) => new Date(epochMs).toISOString().slice(0, 10);
 
 export function resolveDayRange(
   { dateFrom, dateTo }: DayRangeInput,
   defaultDays: number,
   now: Date,
 ): DayRange {
-  const to = dateTo ?? isoDay(now.getTime());
+  const to = dateTo ?? isoDay(now);
   return {
-    dateFrom: dateFrom ?? isoDay(Date.parse(to) - (defaultDays - 1) * DAY_MS),
+    dateFrom: dateFrom ?? isoDay(new Date(Date.parse(to) - (defaultDays - 1) * DAY_MS)),
     dateTo: to,
   };
 }
