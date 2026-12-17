@@ -6,6 +6,7 @@ import type {
   BlockedAccountStatus,
   ClientMeta,
   GeoCheckCommands,
+  RgCoolingOffRefusal,
   User,
 } from '@openora/core/contracts';
 import { player } from '@openora/core/pam/schema/profile';
@@ -21,6 +22,14 @@ type BlockedAccount = {
   rgBlocked: boolean;
   rgBlockedUntil: Date | null;
 };
+
+function coolingOffRefusal({
+  rgBlockedUntil,
+}: Pick<BlockedAccount, 'rgBlockedUntil'>): RgCoolingOffRefusal | null {
+  return rgBlockedUntil === null
+    ? null
+    : { rgBlockKind: 'cooling_off', rgBlockedUntil: rgBlockedUntil.toISOString() };
+}
 
 type AccountBlockGateOptions = {
   revokeSessions: boolean;
@@ -62,7 +71,7 @@ export async function assertAccountNotBlocked(
     });
     throw new ORPCError('FORBIDDEN', {
       message: 'Account access is currently restricted (responsible gambling).',
-      data: errorData.rgBlocked,
+      data: { ...errorData.rgBlocked, ...coolingOffRefusal(account) },
     });
   }
 

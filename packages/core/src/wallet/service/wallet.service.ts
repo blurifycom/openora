@@ -160,6 +160,7 @@ import type {
   WithdrawalRiskTag,
   WithdrawalsQueue,
   WithdrawalsQueueInput,
+  WithdrawalAvailability,
 } from '../contract/index.js';
 import {
   OPEN_WITHDRAWALS_LIMIT,
@@ -1552,6 +1553,18 @@ export class WalletService {
     pivotCurrency: string,
   ): Promise<boolean> {
     return this.kycPolicy.requiresKycForWithdrawal({ userId, pivotAmount, pivotCurrency });
+  }
+
+  async getWithdrawalAvailability(userId: User['id']): Promise<WithdrawalAvailability> {
+    if (await this.isWithdrawalLocked(userId)) {
+      return { status: 'locked' };
+    }
+    const pivotCurrency = resolveExchangeRatePivot(this.platformConfig?.exchangeRate);
+    return {
+      status: (await this.kycBlocksWithdrawal(userId, '0', pivotCurrency))
+        ? 'verification_required'
+        : 'open',
+    };
   }
 
   private async assertWithdrawalsNotLocked(userId: User['id']) {
