@@ -175,4 +175,24 @@ describe('deposit limit spend read after the per-player lock', () => {
 
     expect(decision.allowed).toBe(false);
   });
+
+  it('refuses the next deposit once a daily deposit limit is lowered to 0 after a deposit', async () => {
+    const { userId, walletId } = await seedPlayerWithDailyDepositLimit();
+    await commitDepositFromAnotherTransaction(walletId);
+    const service = new LedgerRgLimitsService(db.drizzle, undefined);
+    const control = await db.drizzle.db.transaction((tx) =>
+      service.checkDeposit(tx, userId, '10', 'USD'),
+    );
+    expect(control.allowed).toBe(true);
+    await db.drizzle.db
+      .update(ledgerUserLimit)
+      .set({ amount: '0' })
+      .where(eq(ledgerUserLimit.userId, userId));
+
+    const decision = await db.drizzle.db.transaction((tx) =>
+      service.checkDeposit(tx, userId, '10', 'USD'),
+    );
+
+    expect(decision).toMatchObject({ allowed: false, limitType: 'deposit', currency: 'USD' });
+  });
 });

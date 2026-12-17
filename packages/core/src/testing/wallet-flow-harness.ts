@@ -12,6 +12,7 @@ import {
   WalletTurnoverConfigSchema,
   type PaymentAdapter,
   type PaymentWebhookEvent,
+  type WalletTurnoverConfig,
 } from '@openora/core/contracts';
 import {
   AdminGuard,
@@ -36,7 +37,7 @@ import {
   type TestRedis,
 } from './index.js';
 import { AuditService } from '@openora/core/audit/server';
-import { ExchangeRateReaderService } from '../fx/exchange-rate/adapters/exchange-rate-reader.service.js';
+import { usdPivotRates } from './exchange-rates.js';
 import { KycWithdrawalGate } from '../compliance/adapters/kyc-withdrawal-gate.js';
 import { adminRole, adminRoleAssignment, adminRolePermission } from '../iam/schema/index.js';
 import { DbAdminPermissionResolver } from '../iam/service/iam.service.js';
@@ -72,21 +73,16 @@ export function walletWorld(
     payment?: Partial<PaymentAdapter>;
     webhook?: PaymentWebhookEvent;
     turnover?: boolean;
+    turnoverConfig?: Partial<WalletTurnoverConfig>;
     blockBonusWithdrawals?: boolean;
     depositHold?: WalletServiceDeps['depositHold'];
+    significantAmountThresholds?: Record<string, string>;
   } = {},
 ) {
   const namespace = randomUUID();
   const { drizzle } = db;
   const requestIp = namespace.replaceAll('-', '').replace(/(.{4})(?=.)/g, '$1:');
-  const rates = new ExchangeRateReaderService({
-    drizzle,
-    pivot: 'USD',
-    freshTtlMs: 3600_000,
-    hardMaxAgeMs: 3600_000,
-    providerTimeoutMs: 100,
-    failureCooldownMs: 100,
-  });
+  const rates = usdPivotRates(drizzle);
   const broker = new RedisStreamsBroker(redis.client, { serviceName: namespace });
   const events = createEventBus({
     broker,
@@ -123,10 +119,15 @@ export function walletWorld(
   };
   const turnoverConfig = WalletTurnoverConfigSchema.parse({
     multiplier: options.turnover ? '1' : '0',
+    ...options.turnoverConfig,
   });
   const platformConfig = definePlatformConfig({
     autoWithdrawal: { enabled: options.autoWithdrawal ?? false },
-    wallet: { turnover: turnoverConfig, reconciliation: {} },
+    wallet: {
+      turnover: turnoverConfig,
+      reconciliation: {},
+      significantAmountThresholds: options.significantAmountThresholds,
+    },
   });
   const turnover = new TurnoverService({
     drizzle,

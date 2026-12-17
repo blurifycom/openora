@@ -17,6 +17,7 @@ import {
   MCP_TOKEN_REVOCATION,
   FRESH_REAUTHENTICATION,
   GEO_CHECK_COMMANDS,
+  IGAMING_CONFIG,
   PLAYER_ACTIVITY_TRACKER,
   PLAYER_PROVISIONING,
   IDENTITY_OPTIONS,
@@ -24,6 +25,7 @@ import {
   PLATFORM_CONFIG,
   SESSION_COMMANDS,
   SESSION_IDLE_POLICY,
+  SESSION_LIMIT_CLOCK,
   TWO_FACTOR_SETUP_POLICY,
   WITHDRAWAL_SECURITY,
   USER_COMMANDS,
@@ -119,12 +121,17 @@ function mcpTokenRevocation(c: IdentityContainer) {
   return c.has(MCP_TOKEN_REVOCATION) ? c.get(MCP_TOKEN_REVOCATION) : undefined;
 }
 
+function sessionLimitClock(c: IdentityContainer) {
+  return c.has(SESSION_LIMIT_CLOCK) ? c.get(SESSION_LIMIT_CLOCK) : undefined;
+}
+
 function makeSessionService(c: IdentityContainer) {
   return new SessionService({
     drizzle: c.get(DRIZZLE),
     events: c.get(EVENT_BUS),
     identityReader: c.get(IDENTITY_READER),
     mcpTokens: mcpTokenRevocation(c),
+    sessionLimitClock: sessionLimitClock(c),
   });
 }
 
@@ -223,6 +230,12 @@ export default {
       port: PLAY_ELIGIBILITY_PROJECTION,
       without: 'a restriction reaches the ledger only when its outbox event is delivered',
       boundBy: 'wallet',
+      routesOnly: true,
+    },
+    {
+      port: SESSION_LIMIT_CLOCK,
+      without: 'a sign-out reaches the session limit gate only on the next heal',
+      boundBy: 'compliance',
       routesOnly: true,
     },
   ],
@@ -366,6 +379,7 @@ export default {
           drizzle: c.get(DRIZZLE),
           events: c.get(EVENT_BUS),
           identityReader: c.get(IDENTITY_READER),
+          sessionLimitClock: sessionLimitClock(c),
         }),
     );
     ctx.provide(PLAY_ELIGIBILITY, (c) => new PlayEligibilityService(c.get(DRIZZLE)));
@@ -462,6 +476,7 @@ export default {
             mailDispatch: c.get(MAIL_DISPATCH),
             sms: c.get(SMS_ADAPTER),
           }),
+          twoFactorIssuer: c.has(IGAMING_CONFIG) ? c.get(IGAMING_CONFIG).branding.name : undefined,
           sessions,
           playEligibility: makePlayEligibilityPublisher(c),
           social: resolveSocialAuthConfig(),

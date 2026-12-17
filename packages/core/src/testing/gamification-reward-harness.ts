@@ -1,5 +1,5 @@
 import { createLogger } from '@openora/core/server';
-import { ExchangeRateReaderService } from '../fx/exchange-rate/adapters/exchange-rate-reader.service.js';
+import { usdPivotRates } from './exchange-rates.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { PlayEligibilityService } from '../pam/identity/service/play-eligibility.service.js';
 import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
@@ -16,14 +16,7 @@ export function rewardDependencies(testDb: TestDb) {
     audit,
     events,
     logger: createLogger('gamification-rewards-test'),
-    rates: new ExchangeRateReaderService({
-      drizzle,
-      pivot: 'USD',
-      freshTtlMs: 3_600_000,
-      hardMaxAgeMs: 3_600_000,
-      providerTimeoutMs: 100,
-      failureCooldownMs: 100,
-    }),
+    rates: usdPivotRates(drizzle),
     identity: new IdentityReaderService(drizzle),
     eligibility: new PlayEligibilityService(drizzle),
     ledgerEligibility: new LedgerPlayEligibilityService(drizzle),

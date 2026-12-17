@@ -16,7 +16,7 @@ claudecode:
 # ui-verify ({{name}})
 
 Global `playwright-cli` (`npm i -g @playwright/cli` if missing), never a browser MCP: it costs a
-fraction of the tokens. Do not spawn subagents. Return text only. A subagent (`tester`, `builder`) does not
+fraction of the tokens. Do not spawn subagents. Return text only. A subagent (`tester`, the implementer) does not
 invoke this skill, which forks one of its own: it reads this file and follows it itself.
 
 ## Stack
@@ -80,7 +80,7 @@ where the before and after shots go side by side in the description.
 
 One clip per acceptance criterion, each the whole flow of that AC in one take, from the screen the
 user starts on to the outcome the AC names, never a few seconds of the end state. Last, once, on the
-final commit after the tests are green and review is clean (`ship` step 4b): a clip taken earlier is
+final commit after the tests are green and review is clean (`deliver` step 6): a clip taken earlier is
 thrown away by the next fix round. Record on the local stack in the AC's main viewport (mobile for a
 player screen, desktop for an operator one), no theme switch: themes and sizes come from the four
 shots above. A fix also gets a Before clip of the same flow, recorded on the base branch. Never read

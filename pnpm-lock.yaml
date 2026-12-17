@@ -218,7 +218,9 @@ overrides:
   smol-toml@<1.7.1: '>=1.7.1 <2'
   zod@<4.6.6: '>=4.6.6 <5'
   follow-redirects@>=1.16.0 <1.16.2: '>=1.16.2 <2'
-  minimatch@>=7.0.0 <11.0.1: '>=11.0.1 <12'
+  minimatch@>=7.0.0 <11.0.10: '>=11.0.10 <12'
+  cross-spawn@>=7.0.0 <7.1.1: '>=7.1.1 <8'
+  ws@>=8.0.0 <8.23.0: '>=8.23.0 <9'
   vite@>=8.0.0 <8.1.6: '>=8.1.6 <9'
   '@vitest/mocker@<4.1.12': '>=4.1.12 <5'
   tinypool@<2.1.2: '>=2.1.2 <3'
@@ -340,19 +342,19 @@ importers:
         version: 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/openapi':
         specifier: 1.15.7
-        version: 1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)
+        version: 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/openapi-client':
         specifier: 1.15.7
         version: 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/server':
         specifier: 1.15.7
-        version: 1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)
+        version: 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/tanstack-query':
         specifier: 1.15.7
         version: 1.15.7(@opentelemetry/api@1.9.1)(@orpc/client@1.15.7(@opentelemetry/api@1.9.1))(@tanstack/query-core@5.104.4)
       '@orpc/zod':
         specifier: 1.15.7
-        version: 1.15.7(@opentelemetry/api@1.9.1)(@orpc/contract@1.15.7(@opentelemetry/api@1.9.1))(@orpc/server@1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1))(ws@8.21.1)(zod@4.6.7)
+        version: 1.15.7(@opentelemetry/api@1.9.1)(@orpc/contract@1.15.7(@opentelemetry/api@1.9.1))(@orpc/server@1.15.7(@opentelemetry/api@1.9.1))(zod@4.6.7)
       better-auth:
         specifier: 1.7.18
         version: 1.7.18(@opentelemetry/api@1.9.1)(drizzle-kit@0.31.11)(drizzle-orm@0.45.4(@opentelemetry/api@1.9.1)(@types/pg@8.23.1)(kysely@0.29.8)(pg@8.22.0))(pg@8.22.0)(react-dom@19.2.7(react@19.2.7))(react@19.2.7)(vitest@4.1.12(@opentelemetry/api@1.9.1)(@types/node@26.6.5)(jsdom@29.1.1(@noble/hashes@2.4.0))(vite@8.3.5(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
@@ -523,7 +525,7 @@ importers:
         version: 2.10.0(@opentelemetry/api@1.9.1)
       '@orpc/server':
         specifier: 1.15.7
-        version: 1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)
+        version: 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/shared':
         specifier: 1.15.7
         version: 1.15.7(@opentelemetry/api@1.9.1)
@@ -1707,7 +1709,7 @@ packages:
     resolution: {integrity: sha512-/WPThyU4CeHuNDyCSkTWM1r9LEjewBjWUpawEft1V0RWkdOPwZSBbMvj9d3IZc0xvg0wcx9RJJ3A6lG4v2fJ3w==}
     peerDependencies:
       crossws: '>=0.3.4'
-      ws: '>=8.18.1'
+      ws: '>=8.23.0 <9'
     peerDependenciesMeta:
       crossws:
         optional: true
@@ -2916,8 +2918,8 @@ packages:
     engines: {node: '>=12.0.0'}
     deprecated: v4 is no longer maintained, upgrade to v5
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   css-tree@3.2.1:
@@ -3852,8 +3854,8 @@ packages:
   minimalistic-assert@1.0.1:
     resolution: {integrity: sha512-UtJcAD4yEaGtjPezWuO9wC4nwUnVH/8/Im3yEHQP4b67cXlD/Qr9hdITCU1xDbSEXg2XKNaP8jsReV7vQd00/A==}
 
-  minimatch@11.0.8:
-    resolution: {integrity: sha512-nFQuYSTVrGvysVBps5Ih+0BdnYFN/Cj3C816r6+p7yK+FHrVLGE4O4N9AFwykrlNlvM2HYt+Rad1Uiro6h88Ig==}
+  minimatch@11.0.13:
+    resolution: {integrity: sha512-TWcAlkmh2ownNpGJH476QHAIPg4OOf/tp1RsGS6xsvdc9xmrhRvImOZamqTrcW6z22e/DAuMnGwGPS0loIE88w==}
     engines: {node: 20 || >=22}
 
   minimist@1.2.8:
@@ -4861,18 +4863,6 @@ packages:
 
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
-
-  ws@8.21.1:
-    resolution: {integrity: sha512-+0NTnW77fFN/DjQi6k/Sq/Yvk4Sgajw7urW8V+asjXnRgDs9gyGkdb7EzgfhA4goXsRIZKE28fzIXBHEzhuiWw==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
 
   xml-name-validator@5.0.0:
     resolution: {integrity: sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg==}
@@ -5946,7 +5936,7 @@ snapshots:
       ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       express: 5.3.0(supports-color@7.2.0)
@@ -6154,12 +6144,12 @@ snapshots:
 
   '@orpc/interop@1.15.7': {}
 
-  '@orpc/json-schema@1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)':
+  '@orpc/json-schema@1.15.7(@opentelemetry/api@1.9.1)':
     dependencies:
       '@orpc/contract': 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/interop': 1.15.7
-      '@orpc/openapi': 1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)
-      '@orpc/server': 1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)
+      '@orpc/openapi': 1.15.7(@opentelemetry/api@1.9.1)
+      '@orpc/server': 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/shared': 1.15.7(@opentelemetry/api@1.9.1)
       json-schema-typed: 8.0.2
     transitivePeerDependencies:
@@ -6177,13 +6167,13 @@ snapshots:
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
-  '@orpc/openapi@1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)':
+  '@orpc/openapi@1.15.7(@opentelemetry/api@1.9.1)':
     dependencies:
       '@orpc/client': 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/contract': 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/interop': 1.15.7
       '@orpc/openapi-client': 1.15.7(@opentelemetry/api@1.9.1)
-      '@orpc/server': 1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)
+      '@orpc/server': 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/shared': 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/standard-server': 1.15.7(@opentelemetry/api@1.9.1)
       json-schema-typed: 8.0.2
@@ -6194,7 +6184,7 @@ snapshots:
       - fastify
       - ws
 
-  '@orpc/server@1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)':
+  '@orpc/server@1.15.7(@opentelemetry/api@1.9.1)':
     dependencies:
       '@orpc/client': 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/contract': 1.15.7(@opentelemetry/api@1.9.1)
@@ -6207,8 +6197,6 @@ snapshots:
       '@orpc/standard-server-node': 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/standard-server-peer': 1.15.7(@opentelemetry/api@1.9.1)
       cookie: 1.1.1
-    optionalDependencies:
-      ws: 8.21.1
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - fastify
@@ -6273,12 +6261,12 @@ snapshots:
     transitivePeerDependencies:
       - '@opentelemetry/api'
 
-  '@orpc/zod@1.15.7(@opentelemetry/api@1.9.1)(@orpc/contract@1.15.7(@opentelemetry/api@1.9.1))(@orpc/server@1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1))(ws@8.21.1)(zod@4.6.7)':
+  '@orpc/zod@1.15.7(@opentelemetry/api@1.9.1)(@orpc/contract@1.15.7(@opentelemetry/api@1.9.1))(@orpc/server@1.15.7(@opentelemetry/api@1.9.1))(zod@4.6.7)':
     dependencies:
       '@orpc/contract': 1.15.7(@opentelemetry/api@1.9.1)
-      '@orpc/json-schema': 1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)
-      '@orpc/openapi': 1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)
-      '@orpc/server': 1.15.7(@opentelemetry/api@1.9.1)(ws@8.21.1)
+      '@orpc/json-schema': 1.15.7(@opentelemetry/api@1.9.1)
+      '@orpc/openapi': 1.15.7(@opentelemetry/api@1.9.1)
+      '@orpc/server': 1.15.7(@opentelemetry/api@1.9.1)
       '@orpc/shared': 1.15.7(@opentelemetry/api@1.9.1)
       escape-string-regexp: 5.0.0
       wildcard-match: 5.1.6
@@ -6647,7 +6635,7 @@ snapshots:
       execa: 9.6.1
       json-rpc-2.0: 1.8.1
       lodash.groupby: 4.6.0
-      minimatch: 11.0.8
+      minimatch: 11.0.13
       mutation-server-protocol: 0.4.1
       mutation-testing-elements: 3.8.4
       mutation-testing-metrics: 3.8.4
@@ -7111,7 +7099,7 @@ snapshots:
     dependencies:
       luxon: 3.7.2
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -7325,7 +7313,7 @@ snapshots:
   execa@9.6.1:
     dependencies:
       '@sindresorhus/merge-streams': 4.0.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       figures: 6.1.0
       get-stream: 9.0.1
       human-signals: 8.0.1
@@ -7993,7 +7981,7 @@ snapshots:
 
   minimalistic-assert@1.0.1: {}
 
-  minimatch@11.0.8:
+  minimatch@11.0.13:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.0.12
@@ -8656,7 +8644,7 @@ snapshots:
 
   spawndamnit@3.0.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   split2@4.2.0: {}
@@ -8973,9 +8961,6 @@ snapshots:
       strip-ansi: 7.2.0
 
   wrappy@1.0.2: {}
-
-  ws@8.21.1:
-    optional: true
 
   xml-name-validator@5.0.0: {}
 

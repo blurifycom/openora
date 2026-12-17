@@ -2,6 +2,8 @@ import {
   MaxBetExceededError,
   RgLimitExceededError,
   WALLET_BET_ALREADY_REVERSED,
+  WALLET_FEE_ALREADY_REFUNDED,
+  WALLET_FEE_REFUND_UNMATCHED,
   WALLET_REVERSAL_UNMATCHED,
   WALLET_CORRECTION_DEBIT_TYPES,
   WALLET_LOCK_EXEMPT_DEBIT_TYPES,
@@ -109,6 +111,11 @@ const WalletReferralRewardRefRequiredError = createDomainError(
     'a referral_reward credit needs a stable providerRef.providerRefId so a retry cannot pay twice',
 );
 
+const WalletFeeRefRequiredError = createDomainError<[type: string]>(
+  'WalletFeeRefRequiredError',
+  (type) => `a ${type} needs a stable providerRef.providerRefId so a retry cannot move it twice`,
+);
+
 const WalletCreditFailedError = createDomainError<[walletId: string, currency: string]>(
   'WalletCreditFailedError',
   (walletId, currency) => `wallet ${walletId} has no ${currency} balance row to credit`,
@@ -127,6 +134,7 @@ type LedgerRequest = {
   amount: string;
   currency: string | undefined;
   externalRoundId: string | undefined;
+  reversesTransactionId?: string;
 };
 
 class DebitRefused extends Error {
@@ -148,6 +156,8 @@ export function assertReplayMatches(
     (stored.direction ?? request.direction) === request.direction &&
     (request.currency === undefined || balanceKey(stored.currency) === request.currency) &&
     (stored.externalRoundId === null || stored.externalRoundId === request.externalRoundId) &&
+    (request.reversesTransactionId === undefined ||
+      stored.reversedTransactionId === request.reversesTransactionId) &&
     moneyEquals(stored.amount, request.amount);
   if (!matches) {
     throw new WalletReplayMismatchError(
@@ -157,6 +167,19 @@ export function assertReplayMatches(
     );
   }
 }
+
+const CORRECTION_RULES = {
+  bet_reversal: {
+    original: 'bet',
+    unmatched: WALLET_REVERSAL_UNMATCHED,
+    alreadyDone: WALLET_BET_ALREADY_REVERSED,
+  },
+  fee_refund: {
+    original: 'fee',
+    unmatched: WALLET_FEE_REFUND_UNMATCHED,
+    alreadyDone: WALLET_FEE_ALREADY_REFUNDED,
+  },
+} as const;
 
 class ReversalRefused extends Error {
   constructor(readonly reason: string) {
@@ -219,7 +242,7 @@ export class WalletCommandsService implements WalletCommands {
 
   private async auditSignificantAmount(
     txn: DrizzleDb,
-    action: 'wallet.large_bet.recorded' | 'wallet.large_win.recorded',
+    action: 'wallet.large_bet.recorded' | 'wallet.large_win.recorded' | 'wallet.large_fee.recorded',
     userId: Uuid,
     ledgerRow: WalletTransaction,
     balance: { before: string; after: string },
@@ -384,8 +407,11 @@ export class WalletCommandsService implements WalletCommands {
   ): Promise<WalletDebitOutcome> {
     const txn = tx as DrizzleDb;
 
-    if (type === 'win_reversal') {
+    if (type === 'win_reversal' || type === 'fee_refund') {
       throw new WalletCorrectionTypeError(type);
+    }
+    if (type === 'fee' && !providerRef?.providerRefId) {
+      throw new WalletFeeRefRequiredError(type);
     }
     if (type === 'bet' && (await isPlayRefused(this.playEligibility, userId, txn))) {
       throw new WalletRgRestrictedError();
@@ -477,6 +503,9 @@ export class WalletCommandsService implements WalletCommands {
     const stored = providerRef && (await this.findByProviderRef(txn, providerRef));
     if (stored) {
       return replay(stored, providerRef, request);
+    }
+    if (type === 'fee' && (await isPlayRefused(this.playEligibility, userId, txn))) {
+      throw new WalletRgRestrictedError();
     }
 
     if (type === 'bet' && this.ports.rgLimits) {
@@ -593,11 +622,14 @@ export class WalletCommandsService implements WalletCommands {
       return { ok: false, available: move.available };
     }
     const { wagered, ledgerRow, debitedBalance } = move;
-    if (type === 'bet') {
-      await this.auditSignificantAmount(txn, 'wallet.large_bet.recorded', userId, ledgerRow, {
-        before: available,
-        after: debitedBalance,
-      });
+    if (type === 'bet' || type === 'fee') {
+      await this.auditSignificantAmount(
+        txn,
+        type === 'bet' ? 'wallet.large_bet.recorded' : 'wallet.large_fee.recorded',
+        userId,
+        ledgerRow,
+        { before: available, after: debitedBalance },
+      );
     }
 
     if (!wagered) {
@@ -722,7 +754,7 @@ export class WalletCommandsService implements WalletCommands {
   }
 
   credit(tx: unknown, args: WalletCreditArgs): Promise<WalletCreditOutcome> {
-    return args.type === 'bet_reversal'
+    return args.type === 'bet_reversal' || args.type === 'fee_refund'
       ? (tx as DrizzleDb).transaction((t) => this.creditIn(t, args))
       : this.creditIn(tx as DrizzleDb, args);
   }
@@ -742,11 +774,20 @@ export class WalletCommandsService implements WalletCommands {
       closesRound,
     }: WalletCreditArgs,
   ): Promise<WalletCreditOutcome> {
-    if (type === 'win_reversal') {
+    if (type === 'win_reversal' || type === 'fee') {
       throw new WalletCorrectionTypeError(type);
     }
     if (!isPositiveMoney(amount)) {
       throw new WalletCommandAmountError('credit', amount);
+    }
+    if (type === 'fee_refund' && !providerRef?.providerRefId) {
+      throw new WalletFeeRefRequiredError(type);
+    }
+    if (
+      type === 'fee_refund' &&
+      (reversesTransactionId === undefined || !UuidSchema.safeParse(reversesTransactionId).success)
+    ) {
+      return { ok: false, reason: WALLET_FEE_REFUND_UNMATCHED };
     }
     if (type === 'referral_reward' && !providerRef?.providerRefId) {
       throw new WalletReferralRewardRefRequiredError();
@@ -820,11 +861,13 @@ export class WalletCommandsService implements WalletCommands {
       amount,
       currency: creditRow.currency,
       externalRoundId: providerRef?.externalRoundId,
+      ...(type === 'fee_refund' ? { reversesTransactionId } : {}),
     };
     const move = await txn
       .transaction(async (sp) => {
-        if (type === 'bet_reversal' && reversesTransactionId) {
-          await this.assertReversible(sp, row.id, reversesTransactionId, {
+        if ((type === 'bet_reversal' || type === 'fee_refund') && reversesTransactionId) {
+          await this.assertCorrects(sp, row.id, reversesTransactionId, {
+            type,
             amount,
             currency: creditRow.currency,
             providerRef,
@@ -847,7 +890,9 @@ export class WalletCommandsService implements WalletCommands {
                 'credit',
                 providerRef,
                 undefined,
-                type === 'bet_reversal' ? { reversedTransactionId: reversesTransactionId } : {},
+                type === 'bet_reversal' || type === 'fee_refund'
+                  ? { reversedTransactionId: reversesTransactionId }
+                  : {},
               );
         if (replayed && providerRef) {
           assertReplayMatches(ledgerRow, request, providerRef);
@@ -958,10 +1003,10 @@ export class WalletCommandsService implements WalletCommands {
         after: creditedBalance,
       });
     }
-    if (type === 'bet_reversal') {
+    if (type === 'bet_reversal' || type === 'fee_refund') {
       await this.audit.recordInTransaction(txn, {
         actorType: 'system',
-        action: 'wallet.bet.reversed',
+        action: type === 'bet_reversal' ? 'wallet.bet.reversed' : 'wallet.fee.refunded',
         resourceType: 'wallet_transaction',
         resourceId: ledgerRow.id,
         before: { balance: balanceBefore },
@@ -1221,15 +1266,21 @@ export class WalletCommandsService implements WalletCommands {
       : { resourceType, resourceId };
   }
 
-  private async assertReversible(
+  private async assertCorrects(
     txn: DrizzleDb,
     walletId: Wallet['id'],
-    betId: WalletTransaction['id'],
-    reversal: { amount: string; currency: string; providerRef: WalletProviderRef | undefined },
+    originalId: WalletTransaction['id'],
+    correction: {
+      type: 'bet_reversal' | 'fee_refund';
+      amount: string;
+      currency: string;
+      providerRef: WalletProviderRef | undefined;
+    },
   ): Promise<void> {
     const t = walletTransaction;
-    const { providerRef } = reversal;
-    const [bet] = await txn
+    const { providerRef } = correction;
+    const { original, unmatched, alreadyDone } = CORRECTION_RULES[correction.type];
+    const [row] = await txn
       .select({
         amount: t.amount,
         currency: t.currency,
@@ -1239,31 +1290,31 @@ export class WalletCommandsService implements WalletCommands {
       .from(t)
       .where(
         and(
-          eq(t.id, betId),
+          eq(t.id, originalId),
           eq(t.walletId, walletId),
-          eq(t.type, 'bet'),
+          eq(t.type, original),
           eq(t.direction, 'debit'),
           eq(t.status, 'completed'),
         ),
       );
     const matches =
-      bet &&
-      bet.providerName === (providerRef?.providerName ?? null) &&
-      bet.externalRoundId === (providerRef?.externalRoundId ?? null) &&
-      balanceKey(bet.currency) === reversal.currency &&
-      moneyCompare(reversal.amount, bet.amount) <= 0;
+      row &&
+      row.providerName === (providerRef?.providerName ?? null) &&
+      row.externalRoundId === (providerRef?.externalRoundId ?? null) &&
+      balanceKey(row.currency) === correction.currency &&
+      moneyCompare(correction.amount, row.amount) <= 0;
     if (!matches) {
-      throw new ReversalRefused(WALLET_REVERSAL_UNMATCHED);
+      throw new ReversalRefused(unmatched);
     }
     const [previous] = await txn
       .select({ providerName: t.providerName, providerRefId: t.providerRefId })
       .from(t)
-      .where(eq(t.reversedTransactionId, betId));
+      .where(eq(t.reversedTransactionId, originalId));
     const retry =
       previous?.providerName === providerRef?.providerName &&
       previous?.providerRefId === providerRef?.providerRefId;
     if (previous && !retry) {
-      throw new ReversalRefused(WALLET_BET_ALREADY_REVERSED);
+      throw new ReversalRefused(alreadyDone);
     }
   }
 

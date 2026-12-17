@@ -6,6 +6,7 @@ import {
   buildKycResubmissionNotification,
   buildRgLimitAdminUpdatedNotification,
   compactData,
+  notificationEventMap,
 } from '../plugin.js';
 
 const USER = 'a1b2c3d4-0000-4000-8000-000000000001';
@@ -195,5 +196,44 @@ describe('buildRgLimitAdminUpdatedNotification', () => {
     const text = JSON.stringify(result);
     expect(text).not.toContain('addiction');
     expect(text).not.toContain('a1b2c3d4-0000-4000-8000-0000000000aa');
+  });
+});
+
+describe('withdrawal failed notification', () => {
+  const entry = notificationEventMap.find(({ event }) => event === 'wallet.withdrawal.failed')!;
+  const failed = (reason: DomainEventPayload<'wallet.withdrawal.failed'>['reason']) =>
+    entry.parse({
+      userId: USER,
+      playerId: null,
+      adminId: null,
+      amount: '25',
+      currency: 'LTC',
+      transactionId: EVENT,
+      reason,
+    });
+
+  it('hands the player the provider reason code and never the provider message', () => {
+    const data = failed({ code: 'INSUFFICIENT_FUNDS', message: 'vault 7 balance 0.0012 LTC' });
+
+    expect(entry.buildNotification(data)).toEqual({
+      userId: USER,
+      type: 'withdrawal.failed',
+      params: { amount: '25', currency: 'LTC', reasonCode: 'INSUFFICIENT_FUNDS' },
+      data: { transactionId: EVENT },
+    });
+    expect(entry.buildEmail(data, '2026-12-08T10:00:00.000Z')).toMatchObject({
+      key: 'withdrawalFailed',
+      data: { reasonCode: 'INSUFFICIENT_FUNDS' },
+    });
+    expect(JSON.stringify(entry.buildEmail(data, '2026-12-08T10:00:00.000Z'))).not.toContain(
+      'vault 7',
+    );
+  });
+
+  it('leaves the reason code out when the provider gave none', () => {
+    expect(entry.buildNotification(failed(null)).params).toEqual({
+      amount: '25',
+      currency: 'LTC',
+    });
   });
 });

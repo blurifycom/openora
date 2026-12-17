@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { moneyEquals } from '@openora/core/server';
+import { ledgerUserLimit } from '@openora/core/wallet/schema';
 import { createCasinoLedger, seedCasinoRound } from '../../../testing/casino-ledger-harness.js';
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
 
@@ -75,5 +76,28 @@ describe('casino provider ledger', () => {
     expect(await other.moves()).toEqual([]);
     expect(await balance()).toBe('90.000000000000000000');
     expect(await other.balance()).toBe('100.000000000000000000');
+  });
+
+  it('refuses a bet past the player loss limit as a limit refusal and moves nothing', async () => {
+    const { base, balance, moves } = await seedCasinoRound(db, '100');
+    await db.drizzle.db.insert(ledgerUserLimit).values({
+      limitId: randomUUID(),
+      userId: base.userId,
+      type: 'loss',
+      period: 'daily',
+      amount: '50',
+      currency: 'USD',
+      changedAt: new Date(),
+    });
+
+    expect(await api.bet({ ...base, amount: '50', providerRefId: randomUUID() })).toMatchObject({
+      status: 'applied',
+    });
+    expect(await api.bet({ ...base, amount: '0.01', providerRefId: randomUUID() })).toEqual({
+      status: 'refused',
+      reason: 'limit',
+    });
+    expect(await moves()).toHaveLength(1);
+    expect(await balance()).toBe('50.000000000000000000');
   });
 });

@@ -1,10 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { DEFAULT_PAYMENT_PROVIDER } from '@openora/core/contracts';
-import { moneyCompare } from '@openora/core/server';
-import { createTestDb, createTestRedis, type TestDb, type TestRedis } from '@openora/core/testing';
+import { auditOutbox, findOneOrThrow, moneyCompare } from '@openora/core/server';
+import {
+  createTestDb,
+  createTestRedis,
+  seedUser,
+  type TestDb,
+  type TestRedis,
+} from '@openora/core/testing';
 import { promoGrant } from '@openora/core/promo/schema/bonus';
+import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
+import { adminRole, adminRoleAssignment, adminRolePermission } from '@openora/core/iam/schema';
 import { walletDepositAddress, walletTurnover, walletTurnoverEntry } from '../schema/index.js';
 import {
   auditFor,
@@ -330,4 +338,251 @@ it('serializes a qualifying stake and withdrawal against the same balance', asyn
     expect(withdrawals).toHaveLength(0);
     expect(moneyCompare(await balanceOf(db, walletId), '10')).toBe(0);
   }
+});
+
+type World = ReturnType<typeof walletWorld>;
+
+async function depositUsd(world: World, userId: string, amount: string) {
+  const address = randomUUID();
+  await db.drizzle.db.insert(walletDepositAddress).values({
+    address,
+    userId,
+    currency: 'USD',
+    providerName: DEFAULT_PAYMENT_PROVIDER,
+  });
+  await world.service.creditDepositByAddress({
+    kind: 'deposit',
+    address,
+    amount,
+    currency: 'USD',
+    externalId: randomUUID(),
+    txHash: randomUUID(),
+  });
+}
+
+function stake(world: World, userId: string, currency: string, amount: string) {
+  return db.drizzle.db.transaction((tx) =>
+    world.commands.debit(tx, {
+      userId,
+      currency,
+      amount,
+      type: 'bet',
+      providerRef: {
+        providerName: 'integration',
+        providerRefId: randomUUID(),
+        externalRoundId: randomUUID(),
+      },
+      context: { provider: 'integration', product: 'casino' },
+    }),
+  );
+}
+
+async function turnoverRow(userId: string) {
+  const [row] = await db.drizzle.db
+    .select()
+    .from(walletTurnover)
+    .where(eq(walletTurnover.userId, userId));
+  return row!;
+}
+
+async function seedAdminRole(permission?: { resource: string; level: 'read' }) {
+  const account = await seedUser(db, { role: 'admin' });
+  const role = findOneOrThrow(
+    await db.drizzle.db
+      .insert(adminRole)
+      .values({ name: randomUUID(), isSuperAdmin: false })
+      .returning(),
+    new Error('admin role seed did not return a row'),
+  );
+  await db.drizzle.db.insert(adminRoleAssignment).values({ userId: account.id, roleId: role.id });
+  if (permission) {
+    await db.drizzle.db.insert(adminRolePermission).values({ roleId: role.id, ...permission });
+  }
+  return account.id;
+}
+
+it('counts a stake in another currency at its USD value toward the one deposit requirement', async () => {
+  const { userId, walletId } = await seedWallet(db, { USD: '10', BTC: '0.001' });
+  const world = walletWorld(db, redis, { turnover: true });
+  await db.drizzle.db.insert(exchangeRateQuote).values({
+    baseCurrency: 'BTC',
+    quoteCurrency: 'USD',
+    rate: '40000',
+    providerAsOf: new Date(),
+  });
+  await depositUsd(world, userId, '100');
+
+  const placed = await stake(world, userId, 'BTC', '0.001');
+
+  expect(placed).toMatchObject({ ok: true, moved: true });
+  const row = await turnoverRow(userId);
+  expect(moneyCompare(row.progress, '40')).toBe(0);
+  expect(moneyCompare(row.required, '100')).toBe(0);
+  expect(moneyCompare(await balanceOf(db, walletId, 'BTC'), '0')).toBe(0);
+});
+
+it('clears a remainder at the dust threshold and keeps a larger remainder blocked', async () => {
+  const [below, above, viewerId] = await Promise.all([
+    seedWallet(db),
+    seedWallet(db),
+    seedWalletAdmin(db, false),
+  ]);
+  const world = walletWorld(db, redis, { turnover: true });
+  await Promise.all([
+    depositUsd(world, below.userId, '100'),
+    depositUsd(world, above.userId, '100'),
+  ]);
+  await stake(world, below.userId, 'USD', '99.99');
+  await stake(world, above.userId, 'USD', '99.98');
+  const viewer = world.client(viewerId).admin.turnover;
+
+  expect((await viewer.get({ userId: below.userId })).locked).toBe(false);
+  expect(
+    await world.client(below.userId).withdraw({
+      currency: 'USD',
+      amount: '1',
+      idempotencyKey: randomUUID(),
+    }),
+  ).toMatchObject({ transactionId: expect.any(String) });
+
+  const blocked = await viewer.get({ userId: above.userId });
+  expect(moneyCompare(blocked.remaining, '0.02')).toBe(0);
+  expect(blocked.locked).toBe(true);
+  await expect(
+    world
+      .client(above.userId)
+      .withdraw({ currency: 'USD', amount: '1', idempotencyKey: randomUUID() }),
+  ).rejects.toMatchObject({ code: 'CONFLICT', data: { reason: 'turnover_requirement_unmet' } });
+});
+
+it('clears a remainder under a configured 0.20 dust threshold and keeps a larger one blocked', async () => {
+  const [below, above, viewerId] = await Promise.all([
+    seedWallet(db),
+    seedWallet(db),
+    seedWalletAdmin(db, false),
+  ]);
+  const world = walletWorld(db, redis, {
+    turnover: true,
+    turnoverConfig: { dustThreshold: '0.20' },
+  });
+  await Promise.all([
+    depositUsd(world, below.userId, '100'),
+    depositUsd(world, above.userId, '100'),
+  ]);
+  await stake(world, below.userId, 'USD', '99.81');
+  await stake(world, above.userId, 'USD', '99.79');
+  const viewer = world.client(viewerId).admin.turnover;
+
+  const cleared = await viewer.get({ userId: below.userId });
+  expect(moneyCompare(cleared.remaining, '0.19')).toBe(0);
+  expect(cleared.locked).toBe(false);
+  expect(
+    await world.client(below.userId).withdraw({
+      currency: 'USD',
+      amount: '10',
+      idempotencyKey: randomUUID(),
+    }),
+  ).toMatchObject({ transactionId: expect.any(String) });
+
+  const blocked = await viewer.get({ userId: above.userId });
+  expect(moneyCompare(blocked.remaining, '0.21')).toBe(0);
+  expect(blocked.locked).toBe(true);
+  await expect(
+    world
+      .client(above.userId)
+      .withdraw({ currency: 'USD', amount: '10', idempotencyKey: randomUUID() }),
+  ).rejects.toMatchObject({ code: 'CONFLICT', data: { reason: 'turnover_requirement_unmet' } });
+});
+
+it('once the requirement is met only the bonus lock holds back a withdrawal', async () => {
+  const { userId } = await seedWallet(db, { USD: '200' });
+  const world = walletWorld(db, redis, { turnover: true, blockBonusWithdrawals: true });
+  const client = world.client(userId);
+  await depositUsd(world, userId, '100');
+  await db.drizzle.db.insert(promoGrant).values({
+    userId,
+    currency: 'USD',
+    source: 'deposit',
+    sourceRef: randomUUID(),
+    terms: { wageringMultiplier: '10', expiryDays: 30, weights: [] },
+    grantedAmount: '100',
+    bonusBalance: '100',
+    linkedCash: '100',
+    wageringRequired: '1000',
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  const before = await client.getBalance();
+  expect(moneyCompare(before.locked!, '300')).toBe(0);
+  expect(moneyCompare(before.free!, '0')).toBe(0);
+  expect(moneyCompare(before.bonusLocked!, '100')).toBe(0);
+  await expect(
+    client.withdraw({ currency: 'USD', amount: '10', idempotencyKey: randomUUID() }),
+  ).rejects.toMatchObject({ code: 'CONFLICT', data: { reason: 'turnover_requirement_unmet' } });
+
+  expect(await stake(world, userId, 'USD', '100')).toMatchObject({ ok: true, moved: true });
+
+  const met = await client.getBalance();
+  expect(moneyCompare(met.free!, '100')).toBe(0);
+  expect(moneyCompare(met.locked!, '100')).toBe(0);
+  expect(moneyCompare(met.bonusLocked!, '100')).toBe(0);
+  expect(
+    await client.withdraw({ currency: 'USD', amount: '10', idempotencyKey: randomUUID() }),
+  ).toMatchObject({ transactionId: expect.any(String) });
+  await expect(
+    client.withdraw({ currency: 'USD', amount: '100', idempotencyKey: randomUUID() }),
+  ).rejects.toMatchObject({ code: 'CONFLICT', data: { reason: 'bonus_funds_locked' } });
+});
+
+it('a sportsbook share change is stored, reset drops the override, and each save is audited', async () => {
+  const adminId = await seedWalletAdmin(db, true);
+  const admin = walletWorld(db, redis, { turnover: true }).client(adminId).admin.turnoverConfig;
+
+  expect(await admin.get()).toMatchObject({
+    productPercent: { sportsbook: 100 },
+    overrides: {},
+  });
+  expect(await admin.update({ productPercent: { sportsbook: 50 } })).toMatchObject({
+    productPercent: { sportsbook: 50 },
+    overrides: { sportsbook: 50 },
+  });
+  const restored = await admin.update({ productPercent: { sportsbook: null } });
+  expect(restored.productPercent.sportsbook).toBe(100);
+  expect(restored.overrides.sportsbook).toBeUndefined();
+  await expect(admin.update({ productPercent: { sportsbook: 101 } })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+  await expect(admin.update({ productPercent: { sportsbook: 50.5 } })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+
+  const saves = await db.drizzle.db
+    .select()
+    .from(auditOutbox)
+    .where(
+      sql`${auditOutbox.entry}->>'action' = 'wallet.turnover_config.updated' AND ${auditOutbox.entry}->>'resourceType' = 'wallet_turnover_config'`,
+    );
+  expect(saves).toHaveLength(2);
+  expect(saves.some(({ entry }) => JSON.stringify(entry).includes('"sportsbook":50'))).toBe(true);
+});
+
+it('only staff holding turnover-config can read or change the sportsbook share', async () => {
+  const [readerId, noRoleId] = await Promise.all([
+    seedAdminRole({ resource: 'turnover-config', level: 'read' }),
+    seedAdminRole(),
+  ]);
+  const world = walletWorld(db, redis, { turnover: true });
+  const change = { productPercent: { sportsbook: 10 } };
+
+  expect(await world.client(readerId).admin.turnoverConfig.get()).toMatchObject({
+    productPercent: { sportsbook: 100 },
+  });
+  await expect(world.client(readerId).admin.turnoverConfig.update(change)).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  await expect(world.client(noRoleId).admin.turnoverConfig.get()).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  await expect(world.client(noRoleId).admin.turnoverConfig.update(change)).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
 });

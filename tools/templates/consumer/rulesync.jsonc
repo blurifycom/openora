@@ -8,12 +8,12 @@
   // AGENTS.md stays a clean human brief (no simulated-command boilerplate).
   // Hooks + permissions are NOT managed here - .claude/settings.json is hand-maintained
   // (it holds the guard hooks), so rulesync never clobbers it.
-  // codexcli: rules (AGENTS.md), mcp (.codex/config.toml) and hooks (.codex/hooks.json, so
-  // the guards judge its apply_patch edits) - its commands/subagents are simulation-only (kept off).
+  // codexcli: hooks (.codex/hooks.json) judge its apply_patch edits; commands are global-mode
+  // only there.
   "targets": {
     "agentsmd": ["rules"],
     "claudecode": ["rules", "mcp", "subagents", "commands", "skills"],
-    "codexcli": ["rules", "mcp", "hooks"],
+    "codexcli": ["rules", "mcp", "subagents", "skills", "hooks"],
   },
 
   // Off: keeps AGENTS.md free of simulated-command and simulated-subagent boilerplate.

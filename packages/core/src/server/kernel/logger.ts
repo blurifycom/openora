@@ -54,10 +54,90 @@ const REDACTED_FIELDS = [
 
 const REDACTED_KEYS: ReadonlySet<string> = new Set(REDACTED_FIELDS);
 const REDACTED = '[redacted]';
+const SECRET_HEADERS: ReadonlySet<string> = new Set([
+  'authorization',
+  'proxy-authorization',
+  'x-api-key',
+  'cookie',
+  'set-cookie',
+]);
+const TRANSPORT_FIELDS: ReadonlySet<string> = new Set(['config', 'request', 'response']);
+const TRANSPORT_STATE: ReadonlySet<string> = new Set([
+  'request',
+  'req',
+  '_header',
+  'httpAgent',
+  'httpsAgent',
+]);
+const CONFIG_SECRETS: ReadonlySet<string> = new Set(['headers', 'auth', 'data', 'proxy']);
+const TRANSPORT_DEPTH_LIMIT = 8;
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 
 function isError(value: unknown): value is Error {
   return value instanceof Error && typeof value.message === 'string';
+}
+
+function isTransportSecret(key: string, parent: string | undefined) {
+  return (
+    SECRET_HEADERS.has(key.toLowerCase()) ||
+    TRANSPORT_STATE.has(key) ||
+    (parent === 'config' && CONFIG_SECRETS.has(key)) ||
+    (parent === 'response' && key === 'config')
+  );
+}
+
+function isWalkable(value: unknown, key: string | undefined): value is object {
+  if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) {
+    return false;
+  }
+  return key === 'headers' || !('toJSON' in value) || typeof value.toJSON !== 'function';
+}
+
+function withoutTransportSecrets(
+  value: unknown,
+  key: string | undefined,
+  path: readonly object[],
+): unknown {
+  if (!isWalkable(value, key) || path.includes(value)) {
+    return value;
+  }
+  if (path.length > TRANSPORT_DEPTH_LIMIT) {
+    return REDACTED;
+  }
+  const nested = [...path, value];
+  if (Array.isArray(value)) {
+    return value.map((item) => withoutTransportSecrets(item, undefined, nested));
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([inner, field]) => [
+      inner,
+      isTransportSecret(inner, key) ? REDACTED : withoutTransportSecrets(field, inner, nested),
+    ]),
+  );
+}
+
+function transportSafe(value: unknown): unknown {
+  try {
+    return withoutTransportSecrets(value, undefined, []);
+  } catch {
+    return REDACTED;
+  }
+}
+
+function transportSafeFields(fields: object): object {
+  const safe = transportSafe(fields);
+  return typeof safe === 'object' && safe !== null ? safe : {};
+}
+
+function carriesTransportFields(err: Error, seen: Set<Error>): boolean {
+  if (seen.has(err)) {
+    return false;
+  }
+  seen.add(err);
+  return (
+    Object.keys(err).some((key) => TRANSPORT_FIELDS.has(key)) ||
+    innerErrors(err).some((inner) => carriesTransportFields(inner, seen))
+  );
 }
 
 function sqlState(err: Error) {
@@ -166,9 +246,11 @@ function stockErr(value: unknown): unknown {
 }
 
 function safeErr(err: unknown) {
-  return isError(err) && carriesBoundValues(err, new Set())
-    ? scrubbed(err, new Set())
-    : stockErr(err);
+  const serialized =
+    isError(err) && carriesBoundValues(err, new Set()) ? scrubbed(err, new Set()) : stockErr(err);
+  return isError(err) && carriesTransportFields(err, new Set())
+    ? transportSafe(serialized)
+    : serialized;
 }
 
 function reportable(err: Error, ancestors: ReadonlySet<Error>): Error {
@@ -181,13 +263,16 @@ function reportable(err: Error, ancestors: ReadonlySet<Error>): Error {
   );
   return Object.assign(
     new Error(safeMessage(err), cause ? { cause } : {}),
-    Object.fromEntries(fields),
+    transportSafeFields(Object.fromEntries(fields)),
     { name: err.name, stack: safeStack(err) },
   );
 }
 
 function reportableError(err: unknown) {
-  return isError(err) && carriesBoundValues(err, new Set()) ? reportable(err, new Set()) : err;
+  return isError(err) &&
+    (carriesBoundValues(err, new Set()) || carriesTransportFields(err, new Set()))
+    ? reportable(err, new Set())
+    : err;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

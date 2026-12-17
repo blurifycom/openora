@@ -11,7 +11,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/guard-generated.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-generated.mjs\""
           }
         ]
       },
@@ -20,28 +20,28 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/guard-mr.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-mr.mjs\""
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/guard-review.mjs\""
+            "command": "node \"$(git rev-parse --path-format=absolute --git-common-dir)/../.rulesync/hooks/guard-review.mjs\" || exit 2"
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/guard-stack.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-stack.mjs\""
           },
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/guard-comments.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-comments.mjs\""
           }
         ]
       },
       {
-        "matcher": "Task|Agent",
+        "matcher": "Task|Agent|spawn_agent|task",
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/guard-subagent.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-subagent.mjs\""
           }
         ]
       }
@@ -52,7 +52,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/post-edit.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/post-edit.mjs\""
           }
         ]
       }

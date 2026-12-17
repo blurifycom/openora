@@ -12,7 +12,7 @@ import {
   type EventBus,
 } from '@openora/core/server';
 import { sql, and, eq, or, gt, lte, desc, inArray } from 'drizzle-orm';
-import { HOUR_MS, limitSlotKey } from '@openora/core/contracts';
+import { HOUR_MS, defaultResponsibleGamingConfig, limitSlotKey } from '@openora/core/contracts';
 import type {
   AuditWritePort,
   LoginEnforcementPort,
@@ -57,9 +57,13 @@ export const PermanentExclusionLiftError = makeConflictError(
   'PermanentExclusionLiftError',
   'A permanent self-exclusion cannot be lifted',
 );
+export const CoolingOffLiftDisabledError = makeConflictError(
+  'CoolingOffLiftDisabledError',
+  'A cooling-off cannot be ended early on this platform',
+);
 export const ExclusionPeriodNotElapsedError = makeConflictError(
   'ExclusionPeriodNotElapsedError',
-  'The self-exclusion minimum period has not elapsed yet',
+  'The self-exclusion cannot be lifted until its period and the reactivation wait have both passed',
 );
 
 export const UnpriceableLimitCurrencyError = createDomainError<[currency: string | null]>(
@@ -381,10 +385,22 @@ function toLimitDto(row: typeof userLimit.$inferSelect) {
   };
 }
 
-function toExclusionDto(row: typeof rgExclusion.$inferSelect) {
-  return serializeRow(row, {
-    dateFields: ['startsAt', 'expiresAt', 'liftedAt', 'createdAt', 'updatedAt'],
-  });
+type ExclusionRow = typeof rgExclusion.$inferSelect;
+
+function reactivatableAt(expiresAt: Date, delayHours: number): Date {
+  return new Date(expiresAt.getTime() + delayHours * HOUR_MS);
+}
+
+function toExclusionDto(row: ExclusionRow, reactivationDelayHours: number) {
+  return {
+    ...serializeRow(row, {
+      dateFields: ['startsAt', 'expiresAt', 'liftedAt', 'createdAt', 'updatedAt'],
+    }),
+    reactivatableAt:
+      row.kind === 'self_exclusion' && !row.isPermanent && row.expiresAt !== null
+        ? reactivatableAt(row.expiresAt, reactivationDelayHours).toISOString()
+        : null,
+  };
 }
 
 export type RgServiceDeps = {
@@ -398,6 +414,8 @@ export type RgServiceDeps = {
   pivotCurrency: string;
   walletCurrencies: readonly string[];
   limitsLedger: Pick<RgLimitLedgerPort, 'write' | 'remote'>;
+  staffCanLiftCoolingOff?: boolean;
+  selfExclusionReactivationDelayHours?: number;
 };
 
 export class RgService {
@@ -410,6 +428,8 @@ export class RgService {
   private readonly rates: ExchangeRateReader;
   private readonly pivotCurrency: string;
   private readonly walletCurrencies: ReadonlySet<string>;
+  private readonly staffCanLiftCoolingOff: boolean;
+  private readonly selfExclusionReactivationDelayHours: number;
   readonly limitsPublisher: RgLimitsPublisher;
 
   constructor(deps: RgServiceDeps) {
@@ -422,6 +442,10 @@ export class RgService {
     this.rates = deps.rates;
     this.pivotCurrency = deps.pivotCurrency;
     this.walletCurrencies = new Set(deps.walletCurrencies);
+    this.staffCanLiftCoolingOff = deps.staffCanLiftCoolingOff ?? true;
+    this.selfExclusionReactivationDelayHours =
+      deps.selfExclusionReactivationDelayHours ??
+      defaultResponsibleGamingConfig.selfExclusionReactivationDelayHours;
     this.limitsPublisher = new RgLimitsPublisher(deps.limitsLedger, deps.events);
   }
 
@@ -600,7 +624,7 @@ export class RgService {
       },
       row.id,
     );
-    return toExclusionDto(row);
+    return toExclusionDto(row, this.selfExclusionReactivationDelayHours);
   }
 
   async activateSelfExclusion(
@@ -664,7 +688,7 @@ export class RgService {
       },
       row.id,
     );
-    return toExclusionDto(row);
+    return toExclusionDto(row, this.selfExclusionReactivationDelayHours);
   }
 
   async liftSelfExclusion(
@@ -694,7 +718,11 @@ export class RgService {
         if (existing.isPermanent || existing.expiresAt === null) {
           throw new PermanentExclusionLiftError();
         }
-        if (new Date() < existing.expiresAt) {
+        const liftableAt = reactivatableAt(
+          existing.expiresAt,
+          this.selfExclusionReactivationDelayHours,
+        );
+        if (!(now >= liftableAt)) {
           throw new ExclusionPeriodNotElapsedError();
         }
         const r = findOneOrThrow(
@@ -724,7 +752,7 @@ export class RgService {
       { key: 'rgSelfExclusionLifted', data: { initiatedBy: 'admin' } },
       row.id,
     );
-    return toExclusionDto(row);
+    return toExclusionDto(row, this.selfExclusionReactivationDelayHours);
   }
 
   async liftCoolingOff(
@@ -733,6 +761,9 @@ export class RgService {
     actorId: User['id'],
     meta?: ClientMeta,
   ): Promise<RgExclusion> {
+    if (!this.staffCanLiftCoolingOff) {
+      throw new CoolingOffLiftDisabledError();
+    }
     const now = new Date();
     const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
     const row = await this.drizzle.db.transaction((tx) =>
@@ -777,7 +808,7 @@ export class RgService {
       { key: 'rgCoolingOffLifted', data: { initiatedBy: 'admin' } },
       row.id,
     );
-    return toExclusionDto(row);
+    return toExclusionDto(row, this.selfExclusionReactivationDelayHours);
   }
 
   async getActiveExclusions(
@@ -796,8 +827,12 @@ export class RgService {
       exclusions.find((e) => e.kind === 'cooling_off' && e.expiresAt && e.expiresAt > now) ?? null;
     const selfExclusion = exclusions.find((e) => e.kind === 'self_exclusion') ?? null;
     return {
-      coolingOff: coolingOff ? toExclusionDto(coolingOff) : null,
-      selfExclusion: selfExclusion ? toExclusionDto(selfExclusion) : null,
+      coolingOff: coolingOff
+        ? toExclusionDto(coolingOff, this.selfExclusionReactivationDelayHours)
+        : null,
+      selfExclusion: selfExclusion
+        ? toExclusionDto(selfExclusion, this.selfExclusionReactivationDelayHours)
+        : null,
     };
   }
 

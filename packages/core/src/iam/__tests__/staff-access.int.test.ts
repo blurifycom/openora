@@ -7,6 +7,7 @@ import {
   IDENTITY_READER,
   McpTransportConfigSchema,
   USER_COMMANDS,
+  type EmailTemplateData,
   type MailDispatchPort,
 } from '@openora/core/contracts';
 import { user } from '@openora/core/pam/schema/identity';
@@ -89,7 +90,7 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
     vi.unstubAllEnvs();
   }
   const identityReader = container.get(IDENTITY_READER);
-  const tokens = new Map<string, string>();
+  const invitations = new Map<string, EmailTemplateData['adminInvitation']>();
   const mailDispatch: MailDispatchPort = {
     async toUser() {
       throw new Error('Unexpected user mail');
@@ -98,7 +99,7 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
       if (template.key !== 'adminInvitation') {
         throw new Error('Unexpected address mail');
       }
-      tokens.set(email, template.data.token);
+      invitations.set(email, template.data);
     },
   };
   const mcpTokens = new McpTokenService({
@@ -123,7 +124,7 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
     rateLimiter,
   });
   const guard = new AdminGuard(drizzle, undefined, new DbAdminPermissionResolver(drizzle), events);
-  return { db, id, roleId, tokens, router: createIamRouter(service, guard, mcpTokens) };
+  return { db, id, roleId, invitations, router: createIamRouter(service, guard, mcpTokens) };
 }
 
 it('lets read-only staff view the catalog and rejects writes and deactivated staff', async () => {
@@ -154,7 +155,7 @@ it('returns a forbidden error when staff have no read grant', async () => {
 });
 
 it('accepts one of two parallel invitations and refuses to take over an existing email', async () => {
-  const { db, id, roleId, router, tokens } = await staffWorld(true);
+  const { db, id, invitations, roleId, router } = await staffWorld(true);
   const context = staffContext(id);
   const publicContext = {
     request: { headers: {} },
@@ -165,7 +166,7 @@ it('accepts one of two parallel invitations and refuses to take over an existing
   };
   const invite = (email: string) => call(router.inviteAdmin, { email, roleId }, { context });
   const accept = (email: string) => {
-    const token = tokens.get(email);
+    const token = invitations.get(email)?.token;
     if (!token) {
       throw new Error('Missing invitation token');
     }
@@ -177,6 +178,11 @@ it('accepts one of two parallel invitations and refuses to take over an existing
   };
   const email = `${randomUUID()}@test.dev`;
   const invitation = await invite(email);
+  expect(invitations.get(email)).toEqual({
+    token: expect.any(String),
+    expiresAt: expect.any(String),
+    email,
+  });
   const results = await Promise.allSettled([accept(email), accept(email)]);
   expect(results).toContainEqual({ status: 'fulfilled', value: { success: true, email } });
   expect(results).toContainEqual({

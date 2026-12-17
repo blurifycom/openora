@@ -68,7 +68,7 @@ export const AUDIT_COVERAGE_GAPS = {
   'compliance.rg_limits.changed': {
     kind: 'exempt',
     reason:
-      'a projection feed for the ledger; the change behind it is audited as the rg.limit.* event or the profile update that wrote it',
+      'a projection feed for the ledger; the change behind it is audited as the rg.limit.* event or the profile update that wrote it, and a re-publish on sign-in or on the sign-out and expiry heal follows a session change identity records itself',
   },
   'gaming.ledger_game.projected': {
     kind: 'exempt',
@@ -196,7 +196,7 @@ export const AUDIT_COVERAGE_GAPS = {
   'tag.withdrawal.screened': {
     kind: 'exempt',
     reason:
-      'a verdict that screening ran; the withdrawal_review tag it may follow is audited in the same transaction, a screener hold it carries writes wallet.withdrawal.held, and an auto-approval it leads to writes wallet.withdrawal.auto_approved',
+      'a verdict that screening ran; the withdrawal_review tag it may follow is audited when it commits, a screener hold it carries writes wallet.withdrawal.held, and an auto-approval it leads to writes wallet.withdrawal.auto_approved',
   },
   'wallet.withdrawal.requeued': {
     kind: 'atSource',

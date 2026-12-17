@@ -16,6 +16,15 @@ both logs and reports, and **all** error logs are covered - the oRPC unhandled-e
 interceptor, EventBus subscriber failures, OutboxRelay drops, and anything else that logs an
 error with an `err` field. Error logs without an `err` (validation notices) are not reported.
 
+An `err` that carries an HTTP client's request state (`config`, `request`, `response`, as an
+axios error does) is logged and reported without the outgoing request (`request`, `req`, a raw
+`_header`), the HTTP agents, the config's `headers`, `auth`, `data` and `proxy`, the response's
+copy of the config, or any `authorization`, `proxy-authorization`, `x-api-key`, `cookie` or
+`set-cookie` header the walk reaches. A nested object that has its own `toJSON` is left to it.
+Objects nested deeper than eight levels are redacted, and an error with a nested field that throws
+when read is logged redacted whole. The request URL stays, so a binding keeps
+credentials out of its query string (`withoutTransportSecrets` in `packages/core/src/server/kernel/logger.ts`).
+
 Every unhandled error is caught at one of three global seams - never per-call-site in a module:
 
 - **oRPC `onError` interceptor** - every route/service error; `handler.handle` maps it to a

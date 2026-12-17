@@ -8,6 +8,7 @@ import {
   RG_LIMITS,
   RG_LIMIT_LEDGER,
   RG_LIMITS_SOURCE,
+  SESSION_LIMIT_CLOCK,
   createSealedToken,
   type SealedToken,
 } from '@openora/core/contracts';
@@ -59,6 +60,7 @@ export const SEALED_TOKENS: readonly SealedToken<unknown>[] = [
   RG_LIMIT_LEDGER,
   PLAY_ELIGIBILITY_SOURCE,
   RG_LIMITS_SOURCE,
+  SESSION_LIMIT_CLOCK,
 ];
 
 export const IMPLEMENTED_SEALED_TOKENS: readonly SealedToken<unknown>[] = [AUDIT_WRITER];

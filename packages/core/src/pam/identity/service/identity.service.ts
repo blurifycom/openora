@@ -489,6 +489,7 @@ export type IdentityServiceDeps = {
   trustedDevices?: TrustedDeviceService;
   twoFactorLockout?: TwoFactorLockoutService;
   twoFactorDelivery: TwoFactorDeliveryService;
+  twoFactorIssuer?: string;
   sessions?: SessionService;
   playEligibility: PlayEligibilityPublisher;
   social?: SocialAuthConfig;
@@ -582,6 +583,7 @@ export class IdentityService {
     trustedDevices,
     twoFactorLockout,
     twoFactorDelivery,
+    twoFactorIssuer,
     sessions,
     playEligibility,
     social,
@@ -626,7 +628,10 @@ export class IdentityService {
             dispatchOtpMail: (args) => this.dispatchOtpMail(mailDispatch, args),
           }
         : {}),
-      twoFactor: { sendOtp: (args) => twoFactorDelivery.deliver(args) },
+      twoFactor: {
+        sendOtp: (args) => twoFactorDelivery.deliver(args),
+        issuer: twoFactorIssuer,
+      },
       requireEmailVerification:
         this.platformConfig?.registration?.requireEmailVerification ?? false,
       isExistingAccountSignUp: (lookupEmail) =>
@@ -667,7 +672,7 @@ export class IdentityService {
     try {
       await this.sessions?.endSessionsAfterPasswordReset(userId, meta);
     } catch (err) {
-      identityLogger.error({ err, userId }, 'MCP token revocation after a password reset failed');
+      identityLogger.error({ err, userId }, 'Ending the sessions after a password reset failed');
     }
   }
 
@@ -700,6 +705,7 @@ export class IdentityService {
         idempotencyKey,
         recipientName: owner?.name ?? null,
         antiPhishingCode: owner?.antiPhishingCode ?? null,
+        ownerUserId,
         ...(owner?.language ? { locale: owner.language } : {}),
       });
       return;
@@ -1118,12 +1124,8 @@ export class IdentityService {
   }
 
   private async prepareSocialUser({
-    email,
-    name,
     serverContext,
   }: {
-    email: string;
-    name: string;
     serverContext: SocialServerContext;
   }): Promise<{ username: string } | { refused: SocialSignInError }> {
     if (
@@ -1137,14 +1139,15 @@ export class IdentityService {
     if (geo && !geo.allowed) {
       return { refused: 'registration_unavailable' };
     }
-    const username = await generateSocialUsername(
-      { name, email },
-      {
-        operatorReserved: this.platformConfig.reservedUsernames ?? [],
-        takenAmong: (candidates) => this.takenUsernames(candidates),
-      },
-    );
-    return username ? { username } : { refused: 'unknown' };
+    const username = await generateSocialUsername({
+      operatorReserved: this.platformConfig.reservedUsernames ?? [],
+      takenAmong: (candidates) => this.takenUsernames(candidates),
+    });
+    if (!username) {
+      identityLogger.warn('every generated social sign-up username is reserved or taken');
+      return { refused: 'unknown' };
+    }
+    return { username };
   }
 
   private async onSocialUserCreated({
@@ -1937,6 +1940,9 @@ export class IdentityService {
     const headers = nodeHeadersToHeaders(reqHeaders);
     const session = await this.auth.api.getSession({ headers });
     const userId = (session?.user as BetterAuthUser | undefined)?.id;
+    if (userId && session) {
+      await this.sessions?.endSignIn(userId, session.session.id);
+    }
     const authResponse = await this.auth.api.signOut({ headers, asResponse: true });
     this.forwardCookies(authResponse, resHeaders);
     if (userId) {
@@ -2799,6 +2805,7 @@ export class IdentityService {
       await this.mailDispatch?.toAddress({
         email: caller.email,
         locale: caller.language,
+        ownerUserId: userId,
         template: {
           key: 'securityAntiPhishingCodeChanged',
           data: { previousAntiPhishingCode: before.antiPhishingCode },
@@ -3056,6 +3063,7 @@ export class IdentityService {
         locale: before.language,
         antiPhishingCode: before.antiPhishingCode,
         recipientName: before.name,
+        ownerUserId: userId,
         template: {
           key: 'emailChanged',
           data: { newEmail, occurredAt: changedAt, isNewAddress: false },
@@ -3071,6 +3079,7 @@ export class IdentityService {
         locale: before.language,
         antiPhishingCode: before.antiPhishingCode,
         recipientName: before.name,
+        ownerUserId: userId,
         template: {
           key: 'emailChanged',
           data: { newEmail, occurredAt: changedAt, isNewAddress: true },
@@ -3099,7 +3108,7 @@ export class IdentityService {
     return SUCCESS;
   }
 
-  async updateProfile(input: UpdateProfileInput, reqHeaders: NodeHeaders, resHeaders: Headers) {
+  async updateProfile(input: UpdateProfileInput, reqHeaders: NodeHeaders) {
     if (input.language !== undefined) {
       assertSupportedLanguage(input.language, this.platformConfig);
     }
@@ -3130,7 +3139,6 @@ export class IdentityService {
       asResponse: true,
     });
     await ensureOk(res);
-    this.forwardCookies(res, resHeaders);
     const session = await this.auth.api.getSession({ headers });
     const current = session?.user as BetterAuthUser | undefined;
     if (current) {

@@ -7,7 +7,7 @@ import type {
   KycStatusSource,
   Player,
 } from '@openora/core/contracts';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { player } from '@openora/core/pam/schema/profile';
 import { PlayerNotFoundError } from './player.service.js';
 
@@ -45,5 +45,19 @@ export class PlayerKycStatusWriter implements KycStatusWriter {
     }
 
     return { playerId: changed.player_id, previousStatus: changed.previous_status };
+  }
+
+  async fillDateOfBirth(
+    userId: Player['userId'],
+    dateOfBirth: NonNullable<Player['dateOfBirth']>,
+    tx?: unknown,
+  ): Promise<Player['id'] | null> {
+    const db = (tx as DrizzleDb | undefined) ?? this.drizzle.db;
+    const [filled] = await db
+      .update(player)
+      .set({ dateOfBirth })
+      .where(and(eq(player.userId, userId), isNull(player.dateOfBirth)))
+      .returning({ id: player.id });
+    return filled?.id ?? null;
   }
 }

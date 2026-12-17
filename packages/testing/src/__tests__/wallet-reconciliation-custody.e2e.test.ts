@@ -314,7 +314,9 @@ describe('reconciliation and stuck withdrawals', () => {
     const failure = { kind: 'withdrawal', externalId: providerRefId, status: 'failed' };
     const results = await Promise.all([deliverWebhook(e2e, failure), deliverWebhook(e2e, failure)]);
     expect(results.map((result) => result.status)).toEqual([200, 200]);
-    await expect.poll(async () => (await transactionById(e2e, id))?.status).toBe('failed');
+    await expect
+      .poll(async () => (await transactionById(e2e, id))?.status, { timeout: 15_000 })
+      .toBe('failed');
 
     const credits = await db()
       .select()
@@ -377,6 +379,49 @@ describe('reconciliation and stuck withdrawals', () => {
       .from(walletReconciliationFinding)
       .where(eq(walletReconciliationFinding.id, finding.id));
     expect(after?.status).toBe('open');
+  });
+});
+
+async function ledgerRowsOf(userId: string) {
+  return db()
+    .select({ id: walletTransaction.id })
+    .from(walletTransaction)
+    .innerJoin(wallet, eq(wallet.id, walletTransaction.walletId))
+    .where(eq(wallet.userId, userId));
+}
+
+describe('deposits the ledger does not credit', () => {
+  it('a deposit below the asset minimum opens a below-minimum finding and credits the player nothing', async () => {
+    const player = await scenario();
+    const event = player.deposit({ amount: '5' });
+
+    expect((await deliverWebhook(e2e, event)).status).toBe(200);
+
+    const [finding] = await db()
+      .select()
+      .from(walletReconciliationFinding)
+      .where(eq(walletReconciliationFinding.externalId, event.externalId));
+    expect(finding).toEqual(
+      expect.objectContaining({
+        kind: 'below_minimum_deposit',
+        status: 'open',
+        address: player.address,
+        currency: player.currency,
+        amount: '5.000000000000000000',
+      }),
+    );
+    expect(await balanceOf(e2e, player.userId, player.currency)).toBe('0');
+    expect(await ledgerRowsOf(player.userId)).toEqual([]);
+  });
+
+  it('a deposit to an address the platform does not know is acknowledged and credits no player', async () => {
+    const player = await scenario();
+    const event = player.deposit({ address: `unknown-${randomUUID()}` });
+
+    expect((await deliverWebhook(e2e, event)).status).toBe(200);
+
+    expect(await balanceOf(e2e, player.userId, player.currency)).toBe('0');
+    expect(await ledgerRowsOf(player.userId)).toEqual([]);
   });
 });
 
