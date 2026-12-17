@@ -464,7 +464,11 @@ const run = () => {
     generated,
     locked,
     gitleaks,
-    circular: (ctx) => script('check:boundaries', { ...ctx, isStatic: Boolean(other) }),
+    circular: (ctx) =>
+      script('check:boundaries', {
+        ...ctx,
+        isStatic: Boolean(other) || (ctx.isStatic && ctx.isPipeline),
+      }),
     commitlint: (ctx) =>
       script('commitlint', ctx, ['commitlint', '--from', mergeBase, '--to', 'HEAD']),
     verify: (ctx) => script('verify', ctx),

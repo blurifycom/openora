@@ -13,7 +13,7 @@ const sdlc = fixture({
     'packages/core/drizzle/0000_é.sql': 'select 1;\n',
     'notes.md': 'base\n',
   },
-  scripts: { verify: 'true', commitlint: 'true' },
+  scripts: { verify: 'true', commitlint: 'true', 'check:boundaries': 'true' },
 });
 const { put, git, commit, check, repo } = sdlc;
 beforeEach(() => sdlc.reset());
@@ -194,6 +194,22 @@ test('--head judges the commit, not a working tree that puts the files back', ()
   rmSync(join(sdlc.repo, 'packages/core/src/wallet/ledger.ts'));
   const { report } = check(['build', '--static', '--head', head]);
   assert.deepEqual(report.moneyPaths, ['packages/core/src/wallet/ledger.ts']);
+});
+
+test('a static pipeline run leaves the boundaries to the pipeline, a local one runs them', () => {
+  put('a.md', 'x\n');
+  const head = commit('docs: a');
+  const args = ['build', '--static', '--head', head];
+  const local = check(args, { FAIL_STEP: 'check:boundaries' });
+  assert.deepEqual(local.failed, ['check:boundaries']);
+  const stub = join(sdlc.bin, 'pnpm');
+  renameSync(stub, `${stub}.off`);
+  const pipeline = check(args, { CI: 'true', PATH: sdlc.bin });
+  renameSync(`${stub}.off`, stub);
+  assert.deepEqual(pipeline.failed, []);
+  assert.deepEqual(pipeline.lines('check:boundaries'), [
+    'static run: the pipeline runs this command',
+  ]);
 });
 
 test('a GO record without a round does not count', () => {
