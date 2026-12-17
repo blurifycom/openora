@@ -484,8 +484,18 @@ describe('session-limit projection', () => {
   });
 
   it('ends the sign-in and requests a repair when the re-publish fails', async () => {
-    const { db, container, userId, projection } = await sessionPlayer(60, [10]);
-    const failing = { publish: () => Promise.reject(new Error('ledger unavailable')) };
+    const { db, container, ledger, userId, projection, versionRow } = await sessionPlayer(60, [10]);
+    const failing = new RgLimitsPublisher(
+      {
+        remote: false,
+        write: async (snapshot, tx) => {
+          await ledger.write(snapshot, tx);
+          throw new Error('ledger unavailable');
+        },
+      },
+      container.get(EVENT_BUS),
+    );
+    const [versionBefore, projectionBefore] = [await versionRow(), await projection()];
 
     await db.transaction(async (tx) => {
       await tx
@@ -510,7 +520,9 @@ describe('session-limit projection', () => {
         ),
       );
     expect(repairs).toHaveLength(1);
-    expect((await projection())[0]?.startedAt).not.toBeNull();
+    expect(projectionBefore[0]?.startedAt).not.toBeNull();
+    expect(await projection()).toEqual(projectionBefore);
+    expect(await versionRow()).toEqual(versionBefore);
   });
 
   it("records a sign-out that races a player's first limit on the version lock", async () => {
