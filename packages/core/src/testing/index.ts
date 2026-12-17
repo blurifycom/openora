@@ -7,6 +7,7 @@ export {
   createTestDb,
   createTestRedis,
   redisUrlForWorker,
+  testDatabasePrefix,
   waitForAdvisoryLockWaiter,
   waitForRowLockWaiter,
   waitForTableLockWaiter,

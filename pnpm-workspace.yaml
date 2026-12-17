@@ -29,7 +29,9 @@ overrides:
   smol-toml@<1.7.1: '>=1.7.1 <2' # GHSA-7w5x-hrqm-74c2 (via oxfmt/oxlint toolchain)
   zod@<4.6.6: '>=4.6.6 <5' # memory exhaustion on oversized constrained input (via rulesync)
   follow-redirects@>=1.16.0 <1.16.2: '>=1.16.2 <2' # cross-origin credential leak, GHSA-mrwp-f3q8-3g9p (via rulesync>fastmcp>axios)
-  minimatch@>=7.0.0 <11.0.1: '>=11.0.1 <12' # GHSA-g3hv-75wg-m249, no 10.x fix (via @stryker-mutator/core)
+  minimatch@>=7.0.0 <11.0.10: '>=11.0.10 <12'
+  cross-spawn@>=7.0.0 <7.1.1: '>=7.1.1 <8'
+  ws@>=8.0.0 <8.23.0: '>=8.23.0 <9'
   # vite is an auto-installed peer of @vitest/mocker, which overrides do not reach, so the safe
   # version is also pinned as a root devDependency (same as valibot below).
   vite@>=8.0.0 <8.1.6: '>=8.1.6 <9' # server.fs.allow bypass and launch-editor fixes (via vitest)
