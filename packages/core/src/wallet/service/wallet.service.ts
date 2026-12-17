@@ -1559,17 +1559,12 @@ export class WalletService {
     if (await this.isWithdrawalLocked(userId)) {
       return { status: 'locked' };
     }
+    const pivotCurrency = resolveExchangeRatePivot(this.platformConfig?.exchangeRate);
     return {
-      status: (await this.verificationBlocksWithdrawal(userId)) ? 'verification_required' : 'open',
+      status: (await this.kycBlocksWithdrawal(userId, '0', pivotCurrency))
+        ? 'verification_required'
+        : 'open',
     };
-  }
-
-  private async verificationBlocksWithdrawal(userId: User['id']): Promise<boolean> {
-    if (!this.platformConfig?.kyc?.gateWithdrawals) {
-      return false;
-    }
-    const pivotCurrency = resolveExchangeRatePivot(this.platformConfig.exchangeRate);
-    return this.kycBlocksWithdrawal(userId, '0', pivotCurrency);
   }
 
   private async assertWithdrawalsNotLocked(userId: User['id']) {

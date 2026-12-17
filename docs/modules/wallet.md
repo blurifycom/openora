@@ -263,9 +263,10 @@ is `SPORTSBOOK_LEDGER` unchanged.
   read through `PLAYER_TAGS`.
 - **A player can ask whether withdrawals are open before submitting.** `getWithdrawalAvailability`
   answers only the signed-in player, with `open`, `locked` or `verification_required`; it names no
-  tag, reason or actor. `verification_required` means an open verification request while
-  `kyc.gateWithdrawals` is on, whatever the amount, so a client treats it as a notice, not a
-  refusal: the request-time check still decides.
+  tag, reason or actor. `verification_required` follows the request-time KYC rule for a zero
+  amount: `kyc.gateWithdrawals` is on, completed deposits are over the threshold and KYC is not
+  passed. A client treats the answer as a notice: a large amount can still need KYC after `open`,
+  and the request-time check decides.
 - **The withdrawal controls are required ports (ADR-0059).** The wallet refuses to boot without
   `WITHDRAWAL_SECURITY`, `KYC_WITHDRAWAL_POLICY` and `PLAYER_TAGS`. The lock, the PIN lockout
   and KYC are read at request, at approval (admin or auto) and once more after the approval
