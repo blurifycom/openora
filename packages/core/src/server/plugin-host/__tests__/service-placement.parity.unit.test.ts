@@ -61,6 +61,16 @@ type Scenario = {
   env?: Record<string, string>;
 };
 
+const CHAT_ON_ITS_OWN_DATABASE: Scenario = {
+  name: 'chat on its own database',
+  home: ['chat', 'chat-commands', 'social'],
+  handListRouteless: ['identity', 'audit', 'iam', 'mail'],
+  env: {
+    IDENTITY_SERVICE_URL: 'http://identity.internal',
+    INTERNAL_API_SECRETS: 's'.repeat(32),
+  },
+};
+
 const SCENARIOS: readonly Scenario[] = [
   {
     name: 'money with identity routeless',
@@ -101,26 +111,7 @@ const SCENARIOS: readonly Scenario[] = [
       'chat',
     ],
   },
-  {
-    name: 'chat on its own database',
-    home: ['chat', 'chat-commands', 'social'],
-    handListRouteless: [
-      'identity',
-      'audit',
-      'iam',
-      'mail',
-      'compliance',
-      'player-management',
-      'wallet',
-      'exchange-rate',
-      'gaming',
-      'tag',
-    ],
-    env: {
-      IDENTITY_SERVICE_URL: 'http://identity.internal',
-      INTERNAL_API_SECRETS: 's'.repeat(32),
-    },
-  },
+  CHAT_ON_ITS_OWN_DATABASE,
 ];
 
 const BOOT_ENV = { AUTH_SECRET: 'a'.repeat(64) };
@@ -166,4 +157,9 @@ describe('derived routeless closure over the shipped plugins', () => {
     },
     120_000,
   );
+
+  it('keeps compliance and the money modules out of a chat service whose identity serves no routes', async () => {
+    const { loaded } = await derive(CHAT_ON_ITS_OWN_DATABASE);
+    expect(loaded.filter((id) => ['compliance', ...MONEY_MODULE_IDS].includes(id))).toEqual([]);
+  }, 120_000);
 });

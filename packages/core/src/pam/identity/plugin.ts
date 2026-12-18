@@ -220,6 +220,7 @@ export default {
       port: GEO_CHECK_COMMANDS,
       without: 'registration and sign-in skip the country check',
       boundBy: 'compliance',
+      routesOnly: true,
     },
     {
       port: MCP_TOKEN_REVOCATION,
@@ -322,9 +323,7 @@ export default {
       }
       return realtimeTransport?.publish<SessionEventsPush>(
         sessionEventsChannel(parsed.data.userId),
-        {
-          type: 'unlocked',
-        },
+        { type: 'unlocked' },
       );
     });
 
