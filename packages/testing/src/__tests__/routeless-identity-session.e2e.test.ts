@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MONEY_MODULE_IDS } from '@openora/core/contracts';
 import { DRIZZLE, EVENT_BUS, loadExtensions } from '@openora/core/server';
 import { session } from '@openora/core/pam/schema/identity';
 import { player } from '@openora/core/pam/schema/profile';
@@ -9,6 +10,7 @@ import {
   bootE2e,
   bootTestApp,
   closeE2e,
+  splitService,
   registerPlayer,
   uniqueUsername,
   type E2e,
@@ -16,9 +18,8 @@ import {
 } from '../index.js';
 
 const PASSWORD = 'password1234';
+const MONEY_HOME = ['audit', 'iam', 'compliance', ...MONEY_MODULE_IDS];
 const MONEY_PROCESS_ENV = {
-  SERVICE_MANIFEST:
-    'identity:no-routes,audit,iam,compliance,exchange-rate,wallet,player-management:no-routes,mail:no-routes,tag:no-routes,chat:no-routes,gaming:no-routes',
   SERVICE_NAME: 'money',
   REALTIME_NAMESPACE: 'session-routeless-e2e',
 } as const;
@@ -89,13 +90,15 @@ beforeAll(async () => {
   owner = new Pool({ connectionString: platform.db.url });
   const moneyUrl = await createMoneyLogin();
   moneyLogin = new Pool({ connectionString: moneyUrl });
-  money = await withEnv(MONEY_PROCESS_ENV, async () =>
-    bootTestApp({
-      plugins: await loadExtensions(),
+  money = await withEnv(MONEY_PROCESS_ENV, async () => {
+    const plugins = await loadExtensions();
+    return bootTestApp({
+      plugins,
+      service: splitService('money', MONEY_HOME, plugins),
       databaseUrl: moneyUrl,
       sharedRedisUrl: platform.app.redisUrl,
-    }),
-  );
+    });
+  });
 }, 180_000);
 
 afterAll(async () => {

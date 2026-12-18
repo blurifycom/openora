@@ -52,6 +52,10 @@ export class Container<C extends TokenCatalog> {
     return this.factories.has(token);
   }
 
+  boundTokens(): symbol[] {
+    return [...this.factories.keys()];
+  }
+
   get<T extends C[keyof C]>(token: T): TokenValue<T> {
     if (this.instances.has(token)) {
       return this.instances.get(token) as TokenValue<T>;

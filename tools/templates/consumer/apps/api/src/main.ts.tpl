@@ -23,6 +23,7 @@ import { lobbyContract } from '@openora/core/casino/contracts/lobby';
 import { backofficeContract } from '@openora/core/admin-console/contract';
 import { iamContract } from '@openora/core/iam/contract';
 import { auditContract } from '@openora/core/audit/contract';
+import { services } from './extensions.config.js';
 
 const contract = composeContract({
   identity: identityContract,
@@ -73,6 +74,7 @@ process.env['EXTENSIONS_CONFIG'] ??= resolve(
 async function bootstrap() {
   const { listen } = await createApp({
     plugins: await loadExtensions(),
+    service: services.parse(process.env['APP_SERVICE']),
     contract,
     authSchema: { user, session, account, verification, twoFactor },
     igaming,

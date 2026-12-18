@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   createApp,
   createRedisClient,
+  defineExtensions,
   BullMqJobQueue,
   RedisCache,
   RedisRateLimiter,
@@ -12,6 +13,8 @@ import {
   type CreateAppConfig,
   type Container,
   type CoreTokenCatalog,
+  type ExtensionEntry,
+  type SelectedService,
 } from '@openora/core/server';
 import {
   MESSAGE_BROKER,
@@ -23,7 +26,7 @@ import {
   REALTIME_CLIENT_AUTHORIZER,
 } from '@openora/core/contracts';
 import { user, session, account, verification, twoFactor } from '@openora/core/pam/schema/identity';
-import { SseClientAuthorizer } from '@openora/core/testing';
+import { servicesByHome, SseClientAuthorizer } from '@openora/core/testing';
 import { acquireTestRedisDatabase } from './redis.js';
 import { traceFetch } from './trace-recorder.js';
 import type { Hono } from 'hono';
@@ -38,9 +41,39 @@ export type TestApp = {
 };
 
 export type BootTestAppConfig = Pick<CreateAppConfig, 'plugins' | 'igaming'> & {
+  service?: SelectedService | null;
   databaseUrl: string;
   sharedRedisUrl?: string;
 };
+
+export const TESTING_ENTRIES = defineExtensions([
+  {
+    id: 'testing-registration-config',
+    path: fileURLToPath(new URL('./test-registration-config-plugin.ts', import.meta.url)),
+  },
+  {
+    id: 'testing-email-capture',
+    path: fileURLToPath(new URL('./test-email-capture-plugin.ts', import.meta.url)),
+  },
+]);
+
+const REST_OF_INSTALL = 'platform';
+
+export function splitService(
+  name: string,
+  home: readonly string[],
+  plugins: readonly ExtensionEntry[],
+): SelectedService {
+  const entries: readonly ExtensionEntry[] = [...TESTING_ENTRIES, ...plugins];
+  const unknown = home.filter((id) => !entries.some((e) => e.id === id));
+  if (unknown.length > 0) {
+    throw new Error(`splitService places unknown module(s) on ${name}: ${unknown.join(', ')}`);
+  }
+  return servicesByHome(entries, {
+    services: [name, REST_OF_INSTALL],
+    homeOf: (id) => (home.includes(id) ? name : REST_OF_INSTALL),
+  }).select(name);
+}
 
 export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
   const ownedRedis = config.sharedRedisUrl ? undefined : await acquireTestRedisDatabase();
@@ -55,18 +88,9 @@ export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
   try {
     created = await createApp(
       {
-        plugins: [
-          {
-            id: 'testing-registration-config',
-            path: fileURLToPath(new URL('./test-registration-config-plugin.ts', import.meta.url)),
-          },
-          {
-            id: 'testing-email-capture',
-            path: fileURLToPath(new URL('./test-email-capture-plugin.ts', import.meta.url)),
-          },
-          ...config.plugins,
-        ],
+        plugins: [...TESTING_ENTRIES, ...config.plugins],
         ...(config.igaming ? { igaming: config.igaming } : {}),
+        service: config.service ?? null,
         databaseUrl: config.databaseUrl,
         cors: false,
         authSchema: { user, session, account, verification, twoFactor },
