@@ -95,7 +95,6 @@
   "GET /cms/pages/{slug}",
   "GET /compliance/blocked-countries",
   "GET /compliance/game-geo-rules",
-  "GET /compliance/geo-check",
   "GET /compliance/geo-rules",
   "GET /compliance/kyc/stream",
   "GET /compliance/players/{userId}/kyc",

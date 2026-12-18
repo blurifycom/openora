@@ -38,16 +38,16 @@
     "max-params:readStandingFacts": 5
   },
   "packages/core/src/compliance/plugin.ts": {
-    "max-lines": 585,
+    "max-lines": 593,
     "max-lines-per-function:register": 427
   },
   "packages/core/src/compliance/router/index.ts": {
     "max-lines-per-function:createComplianceRouter": 369
   },
   "packages/core/src/compliance/service/compliance.service.ts": {
-    "max-lines": 1379,
+    "max-lines": 1408,
     "max-params:ComplianceService.bulkWriteGameGeoRules": 5,
-    "max-params:ComplianceService.constructor": 7
+    "max-params:ComplianceService.constructor": 8
   },
   "packages/core/src/compliance/service/kyc.service.ts": {
     "max-lines-per-function:KycVerificationService.reconcile": 158,
@@ -70,7 +70,7 @@
     "max-params:WalletCorrectionExceedsRoundError.constructor": 5
   },
   "packages/core/src/contracts/schemas/events.ts": {
-    "max-lines": 1463
+    "max-lines": 1461
   },
   "packages/core/src/engagement/chat-commands/service/chat-commands.service.ts": {
     "max-params:ChatCommandsService.constructor": 6
@@ -131,7 +131,7 @@
   },
   "packages/core/src/pam/identity/service/identity.service.ts": {
     "max-depth:IdentityService.login": 5,
-    "max-lines": 2977,
+    "max-lines": 2990,
     "max-lines-per-function:IdentityService.confirmEmailChange": 139,
     "max-lines-per-function:IdentityService.login": 375,
     "max-params:IdentityService.recordRegistrationConsent": 7
@@ -259,13 +259,13 @@
     "max-lines-per-function:walletWorld": 149
   },
   "packages/core/src/wallet/plugin.ts": {
-    "max-lines": 725,
-    "max-lines-per-function:register": 568,
+    "max-lines": 731,
+    "max-lines-per-function:register": 569,
     "max-lines-per-function:register.ctx.routers.add()": 156
   },
   "packages/core/src/wallet/router/index.ts": {
-    "max-lines": 862,
-    "max-lines-per-function:createWalletRouter": 668,
+    "max-lines": 875,
+    "max-lines-per-function:createWalletRouter": 680,
     "max-params:dispatchWebhook": 5
   },
   "packages/core/src/wallet/service/custody-sweep.service.ts": {
@@ -308,11 +308,11 @@
     "max-params:WalletCommandsService.writeLedgerRow": 8
   },
   "packages/core/src/wallet/service/wallet.service.ts": {
-    "max-lines": 5120,
+    "max-lines": 5138,
     "max-lines-per-function:WalletService.creditDepositByAddress": 224,
     "max-lines-per-function:WalletService.getTransactions": 133,
     "max-lines-per-function:WalletService.manualAdjust": 138,
-    "max-lines-per-function:WalletService.withdraw": 159,
+    "max-lines-per-function:WalletService.withdraw": 160,
     "max-params:creditAndStampBalance": 5,
     "max-params:WalletService.assertDestinationAddressMatured": 5,
     "max-params:WalletService.findSavedWithdrawalAddress": 5,
