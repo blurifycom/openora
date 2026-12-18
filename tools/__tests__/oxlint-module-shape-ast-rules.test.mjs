@@ -167,6 +167,8 @@ test('a staff action or a session change is never an informational topic', () =>
     'identity.password.admin_reset_requested',
     'identity.2fa.verified',
     'identity.user.logout',
+    'identity.user.login',
+    'identity.user.phone_login',
   ]) {
     assert.equal(topics.has(topic), false, topic);
   }

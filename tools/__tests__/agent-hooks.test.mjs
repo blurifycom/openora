@@ -125,6 +125,10 @@ test('guard-generated refuses a shell write to a generated file', () => {
     'cd docs && echo x > catalog.json',
     "cd .claude/agents; sed -i '' 's/a/b/' builder.md",
     'cd packages && cd core/src/wallet && cp /tmp/x drizzle/migrations/meta/_journal.json',
+    'cd "$CLAUDE_PROJECT_DIR" && sed -i s/a/b/ AGENTS.md',
+    'cd ${CLAUDE_PROJECT_DIR} && echo x > AGENTS.md',
+    'cd $UNSET_GUARD_TARGET && echo x > AGENTS.md',
+    'cd ~nobody && echo x > AGENTS.md',
   ]) {
     assert.equal(runHook('guard-generated.mjs', { command }).status, DENIED, command);
   }

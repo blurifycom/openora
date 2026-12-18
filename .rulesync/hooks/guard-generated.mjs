@@ -134,13 +134,21 @@ const editedPaths = (segment) => {
   return TEE.test(segment) ? teeTargets(segment) : [];
 };
 
+const expandVariables = (target) =>
+  target.replace(/\$\{?(\w+)\}?/g, (match, name) => process.env[name] ?? match);
+
+const cdTarget = (cwd, target) => {
+  const expanded = expandVariables(target).replace(/^~(?=\/|$)/, process.env.HOME ?? '~');
+  return /[$`~]/.test(expanded) ? cwd : resolve(cwd, expanded);
+};
+
 const writtenPaths = (command, startCwd) => {
   const flat = command.replace(/\\\r?\n/g, ' ').replace(HEREDOC, '$3');
   let cwd = startCwd;
   return segments(flat).flatMap((segment) => {
     const cd = CD.exec(segment);
     if (cd) {
-      cwd = resolve(cwd, cd[2].replace(/^~(?=\/|$)/, process.env.HOME ?? '~'));
+      cwd = cdTarget(cwd, cd[2]);
       return [];
     }
     const redirected = [...maskQuotedText(segment).matchAll(REDIRECT)]
