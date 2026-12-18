@@ -19,10 +19,17 @@ export default async function setup(): Promise<() => Promise<void>> {
     try {
       const { rows } = await admin.query<{ datname: string }>(
         `SELECT datname FROM pg_database WHERE datname ~ $1`,
-        [`^${prefix}(tpl|[a-f0-9]{32})$`],
+        [`^${prefix}(tpl|[a-f0-9]{32}(_a)?)$`],
       );
       for (const { datname } of rows) {
         await admin.query(`DROP DATABASE IF EXISTS "${datname}" WITH (FORCE)`);
+      }
+      const roles = await admin.query<{ rolname: string }>(
+        `SELECT rolname FROM pg_roles WHERE rolname ~ $1`,
+        [`^${prefix}audit_[ws]_[a-f0-9]{12}$`],
+      );
+      for (const { rolname } of roles.rows) {
+        await admin.query(`DROP ROLE IF EXISTS "${rolname}"`);
       }
     } finally {
       await admin.end();

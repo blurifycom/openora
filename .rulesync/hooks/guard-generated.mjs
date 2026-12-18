@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { deny, extractCommand, extractFilePath, readPayload } from './_shared.mjs';
+import { deny, extractCommand, extractFilePaths, projectRoot, readPayload } from './_shared.mjs';
 
 const GENERATED = [
   { test: /^AGENTS\.md$/, source: 'rulesync' },
@@ -32,7 +32,7 @@ const FIX = {
     'A committed migration is applied and hashed. Change the schema and run `pnpm gen:drizzle`, or add a data migration as a new custom migration per docs/standards/database.md.',
 };
 
-const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
+const root = projectRoot();
 
 const toRepoPath = (path, cwd) => {
   const absolute = isAbsolute(path) ? path : resolve(cwd, path);
@@ -145,9 +145,9 @@ const refuse = (repoPath, entry) =>
 
 const payload = readPayload();
 const cwd = payload.cwd ?? root;
-const filePath = extractFilePath(payload);
+const filePaths = extractFilePaths(payload);
 const command = extractCommand(payload);
-const targets = filePath ? [filePath] : command ? writtenPaths(command) : [];
+const targets = filePaths.length > 0 ? filePaths : command ? writtenPaths(command) : [];
 
 for (const target of targets) {
   const repoPath = toRepoPath(target, cwd);

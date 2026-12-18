@@ -51,7 +51,7 @@ export const NOTIFICATION_PARAM_KEYS = {
   'withdrawal.rejected': { required: ['amount', 'currency'], optional: ['reason'] },
   'withdrawal.requested': { required: ['amount', 'currency'], optional: [] },
   'withdrawal.completed': { required: ['amount', 'currency'], optional: [] },
-  'withdrawal.failed': { required: ['amount', 'currency'], optional: [] },
+  'withdrawal.failed': { required: ['amount', 'currency'], optional: ['reasonCode'] },
   'deposit.completed': { required: ['amount', 'currency'], optional: [] },
   'deposit.held': { required: ['amount', 'currency'], optional: [] },
   'balance.adjusted': { required: ['direction', 'amount', 'currency'], optional: [] },

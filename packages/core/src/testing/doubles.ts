@@ -1,5 +1,5 @@
 import { vi, type Mock } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { AuditWritePort, KycStatusWriter, RgLimitLedgerPort } from '@openora/core/contracts';
 import type { DrizzleDb, EventBus } from '@openora/core/server';
 import { player } from '../pam/profile/schema/index.js';
@@ -43,6 +43,15 @@ export const makeKycStatusWriter = (db: TestDb): KycStatusWriter => ({
     }
     await target.update(player).set({ kycStatus: status }).where(eq(player.userId, userId));
     return { playerId: before.id, previousStatus: before.kycStatus };
+  },
+  async fillDateOfBirth(userId, dateOfBirth, tx) {
+    const target = (tx as DrizzleDb | undefined) ?? db.drizzle.db;
+    const [filled] = await target
+      .update(player)
+      .set({ dateOfBirth })
+      .where(and(eq(player.userId, userId), isNull(player.dateOfBirth)))
+      .returning({ id: player.id });
+    return filled?.id ?? null;
   },
 });
 

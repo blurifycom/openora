@@ -396,15 +396,14 @@ function buildConsumerPlaybook(
         moduleList,
         '',
         '## Playbook',
-        '1. Spawn the `expert` agent (Task tool) to turn this ask into requirements + acceptance criteria (player journey, jurisdiction rules, edge cases). Skip only for a trivial change.',
-        '2. Spawn the `builder` agent to implement: `pnpm gen plugin`, then in `register(ctx)` add routes (`ctx.routers.add`) and subscribe to events (`ctx.events.on`).',
+        '1. Spawn the `planner` agent (Task tool) to turn this ask into requirements + acceptance criteria (player journey, jurisdiction rules, edge cases). Skip only for a trivial change.',
+        '2. Implement through an implementer briefed with `.rulesync/skills/deliver/implementer.md`: `pnpm gen plugin`, then in `register(ctx)` add routes (`ctx.routers.add`) and subscribe to events (`ctx.events.on`).',
         '3. Register the plugin in `extensions.config.ts` at the repo root.',
         '4. Spawn the `tester` agent to write/run a Playwright E2E test for the acceptance criteria.',
         '5. Run `pnpm check:types && pnpm check:lint`.',
         '',
         '## Agents',
-        '- `expert` - requirements + AC (advisory, no code)',
-        '- `builder` - implements the overlay',
+        '- `planner` - requirements + AC (advisory, no code)',
         '- `tester` - E2E test + bug triage (OSS-core vs overlay)',
       ].join('\n');
     case 'adapter':
@@ -418,14 +417,13 @@ function buildConsumerPlaybook(
           : '- (run list-adapters for details)',
         '',
         '## Playbook',
-        '1. If the adapter is compliance-sensitive (KYC/AML, PSP, geo), spawn the `expert` agent first to confirm jurisdiction requirements.',
-        '2. Spawn the `builder` agent to implement: `pnpm gen adapter` (prompts for name + token), implement the interface, bind it in the generated plugin.',
+        '1. If the adapter is compliance-sensitive (KYC/AML, PSP, geo), spawn the `planner` agent first to confirm jurisdiction requirements.',
+        '2. Implement through an implementer briefed with `.rulesync/skills/deliver/implementer.md`: `pnpm gen adapter` (prompts for name + token), implement the interface, bind it in the generated plugin.',
         '3. Ensure the plugin is listed AFTER the module that owns the default binding in `extensions.config.ts` (last registration wins).',
         '4. Run `pnpm check:types && pnpm check:lint`.',
         '',
         '## Agents',
-        '- `expert` - jurisdiction/compliance requirements (advisory)',
-        '- `builder` - implements + binds the adapter',
+        '- `planner` - jurisdiction/compliance requirements (advisory)',
       ].join('\n');
     case 'ui-page':
       return [
@@ -433,12 +431,11 @@ function buildConsumerPlaybook(
         'The platform is headless - pages live in your own frontend repo and consume the api via `@openora/core/react`.',
         '',
         '## Playbook',
-        '1. Spawn the `builder` agent to implement the page in your frontend repo.',
+        '1. Implement the page in your frontend repo through an implementer briefed with `.rulesync/skills/deliver/implementer.md`.',
         '2. Spawn the `tester` agent to verify the page renders and behaves in a browser.',
         '3. Run `pnpm check:types`.',
         '',
         '## Agents',
-        '- `builder` - mounts/extends the page',
         '- `tester` - browser verification',
       ].join('\n');
     case 'route':
@@ -450,24 +447,20 @@ function buildConsumerPlaybook(
         moduleList,
         '',
         '## Playbook',
-        '1. Spawn the `builder` agent to implement: `pnpm gen plugin` if no overlay exists, then add the oRPC route in `register(ctx)`. Admin routes must assert AdminGuard first.',
+        '1. Implement through an implementer briefed with `.rulesync/skills/deliver/implementer.md`: `pnpm gen plugin` if no overlay exists, then add the oRPC route in `register(ctx)`. Admin routes must assert AdminGuard first.',
         '2. Run `pnpm check:types && pnpm check:lint`.',
-        '',
-        '## Agents',
-        '- `builder` - implements the route',
       ].join('\n');
     default:
       return [
         '## Not sure yet',
-        'Spawn the `expert` agent to frame the ask in domain terms, or ask one clarifying question to map it to: feature (overlay plugin), adapter (vendor swap), ui-page, or route. Then re-call `enhance-intent` with the chosen kind.',
+        'Spawn the `planner` agent to frame the ask in domain terms, or ask one clarifying question to map it to: feature (overlay plugin), adapter (vendor swap), ui-page, or route. Then re-call `enhance-intent` with the chosen kind.',
         '',
         '## Platform surface',
         `Modules: ${ctx.modules.join(', ') || '(none)'}`,
         `Adapter tokens: ${ctx.tokens.join(', ') || '(none)'}`,
         '',
         '## Agents available in this repo',
-        '- `expert` - domain/product requirements (advisory)',
-        '- `builder` - fullstack implementation',
+        '- `planner` - domain/product requirements (advisory)',
         '- `tester` - E2E testing',
       ].join('\n');
   }
@@ -575,7 +568,7 @@ server.registerTool(
 
     const role = [
       '## Your role',
-      'You are a requirements interviewer and orchestrator, NOT the implementer. Your one human-facing job is to collect thorough requirements from the user. Everything after that - scaffolding, code, tests - you delegate to the agents (`expert`, `builder`, `tester`) via the Task tool. Keep the user out of the loop after requirements are confirmed, except to resolve genuine decisions only they can make.',
+      'You are a requirements interviewer and orchestrator, NOT the implementer. Your one human-facing job is to collect thorough requirements from the user. Everything after that - scaffolding, code, tests - you delegate via the Task tool: `planner`, an implementer briefed with `.rulesync/skills/deliver/implementer.md`, and `tester`. Keep the user out of the loop after requirements are confirmed, except to resolve genuine decisions only they can make.',
     ].join('\n');
 
     if (ask) {
@@ -632,8 +625,8 @@ server.registerTool(
             '',
             '## Step 3: delegate everything',
             'Call `enhance-intent` (ask = the confirmed requirements summary, kind = step 1). Then follow its playbook, which delegates to the agents:',
-            '- `expert` formalizes requirements + acceptance criteria (and may surface gaps - if so, ask the user those, then continue).',
-            '- `builder` implements (`pnpm gen ...`, code).',
+            '- `planner` formalizes requirements + acceptance criteria (and may surface gaps - if so, ask the user those, then continue).',
+            '- an implementer builds it (`pnpm gen ...`, code).',
             '- `tester` writes/runs the E2E test.',
             'You orchestrate; you do not write feature code yourself.',
             '',

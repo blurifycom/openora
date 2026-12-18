@@ -1,54 +1,35 @@
 #!/usr/bin/env node
-import { readPayload } from './_shared.mjs';
+import { extractAgentType, extractBrief, readPayload } from './_shared.mjs';
 
 const payload = readPayload();
 const ti = payload.tool_input ?? {};
-const sub = String(ti.subagent_type ?? '').toLowerCase();
+const sub = extractAgentType(payload);
 
 const GENERIC = new Set(['general-purpose', 'claude', '']);
 if (!GENERIC.has(sub)) {
   process.exit(0);
 }
 
-const text = `${ti.description ?? ''}\n${ti.prompt ?? ''}`.toLowerCase();
+const text = `${ti.description ?? ''}\n${extractBrief(payload)}`.toLowerCase();
+
+const SKILL_BRIEFS = ['docs/standards/skills/review.md', 'skills/deliver/implementer.md'];
+if (SKILL_BRIEFS.some((brief) => text.includes(brief))) {
+  process.exit(0);
+}
 
 const ROUTES = [
   { agent: 'tester', re: /\b(playwright|e2e test|end-to-end test|e2e coverage)\b/ },
   {
-    agent: 'security-reviewer',
-    re: /\bsecurity (review|audit)\b|\baudit\b[^.]*\bvulnerabilit|\b(authz|owasp)\b/,
-  },
-  {
-    agent: 'contract-reviewer',
-    re: /\b(breaking change|boundary violation|schema drift)\b|\breview (the )?(pr|diff|changed files)\b/,
-  },
-  {
     agent: 'docs',
     re: /\b(docs? drift|documentation drift|update (the )?docs|sync the docs)\b/,
-  },
-  {
-    agent: 'module-author',
-    re: /\bscaffold (a |the )?module\b|\bnew module\b|\bauthor (a |the )?module\b/,
-  },
-  {
-    agent: 'plugin-author',
-    re: /\b(overlay plugin|defineplugin|extension plugin)\b|\bscaffold (a |the )?plugin\b/,
   },
   {
     agent: 'operator',
     re: /\b(operator readiness|launch blocker|readiness audit)\b|\bas an? operator\b/,
   },
   {
-    agent: 'expert',
+    agent: 'planner',
     re: /\b(acceptance criteria|responsible gaming|regulatory requirement)\b/,
-  },
-  {
-    agent: 'cleaner',
-    re: /\b(clean ?up (the )?(diff|branch|code)|remove (the )?(dead code|unused)|delete (the )?(dead code|unused)|simplify (the )?(diff|branch))\b/,
-  },
-  {
-    agent: 'quality-reviewer',
-    re: /\b(quality review|code quality|over-engineer(ed|ing)?|simplification review|duplication review)\b/,
   },
 ];
 
@@ -58,9 +39,8 @@ if (!hit) {
 }
 
 process.stderr.write(
-  `Use the \`${hit.agent}\` subagent for this task, not \`${sub || 'general-purpose'}\`. ` +
-    `It is pre-scoped for this work (tools + model + brief) - see the Agent roster in AGENTS.md. ` +
-    `Re-issue the Task with subagent_type: "${hit.agent}". ` +
-    `If it genuinely does not fit ${hit.agent}, rephrase the description to say why.\n`,
+  `Use the \`${hit.agent}\` agent for this task, not \`${sub || 'general-purpose'}\`: ` +
+    `it has the tools, model and brief for this work. Start it again with agent type "${hit.agent}". ` +
+    `If it does not fit, rephrase the description to say why.\n`,
 );
 process.exit(2);

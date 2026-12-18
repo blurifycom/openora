@@ -11,6 +11,7 @@
 // (allow). We FAIL OPEN on any parse error or uncertainty, so a crashing guard
 // never blocks real work; we only block on a positive match.
 
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 /** Read the hook payload from stdin; {} on any error. */
@@ -23,26 +24,49 @@ export function readPayload() {
 }
 
 const PATCH_PATH = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm;
+const TOOL_KINDS = {
+  shell: ['Bash', 'exec_command'],
+  edit: ['apply_patch', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit'],
+  spawn: ['Agent', 'Task', 'spawn_agent', 'task'],
+};
 
-const rawCommand = (payload) => String(payload.tool_input?.command ?? '');
+export const toolKind = (payload) =>
+  Object.keys(TOOL_KINDS).find((kind) => TOOL_KINDS[kind].includes(payload.tool_name));
 
-// Only the tool name tells a patch from a shell command: a Bash command can carry patch text too.
+const rawCommand = (payload) =>
+  String(payload.tool_input?.command ?? payload.tool_input?.cmd ?? '');
 const isPatch = (payload) => payload.tool_name === 'apply_patch';
 
-/** The shell command string for this tool call, across tool shapes ('' if none or a patch). */
 export function extractCommand(payload) {
   return isPatch(payload) ? '' : rawCommand(payload);
 }
 
-/** Every file an edit/write tool call touches, across tool shapes ([] if none). */
 export function extractFilePaths(payload) {
   if (isPatch(payload)) {
-    return [...rawCommand(payload).matchAll(PATCH_PATH)].map((match) => match[1].trim());
+    const patch = String(payload.tool_input?.input ?? rawCommand(payload));
+    return [...patch.matchAll(PATCH_PATH)].map((match) => match[1].trim());
   }
   const ti = payload.tool_input ?? {};
   const filePath = ti.file_path ?? ti.path;
   return filePath ? [String(filePath)] : [];
 }
+
+export const extractBrief = (payload) =>
+  String(payload.tool_input?.prompt ?? payload.tool_input?.message ?? '');
+
+export const extractAgentType = (payload) =>
+  String(payload.tool_input?.subagent_type ?? payload.tool_input?.agent_type ?? '').toLowerCase();
+
+export const projectRoot = () => {
+  if (process.env.CLAUDE_PROJECT_DIR) {
+    return process.env.CLAUDE_PROJECT_DIR;
+  }
+  try {
+    return execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
+  } catch {
+    return process.cwd();
+  }
+};
 
 /** Deny the tool call (works on Claude, Codex, Gemini). */
 export function deny(message) {

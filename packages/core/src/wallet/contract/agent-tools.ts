@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import {
+  DAY_MS,
   BoundedReasonSchema,
   CurrencyTickerSchema,
   FIND_TOOL_MAX_LIMIT,
@@ -166,8 +167,6 @@ export const DEPOSIT_COMPARE_MAX_SEGMENT = 20_000;
 export const DEPOSIT_COMPARE_ORDERS = ['largest_drop', 'largest_rise'] as const;
 export const DepositCompareOrderSchema = z.enum(DEPOSIT_COMPARE_ORDERS);
 export type DepositCompareOrder = z.infer<typeof DepositCompareOrderSchema>;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const DepositWindowSchema = z.object({ from: z.iso.date(), to: z.iso.date() });
 export type DepositWindow = z.infer<typeof DepositWindowSchema>;

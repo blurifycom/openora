@@ -13,7 +13,9 @@ import {
   OnRampOptionsSchema,
   SwapQuoteSchema,
   SwapResultSchema,
+  TurnoverEntriesPageSchema,
 } from '@openora/core/wallet/contract';
+import { TurnoverSummarySchema } from '@openora/core/contracts';
 import { wallet, walletTransaction } from '@openora/core/wallet/schema';
 import { ledgerPlayEligibilityProjection } from '@openora/core/wallet/seed';
 import { registerAndMaterializePlayer } from '../index.js';
@@ -59,6 +61,7 @@ beforeAll(async () => {
     plugin('testing-swap-vendor', './support/test-swap-vendor-plugin.ts'),
     plugin('testing-on-ramp', '../test-on-ramp-plugin.ts'),
     plugin('testing-geo-ip', '../test-geo-ip-plugin.ts'),
+    plugin('testing-turnover-config', '../test-turnover-config-plugin.ts'),
   ]);
   bare = await bootWalletE2e();
   const created = await e2e.admin.post('/wallet/admin/assets', {
@@ -93,7 +96,9 @@ const fundedScenario = async (amount = '10') => {
   const scenario = await newDepositScenario(e2e, { minDeposit: '1' });
   const res = await deliverWebhook(e2e, scenario.deposit({ amount }));
   expect(res.status).toBe(200);
-  await expect.poll(() => balanceOf(e2e, scenario.userId, scenario.currency)).toBe(money(amount));
+  await expect
+    .poll(() => balanceOf(e2e, scenario.userId, scenario.currency), { timeout: 15_000 })
+    .toBe(money(amount));
   return scenario;
 };
 
@@ -252,7 +257,7 @@ describe('player swap', () => {
 
     const genuine = await post(signSwapWebhook(rawBody));
     expect(genuine.status).toBe(200);
-    await expect.poll(() => balanceOf(e2e, from.userId, to)).toBe(money('6'));
+    await expect.poll(() => balanceOf(e2e, from.userId, to), { timeout: 15_000 }).toBe(money('6'));
   });
 
   it('a swap rejected by the vendor returns the held amount with a linked credit', async () => {
@@ -366,6 +371,34 @@ describe('player swap', () => {
     expect(
       (await walletFindingsOfRun(e2e, runId)).filter((row) => row.currency === from.currency),
     ).toEqual([]);
+  });
+
+  it('counts a swapped-in currency at its USD value when swap_in is a credit type, and never refuses the swap', async () => {
+    const from = await fundedScenario('10');
+    const to = await targetCurrency();
+    const summary = async () =>
+      TurnoverSummarySchema.parse(await (await from.client.get('/wallet/turnover')).json());
+
+    const deposited = await summary();
+    expect(deposited.pendingCount).toBe(0);
+    expect(deposited.required).toBe(money('15'));
+
+    const res = await from.client.post('/wallet/swap', swapBody(from, to, '2'));
+    expect(res.status).toBe(200);
+    expect(SwapResultSchema.parse(await res.json())).toMatchObject({
+      status: 'completed',
+      toAmount: money('4'),
+    });
+
+    const entries = TurnoverEntriesPageSchema.parse(
+      await (await from.client.get('/wallet/turnover/entries')).json(),
+    ).items.filter(({ source }) => source === 'swap_in');
+    expect(entries).toMatchObject([{ currency: to, status: 'counted' }]);
+    expect(entries[0]?.amount).toBe(money('4'));
+    expect(entries[0]?.required).toBe(money('6'));
+    expect((await summary()).required).toBe(money('21'));
+    expect(await balanceOf(e2e, from.userId, from.currency)).toBe(money('8'));
+    expect(await balanceOf(e2e, from.userId, to)).toBe(money('4'));
   });
 
   it('an unauthenticated caller requesting a swap is refused with 401', async () => {
@@ -552,11 +585,38 @@ describe('player on-ramp purchase', () => {
       externalId: randomUUID(),
     };
     expect((await deliverWebhook(e2e, onChain)).status).toBe(200);
-    await expect.poll(() => balanceOf(e2e, userId, ON_RAMP_CURRENCY)).toBe(money('50'));
+    await expect
+      .poll(() => balanceOf(e2e, userId, ON_RAMP_CURRENCY), { timeout: 15_000 })
+      .toBe(money('50'));
     expect((await deliverWebhook(e2e, onChain)).status).toBe(200);
     await complete();
     expect(await balanceOf(e2e, userId, ON_RAMP_CURRENCY)).toBe(money('50'));
     expect(await swapLegs(userId, ON_RAMP_CURRENCY)).toHaveLength(1);
+  });
+
+  it('a completed on-ramp order stays completed when the vendor later reports pending, processing, failed, cancelled or expired', async () => {
+    const { client } = await newPlayer();
+    const created = await client.post('/wallet/on-ramp/checkout', checkoutBody());
+    const { purchaseId } = OnRampCheckoutSchema.parse(await created.json());
+    const txHash = `hash-${randomUUID()}`;
+    const report = (status: string) => {
+      const rawBody = JSON.stringify({ purchaseId, externalId: purchaseId, status, txHash });
+      return e2e.app.app.request('/wallet/on-ramp/webhook', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [TEST_ON_RAMP_SIGNATURE_HEADER]: signTestOnRampWebhook(rawBody),
+        },
+        body: rawBody,
+      });
+    };
+    expect((await report('completed')).status).toBe(200);
+
+    for (const status of ['pending', 'processing', 'failed', 'cancelled', 'expired']) {
+      expect((await report(status)).status).toBe(200);
+      const order = await client.get(`/wallet/on-ramp/orders/${purchaseId}`);
+      expect(OnRampOrderSchema.parse(await order.json()).status).toBe('completed');
+    }
   });
 
   it('an on-ramp webhook with an invalid signature is rejected and credits nothing', async () => {

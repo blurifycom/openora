@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { WagerTrackingArgs } from '@openora/core/contracts';
 import { findOneOrThrow, moneyEquals } from '@openora/core/server';
 import { promoGrant, promoWeight, promoWeightProfile } from '@openora/core/promo/schema/bonus';
@@ -16,6 +16,7 @@ import {
   promoRankRoundWager,
   promoRankTier,
   type PromoRankConfig,
+  type PromoRankTier,
 } from '../schema/index.js';
 import { RankPayoutService } from '../service/rank-payout.service.js';
 import { RankService } from '../service/rank.service.js';
@@ -97,8 +98,8 @@ beforeEach(async () => {
   await testDb.drizzle.db.delete(promoRankPeriodPayout);
 });
 
-const closeOfOpenPeriod = (kind: RankPeriodKind) => {
-  const opened = lastCompletePeriod(kind, new Date(), anchors).end;
+const closeOfOpenPeriod = (kind: RankPeriodKind, at = new Date()) => {
+  const opened = lastCompletePeriod(kind, at, anchors).end;
   if (kind === 'daily') {
     return new Date(opened.getTime() + DAY_MS);
   }
@@ -444,5 +445,55 @@ describe('rank periodic bonus on the net loss', () => {
     expect(tracked).toMatchObject({ netLossCounted: false });
     expect(moneyEquals(tracked?.ladderStake ?? '', '0')).toBe(true);
     await expectNetLoss(account.id, '4', '0');
+  });
+});
+
+describe('rank periodic bonus shares under the tier caps', () => {
+  const setNetLossTier = (
+    terms: Partial<Pick<PromoRankTier, 'dailyBonus' | 'dailyBonusPercent' | 'dailyNetLossPercent'>>,
+  ) => testDb.drizzle.db.update(promoRankTier).set(terms).where(eq(promoRankTier.key, 'net-loss'));
+
+  afterEach(async () => {
+    await setNetLossTier({
+      dailyBonus: null,
+      dailyBonusPercent: '3.5',
+      dailyNetLossPercent: '1.5',
+    });
+  });
+
+  it('caps the combined house edge and net loss shares at the tier daily bonus', async () => {
+    await setNetLossTier({ dailyBonus: '10' });
+    const startedAt = new Date();
+    const { base } = await seedCasinoRound(testDb, '2000');
+    const bet = { ...base, amount: '1000', providerRefId: randomUUID() };
+    expect(await ledger.api.bet(bet)).toMatchObject({ status: 'applied' });
+    expect(await ledger.api.closeRound(base)).toMatchObject({ status: 'closed' });
+
+    expectAmounts(
+      paidDaily(
+        await payout.payPeriodic('daily', closeOfOpenPeriod('daily', startedAt)),
+        base.userId,
+      ),
+      { daily: '10' },
+    );
+  });
+
+  it('pays only the net loss share when the tier has no house edge share', async () => {
+    await setNetLossTier({ dailyBonus: '50', dailyBonusPercent: null, dailyNetLossPercent: '10' });
+    const startedAt = new Date();
+    const { base } = await seedCasinoRound(testDb, '600');
+    const bet = { ...base, amount: '200', providerRefId: randomUUID() };
+    const win = { ...base, amount: '50', providerRefId: randomUUID() };
+    expect(await ledger.api.bet(bet)).toMatchObject({ status: 'applied' });
+    expect(await ledger.api.win(win)).toMatchObject({ status: 'applied' });
+    expect(await ledger.api.closeRound(base)).toMatchObject({ status: 'closed' });
+
+    expectAmounts(
+      paidDaily(
+        await payout.payPeriodic('daily', closeOfOpenPeriod('daily', startedAt)),
+        base.userId,
+      ),
+      { daily: '15' },
+    );
   });
 });

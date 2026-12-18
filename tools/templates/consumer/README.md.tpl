@@ -92,10 +92,18 @@ a DI token wins).
 
 `.claude/agents/` ships agents scoped to this repo, generated from `.rulesync/subagents/`:
 
-- `planner` - plan a ticket: the blocking questions, or a plan with risk-driven test cases
-- `builder` - configure extensions, swap adapters, write overlays, customize UI
-- `expert` - turn product asks into requirements + acceptance criteria
+- `implementer` and `reporter` - the cheap build and MR-text steps of `deliver`; an unattended run starts with `node tools/sdlc/role.mjs lead <key> --run`
+- `planner` - plan a ticket or answer a domain question on its own: the blocking questions, or a plan with acceptance criteria and risk-driven test cases
 - `tester` - attack a built change against the running stack, return a verdict table, add the tests, triage bugs; once tests and review pass, record the evidence (one clip per AC) on the final commit
-- `debugger`, `deployer`, `quality-reviewer`, `security-reviewer`, `compliance-reviewer` - root-cause, packaging, review
+
+The `deliver`, `review` and `babysit` skills run the work end to end; models per step are in `.rulesync/roles.json`, and `node tools/sdlc/check.mjs` gates a diff before any model reads it (it needs `gitleaks` on the PATH).
 
 The `oss` MCP server (`.mcp.json`) gives them read-only inspection of the platform surface.
+
+## Codex hook trust
+
+Codex runs a new or changed hook only after you trust it: open `codex`, run `/hooks`, trust the hooks. Trust follows the content hash, so repeat it after every regenerate that touches them. `node tools/sdlc/preflight.mjs --runtime codex` (60 s probe) fails with that step while trust is missing; run it in setup, before an unattended run and before a cross-vendor review.
+
+OpenCode is not supported: the guards do not run there.
+
+The scaffold ships no CI job for `tools/sdlc/check.mjs`: here the check is enforced by the local hooks only.

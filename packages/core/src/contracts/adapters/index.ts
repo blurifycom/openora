@@ -48,6 +48,8 @@ export type {
 export {
   WALLET_BET_ALREADY_REVERSED,
   WALLET_COMMANDS,
+  WALLET_FEE_ALREADY_REFUNDED,
+  WALLET_FEE_REFUND_UNMATCHED,
   WALLET_REVERSAL_UNMATCHED,
   WALLET_CORRECTION_DEBIT_TYPES,
   WALLET_FUNDS_LOCKS,
@@ -509,7 +511,7 @@ export { EMAIL_SENDER, MAIL_DISPATCH } from './mail.js';
 
 export type { SmsAdapter } from './sms.js';
 export { SMS_ADAPTER } from './sms.js';
-export type { EmailTemplateRenderer, RenderedEmail } from './email-template.js';
+export type { EmailRenderContext, EmailTemplateRenderer, RenderedEmail } from './email-template.js';
 export { EMAIL_TEMPLATE_RENDERER } from './email-template.js';
 export type { MailRecipient, MailRecipientDirectory } from './mail-recipient-directory.js';
 export { MAIL_RECIPIENT_DIRECTORY } from './mail-recipient-directory.js';
@@ -654,11 +656,13 @@ export type {
   RgLimitExceededData,
   RgLimitLedgerPort,
   RgLimitsSourcePort,
+  SessionLimitClockPort,
 } from './rg-limits.js';
 export {
   RG_LIMITS,
   RG_LIMIT_LEDGER,
   RG_LIMITS_SOURCE,
+  SESSION_LIMIT_CLOCK,
   RgLimitExceededError,
   RgRateUnavailableError,
   limitSlotKey,

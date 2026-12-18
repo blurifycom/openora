@@ -16,8 +16,7 @@ export const UsernameSchema = z
   .string()
   .min(3)
   .max(20)
-  .regex(/^[a-zA-Z0-9_]+$/)
-  .transform((value) => value.toLowerCase());
+  .regex(/^[a-zA-Z0-9_]+$/);
 
 export const UserSchema = z.object({
   id: UuidSchema,
@@ -57,6 +56,11 @@ export const PHONE_LOGIN_ERROR_REASONS = [
   'account_suspended',
 ] as const;
 export const PhoneLoginErrorReasonSchema = z.enum(PHONE_LOGIN_ERROR_REASONS);
+
+export const RgCoolingOffRefusalSchema = z.object({
+  rgBlockKind: z.literal('cooling_off'),
+  rgBlockedUntil: TimestampSchema,
+});
 
 export const BLOCKED_ACCOUNT_STATUSES = ['suspended', 'closed'] as const;
 export const BlockedAccountStatusSchema = z.enum(BLOCKED_ACCOUNT_STATUSES);
@@ -315,6 +319,8 @@ export const AUTO_LOGOUT_MINUTES: Record<AutoLogoutDuration, number> = {
 export const ADMIN_IDLE_MINUTES = 30;
 
 export const SecurityControlsSchema = z.object({
+  hasPassword: z.boolean(),
+  linkedProviders: z.array(SocialProviderSchema),
   passwordMeetsPolicy: z.boolean(),
   emailVerified: z.boolean(),
   phoneNumber: E164PhoneSchema.nullable(),
@@ -478,6 +484,7 @@ export type PhoneVerificationRequestInput = z.infer<typeof PhoneVerificationRequ
 export type PhoneVerificationRequestOutput = z.infer<typeof PhoneVerificationRequestOutputSchema>;
 export type PhoneVerificationConfirmInput = z.infer<typeof PhoneVerificationConfirmInputSchema>;
 export type PhoneLoginErrorReason = z.infer<typeof PhoneLoginErrorReasonSchema>;
+export type RgCoolingOffRefusal = z.infer<typeof RgCoolingOffRefusalSchema>;
 export type BlockedAccountStatus = z.infer<typeof BlockedAccountStatusSchema>;
 export type PhoneLoginOtpInvalidReason = z.infer<typeof PhoneLoginOtpInvalidReasonSchema>;
 export type RegistrationFailureReason = z.infer<typeof RegistrationFailureReasonSchema>;

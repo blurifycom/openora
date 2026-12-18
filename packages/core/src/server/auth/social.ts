@@ -23,6 +23,8 @@ export const SOCIAL_CALLBACK_PATH = '/callback/:id';
 
 const TWO_FACTOR_CHALLENGE_MAX_AGE_SEC = 600;
 
+const TWITTER_SCOPES = ['users.read', 'tweet.read', 'users.email'] as const;
+
 const PROVIDER_ENV = {
   google: { clientId: 'GOOGLE_CLIENT_ID', clientSecret: 'GOOGLE_CLIENT_SECRET' },
   twitter: { clientId: 'X_CLIENT_ID', clientSecret: 'X_CLIENT_SECRET' },
@@ -45,8 +47,6 @@ export type SocialSessionVerdict =
 
 export type SocialSignInHooks = {
   prepareUser: (args: {
-    email: string;
-    name: string;
     serverContext: SocialServerContext;
   }) => Promise<{ username: string } | { refused: SocialSignInError }>;
   onUserCreated: (args: {
@@ -134,13 +134,22 @@ export function socialBetterAuthOptions(social: SocialAuthOptions) {
     useSecureCookies: isProduction,
     socialProviders: {
       ...(google
-        ? { google: { clientId: google.clientId, clientSecret: google.clientSecret } }
+        ? {
+            google: {
+              clientId: google.clientId,
+              clientSecret: google.clientSecret,
+              overrideUserInfoOnSignIn: false,
+            },
+          }
         : {}),
       ...(twitter
         ? {
             twitter: {
               clientId: twitter.clientId,
               clientSecret: twitter.clientSecret,
+              disableDefaultScope: true,
+              scope: [...TWITTER_SCOPES],
+              overrideUserInfoOnSignIn: false,
               mapProfileToUser: (profile: { data: { email?: string } }) =>
                 profile.data.email ? {} : { email: undefined },
             },
@@ -148,7 +157,7 @@ export function socialBetterAuthOptions(social: SocialAuthOptions) {
         : {}),
     },
     account: {
-      accountLinking: { enabled: true, trustedProviders: [] },
+      accountLinking: { enabled: true, trustedProviders: [], updateUserInfoOnLink: false },
     },
     validateUserInfo: async ({
       user,
@@ -174,9 +183,9 @@ export function socialBetterAuthOptions(social: SocialAuthOptions) {
       await social.hooks.onAccountLinked({ userId: created.userId, provider: provider.data });
     },
     beforeUserCreate: async (
-      user: { email: string; name: string; emailVerified?: boolean },
+      user: { emailVerified?: boolean },
       context: { path?: string } | null | undefined,
-    ): Promise<{ username: string; name: string } | null> => {
+    ): Promise<{ username: string; name: string; image: null } | null> => {
       if (!isSocialCallback(context)) {
         return null;
       }
@@ -184,14 +193,12 @@ export function socialBetterAuthOptions(social: SocialAuthOptions) {
         throw refusal('provider_email_unverified');
       }
       const prepared = await social.hooks.prepareUser({
-        email: user.email,
-        name: user.name,
         serverContext: await currentServerContext(),
       });
       if ('refused' in prepared) {
         throw refusal(prepared.refused);
       }
-      return { username: prepared.username, name: prepared.username };
+      return { username: prepared.username, name: prepared.username, image: null };
     },
     afterUserCreate: async (
       user: { id: string },

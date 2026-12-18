@@ -125,7 +125,8 @@
     "packages/core/src/wallet/service/wallet.service.ts:DestinationAddressCoolingDownError",
     "packages/core/src/wallet/service/wallet.service.ts:WithdrawalPinIncorrectError",
     "packages/core/src/wallet/service/wallet.service.ts:WithdrawalPinLockedError",
-    "packages/core/src/wallet/service/wallet.service.ts:WithdrawalPinRequiredError"
+    "packages/core/src/wallet/service/wallet.service.ts:WithdrawalPinRequiredError",
+    "tools/sdlc/role.mjs:SetupError"
   ],
   "no-sleep-in-tests": [
     "packages/core/src/promo/gamification/__tests__/rank-net-loss.int.test.ts:holds the payout of a period until a closing round booked into it commits",

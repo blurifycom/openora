@@ -96,3 +96,9 @@ Note: a `create:app` consumer doesn't need this - its generated `.mcp.json` alre
 4. `propose-table-change` to check for collisions before adding a table.
 5. The `scaffold-*` tools to create the skeleton.
 6. `run-verify` to confirm nothing broke.
+
+## Codex hook trust
+
+Codex runs a new or changed hook only after you trust it: open `codex`, run `/hooks`, trust the hooks. Trust follows the content hash, so repeat it after every regenerate that touches them. `pnpm agents:preflight` (60 s probe) fails with that step while trust is missing; run it in setup, before an unattended run and before a cross-vendor review.
+
+OpenCode is not supported: the guards do not run there.

@@ -152,27 +152,54 @@ is `SPORTSBOOK_LEDGER` unchanged.
   back to `PLAY_ELIGIBILITY` where the wallet module is not loaded. A script that writes the
   eligibility columns directly must still run the backfill, or these paths keep reading the old
   row. See ADR-0056.
-- **Deposit and wager limits are read from `ledger_user_limit`, never `user_limit`.** Compliance
+- **Deposit, wager and loss limits are read from `ledger_user_limit`, never `user_limit`.** Compliance
   writes them through `RG_LIMIT_LEDGER` in the transaction that changes a limit. The event replay
   writes only a strictly newer version; the backfill repairs drift by re-publishing under a new
   one. A limit with no rate into its currency, or no currency, refuses. A script that writes `user_limit` directly must run `backfillRgLimits`
   (`@openora/core/compliance/seed`) after it; compliance also runs it at boot and re-projects
-  recently changed limits on every `rg-monitor` tick. See ADR-0057.
+  recently changed limits on every `rg-monitor` tick. See ADR-0057. A `bet` debit checks the
+  wager and loss limits together; a loss refusal is `wager_limit_exceeded` with
+  `data.limitType: 'loss'`, and the wager limit is reported when both refuse (ADR-0069).
+- **Session time limits are read from `ledger_session_limit`.** Compliance projects the limit with
+  the player's latest active sign-in and its latest expiry; a `bet` debit is refused once the
+  minutes since that sign-in reach it, once the expiry has passed, or while the player has no
+  active sign-in (`startedAt` null), as `wager_limit_exceeded` with `data.limitType: 'session'`,
+  checked before wager and loss rows. The time is `clock_timestamp()`, read after the slot locks,
+  and the wager and loss windows use the same reading. Identity re-publishes through
+  `SESSION_LIMIT_CLOCK` in the transaction that ends a sign-in, so a sign-out refuses the next
+  provider `bet` at once. A snapshot without `session` leaves the row as it is (ADR-0070).
 - **Other modules read wallet money through `WALLET_READER`, never the tables.** Only analytics
   and test seeding import `@openora/core/wallet/schema`. A new read is a reader method that takes
   the caller's `tx`, with a parity case in `wallet-reader-parity.int.test.ts`. See ADR-0058.
 
 ## Rules that are easy to get wrong here
 
+- **A fee is charged beside a wager, never as one.** A fee debit and its refund credit go through
+  `WALLET_COMMANDS` in the caller's transaction and need `providerRef.providerRefId`, so a retry
+  replays instead of moving twice, even after the player is barred. A fee is paid from real money
+  only, is refused like a bet for a player barred from play, and passes the bonus lock and the
+  turnover gate, since it is house revenue and not an outflow. It is not a stake: it adds nothing to
+  bonus wagering, deposit turnover, the RG wager and loss spend, GGR or the activity totals. The
+  financial summary reports it on its own fees line.
+- **A fee refund names its fee and returns it once.** It carries the fee's id in
+  `reversesTransactionId`, stored set-once like a bet reversal's, and is refused
+  `WALLET_FEE_REFUND_UNMATCHED` when that row is not a completed fee of this wallet on the same
+  provider, round and currency, or is smaller than the refund. A refund of a fee another ref already
+  refunded is refused `WALLET_FEE_ALREADY_REFUNDED`; a retry of the same ref replays. A reused ref
+  that names another fee throws `WalletReplayMismatchError`. Every refund writes a
+  `wallet.fee.refunded` audit row in the credit's transaction. A fee sent as a credit, or a refund
+  as a debit, throws `WalletCorrectionTypeError`.
+
 - **A bet a bonus's class rules keep off its buckets reports what that class may spend.** When the
   bet's class cannot be covered from the buckets it may draw on, the debit is refused and reports
   the funds the class may use, real money included, not the whole real and bonus balance. Nothing
   moves and no audit row is written (ADR-0063).
 
-- **A bet reversal always leaves an audit row, written in the credit's transaction.** A bet or win
-  at or above `wallet.significantAmountThresholds[currency]` does too (a decimal string per
-  currency; a currency without an entry, or no map, records nothing). The threshold is compared per
-  single bet or win in its own currency; aggregates over a window are not tracked.
+- **A bet reversal or a fee refund always leaves an audit row, written in the credit's
+  transaction.** A bet, win or fee at or above `wallet.significantAmountThresholds[currency]` does
+  too (a decimal string per currency; a currency without an entry, or no map, records nothing). The
+  threshold is compared per single bet, win or fee in its own currency; aggregates over a window are
+  not tracked.
 
 - **A currency does not identify a chain.** Anything that reconciles, prices, or limits works on
   the currency and the network together. Only a fiat rail and an internal movement have no network.
@@ -193,7 +220,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   when its kind is in `wallet.turnover.creditTypes` (see the turnover section below).
 - **A deposit, withdrawal or manual adjustment records its reference value once, when written.**
   The reference currency is the player's deposit-limit currency, else their wager-limit currency,
-  else `wallet.defaultReferenceCurrency`. The rate and its timestamp are stored with it and never
+  else `wallet.defaultReferenceCurrency`; a loss limit's currency is never used. The rate and its timestamp are stored with it and never
   recalculated. With no fresh rate the row is not written: a request fails with a typed error, and a
   deposit webhook fails so the vendor redelivers it.
 - **An address-based deposit under its asset's minimum is not credited.** The floor is the row for
@@ -234,6 +261,12 @@ is `SPORTSBOOK_LEDGER` unchanged.
   before any debit, and neither an admin nor auto-approval can approve a withdrawal that was
   already waiting when the lock landed; it stays queued and can still be rejected. The tag is
   read through `PLAYER_TAGS`.
+- **A player can ask whether withdrawals are open before submitting.** `getWithdrawalAvailability`
+  answers only the signed-in player, with `open`, `locked` or `verification_required`; it names no
+  tag, reason or actor. `verification_required` follows the request-time KYC rule for a zero
+  amount: `kyc.gateWithdrawals` is on, completed deposits are over the threshold and KYC is not
+  passed. A client treats the answer as a notice: a large amount can still need KYC after `open`,
+  and the request-time check decides.
 - **The withdrawal controls are required ports (ADR-0059).** The wallet refuses to boot without
   `WITHDRAWAL_SECURITY`, `KYC_WITHDRAWAL_POLICY` and `PLAYER_TAGS`. The lock, the PIN lockout
   and KYC are read at request, at approval (admin or auto) and once more after the approval
@@ -242,8 +275,10 @@ is `SPORTSBOOK_LEDGER` unchanged.
   `control_check_failed` when a port throws.
 - **Only the tag module's screening verdict can auto-approve a withdrawal (ADR-0059).** A
   request always answers `pending`. The tag module consumes `wallet.withdrawal.requested`,
-  assigns `withdrawal_review` when it is due, and emits `tag.withdrawal.screened` in the same
-  transaction. The verdict carries `reviewRequired` for this withdrawal's own amount. A
+  commits `withdrawal_review` when it is due, and emits `tag.withdrawal.screened`; with a
+  withdrawal screener bound, a `tag.withdrawal-screening` job emits it after the screener answers,
+  and that queue must be consumed somewhere (`JOB_WORKERS`). The verdict carries `reviewRequired` for this
+  withdrawal's own amount. A
   withdrawal whose verdict never arrives stays in the manual queue, and so does one whose verdict
   asks for a review while `withdrawal_review` is in the effective `excludeRiskFlags` (the default).
   A verdict without `screenerReviewRequired` waits for a person whatever `excludeRiskFlags` says.
@@ -329,8 +364,8 @@ is `SPORTSBOOK_LEDGER` unchanged.
   before the provider call, and that step writes its own audit row and
   `wallet.withdrawal.requeued` event.
 - **Real money a live bonus ties up stays in its currency.** With the bonus module bound, the
-  wallet asks the sealed `BONUS_FUND_LOCKS` port after every debit but a bet, a loss, an admin
-  debit or a correction, on that debit's transaction. A grant's real-cash buckets lock when
+  wallet asks the sealed `BONUS_FUND_LOCKS` port after every debit but a bet, a loss, a fee, an
+  admin debit or a correction, on that debit's transaction. A grant's real-cash buckets lock when
   its terms say so, and a deposit grant's do by default. Locked money is
   `min(real balance, Σ A + B)` over the player's active, unexpired locking grants in that
   currency. An outflow that would dip into it is refused with `BonusFundsLockedError` (CONFLICT,
@@ -482,8 +517,8 @@ first.
 - **What it refuses.** A withdrawal request and a gift, rain or donation debit are refused whole
   while more than the dust remains or an entry is pending. The refusal carries the figures, so a
   client can show what is left. It is checked after the bonus lock, so bonus-locked money answers
-  first. It does not refuse a swap (the bonus lock still applies to it), a bet, a loss, an admin debit,
-  a correction, or approving a queued withdrawal, which was debited when it was requested.
+  first. It does not refuse a swap (the bonus lock still applies to it), a bet, a loss, a fee, an admin
+  debit, a correction, or approving a queued withdrawal, which was debited when it was requested.
 - **Balance reads.** `locked` is the stricter of the turnover lock and the bonus lock: the whole
   balance while the requirement is unmet, otherwise the bonus lock. `bonusLocked` is the bonus lock
   alone. Neither is summed with the other. The `WalletCommands.movableFunds` port names the lock in
@@ -526,8 +561,10 @@ upgrading, and keep a database holding real money on the previous release. Run t
 the previous app version stopped, because the enum rebuild rewrites `wallet_transaction` under an
 exclusive lock.
 
-Migration 0051 rewrites the whole `wallet_transaction` table and its indexes twice (enum to text
-and back), so it takes time and disk in proportion to the ledger's size, and every read and write
-of the table waits for it. Plan a maintenance window on a large ledger. The wallet migrate sets
+Migration 0051 rewrites every table with a column on `wallet_transaction_type`, in any schema
+(the ledger and any copy of it a consumer keeps in another schema), and its indexes twice (enum to
+text and back), so it takes time and disk in proportion to those tables' size, and every read and
+write of them waits for it. The `tip` refusal counts rows in all of those tables. Plan a
+maintenance window on a large ledger. The wallet migrate sets
 `lock_timeout = '5s'` per migration, so a migration that cannot get its lock within 5 seconds fails
 the deploy and rolls back instead of queueing traffic behind it; rerun it once the table is quiet.

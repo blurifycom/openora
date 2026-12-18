@@ -2,13 +2,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { extractFilePath, readPayload } from './_shared.mjs';
+import { extractFilePaths, projectRoot, readPayload } from './_shared.mjs';
 import { owningStandards, toRepoPath } from './_standards.mjs';
 
 const CAP_LINES = 40;
 const CAP_CHARS = 2000;
 
-const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
+const root = projectRoot();
 
 function bin(name) {
   const local = join(root, 'node_modules/.bin', name);
@@ -37,29 +37,31 @@ function lintErrors(path) {
   }
 }
 
-const filePath = extractFilePath(readPayload());
-if (!filePath) {
-  process.exit(0);
-}
-
-const standards = owningStandards(root, filePath);
-const owner =
-  standards.length > 0
+const ownerOf = (filePath) => {
+  const standards = owningStandards(root, filePath);
+  return standards.length > 0
     ? `Owning standard for ${toRepoPath(root, filePath)}: ${standards.join(', ')}.`
     : '';
+};
 
-const errors = isLinted(filePath) ? lintErrors(filePath) : '';
-if (errors) {
-  process.stderr.write(
-    `oxlint reported an error after editing ${filePath}:\n${cap(errors)}${owner ? `\n${owner}\n` : ''}`,
-  );
-  process.exit(2);
+const filePaths = extractFilePaths(readPayload());
+const owners = [...new Set(filePaths.map(ownerOf).filter(Boolean))];
+
+for (const filePath of filePaths.filter((path) => isLinted(path) && existsSync(path))) {
+  const errors = lintErrors(filePath);
+  if (errors) {
+    const owner = ownerOf(filePath);
+    process.stderr.write(
+      `oxlint reported an error after editing ${filePath}:\n${cap(errors)}${owner ? `\n${owner}\n` : ''}`,
+    );
+    process.exit(2);
+  }
 }
 
-if (owner) {
+if (owners.length > 0) {
   process.stdout.write(
     JSON.stringify({
-      hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: owner },
+      hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: owners.join('\n') },
     }),
   );
 }

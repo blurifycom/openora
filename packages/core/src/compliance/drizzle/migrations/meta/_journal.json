@@ -134,6 +134,13 @@
       "when": 1796493626452,
       "tag": "0018_remarkable_earthquake",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796982670317,
+      "tag": "0019_thick_roland_deschain",
+      "breakpoints": true
     }
   ]
 }

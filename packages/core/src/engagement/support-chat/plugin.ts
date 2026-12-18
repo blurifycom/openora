@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import {
+  HOUR_MS,
   AUDIT_READER,
   AUDIT_WRITER,
   CACHE,
@@ -40,7 +41,7 @@ const SYNC_ENQUEUE_OPTIONS = {
   attempts: 10,
   backoff: { type: 'exponential', delayMs: 30_000 },
 } as const;
-const RESYNC_EVERY_MS = 60 * 60_000;
+const RESYNC_EVERY_MS = HOUR_MS;
 const RESYNC_RETRY_PAUSE_MS = 1_000;
 
 const SYNC_TOPICS = [

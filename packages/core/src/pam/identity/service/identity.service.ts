@@ -7,6 +7,7 @@ import {
   type NodeHeaders,
   DrizzleService,
   assertRateLimit,
+  maskEmail,
   extractClientMeta,
   getCurrentClientMeta,
   findOneOrThrow,
@@ -21,6 +22,7 @@ import {
   userRole,
   normalizeSocialRedirect,
   startSocialSignIn,
+  type DispatchOtpMail,
   type DrizzleTx,
   type SocialAuthConfig,
   type SocialServerContext,
@@ -37,11 +39,7 @@ import type { PlayEligibilityPublisher } from './play-eligibility.service.js';
 import type { SessionService } from './session.service.js';
 import type { TrustedDeviceService } from './trusted-device.service.js';
 import type { TwoFactorLockoutService } from './two-factor-lockout.service.js';
-import {
-  maskEmail,
-  maskPhone,
-  type TwoFactorDeliveryService,
-} from './two-factor-delivery.service.js';
+import { maskPhone, type TwoFactorDeliveryService } from './two-factor-delivery.service.js';
 import type {
   AuditWritePort,
   AvatarPolicy,
@@ -94,6 +92,8 @@ import type {
   Uuid,
 } from '@openora/core/contracts';
 import {
+  MINUTE_MS,
+  DAY_MS,
   AvatarRefusedError,
   RATE_LIMIT_KEYS,
   RegistrationAcquisitionSchema,
@@ -104,6 +104,7 @@ import {
   makeRateLimitKey,
   resolveMinPlayerAge,
 } from '@openora/core/contracts';
+import { nodeHeadersToHeaders } from '../../shared/headers-mapper.js';
 import { assertSupportedLanguage } from '../../shared/language.js';
 import { assertAccountNotBlocked, assertCountryAllowed } from './rg-guard.service.js';
 import { assertUsernameAllowed, isUsernameAllowed } from '../../shared/username.js';
@@ -131,17 +132,6 @@ const TwoFactorVerificationResponseSchema = z.object({
   token: z.string(),
   user: z.object({ id: z.string() }).optional(),
 });
-
-function nodeHeadersToHeaders(nodeHeaders: NodeHeaders) {
-  const headers = new Headers();
-  for (const [key, value] of Object.entries(nodeHeaders)) {
-    if (value === undefined) {
-      continue;
-    }
-    headers.set(key, Array.isArray(value) ? value.join(', ') : value);
-  }
-  return headers;
-}
 
 async function sweepRacedSessionsAfterPasswordChange(
   db: DrizzleService['db'],
@@ -370,7 +360,6 @@ async function isUserInsertFailure(res: globalThis.Response) {
   return body.success && body.data.code === 'FAILED_TO_CREATE_USER';
 }
 
-const MINUTE_MS = 60 * 1000;
 const SESSION_DURATION_IN_SECONDS = 30 * 24 * 60 * 60;
 const LOGIN_RATE_LIMIT = { limit: 10, windowMs: 5 * MINUTE_MS, onUnavailable: 'deny' } as const;
 const DEFAULT_LOGIN_IP_RATE_LIMIT = {
@@ -404,7 +393,7 @@ const VERIFY_EMAIL_RATE_LIMIT = {
 } as const;
 const CHANGE_PASSWORD_RATE_LIMIT = { limit: 5, windowMs: 15 * MINUTE_MS };
 const RACED_SESSION_SWEEP_DELAY_MS = 2_000;
-const DONT_REMEMBER_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const DONT_REMEMBER_SESSION_TTL_MS = DAY_MS;
 const TWO_FACTOR_PASSWORD_RATE_LIMIT = { limit: 5, windowMs: 5 * MINUTE_MS };
 const SEND_2FA_OTP_RATE_LIMIT = {
   limit: 3,
@@ -416,7 +405,7 @@ const ANTI_PHISHING_CODE_RATE_LIMIT = {
   windowMs: 5 * MINUTE_MS,
   onUnavailable: 'deny',
 } as const;
-const FAKE_LOGIN_SHADOW_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const FAKE_LOGIN_SHADOW_TTL_MS = 7 * DAY_MS;
 
 type FakeLoginShadow = {
   failedAttempts: number;
@@ -427,7 +416,7 @@ type FakeLoginShadow = {
 };
 
 function usernameLoginThrottleKey(username: string): string {
-  return `username:${username}`;
+  return `username:${username.toLowerCase()}`;
 }
 
 function loginThrottleKey({ email, username }: LoginInput): string {
@@ -500,6 +489,7 @@ export type IdentityServiceDeps = {
   trustedDevices?: TrustedDeviceService;
   twoFactorLockout?: TwoFactorLockoutService;
   twoFactorDelivery: TwoFactorDeliveryService;
+  twoFactorIssuer?: string;
   sessions?: SessionService;
   playEligibility: PlayEligibilityPublisher;
   social?: SocialAuthConfig;
@@ -593,6 +583,7 @@ export class IdentityService {
     trustedDevices,
     twoFactorLockout,
     twoFactorDelivery,
+    twoFactorIssuer,
     sessions,
     playEligibility,
     social,
@@ -634,24 +625,13 @@ export class IdentityService {
         : {}),
       ...(mailDispatch
         ? {
-            dispatchOtpMail: async ({ to, template, recipientName, antiPhishingCode }) => {
-              const idempotencyKey = `otp:${template.key}:${randomUUID()}`;
-              const recipient = await this.findUserByEmail(to);
-              if (recipient) {
-                await mailDispatch.toUser({ userId: recipient.id, template, idempotencyKey });
-                return;
-              }
-              await mailDispatch.toAddress({
-                email: to,
-                template,
-                idempotencyKey,
-                ...(recipientName !== undefined ? { recipientName } : {}),
-                ...(antiPhishingCode !== undefined ? { antiPhishingCode } : {}),
-              });
-            },
+            dispatchOtpMail: (args) => this.dispatchOtpMail(mailDispatch, args),
           }
         : {}),
-      twoFactor: { sendOtp: (args) => twoFactorDelivery.deliver(args) },
+      twoFactor: {
+        sendOtp: (args) => twoFactorDelivery.deliver(args),
+        issuer: twoFactorIssuer,
+      },
       requireEmailVerification:
         this.platformConfig?.registration?.requireEmailVerification ?? false,
       isExistingAccountSignUp: (lookupEmail) =>
@@ -692,7 +672,7 @@ export class IdentityService {
     try {
       await this.sessions?.endSessionsAfterPasswordReset(userId, meta);
     } catch (err) {
-      identityLogger.error({ err, userId }, 'MCP token revocation after a password reset failed');
+      identityLogger.error({ err, userId }, 'Ending the sessions after a password reset failed');
     }
   }
 
@@ -702,6 +682,46 @@ export class IdentityService {
     } catch (err) {
       identityLogger.error({ err, userId }, 'MCP token revocation after a password change failed');
     }
+  }
+
+  private async dispatchOtpMail(
+    mail: MailDispatchPort,
+    { to, template, recipientName, antiPhishingCode, ownerUserId }: Parameters<DispatchOtpMail>[0],
+  ) {
+    const idempotencyKey = `otp:${template.key}:${randomUUID()}`;
+    if (ownerUserId) {
+      const [owner] = await this.drizzle.db
+        .select({
+          name: user.username,
+          antiPhishingCode: user.antiPhishingCode,
+          language: user.language,
+        })
+        .from(user)
+        .where(eq(user.id, ownerUserId))
+        .limit(1);
+      await mail.toAddress({
+        email: to,
+        template,
+        idempotencyKey,
+        recipientName: owner?.name ?? null,
+        antiPhishingCode: owner?.antiPhishingCode ?? null,
+        ownerUserId,
+        ...(owner?.language ? { locale: owner.language } : {}),
+      });
+      return;
+    }
+    const recipient = await this.findUserByEmail(to);
+    if (recipient) {
+      await mail.toUser({ userId: recipient.id, template, idempotencyKey });
+      return;
+    }
+    await mail.toAddress({
+      email: to,
+      template,
+      idempotencyKey,
+      ...(recipientName !== undefined ? { recipientName } : {}),
+      ...(antiPhishingCode !== undefined ? { antiPhishingCode } : {}),
+    });
   }
 
   private async findUserByEmail(email: string): Promise<{ id: User['id'] } | undefined> {
@@ -1104,12 +1124,8 @@ export class IdentityService {
   }
 
   private async prepareSocialUser({
-    email,
-    name,
     serverContext,
   }: {
-    email: string;
-    name: string;
     serverContext: SocialServerContext;
   }): Promise<{ username: string } | { refused: SocialSignInError }> {
     if (
@@ -1123,14 +1139,15 @@ export class IdentityService {
     if (geo && !geo.allowed) {
       return { refused: 'registration_unavailable' };
     }
-    const username = await generateSocialUsername(
-      { name, email },
-      {
-        operatorReserved: this.platformConfig.reservedUsernames ?? [],
-        takenAmong: (candidates) => this.takenUsernames(candidates),
-      },
-    );
-    return username ? { username } : { refused: 'unknown' };
+    const username = await generateSocialUsername({
+      operatorReserved: this.platformConfig.reservedUsernames ?? [],
+      takenAmong: (candidates) => this.takenUsernames(candidates),
+    });
+    if (!username) {
+      identityLogger.warn('every generated social sign-up username is reserved or taken');
+      return { refused: 'unknown' };
+    }
+    return { username };
   }
 
   private async onSocialUserCreated({
@@ -1759,7 +1776,7 @@ export class IdentityService {
     const [row] = await this.drizzle.db
       .select({ email: user.email })
       .from(user)
-      .where(sql`lower(${user.username}) = ${username}`)
+      .where(sql`lower(${user.username}) = ${username.toLowerCase()}`)
       .limit(1);
     return row?.email.toLowerCase();
   }
@@ -1923,6 +1940,9 @@ export class IdentityService {
     const headers = nodeHeadersToHeaders(reqHeaders);
     const session = await this.auth.api.getSession({ headers });
     const userId = (session?.user as BetterAuthUser | undefined)?.id;
+    if (userId && session) {
+      await this.sessions?.endSignIn(userId, session.session.id);
+    }
     const authResponse = await this.auth.api.signOut({ headers, asResponse: true });
     this.forwardCookies(authResponse, resHeaders);
     if (userId) {
@@ -2785,6 +2805,7 @@ export class IdentityService {
       await this.mailDispatch?.toAddress({
         email: caller.email,
         locale: caller.language,
+        ownerUserId: userId,
         template: {
           key: 'securityAntiPhishingCodeChanged',
           data: { previousAntiPhishingCode: before.antiPhishingCode },
@@ -3042,6 +3063,7 @@ export class IdentityService {
         locale: before.language,
         antiPhishingCode: before.antiPhishingCode,
         recipientName: before.name,
+        ownerUserId: userId,
         template: {
           key: 'emailChanged',
           data: { newEmail, occurredAt: changedAt, isNewAddress: false },
@@ -3057,6 +3079,7 @@ export class IdentityService {
         locale: before.language,
         antiPhishingCode: before.antiPhishingCode,
         recipientName: before.name,
+        ownerUserId: userId,
         template: {
           key: 'emailChanged',
           data: { newEmail, occurredAt: changedAt, isNewAddress: true },
@@ -3085,7 +3108,7 @@ export class IdentityService {
     return SUCCESS;
   }
 
-  async updateProfile(input: UpdateProfileInput, reqHeaders: NodeHeaders, resHeaders: Headers) {
+  async updateProfile(input: UpdateProfileInput, reqHeaders: NodeHeaders) {
     if (input.language !== undefined) {
       assertSupportedLanguage(input.language, this.platformConfig);
     }
@@ -3116,7 +3139,6 @@ export class IdentityService {
       asResponse: true,
     });
     await ensureOk(res);
-    this.forwardCookies(res, resHeaders);
     const session = await this.auth.api.getSession({ headers });
     const current = session?.user as BetterAuthUser | undefined;
     if (current) {

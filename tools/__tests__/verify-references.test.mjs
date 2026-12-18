@@ -247,3 +247,11 @@ test('flags a workflow step running a pnpm script that does not exist', () => {
   assert.match(output, /ci\.yml:6: pnpm script does not exist: pnpm check:gone/);
   assert.doesNotMatch(output, /pnpm verify|pnpm build/);
 });
+
+test('a skill supporting file needs no frontmatter', () => {
+  const { code } = run({
+    '.rulesync/skills/review/SKILL.md': '---\nname: review\ndescription: x\n---\n',
+    '.rulesync/skills/review/lenses/a.md': '# lens\n',
+  });
+  assert.equal(code, 0);
+});

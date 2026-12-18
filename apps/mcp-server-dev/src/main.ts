@@ -253,13 +253,13 @@ function buildPlaybook(kind: IntentKind, ctx: { modules: string[]; tokens: strin
         moduleList,
         '',
         '## Playbook',
-        '1. Delegate to the `expert` agent: turn this ask into requirements + acceptance criteria (player lifecycle, edge cases, regulatory).',
+        '1. Delegate to the `planner` agent: turn this ask into requirements + acceptance criteria (player lifecycle, edge cases, regulatory).',
         '2. Pick the owning domain + a kebab-case name. Call `propose-table-change` for every table name you intend to add.',
         '3. Run `scaffold-module <domain> <name>` (MCP tool). In a consumer repo, an overlay is `pnpm gen plugin` instead.',
         '4. Fill the `// AGENT: implement here` regions: schema/ (pgTable), contract/ (Zod), service/, router/. Leave the wiring alone.',
         '5. Add routes with `scaffold-route <domain> <module> <METHOD> <path>`. Admin routes MUST `await adminGuard.assert(context)` first.',
         '6. Run `regen` (drizzle migration + catalog), then `run-verify`.',
-        '7. Hand the build to `module-author` (or `builder`) with the spec from step 1.',
+        '7. Build with the `deliver` skill (the `module-author` recipe for a new module) from the spec of step 1.',
       ].join('\n');
     case 'adapter':
       return [
@@ -274,7 +274,7 @@ function buildPlaybook(kind: IntentKind, ctx: { modules: string[]; tokens: strin
         '2. Run `scaffold-plugin <vendor>-<category>` (or in a consumer: `pnpm gen adapter`).',
         '3. Implement the interface, then bind your impl to the token in `register(ctx)`. Ensure the overlay loads AFTER the default-binding module in extensions.config.ts (last registration wins).',
         '4. Never inline fetch/axios - all vendor calls go through the adapter.',
-        '5. Run `run-verify`. Delegate the build to the `plugin-author` agent.',
+        '5. Run `run-verify`. Build it with the `plugin-author` skill.',
       ].join('\n');
     case 'ui-page':
       return [
@@ -283,7 +283,7 @@ function buildPlaybook(kind: IntentKind, ctx: { modules: string[]; tokens: strin
         '',
         '## Playbook',
         '1. Implement the page in your frontend repo using `@openora/core/react` data hooks.',
-        '2. Run `run-verify`. Delegate backend routes to `builder`.',
+        '2. Run `run-verify`. Build backend routes with the `deliver` skill.',
       ].join('\n');
     case 'route':
       return [
@@ -1050,7 +1050,7 @@ server.registerTool(
 
     const role = [
       '## Your role',
-      'You are a requirements interviewer and orchestrator. Your one human-facing job is to collect thorough requirements from the user. Everything after - scaffolding, code, tests - you delegate to the agents (`expert` for requirements + AC, `module-author` / `builder` to build, `tester` to test) via the Task tool. Keep the user out of the loop after requirements are confirmed, except for genuine decisions only they can make.',
+      'You are a requirements interviewer and orchestrator. Your one human-facing job is to collect thorough requirements from the user. Everything after - scaffolding, code, tests - you delegate to `planner` for requirements + AC and the plan, the `deliver` skill to build, and `tester` to test. Keep the user out of the loop after requirements are confirmed, except for genuine decisions only they can make.',
     ].join('\n');
 
     if (ask) {

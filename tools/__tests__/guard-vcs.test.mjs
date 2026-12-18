@@ -59,15 +59,39 @@ const approve = () => {
 const DENIED = 2;
 const ALLOWED = 0;
 
+const vcsHook = () =>
+  JSON.parse(readFileSync(hooksConfig, 'utf8')).hooks.preToolUse.find((hook) =>
+    hook.command.includes('guard-vcs.mjs'),
+  ).command;
+
 test('hooks.json runs guard-vcs once in place of the four guards it merges', () => {
   const commands = JSON.parse(readFileSync(hooksConfig, 'utf8'))
     .hooks.preToolUse.map((hook) => hook.command)
     .join('\n');
   assert.equal(commands.match(/guard-vcs\.mjs/g)?.length, 1);
-  assert.doesNotMatch(commands, /guard-(?:mr|review|stack|comments)\.mjs/);
+  assert.doesNotMatch(commands, /guard-(?:mr|stack|comments)\.mjs/);
   for (const merged of ['guard-mr', 'guard-review', 'guard-stack', 'guard-comments']) {
     assert.equal(existsSync(join(hooks, `${merged}.mjs`)), false, merged);
   }
+});
+
+test('the vcs hook runs the main checkout copy, falls back to its guard-review, and denies without either', () => {
+  const main = realpathSync(mkdtempSync(join(tmpdir(), 'guard-vcs-main-')));
+  after(() => rmSync(main, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', main]);
+  const mainHooks = join(main, '.rulesync', 'hooks');
+  mkdirSync(mainHooks, { recursive: true });
+  const runHook = () =>
+    spawnSync('sh', ['-c', vcsHook()], { cwd: main, encoding: 'utf8', input: '{}' });
+  const denied = runHook();
+  assert.equal(denied.status, DENIED);
+  assert.match(denied.stderr, /no guard-vcs hook/);
+  writeFileSync(join(mainHooks, 'guard-review.mjs'), 'process.stdout.write("review");');
+  assert.equal(runHook().stdout, 'review');
+  writeFileSync(join(mainHooks, 'guard-vcs.mjs'), 'process.stdout.write("vcs"); process.exit(2);');
+  const vcs = runHook();
+  assert.equal(vcs.stdout, 'vcs');
+  assert.equal(vcs.status, DENIED);
 });
 
 test('reads and local work are allowed', () => {

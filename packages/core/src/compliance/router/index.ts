@@ -9,6 +9,7 @@ import {
   type OssContext,
 } from '@openora/core/server';
 import {
+  MINUTE_MS,
   GameBulkTooManyGamesError,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
@@ -47,6 +48,7 @@ import {
   RgService,
   ExclusionNotFoundError,
   ActiveExclusionError,
+  CoolingOffLiftDisabledError,
   PermanentExclusionLiftError,
   ExclusionPeriodNotElapsedError,
   LimitRaiseNotAllowedError,
@@ -63,7 +65,7 @@ import {
   NoPendingLimitChangeError,
 } from '../service/rg-self-service.service.js';
 
-const GEO_CHECK_RATE_LIMIT = { limit: 60, windowMs: 60 * 1000 };
+const GEO_CHECK_RATE_LIMIT = { limit: 60, windowMs: MINUTE_MS };
 
 const RG_SELF_PROTECTION = { allowPendingTwoFactorSetup: true } as const;
 
@@ -423,8 +425,9 @@ export function createComplianceRouter({
 
     liftCoolingOff: os.liftCoolingOff.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'compliance', 'manage-rg');
-      return mapErrors({ NOT_FOUND: ExclusionNotFoundError }, () =>
-        rg.liftCoolingOff(input.userId, input, userId, { ip, userAgent }),
+      return mapErrors(
+        { NOT_FOUND: ExclusionNotFoundError, CONFLICT: CoolingOffLiftDisabledError },
+        () => rg.liftCoolingOff(input.userId, input, userId, { ip, userAgent }),
       );
     }),
 

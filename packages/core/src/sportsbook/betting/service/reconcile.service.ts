@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '@openora/core/contracts';
 import { and, asc, eq, lt, sql } from 'drizzle-orm';
 import { createLogger, mapConcurrent, type DrizzleService } from '@openora/core/server';
 import {
@@ -29,7 +30,7 @@ export class SportsbookReconcileService {
   async run(now = new Date()): Promise<ReconcileSummary> {
     const config = await this.config.get();
     const reserveCutoff = new Date(now.getTime() - config.reserveTimeoutSeconds * 1000);
-    const settlementCutoff = new Date(now.getTime() - config.settlementGraceMinutes * 60_000);
+    const settlementCutoff = new Date(now.getTime() - config.settlementGraceMinutes * MINUTE_MS);
     const reservesChecked = await this.reconcileReserves(reserveCutoff);
     const overdueFiled = await this.fileOverdueSettlements(settlementCutoff);
     return { reservesChecked, overdueFiled };

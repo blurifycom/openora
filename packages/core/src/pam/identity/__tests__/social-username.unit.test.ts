@@ -1,73 +1,61 @@
 import { describe, expect, it } from 'vitest';
-import {
-  generateSocialUsername,
-  socialUsernameBase,
-  withUsernameSuffix,
-} from '../service/social-username.service.js';
+import { generateSocialUsername } from '../service/social-username.service.js';
 
-describe('socialUsernameBase', () => {
-  it('slugifies the provider name', () => {
-    expect(socialUsernameBase('Zoë  Müller-Smith', 'z@x.test')).toBe('zoe_muller_smith');
-  });
-
-  it('falls back to the email local part when the name is too short', () => {
-    expect(socialUsernameBase('J', 'jane.doe+tag@x.test')).toBe('jane_doe_tag');
-  });
-
-  it('keeps within the username length limit', () => {
-    expect(socialUsernameBase('a'.repeat(40), 'z@x.test')).toHaveLength(20);
-  });
-
-  it('skips reserved names', () => {
-    expect(socialUsernameBase('Support', 'admin@x.test')).toBe('player');
-  });
-
-  it('honours operator reserved names', () => {
-    expect(socialUsernameBase('Lucky Star', 'lucky.star@x.test', ['lucky'])).toBe('player');
-  });
-});
-
-describe('withUsernameSuffix', () => {
-  it('trims the base so the suffix still fits', () => {
-    expect(withUsernameSuffix('a'.repeat(20), 12)).toBe(`${'a'.repeat(18)}12`);
-  });
-});
+const noneTaken = async () => new Set<string>();
 
 describe('generateSocialUsername', () => {
-  it('adds the first free numeric suffix', async () => {
-    const taken = new Set(['ada', 'ada2', 'ada3']);
-    const username = await generateSocialUsername(
-      { name: 'Ada', email: 'ada@x.test' },
-      { operatorReserved: [], takenAmong: async () => taken },
-    );
-    expect(username).toBe('ada4');
+  it('builds a generic player name with a numeric suffix', async () => {
+    const username = await generateSocialUsername({
+      operatorReserved: [],
+      takenAmong: noneTaken,
+    });
+    expect(username).toMatch(/^player\d{8}$/);
   });
 
   it('asks for every candidate in one lookup', async () => {
     const lookups: (readonly string[])[] = [];
-    await generateSocialUsername(
-      { name: 'Ada', email: 'ada@x.test' },
-      {
-        operatorReserved: [],
-        takenAmong: async (candidates) => {
-          lookups.push(candidates);
-          return new Set(['ada']);
-        },
+    await generateSocialUsername({
+      operatorReserved: [],
+      takenAmong: async (candidates) => {
+        lookups.push(candidates);
+        return new Set();
       },
-    );
+    });
     expect(lookups).toHaveLength(1);
-    expect(lookups[0]).toContain('ada');
-    expect(lookups[0]).toContain('ada2');
+    expect(lookups[0]?.length).toBeGreaterThan(1);
+    expect(lookups[0]?.every((candidate) => /^player\d{8}$/.test(candidate))).toBe(true);
+  });
+
+  it('skips candidates that are already taken', async () => {
+    let lookedUp: readonly string[] = [];
+    const username = await generateSocialUsername({
+      operatorReserved: [],
+      takenAmong: async (candidates) => {
+        lookedUp = candidates;
+        return new Set(candidates.slice(0, -1));
+      },
+    });
+    expect(username).toBe(lookedUp.at(-1));
   });
 
   it('gives up when every candidate is taken', async () => {
-    const username = await generateSocialUsername(
-      { name: 'Ada', email: 'ada@x.test' },
-      {
-        operatorReserved: [],
-        takenAmong: async (candidates) => new Set(candidates.map((c) => c.toLowerCase())),
-      },
-    );
+    const username = await generateSocialUsername({
+      operatorReserved: [],
+      takenAmong: async (candidates) => new Set(candidates),
+    });
     expect(username).toBeNull();
+  });
+
+  it('gives up without a lookup when the operator reserves every candidate', async () => {
+    let lookups = 0;
+    const username = await generateSocialUsername({
+      operatorReserved: ['player'],
+      takenAmong: async () => {
+        lookups += 1;
+        return new Set();
+      },
+    });
+    expect(username).toBeNull();
+    expect(lookups).toBe(0);
   });
 });

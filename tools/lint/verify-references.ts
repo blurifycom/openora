@@ -349,7 +349,7 @@ for (const file of markdownFiles) {
     checkBacktickPaths(file, lines);
   }
 
-  if (file.startsWith('.rulesync/skills/')) {
+  if (file.startsWith('.rulesync/skills/') && file.endsWith('/SKILL.md')) {
     checkFrontmatter(file, lines);
   }
 

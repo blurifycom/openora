@@ -1,3 +1,5 @@
+import { toRoom } from '../shared/to-room.js';
+import { chatRoomLockKey } from '../shared/lock-keys.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   type EventBus,
@@ -11,6 +13,7 @@ import {
   serializeRow,
   mapConcurrent,
   moderateContent,
+  sanitizeUrls,
   pageToOffset,
   isUniqueConstraintViolation,
   uniqueConstraintName,
@@ -40,6 +43,7 @@ import type {
   ChatContextSendPolicy,
 } from '@openora/core/contracts';
 import {
+  HOUR_MS,
   CHAT_SYSTEM_AUTHOR_ID,
   ChatContextSendDecisionSchema,
   ChatContextSendDeniedError,
@@ -289,6 +293,7 @@ type ChatServiceDependencies = {
   audit: AuditWritePort;
   moderation: ChatModeration;
   allowedAttachmentHosts: readonly string[];
+  profanityFilter: boolean;
   socialCommands?: SocialCommands;
   contextSendPolicy: ChatContextSendPolicy;
 };
@@ -324,7 +329,13 @@ function messagesInRoom(roomId: Uuid | null) {
   return roomId === null ? isNull(chatMessage.roomId) : eq(chatMessage.roomId, roomId);
 }
 
-export function gateContent(content: string): string {
+export function gateContent(
+  content: string,
+  { profanityFilter = true }: { profanityFilter?: boolean } = {},
+): string {
+  if (!profanityFilter) {
+    return sanitizeUrls(content);
+  }
   const result = moderateContent(content);
   if (!result.ok) {
     throw new ChatMessageBlockedError();
@@ -343,14 +354,6 @@ function assertAttachmentAllowed(
   if (!result.ok) {
     throw new ChatAttachmentRejectedError(result.reason);
   }
-}
-
-function toRoom(record: typeof chatRoom.$inferSelect) {
-  const { deletedAt: _deletedAt, kind: _kind, contextRef: _contextRef, ...room } = record;
-  return serializeRow(
-    { ...room, isBanned: false, bannedUntil: null },
-    { dateFields: ['createdAt', 'bannedUntil', 'scheduledDeletionAt'] },
-  );
 }
 
 function toRule(record: typeof chatRoomRule.$inferSelect) {
@@ -452,6 +455,7 @@ export class ChatService {
   private readonly moderation: ChatModeration;
   private readonly identityReader: Pick<IdentityReader, 'getPlayerIdByUserIdSafe'>;
   private readonly allowedAttachmentHosts: readonly string[];
+  private readonly profanityFilter: boolean;
   private readonly socialCommands?: SocialCommands;
   private readonly contextSendPolicy: ChatContextSendPolicy;
 
@@ -463,6 +467,7 @@ export class ChatService {
     audit,
     moderation,
     allowedAttachmentHosts,
+    profanityFilter,
     socialCommands,
     contextSendPolicy,
   }: ChatServiceDependencies) {
@@ -474,6 +479,7 @@ export class ChatService {
     this.moderation = moderation;
     this.identityReader = playerIdsOf(accounts, logger);
     this.allowedAttachmentHosts = allowedAttachmentHosts;
+    this.profanityFilter = profanityFilter;
     this.socialCommands = socialCommands;
     this.contextSendPolicy = contextSendPolicy;
   }
@@ -872,7 +878,7 @@ export class ChatService {
       name ? ilike(chatRoom.name, `%${name}%`) : undefined,
       category ? eq(chatRoom.category, category) : undefined,
     );
-    const since = new Date(Date.now() - activityWindowHours * 60 * 60 * 1000);
+    const since = new Date(Date.now() - activityWindowHours * HOUR_MS);
     const [rows, [{ n }]] = await Promise.all([
       this.drizzle.db
         .select({
@@ -1277,7 +1283,7 @@ export class ChatService {
   } & ClientMeta) {
     await assertRoomModerator(this.drizzle.db, roomId, actorId);
     const updated = await this.drizzle.db.transaction((tx) =>
-      withAdvisoryXactLock(tx, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(tx, chatRoomLockKey(roomId), async () => {
         const before = await this.findRoomConfiguration(tx, roomId);
         const moderatorInviteBefore = before?.moderatorInvite ?? false;
         if (
@@ -1777,7 +1783,7 @@ export class ChatService {
   private assertRoomStillAcceptsSender(t: DrizzleTx, room: SendRoom, userId: User['id']) {
     return withAdvisoryXactLocks(
       t,
-      [`chat-room:${room.id}`],
+      [chatRoomLockKey(room.id)],
       async () => {
         const [config] = await t
           .select({ readOnlyMode: chatRoomConfiguration.readOnlyMode })
@@ -1926,7 +1932,7 @@ export class ChatService {
     });
 
     assertAttachmentAllowed(attachment, this.allowedAttachmentHosts);
-    const safeContent = gateContent(content);
+    const safeContent = gateContent(content, { profanityFilter: this.profanityFilter });
     const author = await this.resolveAuthor(userId);
     const record = await this.insertUserMessage(
       { roomId, userId, username: author.username, content: safeContent, attachment },
@@ -2037,7 +2043,7 @@ export class ChatService {
     await this.moderation.assertCanSend(userId, null);
     const throttle = await this.sendThrottle({ userId, roomId: null, reach: 'global', slowMode });
     assertAttachmentAllowed(attachment, this.allowedAttachmentHosts);
-    const safeContent = gateContent(content);
+    const safeContent = gateContent(content, { profanityFilter: this.profanityFilter });
     const author = await this.resolveAuthor(userId);
     const record = await this.insertUserMessage(
       { roomId: null, userId, username: author.username, content: safeContent, attachment },
@@ -2583,7 +2589,7 @@ export class ChatService {
   } & ClientMeta) {
     const deletedAt = new Date();
     const deleted = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
         const room = findOneOrThrow(
           await t
             .select()
@@ -2660,7 +2666,7 @@ export class ChatService {
       throw new ChatRoomProtectedError();
     }
     const { deleted, expired } = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${id}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(id), async () => {
         const deleted = findOneOrThrow(
           await t
             .update(chatRoom)

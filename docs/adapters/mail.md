@@ -9,9 +9,29 @@ the worker resolves the address and locale, renders once, and sends. See ADR-003
 Source of truth: the mail contract and adapter ports under `packages/core/src/contracts/`.
 
 `EMAIL_SENDER.send({ to, subject, html, text })` - HTML and text are separate fields; the
-transport never sniffs one string. `EMAIL_TEMPLATE_RENDERER.render(template, locale, name, code)`
-receives the player's optional anti-phishing code and returns `{ subject, html, text }`. When the
-code is non-null, a renderer must place it in its localized in-document layout.
+transport never sniffs one string. `EMAIL_TEMPLATE_RENDERER.render(template, locale, name, code,
+context)` receives the player's optional anti-phishing code and returns `{ subject, html, text }`.
+When the code is non-null, a renderer must place it in its localized in-document layout.
+
+`context` is an `EmailRenderContext` (`packages/core/src/contracts/adapters/email-template.ts`)
+carrying `playRestricted`. `MailService` reads it on every delivery attempt, at send time, from
+`PLAY_ELIGIBILITY`, so it covers every refusal that port reports: self-exclusion, cooling-off,
+suspension, closure and an inactive account when the bound port implements `checkPlay`, the RG
+block alone when it implements only `isRestricted`. It fails closed: when the port throws (logged with the
+template key and user id) or no port is bound, it is `true` and the mail still goes out. A mail
+sent to an address rather than to a user carries its owner's user id when one is known
+(`emailChangeConfirmation`, `emailChanged` to both the old and the new address, and
+`securityAntiPhishingCodeChanged`) and is checked for that owner by the same fail-closed rule. An
+address mail with no owner (`adminInvitation`, and an OTP mail to an address with no account) is
+never restricted. A renderer that shows marketing blocks, social or streaming links, or
+a play-again call to action shows them only when `playRestricted` is `false`, on transactional
+templates too. On `welcome`, `promotionsEligible` is rechecked against the same single read, so
+it stays `true` only while `playRestricted` is `false`.
+
+A renderer that implements the port with four parameters keeps compiling and rendering the same;
+to read the signal, add the fifth parameter. `MailService` always passes `context`; only a caller
+that skipped the eligibility check omits it, so a renderer that receives no `context` treats the
+recipient as restricted (fail closed). The default renderer ignores it.
 
 ## Default bindings
 
@@ -32,8 +52,9 @@ provider (SMTP, SES, Postmark).
 
 The overlay is a plugin with id `operator-mail` that depends on `mail` and, in `register`, provides
 `EMAIL_SENDER` with a provider-backed sender (for example an SMTP sender fed by an `SMTP_URL` env
-var) and `EMAIL_TEMPLATE_RENDERER` with a renderer of its own. Both tokens are declared in
-`packages/core/src/contracts/adapters/mail.ts`; the defaults the overlay replaces live under
+var) and `EMAIL_TEMPLATE_RENDERER` with a renderer of its own. `EMAIL_SENDER` is declared in
+`packages/core/src/contracts/adapters/mail.ts` and `EMAIL_TEMPLATE_RENDERER` in
+`packages/core/src/contracts/adapters/email-template.ts`; the defaults the overlay replaces live under
 `packages/core/src/mail/adapters/`.
 
 Register it in `extensions.config.ts` after the core `mail` entry (`Container` is
@@ -71,8 +92,9 @@ there is no automatic fallback to the platform's English renderer.
 
 `welcome` goes out when the player verifies their address, before the login gates have refused
 an RG-blocked account or a blocked country. Its `promotionsEligible` is `true` only when the
-account is not RG-restricted and the verifying IP passes the country check; a renderer that
-advertises a bonus shows it only on `true` and sends the plain welcome otherwise.
+account is not RG-restricted and the verifying IP passes the country check, and delivery turns it
+`false` when `PLAY_ELIGIBILITY` refuses play, is unbound or fails; a renderer that advertises a
+bonus shows it only on `true` and sends the plain welcome otherwise.
 
 ## Delivery guarantee
 

@@ -1,6 +1,15 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { deny, extractCommand, readPayload } from './_shared.mjs';
 
@@ -119,15 +128,17 @@ const requireVerifiedSource = (raw, cwd) => {
   }
 };
 
-const wiresReviewGate = (root) => {
-  try {
-    return /guard-(?:vcs|review)\.mjs/.test(
-      readFileSync(join(root, '.claude', 'settings.json'), 'utf8'),
-    );
-  } catch {
-    return false;
-  }
-};
+const wiresReviewGate = (root) =>
+  [
+    ['.rulesync', 'hooks.json'],
+    ['.claude', 'settings.json'],
+  ].some((file) => {
+    try {
+      return /guard-(?:vcs|review)\.mjs/.test(readFileSync(join(root, ...file), 'utf8'));
+    } catch {
+      return false;
+    }
+  });
 const GIT_PUSH = new RegExp(`${PREFIX}git((?:\\s+(?:-[cC]\\s+\\S+|--\\S+))*)\\s+push\\b(.*)$`);
 const OPENS_REVIEW = new RegExp(
   `${PREFIX}(?:(gh)${REPO}\\s+(?:pr${REPO}\\s+(?:create|new)|stack\\s+(?:submit|push))|(glab)${REPO}\\s+mr${REPO}\\s+(?:create|new))\\b(.*)$`,
@@ -212,6 +223,7 @@ const reviewTarget = (segment, cwd) => {
       dir: dir ? within(cwd, dir[1]) : cwd,
       opensReview: false,
       pushArgs: push[2],
+      pushOptions: push[1],
       sendsNothingNew: sendsNothingNew(push[2]),
     };
   }
@@ -240,6 +252,57 @@ const reviewTarget = (segment, cwd) => {
 
 const sentCommit = (dir, source) =>
   source ? branchCommit(dir, source) : git(dir, 'rev-parse', 'HEAD');
+
+const CONFIGURES_PUSH = /GIT_CONFIG|--config-env|\bgit\s+(?:-\S+\s+)*config\b/;
+
+const configuredRefspecs = (dir, pushOptions, raw) =>
+  CONFIGURES_PUSH.test(raw) ||
+  /(?:^|\s)-c\s+\S*(?:push|remote\.)/i.test(pushOptions) ||
+  git(dir, 'config', '--get-regexp', String.raw`^remote\..*\.push$`) !== '' ||
+  git(dir, 'config', '--get', 'push.default') === 'matching';
+
+const pushedCommits = (dir, pushArgs, pushOptions, raw) => {
+  const sources = pushWords(pushArgs)
+    .refs.map(
+      (spec) =>
+        spec
+          .replace(/['"\\]/g, '')
+          .replace(/^\+/, '')
+          .split(':')[0],
+    )
+    .filter(Boolean);
+  if (sources.length === 0) {
+    const { args } = pushWords(pushArgs);
+    if (
+      args.some((arg) => /^--(?:all|mirror|branches)$/.test(arg)) ||
+      configuredRefspecs(dir, pushOptions, raw)
+    ) {
+      deny(
+        'Blocked: `git push` without a refspec would send more than HEAD (--all, --mirror, or a configured push refspec or push.default=matching); name the branch to push.',
+      );
+    }
+    return [git(dir, 'rev-parse', 'HEAD')];
+  }
+  return sources.map((source) => {
+    if (source.includes('*')) {
+      deny(
+        `Blocked: \`git push\` names the wildcard source ${source}; push each branch by name so its review can be checked.`,
+      );
+    }
+    if (/^(?:HEAD|@)$/.test(source)) {
+      return git(dir, 'rev-parse', 'HEAD');
+    }
+    const commit = [source, `refs/heads/${source}`, `refs/remotes/origin/${source}`]
+      .map((name) => git(dir, 'rev-parse', '--verify', '-q', `${name}^{commit}`))
+      .find(Boolean);
+    if (!commit) {
+      deny(
+        `Blocked: \`${source}\` is not a commit here, so the review of what the push sends cannot be checked; fetch it, then retry.`,
+      );
+    }
+    return commit;
+  });
+};
 
 const approvedIn = (dir, head) => {
   const reviews = join(dir, '.claude', 'reviews');
@@ -270,6 +333,108 @@ const isApproved = (dirs, head) =>
     }
   });
 
+const SCRIPTS = ['check.mjs', 'role.mjs', 'preflight.mjs'];
+
+const BASE_BRANCH = /^(?:main|master|dev|develop|stage|staging)$/;
+const ROLES = '.rulesync/roles.json';
+
+const readRoles = (dir) => {
+  try {
+    return readFileSync(join(dir, ROLES), 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+const configuredBase = (top, checkouts) => {
+  const trackedAtOrigin = git(top, 'show', `origin/HEAD:${ROLES}`) || null;
+  const texts = [trackedAtOrigin, ...checkouts.map(readRoles)].filter((text) => text !== null);
+  for (const text of texts) {
+    try {
+      const { base } = JSON.parse(text);
+      if (BASE_BRANCH.test(base ?? '')) {
+        return { base, hasRoles: true };
+      }
+    } catch {
+      continue;
+    }
+  }
+  return { hasRoles: texts.length > 0 };
+};
+
+const trustedCheck = (top, mainCheckout, base) => {
+  if (!git(top, 'rev-parse', '--verify', '-q', `origin/${base}^{commit}`)) {
+    deny(
+      `Blocked: the sdlc check cannot run, base ref origin/${base} is missing: git fetch origin. A setup problem and not a review round.`,
+    );
+  }
+  const sources = SCRIPTS.map((name) => git(top, 'show', `origin/${base}:tools/sdlc/${name}`));
+  if (sources.every(Boolean)) {
+    const dir = mkdtempSync(join(tmpdir(), 'sdlc-base-'));
+    SCRIPTS.forEach((name, index) => writeFileSync(join(dir, name), `${sources[index]}\n`));
+    return { script: join(dir, 'check.mjs'), cleanup: dir };
+  }
+  const rendered = join(mainCheckout, 'tools', 'sdlc', 'check.mjs');
+  const isRender = !git(mainCheckout, 'ls-files', 'tools/sdlc/check.mjs');
+  return existsSync(rendered) && isRender ? { script: rendered } : undefined;
+};
+
+const runCheck = (top, mainCheckout, head, onlyVerdict = false) => {
+  const { base, hasRoles } = configuredBase(top, [mainCheckout, top]);
+  if (!hasRoles) {
+    return [];
+  }
+  if (!base) {
+    deny(
+      `Blocked: the sdlc check cannot run, ${ROLES} names no valid shared-branch "base" at origin/HEAD or in this checkout. A setup problem and not a review round.`,
+    );
+  }
+  const trusted = trustedCheck(top, mainCheckout, base);
+  if (!trusted) {
+    return [];
+  }
+  const child = spawnSync(
+    process.execPath,
+    [
+      trusted.script,
+      'build',
+      '--static',
+      '--verdict',
+      '--allow-locked',
+      '--base',
+      `origin/${base}`,
+      '--head',
+      head,
+    ],
+    { cwd: top, encoding: 'utf8' },
+  );
+  if (trusted.cleanup) {
+    rmSync(trusted.cleanup, { recursive: true, force: true });
+  }
+  if (child.status === 0) {
+    return [];
+  }
+  let report = {};
+  try {
+    report = JSON.parse(child.stdout);
+  } catch {
+    report = { error: child.stderr.trim() };
+  }
+  if (onlyVerdict) {
+    return (report.checks ?? [])
+      .filter((entry) => entry.name === 'review-verdict' && !entry.pass)
+      .flatMap((entry) => entry.lines);
+  }
+  const failures = (report.checks ?? [])
+    .filter((entry) => !entry.pass)
+    .flatMap((entry) => entry.lines.map((line) => `${entry.name}: ${line}`));
+  deny(
+    child.status === 1
+      ? `Blocked: the sdlc check is red.\n${failures.join('\n')}`
+      : `Blocked: the sdlc check cannot run, a setup problem and not a review round: ${report.error}`,
+  );
+};
+
 const pushesShared = (dir, pushArgs, branch) => {
   if (/\s--(?:all|mirror)\b/.test(pushArgs)) {
     return true;
@@ -297,7 +462,10 @@ const pushesShared = (dir, pushArgs, branch) => {
   });
 };
 
-const requireApprovedReview = ({ dir, opensReview, pushArgs, sendsNothingNew, source }) => {
+const requireApprovedReview = (
+  { dir, opensReview, pushArgs, pushOptions, sendsNothingNew, source },
+  raw,
+) => {
   const branch = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
   if (pushArgs !== undefined && branch && pushesShared(dir, pushArgs, branch)) {
     deny(
@@ -309,7 +477,6 @@ const requireApprovedReview = ({ dir, opensReview, pushArgs, sendsNothingNew, so
   }
   const top = git(dir, 'rev-parse', '--show-toplevel');
   const common = git(dir, 'rev-parse', '--git-common-dir');
-  const head = sentCommit(dir, source);
   if (!top || !common || (opensReview && !source && SHARED.test(branch))) {
     return;
   }
@@ -318,16 +485,30 @@ const requireApprovedReview = ({ dir, opensReview, pushArgs, sendsNothingNew, so
   }
   const mainCheckout = dirname(isAbsolute(common) ? common : resolve(dir, common));
   const checkouts = [...new Set([top, mainCheckout])];
-  if (!head) {
+  const heads = [
+    ...new Set(
+      (pushArgs === undefined
+        ? [sentCommit(dir, source)]
+        : pushedCommits(dir, pushArgs, pushOptions, raw)
+      ).filter(Boolean),
+    ),
+  ];
+  if (heads.length === 0) {
     if (source) {
       deny(`Blocked: \`${source}\` is not a local or fetched branch here; fetch it, then retry.`);
     }
     return;
   }
-  if (!isApproved(checkouts, head)) {
-    deny(
-      `Blocked: no APPROVED review of HEAD ${head.slice(0, 9)}. Run \`ship\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
-    );
+  for (const head of heads) {
+    if (!isApproved(checkouts, head)) {
+      const notes = runCheck(top, mainCheckout, head, true).filter(
+        (line) => !line.startsWith('no GO verdict'),
+      );
+      deny(
+        `Blocked: no APPROVED review of commit ${head.slice(0, 9)}.${notes.map((note) => ` ${note}.`).join('')} Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
+      );
+    }
+    runCheck(top, mainCheckout, head);
   }
 };
 
@@ -351,7 +532,7 @@ const guardReviewAndMerge = (raw, startCwd) => {
       );
     }
     if (target) {
-      requireApprovedReview(target);
+      requireApprovedReview(target, raw);
     }
     headMoved ||= MOVES_HEAD.test(segment) && !movesNothing(segment);
   }
@@ -438,6 +619,9 @@ try {
   const payload = readPayload();
   const raw = extractCommand(payload);
   const cwd = payload.cwd ?? process.cwd();
+  if (/\b(?:gh|glab)\s/.test(raw) && raw.includes('sdlc:allow-locked')) {
+    deny('Blocked: only a person adds the sdlc:allow-locked label.');
+  }
   requireVerifiedSource(raw, cwd);
   guardReviewAndMerge(raw, cwd);
   refuseStackedBase(raw);

@@ -2,6 +2,7 @@
 
 **Date**: 2026-08-27
 **Status**: Accepted; superseded in part by [ADR-0057](./0057-ledger-owned-limits-projection.md) (the wallet binds `RG_LIMITS` over its own limits projection)
+**Amended by ADR-0069 (2026-12-09)**: loss limits are enforced at the stake gate; see [ADR-0069](./0069-loss-limits-at-the-stake-gate.md).
 **Amended by ADR-0037 (2026-08-30)**: the admin override (`RgService.setPlayerLimit`) is
 now reduce-only - it may create a first limit or lower an existing one, but a raise is
 refused server-side with a typed error. The paragraph below asserting the admin path
@@ -14,7 +15,8 @@ start without the compliance module while the plugin list has it: another proces
 enforces the limits there ([ADR-0049](./0049-per-process-job-worker-selection.md)).
 
 > **Update (2026-10-15)**: RG spend now reads the wallet ledger for every product, and `loss`
-> stays unenforced for the reason in [ADR-0046](./0046-sportsbook-ledger-port.md).
+> stays unenforced for the reason in [ADR-0046](./0046-sportsbook-ledger-port.md). Loss is
+> enforced since [ADR-0069](./0069-loss-limits-at-the-stake-gate.md).
 
 ## Context
 
@@ -143,6 +145,19 @@ permissioned (`compliance:manage-rg`) and audited under the admin's own actor - 
 what makes it accountable rather than a hole. If a jurisdiction later requires the admin
 path to serve the cool-down too, that is a change to this ADR first, not a quiet edit to
 the service.
+
+> **Update (2026-12-10)**: `responsibleGambling.staffCanLiftCoolingOff` (default true) says
+> whether staff may end a cooling-off before its period runs out. An operator whose regime
+> forbids it sets `false`: the lift route then answers 409 `CONFLICT` before it reads or
+> writes anything, and the expiry sweep is the only way the break ends.
+
+> **Update (2026-12-11)**: a fixed-term self-exclusion is not lifted the moment it ends.
+> `responsibleGambling.selfExclusionReactivationDelayHours` (default 24) adds a wait after
+> `expiresAt`: the staff lift answers 409 `CONFLICT` until it has passed, decided under the
+> exclusion lock before any write, so a refusal writes nothing and emits nothing. The
+> exclusion DTO carries `reactivatableAt` (`expiresAt` plus the wait; null for a permanent
+> self-exclusion and for a cooling-off) so a back office shows the date without repeating
+> the rule. `0` restores the lift at `expiresAt`.
 
 > **Superseded by ADR-0037.** "Impose a limit on the spot" was read here as licensing a
 > raise; it never needed to. Imposing means creating a limit or lowering one - both still

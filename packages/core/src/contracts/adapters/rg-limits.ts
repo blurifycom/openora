@@ -1,3 +1,4 @@
+import { DAY_MS } from '../schemas/time.js';
 import type { LimitType, LimitPeriod, RgLimitErrorReason } from '../schemas/compliance.js';
 import type { RgLimitsSnapshot } from '../schemas/ledger.js';
 import { createSealedToken, type SealedToken } from './token.js';
@@ -56,9 +57,9 @@ export class RgRateUnavailableError extends Error {
 }
 
 const PERIOD_MS: Record<Exclude<LimitPeriod, 'session'>, number> = {
-  daily: 24 * 60 * 60 * 1000,
-  weekly: 7 * 24 * 60 * 60 * 1000,
-  monthly: 30 * 24 * 60 * 60 * 1000,
+  daily: DAY_MS,
+  weekly: 7 * DAY_MS,
+  monthly: 30 * DAY_MS,
 };
 
 export const limitSlotKey = (userId: string, type: string, period: string) =>
@@ -116,3 +117,10 @@ export type RgLimitsSourcePort = {
 
 export const RG_LIMITS_SOURCE: SealedToken<RgLimitsSourcePort> =
   createSealedToken<RgLimitsSourcePort>('RG_LIMITS_SOURCE');
+
+export type SessionLimitClockPort = {
+  signInsEnded(tx: unknown, userId: string): Promise<void>;
+};
+
+export const SESSION_LIMIT_CLOCK: SealedToken<SessionLimitClockPort> =
+  createSealedToken<SessionLimitClockPort>('SESSION_LIMIT_CLOCK');

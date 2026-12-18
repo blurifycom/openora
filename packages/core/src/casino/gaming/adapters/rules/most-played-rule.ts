@@ -1,5 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import {
+  DAY_MS,
   MostPlayedRuleParamsSchema,
   defineGameCategoryRule,
   type AdminGameReporting,
@@ -7,8 +8,6 @@ import {
 import type { DrizzleService } from '@openora/core/server';
 import { game, gameProvider } from '../../schema/index.js';
 import { playableGameCondition } from '../../../shared/game-catalog.js';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export function createMostPlayedRule(drizzle: DrizzleService, reporting: AdminGameReporting) {
   return defineGameCategoryRule({

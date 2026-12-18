@@ -35,6 +35,8 @@
     "test:integration": "turbo run test:integration",
     "test:tools": "node --test \"tools/__tests__/*.test.mjs\"",
     "test:scaffold": "tsx tools/gen/eval-scaffold.ts",
+    "sdlc:check": "node tools/sdlc/check.mjs",
+    "agents:preflight": "node tools/sdlc/preflight.mjs --runtime codex",
     "report:route-coverage": "tsx tools/lint/report-route-coverage.ts",
     "gen": "tsx tools/gen/gen.ts",
     "gen:catalog": "tsx tools/gen/gen-catalog.ts",

@@ -162,7 +162,7 @@ export const PlayEligibilitySnapshotSchema = z.object({
 });
 export type PlayEligibilitySnapshot = z.infer<typeof PlayEligibilitySnapshotSchema>;
 
-export const GATED_LIMIT_TYPES = ['deposit', 'wager'] as const;
+export const GATED_LIMIT_TYPES = ['deposit', 'wager', 'loss'] as const;
 export const GATED_LIMIT_PERIODS = ['daily', 'weekly', 'monthly'] as const;
 
 export const RgLimitsSnapshotSchema = z.object({
@@ -178,6 +178,15 @@ export const RgLimitsSnapshotSchema = z.object({
       changedAt: TimestampSchema,
     }),
   ),
+  session: z
+    .object({
+      limitId: UuidSchema,
+      minutes: z.number().int().positive(),
+      startedAt: TimestampSchema.nullable(),
+      endsAt: TimestampSchema.nullable().optional(),
+    })
+    .nullable()
+    .optional(),
 });
 export type RgLimitsSnapshot = z.infer<typeof RgLimitsSnapshotSchema>;
 

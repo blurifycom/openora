@@ -1,3 +1,4 @@
+import { MINUTE_MS, HOUR_MS } from './time.js';
 import { z } from 'zod';
 import {
   LimitsSchema,
@@ -149,9 +150,7 @@ export function resolveWalletReferenceCurrency(config: WalletConfig | undefined)
 const DEFAULT_WITHDRAWAL_ADDRESS_WAIT_HOURS = 24;
 
 export function resolveWithdrawalAddressWaitMs(config: WalletConfig | undefined): number {
-  return (
-    (config?.withdrawalAddressWaitHours ?? DEFAULT_WITHDRAWAL_ADDRESS_WAIT_HOURS) * 60 * 60 * 1000
-  );
+  return (config?.withdrawalAddressWaitHours ?? DEFAULT_WITHDRAWAL_ADDRESS_WAIT_HOURS) * HOUR_MS;
 }
 
 export function resolveWalletTurnoverConfig(
@@ -171,12 +170,12 @@ const DEFAULT_EXCHANGE_RATE_PIVOT = 'USD';
 export const ExchangeRateConfigSchema = z
   .object({
     pivot: CurrencyCodeSchema.default(DEFAULT_EXCHANGE_RATE_PIVOT),
-    freshTtlMs: z.number().int().positive().default(60_000),
+    freshTtlMs: z.number().int().positive().default(MINUTE_MS),
     hardMaxAgeMs: z
       .number()
       .int()
       .positive()
-      .default(15 * 60_000),
+      .default(15 * MINUTE_MS),
     providerTimeoutMs: z.number().int().positive().default(2_000),
     failureCooldownMs: z.number().int().positive().default(30_000),
   })
@@ -274,6 +273,7 @@ export type PromoConfig = z.infer<typeof PromoConfigSchema>;
 export const ChatConfigSchema = z
   .object({
     allowedAttachmentHosts: z.array(HostAllowlistEntrySchema).default([]),
+    profanityFilter: z.boolean().default(true),
     moderationExpiry: z
       .object({
         cron: CronExpressionSchema.default(CHAT_MODERATION_EXPIRY_DEFAULT_CRON),
@@ -297,7 +297,7 @@ export const AdminSecurityConfigSchema = z
           .number()
           .int()
           .min(0)
-          .default(15 * 60 * 1000),
+          .default(15 * MINUTE_MS),
       })
       .strict()
       .prefault({}),
@@ -352,7 +352,7 @@ export const PlatformConfigSchema = z
     supportedLanguages: z.array(z.string().min(1)).optional(),
     displayCurrencies: z.array(z.string().min(1)).optional(),
     reservedUsernames: z.array(z.string().min(1)).optional(),
-    chat: ChatConfigSchema.default({ allowedAttachmentHosts: [] }),
+    chat: ChatConfigSchema.prefault({}),
     adminSecurity: AdminSecurityConfigSchema.prefault({}),
     cms: CmsConfigSchema.prefault({}),
     gaming: GamingConfigSchema.default({ allowedThumbnailHosts: [] }),

@@ -1,3 +1,4 @@
+import { chatRoomLockKey } from '../shared/lock-keys.js';
 import { and, count, eq, isNotNull, isNull, lte } from 'drizzle-orm';
 import { DrizzleService, withAdvisoryXactLock, mapConcurrent } from '@openora/core/server';
 import type { EventBus } from '@openora/core/server';
@@ -32,7 +33,7 @@ export class ChatRoomPurgeService {
 
   async purgeRoom(roomId: Uuid) {
     const result = await this.drizzle.db.transaction((t) =>
-      withAdvisoryXactLock(t, `chat-room:${roomId}`, async () => {
+      withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
         const [room] = await t
           .select({ id: chatRoom.id })
           .from(chatRoom)

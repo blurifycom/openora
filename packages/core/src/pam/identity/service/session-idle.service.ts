@@ -7,38 +7,43 @@ import {
 } from '@openora/core/server';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import {
+  MINUTE_MS,
   ADMIN_IDLE_MINUTES,
   AUTO_LOGOUT_MINUTES,
   type IdentityReader,
   type SessionIdlePolicy,
+  type SessionLimitClockPort,
   type User,
 } from '@openora/core/contracts';
 import { session, user, type Session } from '../schema/index.js';
 
 const logger = createLogger('session-idle');
 
-const LAST_SEEN_THROTTLE_MS = 60 * 1000;
+const LAST_SEEN_THROTTLE_MS = MINUTE_MS;
 const FORWARDED_PRESENCE_MAX_ENTRIES = 10_000;
 
 export type SessionIdleServiceDeps = {
   drizzle: DrizzleService;
   events: EventBus;
   identityReader: IdentityReader;
+  sessionLimitClock?: SessionLimitClockPort | undefined;
 };
 
 export class SessionIdleService implements SessionIdlePolicy {
   private readonly drizzle: DrizzleService;
   private readonly events: EventBus;
   private readonly identityReader: IdentityReader;
+  private readonly sessionLimitClock: SessionLimitClockPort | undefined;
   private readonly forwarded = new TtlCache<true, void>({
     ttlMs: LAST_SEEN_THROTTLE_MS,
     maxEntries: FORWARDED_PRESENCE_MAX_ENTRIES,
   });
 
-  constructor({ drizzle, events, identityReader }: SessionIdleServiceDeps) {
+  constructor({ drizzle, events, identityReader, sessionLimitClock }: SessionIdleServiceDeps) {
     this.drizzle = drizzle;
     this.events = events;
     this.identityReader = identityReader;
+    this.sessionLimitClock = sessionLimitClock;
   }
 
   async touch(
@@ -74,7 +79,7 @@ export class SessionIdleService implements SessionIdlePolicy {
       }
       return 'expired';
     }
-    const windowMs = windowMinutes * 60_000;
+    const windowMs = windowMinutes * MINUTE_MS;
     const idleForMs = row.lastSeenAt ? Date.now() - row.lastSeenAt.getTime() : null;
 
     if (idleForMs !== null && idleForMs > windowMs) {
@@ -126,11 +131,17 @@ export class SessionIdleService implements SessionIdlePolicy {
   }
 
   private async expire(userId: User['id'], sessionId: Session['id']): Promise<void> {
-    const updated = await this.drizzle.db
-      .update(session)
-      .set({ expiresAt: sql`now()`, updatedAt: session.updatedAt })
-      .where(and(eq(session.id, sessionId), gt(session.expiresAt, sql`now()`)))
-      .returning({ id: session.id });
+    const updated = await this.drizzle.db.transaction(async (tx) => {
+      const ended = await tx
+        .update(session)
+        .set({ expiresAt: sql`now()`, updatedAt: session.updatedAt })
+        .where(and(eq(session.id, sessionId), gt(session.expiresAt, sql`now()`)))
+        .returning({ id: session.id });
+      if (ended.length > 0) {
+        await this.sessionLimitClock?.signInsEnded(tx, userId);
+      }
+      return ended;
+    });
     if (updated.length === 0) {
       return;
     }

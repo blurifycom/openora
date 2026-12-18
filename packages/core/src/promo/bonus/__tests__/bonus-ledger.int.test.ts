@@ -9,6 +9,8 @@ import {
   GrantLifecycleService,
   GrantNotForfeitableError,
 } from '../service/grant-lifecycle.service.js';
+import { GrantService } from '../service/grant.service.js';
+import { BonusSlotTakenError } from '../shared/grant-slot.js';
 
 let db: TestDb;
 let harness: ReturnType<typeof createCasinoLedger>;
@@ -20,7 +22,11 @@ beforeAll(async () => {
 
 afterAll(async () => db?.drop());
 
-async function grantFor(userId: string, excludedProducts: ['casino'] | [] = []) {
+async function grantFor(
+  userId: string,
+  excludedProducts: ['casino'] | [] = [],
+  grants = harness.grants,
+) {
   const { db: pg } = db.drizzle;
   const profile = findOneOrThrow(
     await pg.insert(promoWeightProfile).values({ name: randomUUID() }).returning(),
@@ -33,7 +39,7 @@ async function grantFor(userId: string, excludedProducts: ['casino'] | [] = []) 
     contributionPercent: '100',
   });
   const outcome = await pg.transaction((tx) =>
-    harness.grants.grant(tx, {
+    grants.grant(tx, {
       userId,
       currency: 'USD',
       amount: '10',
@@ -125,6 +131,96 @@ describe('bonus ledger', () => {
     expect(await moves()).toEqual([]);
     expect(moneyEquals((await balance()) ?? '0', '1')).toBe(true);
     expect(moneyEquals((await grant.row()).bonusBalance, '10')).toBe(true);
+  });
+
+  it('holds a second deposit grant pending while one is active and activates it once the first is forfeited', async () => {
+    const { base } = await seedCasinoRound(db, '1');
+    const slotGrants = new GrantService(harness.audit, 'single');
+    const lifecycle = new GrantLifecycleService(
+      db.drizzle,
+      harness.audit,
+      harness.events,
+      { isRestricted: async () => false },
+      'single',
+    );
+    const first = await grantFor(base.userId, [], slotGrants);
+    const second = await grantFor(base.userId, [], slotGrants);
+    expect((await second.row()).status).toBe('pending');
+
+    await expect(
+      lifecycle.activate({ userId: base.userId, grantId: second.grantId }),
+    ).rejects.toBeInstanceOf(BonusSlotTakenError);
+    expect((await second.row()).status).toBe('pending');
+
+    await lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' });
+    await lifecycle.activate({ userId: base.userId, grantId: second.grantId });
+    expect((await second.row()).status).toBe('active');
+  });
+
+  it('expires a grant past its expiry once and leaves the real balance alone', async () => {
+    const { base, balance } = await seedCasinoRound(db, '100');
+    const grant = await grantFor(base.userId);
+    await db.drizzle.db
+      .update(promoGrant)
+      .set({ expiresAt: sql`now() - interval '1 minute'` })
+      .where(eq(promoGrant.id, grant.grantId));
+    const lifecycle = new GrantLifecycleService(db.drizzle, harness.audit, harness.events, {
+      isRestricted: async () => false,
+    });
+
+    const closed = await lifecycle.expireDue();
+    expect(closed.map(({ grantId }) => grantId)).toContain(grant.grantId);
+    const expired = await grant.row();
+    expect(expired.status).toBe('expired');
+    expect(moneyEquals(expired.bonusBalance, '0')).toBe(true);
+    const afterExpiry = await balance();
+    expect(afterExpiry).toBeDefined();
+    expect(afterExpiry !== undefined && moneyEquals(afterExpiry, '100')).toBe(true);
+
+    expect((await lifecycle.expireDue()).map(({ grantId }) => grantId)).not.toContain(
+      grant.grantId,
+    );
+    const afterSecondSweep = await balance();
+    expect(afterSecondSweep).toBeDefined();
+    expect(afterSecondSweep !== undefined && moneyEquals(afterSecondSweep, '100')).toBe(true);
+  });
+
+  it('forfeits winnings credited to the bonus balance when the grant expires and records the grant and expiry audit rows', async () => {
+    const { base, balance } = await seedCasinoRound(db, '0');
+    const grant = await grantFor(base.userId);
+    expect(
+      await harness.api.bet({ ...base, amount: '5', providerRefId: randomUUID() }),
+    ).toMatchObject({ status: 'applied' });
+    expect(
+      await harness.api.win({ ...base, amount: '15', providerRefId: randomUUID(), isFinal: true }),
+    ).toMatchObject({ status: 'applied' });
+    expect(moneyEquals((await grant.row()).bonusBalance, '20')).toBe(true);
+    const realBeforeExpiry = await balance();
+    expect(realBeforeExpiry).toBeDefined();
+    expect(realBeforeExpiry !== undefined && moneyEquals(realBeforeExpiry, '0')).toBe(true);
+
+    await db.drizzle.db
+      .update(promoGrant)
+      .set({ expiresAt: sql`now() - interval '1 minute'` })
+      .where(eq(promoGrant.id, grant.grantId));
+    const lifecycle = new GrantLifecycleService(db.drizzle, harness.audit, harness.events, {
+      isRestricted: async () => false,
+    });
+    await lifecycle.expireDue();
+
+    const expired = await grant.row();
+    expect(expired.status).toBe('expired');
+    expect(moneyEquals(expired.bonusBalance, '0')).toBe(true);
+    const realAfterExpiry = await balance();
+    expect(realAfterExpiry).toBeDefined();
+    expect(realAfterExpiry !== undefined && moneyEquals(realAfterExpiry, '0')).toBe(true);
+    const actions = (
+      await db.drizzle.db
+        .select({ action: sql<string>`${auditOutbox.entry}->>'action'` })
+        .from(auditOutbox)
+        .where(sql`${auditOutbox.entry}->>'resourceId' = ${grant.grantId}`)
+    ).map(({ action }) => action);
+    expect(actions).toEqual(expect.arrayContaining(['promo.bonus.granted', 'promo.bonus.expired']));
   });
 
   it('forfeits an excluded player’s grants once even when the job is redelivered', async () => {

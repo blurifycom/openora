@@ -1,3 +1,4 @@
+import { DAY_MS } from '@openora/core/contracts';
 import type {
   ActiveUsersTrendPoint,
   AdminPlayerActivity,
@@ -13,7 +14,7 @@ const DEFAULT_RANGE_DAYS = 30;
 
 function resolveRange(filter: PlayerActivityFilter): { from: Date; to: Date } {
   const to = filter.dateTo ?? new Date();
-  const from = filter.dateFrom ?? new Date(to.getTime() - DEFAULT_RANGE_DAYS * 24 * 60 * 60 * 1000);
+  const from = filter.dateFrom ?? new Date(to.getTime() - DEFAULT_RANGE_DAYS * DAY_MS);
   return { from, to };
 }
 

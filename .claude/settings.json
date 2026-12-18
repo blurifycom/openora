@@ -11,7 +11,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/guard-generated.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-generated.mjs\""
           }
         ]
       },
@@ -20,16 +20,16 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/guard-vcs.mjs\""
+            "command": "h=\"$(git rev-parse --path-format=absolute --git-common-dir)/../.rulesync/hooks\"; for f in \"$h/guard-vcs.mjs\" \"$h/guard-review.mjs\"; do [ -f \"$f\" ] && exec node \"$f\"; done; echo \"Blocked: the main checkout has no guard-vcs hook\" >&2; exit 2"
           }
         ]
       },
       {
-        "matcher": "Task|Agent",
+        "matcher": "Task|Agent|spawn_agent|task",
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/guard-subagent.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-subagent.mjs\""
           }
         ]
       }
@@ -40,7 +40,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.rulesync/hooks/post-edit.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/post-edit.mjs\""
           }
         ]
       }

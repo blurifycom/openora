@@ -15,6 +15,8 @@ import {
 } from 'drizzle-orm';
 import { alias, type PgColumn } from 'drizzle-orm/pg-core';
 import {
+  isoDay,
+  DAY_MS,
   PAYMENTS_FLOW_MAX_ROWS,
   UNCLASSIFIED_PRODUCT,
   type FinancialGgrQuery,
@@ -31,7 +33,7 @@ import {
   type ProductRevenue,
   type Uuid,
 } from '@openora/core/contracts';
-import { DrizzleService, moneyAdd, moneySubtract } from '@openora/core/server';
+import { MONEY_ZERO, DrizzleService, moneyAdd, moneySubtract } from '@openora/core/server';
 import { game, gameRound, ledgerGame } from '@openora/core/casino/schema/gaming';
 import { sportsbookBet, sportsbookBetTransaction } from '@openora/core/sportsbook/schema/betting';
 import { wallet, walletTransaction } from '../schema/index.js';
@@ -39,7 +41,8 @@ import { wallet, walletTransaction } from '../schema/index.js';
 const DEFAULT_GGR_RANGE_DAYS = 30;
 const COMPLETED_STATUS = 'completed';
 const GGR_TYPES = ['bet', 'bet_reversal', 'win', 'win_reversal'] as const;
-const SUMMARY_TYPES = ['deposit', 'withdrawal', 'bonus', ...GGR_TYPES] as const;
+const FEE_TYPES = ['fee', 'fee_refund'] as const;
+const SUMMARY_TYPES = ['deposit', 'withdrawal', 'bonus', ...GGR_TYPES, ...FEE_TYPES] as const;
 
 const sumOf = (type: (typeof SUMMARY_TYPES)[number]) =>
   sql`coalesce(sum(${walletTransaction.amount}) filter (where ${walletTransaction.type} = ${type}), 0)`;
@@ -52,14 +55,14 @@ const GRANULARITY_INTERVALS: Record<Granularity, string> = {
 };
 
 export function toBucketKey(bucket: Date | string): string {
-  return new Date(bucket).toISOString().slice(0, 10);
+  return isoDay(new Date(bucket));
 }
 
 export function resolveGgrRange(dateFrom?: string, dateTo?: string): { from: Date; to: Date } {
   const to = dateTo ? new Date(dateTo) : new Date();
   const from = dateFrom
     ? new Date(dateFrom)
-    : new Date(to.getTime() - DEFAULT_GGR_RANGE_DAYS * 24 * 60 * 60 * 1000);
+    : new Date(to.getTime() - DEFAULT_GGR_RANGE_DAYS * DAY_MS);
   return { from, to };
 }
 
@@ -87,8 +90,6 @@ function inRange(
 }
 
 const total = (column: PgColumn | SQL) => sql<string>`coalesce(sum(${column}), 0)`;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const utcCreatedAt = sql`(${walletTransaction.createdAt} at time zone 'UTC')`;
 const FLOW_BUCKETS: Record<PaymentFlowGranularity, SQL<string>> = {
@@ -181,6 +182,7 @@ export class MoneyReportingService implements MoneyReportingPort {
           ggr: sql<string>`${GGR}`,
           bonusCost: sql<string>`${sumOf('bonus')}`,
           ngr: sql<string>`${GGR} - ${sumOf('bonus')}`,
+          fees: sql<string>`${sumOf('fee')} - ${sumOf('fee_refund')}`,
         })
         .from(walletTransaction)
         .where(
@@ -201,6 +203,7 @@ export class MoneyReportingService implements MoneyReportingPort {
       bonusCost: byCurrency.map((r) => ({ currency: r.currency, total: r.bonusCost })),
       sportsbookPromotionCost,
       ngr: byCurrency.map((r) => ({ currency: r.currency, total: r.ngr })),
+      fees: byCurrency.map((r) => ({ currency: r.currency, total: r.fees })),
     };
   }
 
@@ -218,7 +221,7 @@ export class MoneyReportingService implements MoneyReportingPort {
       .innerJoin(bet, eq(bet.id, tx.betId))
       .where(
         and(
-          gt(tx.promotionAmount, '0'),
+          gt(tx.promotionAmount, MONEY_ZERO),
           isNotNull(bet.promotionType),
           ...inRange(tx.createdAt, bet.currency, query),
         ),
@@ -297,7 +300,13 @@ export class MoneyReportingService implements MoneyReportingPort {
       payouts: string,
     ) => {
       const key = `${product}:${currency}`;
-      const row = rows.get(key) ?? { product, currency, stakes: '0', payouts: '0', ggr: '0' };
+      const row = rows.get(key) ?? {
+        product,
+        currency,
+        stakes: MONEY_ZERO,
+        payouts: MONEY_ZERO,
+        ggr: MONEY_ZERO,
+      };
       row.stakes = moneyAdd(row.stakes, stakes);
       row.payouts = moneyAdd(row.payouts, payouts);
       row.ggr = moneySubtract(row.stakes, row.payouts);
@@ -307,13 +316,13 @@ export class MoneyReportingService implements MoneyReportingPort {
       add(r.product, r.currency, r.stakes, r.payouts);
     }
     for (const r of bookStakes) {
-      add('sportsbook', r.currency, r.amount, '0');
+      add('sportsbook', r.currency, r.amount, MONEY_ZERO);
     }
     for (const r of bookPayouts) {
-      add('sportsbook', r.currency, '0', r.amount);
+      add('sportsbook', r.currency, MONEY_ZERO, r.amount);
     }
     for (const r of bookReversals) {
-      add('sportsbook', r.currency, '0', moneySubtract('0', r.amount));
+      add('sportsbook', r.currency, MONEY_ZERO, moneySubtract(MONEY_ZERO, r.amount));
     }
     return [...rows.values()].sort(
       (a, b) => a.product.localeCompare(b.product) || a.currency.localeCompare(b.currency),

@@ -1,10 +1,6 @@
-import type { ChatAttachment } from '@openora/core/contracts';
+import { isAllowedHost, type ChatAttachment } from '@openora/core/contracts';
 
 export type AttachmentValidationResult = { ok: true } | { ok: false; reason: string };
-
-function isAllowedHost(hostname: string, allowedHosts: readonly string[]): boolean {
-  return allowedHosts.some((allowed) => hostname === allowed || hostname.endsWith(`.${allowed}`));
-}
 
 export function validateUrl(
   raw: string,

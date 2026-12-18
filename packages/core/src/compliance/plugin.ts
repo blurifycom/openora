@@ -7,9 +7,10 @@ import {
   projectionHeartbeatArmed,
   projectionHeartbeatEveryMs,
 } from '@openora/core/server';
-import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
+import type { CoreTokenCatalog, DrizzleTx, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
 import {
+  MINUTE_MS,
   ADMIN_USER_DIRECTORY,
   AUDIT_WRITER,
   CACHE,
@@ -38,6 +39,7 @@ import {
   RG_EXCLUSION_READER,
   RG_LIMIT_LEDGER,
   RG_LIMITS_SOURCE,
+  SESSION_LIMIT_CLOCK,
   WALLET_READER,
   RG_STANDING_READER,
   UuidSchema,
@@ -74,6 +76,8 @@ import {
   RgLimitsPublisher,
   rgLimitsPage,
   republishRgLimits,
+  republishSessionLimit,
+  stopSessionLimitClock,
   requestRgLimitsRepair,
 } from './service/rg-limits-publisher.service.js';
 import { RgSelfServiceService } from './service/rg-self-service.service.js';
@@ -118,7 +122,7 @@ function backfillRgLimitsAtBoot(c: TypedContainer<CoreTokenCatalog>) {
   });
 }
 
-const RECENT_LIMIT_CHANGE_MS = 10 * 60_000;
+const RECENT_LIMIT_CHANGE_MS = 10 * MINUTE_MS;
 
 const RG_EVAL_QUEUE = queue('rg-eval');
 const RG_MONITOR_QUEUE = queue('rg-monitor');
@@ -199,6 +203,7 @@ export default {
     let monitorRef: RgMonitoringService | null = null;
     let healRecentLimitsRef: (() => Promise<number>) | null = null;
     let rgLimitsOwner: ((userIds: readonly string[]) => Promise<string[]>) | null = null;
+    let sessionLimitOwner: ((userId: string) => Promise<void>) | null = null;
     let limitsHeartbeatRef: (() => Promise<void>) | null = null;
     const monitoring = (c: TypedContainer<CoreTokenCatalog>) =>
       (monitorRef ??= new RgMonitoringService({
@@ -222,6 +227,12 @@ export default {
           c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).wallet : undefined,
         ),
         limitsLedger: c.get(RG_LIMIT_LEDGER),
+        staffCanLiftCoolingOff: c.has(PLATFORM_CONFIG)
+          ? c.get(PLATFORM_CONFIG).responsibleGambling.staffCanLiftCoolingOff
+          : undefined,
+        selfExclusionReactivationDelayHours: c.has(PLATFORM_CONFIG)
+          ? c.get(PLATFORM_CONFIG).responsibleGambling.selfExclusionReactivationDelayHours
+          : undefined,
       }));
     ctx.provideSealed(RG_LIMITS_SOURCE, (c) => ({
       page: (after, limit) => rgLimitsPage(c.get(DRIZZLE).db, after, limit),
@@ -231,6 +242,14 @@ export default {
           ? rgLimitsOwner(userIds)
           : requestRgLimitsRepair(c.get(DRIZZLE).db, c.get(EVENT_BUS), userIds),
     }));
+    ctx.provideSealed(SESSION_LIMIT_CLOCK, (c) => {
+      const events = c.get(EVENT_BUS);
+      const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), events);
+      return {
+        signInsEnded: (tx, userId) =>
+          stopSessionLimitClock(tx as DrizzleTx, publisher, events, userId),
+      };
+    });
     ctx.provide(RG_EXCLUSION_READER, (c) => ({
       getExclusionState: async (userId, tx) => {
         const { selfExclusion, coolingOff } = await rgService(c).getActiveExclusions(userId, tx);
@@ -338,6 +357,13 @@ export default {
           { failed: failed.length, requested: parsed.data.userIds.length },
           'compliance: limits repair left players unpublished until reconciliation requests it again',
         );
+      }
+    });
+
+    ctx.events.on('identity.authentication.succeeded', async (payload) => {
+      const parsed = domainEventSchemas['identity.authentication.succeeded'].safeParse(payload);
+      if (parsed.success && sessionLimitOwner) {
+        await sessionLimitOwner(parsed.data.userId);
       }
     });
 
@@ -537,6 +563,8 @@ export default {
       if (options?.mounted !== false) {
         const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
         rgLimitsOwner = (userIds) => republishRgLimits(c.get(DRIZZLE).db, publisher, userIds);
+        sessionLimitOwner = (userId) =>
+          c.get(DRIZZLE).db.transaction((tx) => republishSessionLimit(tx, publisher, userId));
         backfillRgLimitsAtBoot(c);
         healRecentLimitsRef = () =>
           backfillRgLimits(c.get(DRIZZLE).db, c.get(RG_LIMIT_LEDGER), {
@@ -544,7 +572,7 @@ export default {
             events: c.get(EVENT_BUS),
           });
         void jobQueueRef
-          .schedule(RG_MONITOR_QUEUE, 'rg-monitor', {}, { everyMs: 60_000 })
+          .schedule(RG_MONITOR_QUEUE, 'rg-monitor', {}, { everyMs: MINUTE_MS })
           .catch((err) => logger.error({ err }, 'rg-monitor schedule failed'));
         if (projectionHeartbeatArmed(c.get(RG_LIMIT_LEDGER).remote)) {
           void c

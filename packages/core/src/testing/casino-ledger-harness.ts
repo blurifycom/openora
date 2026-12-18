@@ -5,8 +5,11 @@ import {
   BONUS_GRANTS,
   IDENTITY_READER,
   LEDGER_API_V1,
+  MONEY_REPORTING,
   PLAY_ELIGIBILITY,
+  RG_LIMIT_LEDGER,
   WAGER_TRACKING,
+  WALLET_COMMANDS,
   type MessageBrokerAdapter,
   type WagerTrackingCommands,
 } from '@openora/core/contracts';
@@ -67,7 +70,15 @@ export function createCasinoLedger(
   walletPlugin.register(registry);
   gamingPlugin.register(registry);
   bonusPlugin.register(registry);
-  return { api: container.get(LEDGER_API_V1), grants: container.get(BONUS_GRANTS), events, audit };
+  return {
+    api: container.get(LEDGER_API_V1),
+    grants: container.get(BONUS_GRANTS),
+    commands: container.get(WALLET_COMMANDS),
+    rgLedger: container.get(RG_LIMIT_LEDGER),
+    reporting: container.get(MONEY_REPORTING),
+    events,
+    audit,
+  };
 }
 
 export async function seedCasinoRound(testDb: TestDb, amount: string) {
