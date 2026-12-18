@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,15 +29,18 @@ function run(files, baseline, ...flags) {
   const result = spawnSync('pnpm', ['exec', 'tsx', script, '--root', root, ...flags], {
     encoding: 'utf8',
   });
-  const written = flags.includes('--update')
-    ? JSON.parse(readFileSync(baselinePath, 'utf8'))
-    : null;
+  const written = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, 'utf8')) : null;
   rmSync(root, { recursive: true, force: true });
   return { code: result.status, output: result.stdout + result.stderr, written };
 }
 
 test('--update records the offender by file, rule and qualified function name', () => {
-  const { code, written } = run({ [SERVICE]: serviceSource(6) }, null, '--update');
+  const { code, written } = run(
+    { [SERVICE]: serviceSource(6) },
+    null,
+    '--update',
+    '--accept-growth',
+  );
   assert.equal(code, 0);
   assert.deepEqual(written, { [SERVICE]: { 'max-params:DemoService.constructor': 6 } });
 });
@@ -83,4 +86,30 @@ test('ignores test files', () => {
     {},
   );
   assert.equal(code, 0);
+});
+
+test('fails on a contract schema file over 500 lines', () => {
+  const schema = 'packages/core/src/contracts/schemas/demo.ts';
+  const lines = Array.from({ length: 501 }, (_, index) => `export const v${index} = ${index};`);
+  const { code, output } = run({ [schema]: `${lines.join('\n')}\n` }, {});
+  assert.equal(code, 1);
+  assert.match(output, /new offender .*contracts\/schemas\/demo\.ts max-lines = 501/);
+});
+
+test('--update lowers an entry but refuses to raise or add one', () => {
+  const lowered = run(
+    { [SERVICE]: serviceSource(5) },
+    { [SERVICE]: { 'max-params:DemoService.constructor': 6 } },
+    '--update',
+  );
+  assert.equal(lowered.code, 0);
+  assert.deepEqual(lowered.written, { [SERVICE]: { 'max-params:DemoService.constructor': 5 } });
+  const baseline = { [SERVICE]: { 'max-params:DemoService.constructor': 6 } };
+  const raised = run({ [SERVICE]: serviceSource(7) }, baseline, '--update');
+  assert.equal(raised.code, 1);
+  assert.match(raised.output, /grew from 6 to 7/);
+  assert.deepEqual(raised.written, baseline);
+  const added = run({ [SERVICE]: serviceSource(5) }, {}, '--update');
+  assert.equal(added.code, 1);
+  assert.deepEqual(added.written, {});
 });

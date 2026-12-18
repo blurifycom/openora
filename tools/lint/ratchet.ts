@@ -9,6 +9,7 @@ import ts from 'typescript';
 const toolRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
 const update = args.includes('--update');
+const acceptGrowth = args.includes('--accept-growth');
 const rootFlag = args.indexOf('--root');
 const repoRoot = rootFlag === -1 ? toolRoot : (args[rootFlag + 1] ?? toolRoot);
 const baselinePath = join(repoRoot, 'tools/lint/ratchet-baseline.json');
@@ -34,7 +35,7 @@ const ratchetConfig = {
       rules: { 'eslint/max-lines': maxLines(600) },
     },
     {
-      files: ['packages/core/src/contracts/schemas/*.ts'],
+      files: ['**/packages/core/src/contracts/schemas/*.ts'],
       rules: { 'eslint/max-lines': maxLines(500) },
     },
   ],
@@ -189,28 +190,40 @@ function sortBaseline(baseline: Baseline): Baseline {
   );
 }
 
-function compare(baseline: Baseline, current: Baseline): string[] {
-  const failures: string[] = [];
+type Failure = { isGrowth: boolean; text: string };
+
+function compare(baseline: Baseline, current: Baseline): Failure[] {
+  const failures: Failure[] = [];
   for (const [file, entries] of Object.entries(current)) {
     for (const [key, value] of Object.entries(entries)) {
       const allowed = baseline[file]?.[key];
       if (allowed === undefined) {
-        failures.push(`new offender ${file} ${key} = ${value}; split it below the threshold`);
+        failures.push({
+          isGrowth: true,
+          text: `new offender ${file} ${key} = ${value}; split it below the threshold`,
+        });
       } else if (value > allowed) {
-        failures.push(`${file} ${key} grew from ${allowed} to ${value}`);
+        failures.push({ isGrowth: true, text: `${file} ${key} grew from ${allowed} to ${value}` });
       }
     }
   }
   for (const [file, entries] of Object.entries(baseline)) {
     for (const key of Object.keys(entries)) {
       if (current[file]?.[key] === undefined) {
-        failures.push(
-          `stale entry ${file} ${key} is fixed; delete it from tools/lint/ratchet-baseline.json`,
-        );
+        failures.push({
+          isGrowth: false,
+          text: `stale entry ${file} ${key} is fixed; delete it from tools/lint/ratchet-baseline.json`,
+        });
       }
     }
   }
   return failures;
+}
+
+function report(failures: Failure[]): void {
+  for (const failure of failures) {
+    console.error(`[ratchet] ${failure.text}`);
+  }
 }
 
 function main(): void {
@@ -219,19 +232,26 @@ function main(): void {
     (sum, entries) => sum + Object.keys(entries).length,
     0,
   );
-  if (update) {
-    writeFileSync(baselinePath, `${JSON.stringify(current, null, 2)}\n`);
-    console.log(`[ratchet] baseline rewritten: ${count} entries`);
-    return;
-  }
   const baseline: Baseline = existsSync(baselinePath)
     ? (JSON.parse(readFileSync(baselinePath, 'utf8')) as Baseline)
     : {};
   const failures = compare(baseline, current);
-  if (failures.length > 0) {
-    for (const failure of failures) {
-      console.error(`[ratchet] ${failure}`);
+  if (update) {
+    const growth = failures.filter((failure) => failure.isGrowth);
+    if (growth.length > 0 && !acceptGrowth) {
+      report(growth);
+      console.error(
+        '[ratchet] --update only lowers or drops entries. Split the code below the threshold, or pass --accept-growth to record the growth on purpose.',
+      );
+      process.exitCode = 1;
+      return;
     }
+    writeFileSync(baselinePath, `${JSON.stringify(current, null, 2)}\n`);
+    console.log(`[ratchet] baseline rewritten: ${count} entries`);
+    return;
+  }
+  if (failures.length > 0) {
+    report(failures);
     console.error(
       `[ratchet] ${failures.length} failure(s). Thresholds: function 120 lines, 4 params, depth 3.`,
     );
