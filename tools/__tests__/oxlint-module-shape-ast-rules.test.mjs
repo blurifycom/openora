@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { readInformationalTopics } from '../lint/oxlint-module-shape-plugin.mjs';
@@ -157,6 +157,19 @@ test('INFORMATIONAL_EVENT_TOPICS parses from events.ts source', () => {
     "export const INFORMATIONAL_EVENT_TOPICS = [\n  'a.b',\n  'c.d',\n] as const satisfies X;",
   );
   assert.deepEqual([...topics], ['a.b', 'c.d']);
+});
+
+test('a staff action or a session change is never an informational topic', () => {
+  const topics = readInformationalTopics(
+    readFileSync(resolve('packages/core/src/contracts/schemas/events.ts'), 'utf8'),
+  );
+  for (const topic of [
+    'identity.password.admin_reset_requested',
+    'identity.2fa.verified',
+    'identity.user.logout',
+  ]) {
+    assert.equal(topics.has(topic), false, topic);
+  }
 });
 
 test('no-error-subclass flags a new Error subclass and allows the control-flow allowlist', () => {
