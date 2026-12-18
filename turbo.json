@@ -119,6 +119,8 @@
       "inputs": [
         "packages/core/src/**",
         "packages/core/scripts/generate-all.mjs",
+        "packages/core/package.json",
+        "pnpm-lock.yaml",
         "tools/verify/migration-drift.ts"
       ],
       "outputs": []
