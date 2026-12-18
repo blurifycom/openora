@@ -126,6 +126,7 @@
       "outputs": []
     },
     "//#test:tools": {
+      "dependsOn": ["@openora/core#build"],
       "inputs": [
         "tools/**",
         "packages/*/src/**",
@@ -136,6 +137,7 @@
         "package.json",
         "turbo.json",
         "knip.json",
+        "extensions.config.ts",
         ".github/workflows/**"
       ],
       "outputs": []

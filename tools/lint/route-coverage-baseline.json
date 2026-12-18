@@ -79,7 +79,6 @@
   "GET /chat/invites",
   "GET /chat/online-count",
   "GET /chat/room-stream",
-  "GET /chat/rooms",
   "GET /chat/rooms/moderated",
   "GET /chat/rooms/{roomId}",
   "GET /chat/rooms/{roomId}/blocked-users",

@@ -218,7 +218,8 @@
     "max-lines-per-function:appendOnlyTableSql": 127
   },
   "packages/core/src/server/kernel/cache.ts": {
-    "max-params:cached": 5
+    "max-params:cached": 5,
+    "max-params:readThrough": 6
   },
   "packages/core/src/server/kernel/redis-streams-broker.ts": {
     "max-depth:RedisStreamsBroker.reclaimPending": 4,
@@ -227,11 +228,12 @@
     "max-params:RedisStreamsBroker.dispatch": 6,
     "max-params:RedisStreamsBroker.reclaimPending": 5
   },
-  "packages/core/src/server/plugin-host/service-manifest.ts": {
-    "max-depth:shortfall": 4
+  "packages/core/src/server/plugin-host/service-placement.ts": {
+    "max-depth:closure": 4,
+    "max-params:portBinders": 6
   },
   "packages/core/src/server/runtime/create-app.ts": {
-    "max-lines-per-function:bootApp": 409
+    "max-lines-per-function:bootApp": 417
   },
   "packages/core/src/sportsbook/betting/plugin.ts": {
     "max-lines-per-function:register": 166

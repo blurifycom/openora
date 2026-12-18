@@ -142,7 +142,7 @@ Use the seams and contracts in code; this rule owns channel selection and the sa
 - A throwing handler is redelivered and dead-lettered to `oss:dlq:<topic>` after 5 deliveries (ADR-0045); plugin handlers are deduped per consumer via `processed_events`, a bare `bus.on` without a `consumer` is not.
 - The shipped Redis Streams and BullMQ drivers do not honor `orderingKey`; use an overlay when strict ordering is required.
 - A realtime message is a fire-and-forget change signal the client refetches, never the state itself: one published while nobody is subscribed is lost.
-- Consumer groups (`SERVICE_NAME`, `consumerGroup`), `REALTIME_NAMESPACE`, `SERVICE_MANIFEST` and `:no-routes`, `JOB_WORKERS`, `chat-remote`, the account reader, the remote session resolver and the remote admin security policy are owned by `docs/standards/deployment-topology.md`. Read it before changing how a process selects modules, queues or groups, or how a port reaches another service.
+- Consumer groups (`SERVICE_NAME`, `consumerGroup`), `REALTIME_NAMESPACE`, service placement (`defineServices`) and routeless modules, `JOB_WORKERS`, `chat-remote`, the account reader, the remote session resolver and the remote admin security policy are owned by `docs/standards/deployment-topology.md`. Read it before changing how a process selects modules, queues or groups, or how a port reaches another service.
 
 # Wallet
 

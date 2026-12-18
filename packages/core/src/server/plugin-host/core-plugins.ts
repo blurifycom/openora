@@ -28,7 +28,9 @@ const CORE_PLUGIN_MODULES = [
   { id: 'cms', path: '@openora/core/cms/plugins/cms' },
 ] as const;
 
-export function corePlugins(): PluginEntry[] {
+export type CorePluginId = (typeof CORE_PLUGIN_MODULES)[number]['id'];
+
+export function corePlugins(): (PluginEntry & { id: CorePluginId })[] {
   return CORE_PLUGIN_MODULES.map((module) => ({
     id: module.id,
     path: nodeRequire.resolve(module.path),

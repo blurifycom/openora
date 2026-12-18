@@ -18,49 +18,74 @@ or a `*-remote` plugin. Channel choice and delivery semantics stay in the
 - Channels, signals, presence and the revocation channel are prefixed with `REALTIME_NAMESPACE`,
   which defaults to `SERVICE_NAME`. The two are opposite requirements: `SERVICE_NAME` must differ
   per service (consumer group), `REALTIME_NAMESPACE` must match across the services that push to
-  the same clients, and must differ between deployments sharing one Redis. A service that sets
-  `SERVICE_MANIFEST` must set both, or the boot fails.
+  the same clients, and must differ between deployments sharing one Redis. A process that selects
+  a service must set both, or the boot fails.
 
-## Selecting modules with `SERVICE_MANIFEST`
+## Selecting a service with `defineServices`
 
-- `SERVICE_MANIFEST` picks the modules a process boots; `createApp` applies it to any plugin list.
-  Without a manifest nothing changes, and a process with no manifest selects every module.
-- A manifest lists every module its modules `dependsOn` and every module that binds a port they
-  require; infra overlays always load and their dependencies count. A manifest that names identity
-  must name audit too, since identity `dependsOn` it, or the boot fails on the missing dependency.
-- Boot logs each `optionalPorts` entry left unbound with what its module skips.
-- A split fails closed on controls. It refuses to boot while a selected module's `controlPorts`
-  entry (an RG limit, a geo check, an audit record) or `AdminGuard`'s permission resolver or
-  security policy is unbound and the plugin list has the module that binds it (any plugin that
-  binds it, for a control without `boundBy`, such as the tag module's withdrawal screener). The
-  guard's resolver and policy are checked on every manifest boot, which builds the guard before it
-  serves.
+- A process runs one service or, with none selected, the monolith. The consumer's
+  `extensions.config.ts` exports the plugin list through `defineExtensions` and a `services` value
+  from `defineServices(extensions, { services, placement, remote })`, which gives every domain
+  module exactly one home service (ADR-0071). A missing, unknown or doubled placement is a compile
+  error; infra overlays take no placement and load in every service; the remote modules
+  `chat-remote` and `money-remote` are not placeable.
+- The consumer passes `services.select(name)` or `services.parse(raw)` (`null` when unset, the
+  monolith; a blank value throws) to `createApp({ service })`, where `service` is required and the
+  monolith passes `null`. Core reads no selection variable itself; the consumer's `main.ts` picks
+  the name. `SERVICE_MANIFEST` is no longer read: a process that sets it refuses to boot.
+- A selected service loads its home modules with routes and derives the rest routeless: every
+  module a loaded one `dependsOn`, the binder of each port it requires and of each control port it
+  declares, and the binder of `AdminGuard`'s permission resolver and security policy. The last
+  plugin to bind a port is the one pulled in.
+- For every port a loaded plugin binds, the service also loads the binder the monolith resolves,
+  the last to register it, routeless when it is homed elsewhere (an overlay that rebinds a wallet
+  port loads on the wallet's home service), to a fixed point. The service registers its modules in
+  the full install's dependency order and refuses the boot when a port resolves to another binder
+  than in the monolith. A port the reached remote module binds is exempt, and a port whose
+  resolved binder was dropped for a remote domain refuses the boot.
+- Optional ports are not followed: a home module that needs an optional binder in its own service
+  is the consumer's placement call. Boot logs each `optionalPorts` entry left unbound with what
+  its module skips.
+- The modules of a domain (`chat`, or the money modules) share one home service wherever they are
+  placed, `remote` or not. `remote` declares the domains a split reaches over the internal API:
+  the domain's home service refuses its URL (`CHAT_SERVICE_URL`, `MONEY_SERVICE_URL`); every other
+  service drops them and their `dependsOn` dependents, loads the remote module instead and refuses
+  to boot without the URL. A service home to a module depending on a domain it reaches remotely,
+  or loading an infra overlay that depends on one, refuses to boot; an undeclared domain's URL set
+  in a selected service refuses the boot. The monolith keeps the env-driven drop.
+- A non-infra module no service is home to fails the boot; a placed id missing from the plugin
+  list is logged and skipped.
+- A split fails closed on controls. It refuses to boot while a loaded module's `controlPorts`
+  entry (an RG limit, a geo check, an audit record) or an `AdminGuard` control is unbound and the
+  plugin list has the module that binds it (any plugin that binds it, for a control without
+  `boundBy`, such as the tag module's withdrawal screener), or that binder was dropped because it
+  depends on a domain the service reaches remotely. A control no plugin is known to bind also
+  refuses the boot while a module failed to register, a dropped dependent included; only a domain
+  root this service reaches remotely refusing its own URL (chat's `RemoteDomainSelfRefusal`) is
+  expected and does not count.
 - A control marked `routesOnly` (identity's play-eligibility projection, which only identity's
-  routes can need without wallet loaded) is enforced only where its module serves routes, so
-  `id:no-routes` skips it.
-- Whatever is missing fails the boot once, with one manifest line adding every module needed and
-  theirs. With the shipped modules every split carries iam, identity, audit, mail, compliance,
-  wallet, gaming, player-management, exchange-rate and chat or chat-remote (the second where chat
-  runs in another service).
-- Each module must be selected in some process, or its handlers, jobs and schedules run nowhere.
-- An unknown flag, or the flag on an infra overlay or an unknown id, fails the boot.
+  routes can need without wallet loaded) is enforced only where its module serves routes.
+- Plugins read the process's service from `ctx.service` (`name`, `null` in the monolith;
+  `serves(id)`). With no service selected nothing changes.
+- Each module's home service must run somewhere (the monolith runs all), or its handlers, jobs and
+  schedules run nowhere.
 
-## Required but unserved: `:no-routes`
+## Routeless modules
 
-- A manifest entry takes one flag, `id:no-routes`: the module is required, not selected
-  (ADR-0050). It still binds its ports, but its router is discarded, so it serves no HTTP route,
-  and it consumes nothing: the registry withholds its `events.on` handlers, trigger listeners and
-  `jobs.worker` registrations, and the boot logs them as `notConsumed`.
+- A module a selected service loads without being its home is routeless (ADR-0050). It still
+  binds its ports, but its router is discarded, so it serves no HTTP route, and it consumes
+  nothing: the registry withholds its `events.on` handlers, trigger listeners and `jobs.worker`
+  registrations, and the boot logs them as `notConsumed`.
 - Its router factory still runs, because several modules construct the service their ports read
   inside it (the audit writer assigns `svcRef` there). A factory takes `options.mounted` and, when
   it is `false`, skips what guards the HTTP surface and upserts no schedule.
-- Use it for every module a selected module needs. Identity's sign-in, whose country gate lives in
-  the compliance module, stays unserved.
-- A process that loads identity `:no-routes` resolves sessions read-only in its own database: no
-  session refresh, no deletion of an expired row, no idle expiry, no last-seen stamp
-  (`create-app.ts` sets `readOnly` on the session resolver and `recordsActivity` off in the
-  session chain), so its database login needs no write on `session`. The validation is unchanged,
-  and the identity service does the writing.
+- Identity's sign-in, whose country gate lives in the compliance module, stays unserved where
+  identity is routeless.
+- A selected service that does not serve identity's routes (identity routeless or not loaded)
+  resolves sessions read-only in its own database: no session refresh, no deletion of an expired
+  row, no idle expiry, no last-seen stamp (`create-app.ts` sets `readOnly` on the session resolver
+  and `recordsActivity` off in the session chain), so its database login needs no write on
+  `session`. The validation is unchanged, and the identity service does the writing.
 - Presence is forwarded: a due stamp is emitted as the outboxed `identity.session.seen` in a
   transaction of its own (a failure is logged, never refuses the request), and the identity owner
   stamps the session and the player's last-seen time, so a player active only there is not logged
@@ -181,7 +206,7 @@ or a `*-remote` plugin. Channel choice and delivery semantics stay in the
 
 - The account reader, the remote session resolver and the admin security policy share one client
   and the same boot checks.
-- The boot fails when `IDENTITY_SERVICE_URL` is set in a process that serves identity itself (no
-  `SERVICE_MANIFEST`, or one naming identity without `:no-routes`).
+- The boot fails when `IDENTITY_SERVICE_URL` is set in a process that serves identity itself (the
+  monolith, or a service that is home to identity).
 - In production the boot fails when it is not https unless `IDENTITY_SERVICE_ALLOW_HTTP=true`, for
   a service mesh that encrypts the hop inside the private network.
