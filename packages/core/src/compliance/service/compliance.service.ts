@@ -446,14 +446,14 @@ export class ComplianceService {
 
   private async isFirstVisitorBlockInWindow(
     ipAddress: string | null,
-    { countryCode }: { countryCode: string | null },
+    { countryCode, reason }: { countryCode: string | null; reason: string },
   ) {
     if (!this.cache) {
       return true;
     }
     try {
       return await this.cache.setIfAbsent(
-        `geo-check-audit:${ipAddress ?? 'unknown'}:${countryCode ?? 'unresolved'}`,
+        `geo-check-audit:${ipAddress ?? 'unknown'}:${countryCode ?? 'unresolved'}:${reason}`,
         true,
         { ttlMs: VISITOR_GEO_BLOCK_AUDIT_WINDOW_MS },
       );

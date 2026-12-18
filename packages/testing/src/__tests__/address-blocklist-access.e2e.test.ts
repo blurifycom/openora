@@ -25,6 +25,8 @@ const RULES = '/compliance/country-rules';
 const BLOCKED_IP = '203.0.113.10';
 const BLOCKED_IP_COUNTRY = 'DE';
 const UNMAPPED_BLOCKED_IP = '198.18.90.1';
+const COUNTRY_THEN_ADDRESS_IP = '203.0.113.40';
+const COUNTRY_THEN_ADDRESS_COUNTRY = 'LI';
 const OPEN_IP = '203.0.113.20';
 const PASSWORD = 'password1234';
 
@@ -47,6 +49,7 @@ afterAll(() => closeE2e(e2e));
 afterEach(() => {
   unblockTestAddress(BLOCKED_IP);
   unblockTestAddress(UNMAPPED_BLOCKED_IP);
+  unblockTestAddress(COUNTRY_THEN_ADDRESS_IP);
 });
 
 const GeoCheckSchema = z.object({
@@ -163,6 +166,57 @@ describe('a blocked address is refused ahead of every country rule', () => {
         allowed: false,
         countryCode: BLOCKED_IP_COUNTRY,
         reason: 'address_blocked',
+      });
+    } finally {
+      await setBlacklisted(false, stamp);
+    }
+  });
+
+  it('audits an address refusal even when the same visitor was refused by country within the hour', async () => {
+    const before = z
+      .array(z.object({ countryCode: z.string(), updatedAt: z.string().nullable() }))
+      .parse(await readJson(await admin.get(RULES)))
+      .find((row) => row.countryCode === COUNTRY_THEN_ADDRESS_COUNTRY);
+    const setBlacklisted = async (blacklisted: boolean, expectedUpdatedAt: string | null) => {
+      const res = await admin.put(RULES, {
+        countryCode: COUNTRY_THEN_ADDRESS_COUNTRY,
+        blacklisted,
+        redirectIp: false,
+        kycRequired: true,
+        mirrorUrl: null,
+        expectedUpdatedAt,
+        confirm: true,
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      return z.object({ updatedAt: z.string().nullable() }).parse(await res.json()).updatedAt;
+    };
+    const auditedReasons = async () => {
+      await flushAudit(e2e.app);
+      const rows = await e2e.app.container
+        .get(DRIZZLE)
+        .db.select({ reason: sql<string>`${auditLog.after} ->> 'reason'` })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.resourceType, 'geo-access'),
+            sql`${auditLog.after} ->> 'countryCode' = ${COUNTRY_THEN_ADDRESS_COUNTRY}`,
+          ),
+        );
+      return rows.map((row) => row.reason);
+    };
+    const stamp = await setBlacklisted(true, before?.updatedAt ?? null);
+    try {
+      expect((await geoCheckFrom(COUNTRY_THEN_ADDRESS_IP)).allowed).toBe(false);
+      await vi.waitFor(
+        async () => expect(await auditedReasons()).toContain('Country LI is blocked'),
+        { timeout: 10_000, interval: 100 },
+      );
+
+      blockTestAddress(COUNTRY_THEN_ADDRESS_IP);
+      expect((await geoCheckFrom(COUNTRY_THEN_ADDRESS_IP)).reason).toBe('address_blocked');
+      await vi.waitFor(async () => expect(await auditedReasons()).toContain('address_blocked'), {
+        timeout: 10_000,
+        interval: 100,
       });
     } finally {
       await setBlacklisted(false, stamp);
