@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const GUARDS = [
-  '../../.rulesync/hooks/guard-comments.mjs',
+  '../../.rulesync/hooks/guard-vcs.mjs',
   '../templates/consumer/__dot__rulesync/hooks/guard-comments.mjs',
 ].map((path) => fileURLToPath(new URL(path, import.meta.url)));
 const DENIED = 2;
@@ -109,8 +112,14 @@ const DENY = [
   'gh api -X POST -X GET repos/o/r/issues/5/comments',
 ];
 
+const outsideAnyRepo = mkdtempSync(join(tmpdir(), 'guard-comments-'));
+after(() => rmSync(outsideAnyRepo, { recursive: true, force: true }));
+
 const exitCode = (guard, command) =>
-  spawnSync('node', [guard], { input: JSON.stringify({ tool_input: { command } }) }).status;
+  spawnSync('node', [guard], {
+    cwd: outsideAnyRepo,
+    input: JSON.stringify({ tool_input: { command }, cwd: outsideAnyRepo }),
+  }).status;
 
 for (const guard of GUARDS) {
   test(`${guard}: reads and resolves are allowed`, () => {

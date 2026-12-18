@@ -41,6 +41,9 @@
     "//#check:lint": {
       "inputs": [
         "**/*.{ts,tsx,mts,cts,js,mjs,cjs,jsx}",
+        ".oxlintrc.json",
+        "packages/core/oxlint/*.json",
+        "tools/lint/lint-baseline-rules.json",
         "!.turbo/**",
         "!**/node_modules/**",
         "!**/dist/**",
@@ -91,9 +94,52 @@
       "inputs": ["apps/*/src/**", "packages/*/src/**", "tools/**", "extensions.config.ts"],
       "outputs": []
     },
+    "//#check:ratchet": {
+      "inputs": [
+        "packages/core/src/**",
+        "tools/lint/ratchet.ts",
+        "tools/lint/ratchet-baseline.json"
+      ],
+      "outputs": []
+    },
+    "//#check:route-coverage": {
+      "inputs": [
+        "packages/core/src/**/contract/**",
+        "packages/testing/src/__tests__/**",
+        "tools/lint/report-route-coverage.ts",
+        "tools/lint/route-coverage-baseline.json"
+      ],
+      "outputs": []
+    },
+    "//#check:unused": {
+      "inputs": ["**/*", "!.turbo/**", "!**/node_modules/**", "!**/dist/**", "!**/.next/**"],
+      "outputs": []
+    },
+    "//#check:migrations": {
+      "inputs": [
+        "packages/core/src/**",
+        "packages/core/scripts/generate-all.mjs",
+        "packages/core/package.json",
+        "pnpm-lock.yaml",
+        "tools/verify/migration-drift.ts"
+      ],
+      "outputs": []
+    },
     "//#test:tools": {
       "dependsOn": ["@openora/core#build"],
-      "inputs": ["tools/**", "extensions.config.ts", "package.json"],
+      "inputs": [
+        "tools/**",
+        "packages/*/src/**",
+        "apps/*/src/**",
+        ".rulesync/**",
+        "docs/**",
+        ".oxlintrc.json",
+        "package.json",
+        "turbo.json",
+        "knip.json",
+        "extensions.config.ts",
+        ".github/workflows/**"
+      ],
       "outputs": []
     }
   }

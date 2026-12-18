@@ -26,16 +26,16 @@ A `create:app` consumer needs no setup step: its generated `.mcp.json` already r
 
 ## Server config
 
-The server uses stdio transport (no port). Add an `oss-dev` entry under `mcpServers` in your editor's MCP config: type `stdio`, command `pnpm`, arguments `exec`, `tsx`, and `apps/mcp-server-dev/src/main.ts`. The repo's own `.mcp.json` holds the reference entry.
+The server uses stdio transport (no port). Add an `oss-dev` entry under `mcpServers` in your editor's MCP config: type `stdio`, command `pnpm`, arguments `exec`, `tsx`, `--conditions=source`, and `apps/mcp-server-dev/src/main.ts`. The `source` condition loads the shared catalog tools from `packages/mcp/src/tools.ts`, so no build is needed first; without it run `pnpm -F @openora/mcp build` once. The repo's own `.mcp.json` holds the reference entry.
 
 ## Per-editor setup
 
-| Editor             | Config location                                                                     | Notes                     |
-| ------------------ | ----------------------------------------------------------------------------------- | ------------------------- |
-| **Claude Code**    | `.mcp.json` at repo root (already present)                                          | Verify: `claude mcp list` |
-| **Cursor**         | Settings > MCP, or `.cursor/mcp.json` at repo root                                  | Use the entry above       |
-| **Windsurf**       | Cascade settings > MCP Servers                                                      | Use the entry above       |
-| **Any MCP client** | `npx @modelcontextprotocol/inspector pnpm exec tsx apps/mcp-server-dev/src/main.ts` | Smoke-test in browser     |
+| Editor             | Config location                                                                                         | Notes                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------- | ------------------------- |
+| **Claude Code**    | `.mcp.json` at repo root (already present)                                                              | Verify: `claude mcp list` |
+| **Cursor**         | Settings > MCP, or `.cursor/mcp.json` at repo root                                                      | Use the entry above       |
+| **Windsurf**       | Cascade settings > MCP Servers                                                                          | Use the entry above       |
+| **Any MCP client** | `npx @modelcontextprotocol/inspector pnpm exec tsx --conditions=source apps/mcp-server-dev/src/main.ts` | Smoke-test in browser     |
 
 ## Available tools
 
@@ -44,6 +44,11 @@ The server uses stdio transport (no port). Add an `oss-dev` entry under `mcpServ
 | Tool                    | What it returns                                                                            |
 | ----------------------- | ------------------------------------------------------------------------------------------ |
 | `read-agents-md`        | A named section from root AGENTS.md                                                        |
+| `catalog-overview`      | Counts, adapter seams, module ids and config fields from the catalog: start here           |
+| `list-adapters`         | Adapter swap-seams with interface, token, status and binding modules                       |
+| `list-events`           | Domain events from the catalog (filter by query)                                           |
+| `impact`                | Transitive importers of a file and the public entry points it reaches                      |
+| `which-checks-apply`    | The scoped rules, owning standard and module directory for a path                          |
 | `list-modules`          | All registered modules + their group, tables, routes                                       |
 | `describe-module`       | Full module surface: tables + schemas + routes in one call                                 |
 | `list-routes`           | oRPC route namespaces (filter by module name)                                              |
@@ -60,14 +65,14 @@ The server uses stdio transport (no port). Add an `oss-dev` entry under `mcpServ
 
 ### Write / scaffold (delegates to the same scripts humans use)
 
-| Tool              | What it does                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `scaffold-module` | Creates a new module skeleton + registers it                                               |
-| `scaffold-plugin` | Creates a new overlay extension skeleton                                                   |
-| `scaffold-route`  | Adds an oRPC route stub to a module                                                        |
-| `scaffold-app`    | Bootstraps a new downstream consumer repo (api + web + backoffice) linked to this checkout |
-| `regen`           | Runs drizzle-kit generate + catalog regeneration                                           |
-| `run-verify`      | Runs pnpm verify (typecheck + lint + tests)                                                |
+| Tool              | What it does                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `scaffold-module` | Creates a new module skeleton + registers it                                                                        |
+| `scaffold-plugin` | Creates a new overlay extension skeleton                                                                            |
+| `scaffold-route`  | Adds an oRPC route stub to a module                                                                                 |
+| `scaffold-app`    | Bootstraps a new downstream consumer repo (api + web + backoffice) linked to this checkout                          |
+| `regen`           | Runs drizzle-kit generate + catalog regeneration                                                                    |
+| `run-verify`      | Runs `pnpm verify:changed` (scope changed, the default) or `pnpm verify` (scope full) and returns the failing lines |
 
 ## The consumer-facing server (`@openora/mcp`)
 

@@ -12,7 +12,7 @@ The scaffold ships a buildable module - a `list` route wired end to end (contrac
 2. `schema/index.ts` - Drizzle tables (`propose-table-change` via MCP first; see `docs/standards/database.md`).
 3. `contract/index.ts` - Zod input/output schemas for the routes (the single source of wire truth).
 4. `service/<name>.service.ts` - business logic; inject `DRIZZLE` + `EVENT_BUS` + adapter ports via the constructor; never inline fetch/SQL. Audit every mutation.
-5. `router/index.ts` - oRPC routes with imported schemas; admin routes call `await adminGuard.assert(context)` first.
+5. `router/index.ts` - oRPC routes with imported schemas; admin routes follow the `AdminGuard` root guardrail.
 6. `pnpm regen` (migration + catalog), then `pnpm verify`.
 
 Tell the user what was generated and what remains to fill in.

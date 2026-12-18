@@ -1,3 +1,5 @@
+import { cite, DOCS } from './_messages.mjs';
+
 function filename(context) {
   return (context.filename ?? context.getFilename?.() ?? '').replace(/\\/g, '/');
 }
@@ -45,10 +47,11 @@ const noContractsToRuntime = {
       }
       context.report({
         node,
-        message:
+        message: cite(
           'The @openora/core/contracts zone is isomorphic - it must not import the engine ' +
-          '(@openora/core/server). Keep it to contracts, base schemas, ports + zod. ' +
-          'See AGENTS.md > Dependency rules / ADR-0025.',
+            '(@openora/core/server). Keep it to contracts, base schemas, ports + zod (ADR-0025).',
+          DOCS.moduleStructure,
+        ),
       });
     });
   },
@@ -75,11 +78,13 @@ const noModuleContractToRuntime = {
       }
       context.report({
         node,
-        message:
+        message: cite(
           `A module contract/ dir is isomorphic - it is re-exported by the public root barrel ` +
-          `(@openora/core/<domain>), so it must not import the engine (@openora/core/server), ` +
-          `Drizzle, a /schema subpath, or node built-ins (${spec}). Keep it to Zod + ` +
-          `@openora/core/contracts. See AGENTS.md > Dependency rules / ADR-0025.`,
+            `(@openora/core/<domain>), so it must not import the engine (@openora/core/server), ` +
+            `Drizzle, a /schema subpath, or node built-ins (${spec}). Keep it to Zod + ` +
+            `@openora/core/contracts (ADR-0025).`,
+          DOCS.moduleStructure,
+        ),
       });
     });
   },
@@ -91,9 +96,11 @@ const noDeepDistImport = {
       if (/^@openora\/.+\/dist(\/|$)/.test(spec)) {
         context.report({
           node,
-          message:
+          message: cite(
             'Never import a deep dist/ path. Use the package entry instead ' +
-            '(e.g. @openora/core/wallet/schema).',
+              '(e.g. @openora/core/wallet/schema).',
+            DOCS.moduleStructure,
+          ),
         });
       }
     });
@@ -137,11 +144,12 @@ const noAdhocZodInRouter = {
         ) {
           context.report({
             node,
-            message:
+            message: cite(
               `Ad-hoc Zod (z.${callee.property.name}(...)) in a router. Define the shape in ` +
-              "the module's contract slice (its /contract dir, exported as @openora/<module>/contracts) - " +
-              'the source of truth for validation + OpenAPI + the typed client - and reference it. ' +
-              'See docs/standards/module-structure.md.',
+                "the module's contract slice (its /contract dir, exported as @openora/<module>/contracts) - " +
+                'the source of truth for validation + OpenAPI + the typed client - and reference it.',
+              DOCS.moduleStructure,
+            ),
           });
         }
       },
@@ -160,10 +168,12 @@ const noReactToRuntime = {
       }
       context.report({
         node,
-        message:
+        message: cite(
           'The @openora/core/react zone must not import the engine (@openora/core/server) - ' +
-          'it would pull Drizzle/Hono/node into the browser bundle. ' +
-          'Keep client glue domain-free + server-free. See ADR-0025.',
+            'it would pull Drizzle/Hono/node into the browser bundle. ' +
+            'Keep client glue domain-free + server-free (ADR-0025).',
+          DOCS.singleCorePackage,
+        ),
       });
     });
   },
@@ -210,12 +220,14 @@ const noCrossCoreDomain = {
       }
       context.report({
         node,
-        message:
+        message: cite(
           `A folded domain (packages/core/src/${self}) must not import a sibling domain ` +
-          `(${spec}). Couple only through a sibling's read-only /schema subpath, ` +
-          'a command/adapter port, a domain event, or a shared contract via the composition ' +
-          'root - never a direct internal import. This is the ADR-0024/0025 source-isolation ' +
-          'invariant that keeps each domain extractable. See AGENTS.md > Dependency rules.',
+            `(${spec}). Couple only through a sibling's read-only /schema subpath, ` +
+            'a command/adapter port, a domain event, or a shared contract via the composition ' +
+            'root - never a direct internal import. This is the ADR-0024/0025 source-isolation ' +
+            'invariant that keeps each domain extractable.',
+          DOCS.moduleStructure,
+        ),
       });
     });
   },
@@ -233,11 +245,13 @@ const noEngineToDomain = {
       }
       context.report({
         node,
-        message:
+        message: cite(
           `The @openora/core engine (contracts/server/react) must not import a domain ` +
-          `(${spec}). createApp is domain-agnostic (DI: the consumer injects ` +
-          "PAM identity + the tenant resolver); a domain is wired in only through the consumer's " +
-          'app and the @openora/testing harness. See ADR-0024/0025.',
+            `(${spec}). createApp is domain-agnostic (DI: the consumer injects ` +
+            "PAM identity + the tenant resolver); a domain is wired in only through the consumer's " +
+            'app and the @openora/testing harness (ADR-0024/0025).',
+          DOCS.singleCorePackage,
+        ),
       });
     });
   },

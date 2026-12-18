@@ -21,7 +21,7 @@ const ROUTES = [
   { agent: 'tester', re: /\b(playwright|e2e test|end-to-end test|e2e coverage)\b/ },
   {
     agent: 'docs',
-    re: /\b(docs? drift|documentation drift|update (the )?docs|sync the docs)\b|\bagents\.md\b/,
+    re: /\b(docs? drift|documentation drift|update (the )?docs|sync the docs)\b/,
   },
   {
     agent: 'operator',

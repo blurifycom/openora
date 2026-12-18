@@ -6,6 +6,13 @@ import { execSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import {
+  registerCatalogOverview,
+  registerImpact,
+  registerListAdapters,
+  registerListEvents,
+} from '@openora/mcp/tools';
+import { moduleDir, owningStandards, scopedRules } from '../../../.rulesync/hooks/_standards.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ownPackage: { version: string } = JSON.parse(
@@ -101,13 +108,14 @@ function listModulesFromConfig(): Array<{ id: string; path: string }> {
   return matches.map((m) => ({ id: m[1] ?? '', path: m[2] ?? '' }));
 }
 
-function run(cmd: string): { ok: boolean; output: string } {
+function run(cmd: string, timeout = 120_000): { ok: boolean; output: string } {
   try {
     const output = execSync(cmd, {
       cwd: repoRoot,
       encoding: 'utf8',
       stdio: 'pipe',
-      timeout: 120_000,
+      timeout,
+      maxBuffer: 64 * 1024 * 1024,
     });
     return { ok: true, output };
   } catch (e: unknown) {
@@ -581,24 +589,48 @@ server.registerTool(
   },
 );
 
+const VERIFY_COMMANDS = { changed: 'pnpm verify:changed', full: 'pnpm verify' } as const;
+const VERIFY_TIMEOUT_MS = 30 * 60_000;
+const FAILURE_LINE_LIMIT = 80;
+const FAILURE_LINE =
+  /\berror\b|\bfail(?:ed|ure|s)?\b|\bERR_|[✗×]|^\s*\S+\.[cm]?[jt]sx?:\d+|\(\d+:\d+\)|:\d+:\d+/i;
+
+function failingLines(output: string): string {
+  const lines = [
+    ...new Set(
+      output
+        .split('\n')
+        .map((line) => line.trimEnd())
+        .filter((line) => FAILURE_LINE.test(line)),
+    ),
+  ];
+  const shown = lines.slice(0, FAILURE_LINE_LIMIT);
+  const more =
+    lines.length > FAILURE_LINE_LIMIT ? `\n(${lines.length - FAILURE_LINE_LIMIT} more lines)` : '';
+  return shown.length > 0
+    ? `${shown.join('\n')}${more}`
+    : output.split('\n').slice(-FAILURE_LINE_LIMIT).join('\n');
+}
+
 server.registerTool(
   'run-verify',
   {
     description:
-      'Run pnpm verify (typecheck + lint + unit tests). Pass filter to scope to one package.',
-    inputSchema: { filter: z.string().optional() },
+      'Run the verify gate and return only its failing lines. scope=changed (default) runs pnpm verify:changed over the files changed against the merge base with origin/dev; scope=full runs the whole pnpm verify that CI runs.',
+    inputSchema: {
+      scope: z
+        .enum(['changed', 'full'])
+        .optional()
+        .describe('changed (default): the changed files only. full: the whole gate.'),
+    },
   },
-  async ({ filter }) => {
-    const cmd = filter ? `pnpm verify --filter "${filter}"` : 'pnpm verify';
-    const result = run(cmd);
-    return {
-      content: [
-        {
-          type: 'text',
-          text: (result.ok ? '[PASS]\n' : '[FAIL]\n') + result.output,
-        },
-      ],
-    };
+  async ({ scope = 'changed' }) => {
+    const command = VERIFY_COMMANDS[scope];
+    const result = run(command, VERIFY_TIMEOUT_MS);
+    const text = result.ok
+      ? `[PASS] ${command}`
+      : `[FAIL] ${command}\n${failingLines(result.output)}`;
+    return { content: [{ type: 'text', text }] };
   },
 );
 
@@ -1068,6 +1100,44 @@ server.registerTool(
       `Adapter tokens: ${tokens.join(', ') || '(none)'}`,
     ].join('\n');
 
+    return { content: [{ type: 'text', text }] };
+  },
+);
+
+registerCatalogOverview(server, { root: repoRoot });
+registerListAdapters(server, { root: repoRoot });
+registerListEvents(server, { root: repoRoot });
+registerImpact(server, { root: repoRoot });
+
+server.registerTool(
+  'which-checks-apply',
+  {
+    description:
+      'Which rules govern a file: the glob-scoped .rulesync rules that load for it, the owning standard from the conventions routing table, and the module directory it belongs to. Call it before editing a file you have not touched yet.',
+    inputSchema: {
+      path: z
+        .string()
+        .min(1)
+        .describe('Repo-relative or absolute path, e.g. "packages/core/src/wallet/plugin.ts"'),
+    },
+  },
+  async ({ path }) => {
+    const rules = scopedRules(repoRoot, path);
+    const standards = owningStandards(repoRoot, path);
+    const module = moduleDir(repoRoot, path);
+    const text = [
+      `=== ${path} ===`,
+      '--- Scoped rules ---',
+      ...(rules.length > 0
+        ? rules.map(({ rule, globs }) => `- ${rule}  (matches ${globs.join(', ')})`)
+        : ['(none beyond the root brief)']),
+      '--- Owning standard ---',
+      ...(standards.length > 0
+        ? standards.map((standard) => `- ${standard}`)
+        : ['(none matched: read the conventions routing table)']),
+      '--- Module ---',
+      module ?? '(not inside a module)',
+    ].join('\n');
     return { content: [{ type: 'text', text }] };
   },
 );

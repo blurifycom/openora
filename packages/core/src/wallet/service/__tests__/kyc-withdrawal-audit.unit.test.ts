@@ -7,7 +7,6 @@ type Gate = (
   meta: { ip?: string; userAgent?: string },
 ) => Promise<void>;
 
-// The gate only touches three collaborators, so the service is built bare and given just those.
 function gate(opts: {
   blocks: boolean;
   playerId?: string | null;

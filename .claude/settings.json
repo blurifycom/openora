@@ -11,7 +11,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-generated.mjs\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-generated.mjs\" || exit 2"
           }
         ]
       },
@@ -20,19 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-mr.mjs\""
-          },
-          {
-            "type": "command",
-            "command": "node \"$(git rev-parse --path-format=absolute --git-common-dir)/../.rulesync/hooks/guard-review.mjs\" || exit 2"
-          },
-          {
-            "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-stack.mjs\""
-          },
-          {
-            "type": "command",
-            "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-comments.mjs\""
+            "command": "h=\"$(git rev-parse --path-format=absolute --git-common-dir)/../.rulesync/hooks\"; for f in \"$h/guard-vcs.mjs\" \"$h/guard-review.mjs\"; do [ -f \"$f\" ] || continue; node \"$f\" && exit 0; exit 2; done; echo \"Blocked: the main checkout has no guard-vcs hook\" >&2; exit 2"
           }
         ]
       },

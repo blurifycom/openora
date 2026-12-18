@@ -3,21 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { JOB_QUEUE, queue } from '@openora/core/contracts';
 import { loadExtensions } from '@openora/core/server';
-import { bootE2e, closeE2e, type E2e } from '../index.js';
+import { bootE2e, closeE2e, eventually, type E2e } from '../index.js';
 import { observationsFor } from '../observed-scheduled-jobs.js';
-
-const POLL_MS = 50;
-const POLL_TIMEOUT_MS = 15_000;
-
-async function eventually(reached: () => boolean): Promise<void> {
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
-  while (!reached()) {
-    if (Date.now() >= deadline) {
-      throw new Error(`condition not met within ${POLL_TIMEOUT_MS}ms`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-  }
-}
 
 describe('scheduled job observer bound by an overlay', () => {
   let e2e: E2e;
@@ -51,7 +38,7 @@ describe('scheduled job observer bound by an overlay', () => {
 
     try {
       await jobs.schedule(name, scheduleId, {}, { everyMs: 200 });
-      await eventually(() => observationsFor(scheduleId).some((o) => o.hook === 'onSuccess'));
+      await eventually(async () => observationsFor(scheduleId).some((o) => o.hook === 'onSuccess'));
     } finally {
       await jobs.unschedule(name, scheduleId);
     }

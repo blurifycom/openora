@@ -3,23 +3,15 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractFilePaths, projectRoot, readPayload } from './_shared.mjs';
+import { owningStandards, toRepoPath } from './_standards.mjs';
 
 const CAP_LINES = 40;
 const CAP_CHARS = 2000;
 
-const isLintable = (path) =>
-  /\.(ts|tsx)$/.test(path) &&
-  !path.endsWith('d.ts') &&
-  !path.includes('/templates/') &&
-  !path.includes('/generated/');
-
-const files = extractFilePaths(readPayload()).filter(isLintable);
-if (files.length === 0) {
-  process.exit(0);
-}
+const root = projectRoot();
 
 function bin(name) {
-  const local = join(projectRoot(), 'node_modules/.bin', name);
+  const local = join(root, 'node_modules/.bin', name);
   return existsSync(local) ? local : name;
 }
 
@@ -28,15 +20,49 @@ function cap(text) {
   return out.length < text.length ? `${out}\n... (truncated)` : out;
 }
 
-for (const filePath of files.filter((path) => existsSync(path))) {
-  spawnSync(bin('oxfmt'), [filePath], { stdio: 'pipe' });
+const isLinted = (path) =>
+  /\.(ts|tsx)$/.test(path) &&
+  !path.endsWith('d.ts') &&
+  !path.includes('/templates/') &&
+  !path.includes('/generated/');
+
+function lintErrors(path) {
+  spawnSync(bin('oxfmt'), [path], { stdio: 'pipe' });
   try {
-    execFileSync(bin('oxlint'), [filePath], { stdio: 'pipe' });
+    execFileSync(bin('oxlint'), [path], { stdio: 'pipe' });
+    return '';
   } catch (e) {
     const output = (e.stdout?.toString() ?? '') + (e.stderr?.toString() ?? '');
-    if (/error/i.test(output)) {
-      process.stderr.write(`oxlint reported an error after editing ${filePath}:\n${cap(output)}`);
-      process.exit(2);
-    }
+    return /error/i.test(output) ? output : '';
   }
 }
+
+const ownerOf = (filePath) => {
+  const standards = owningStandards(root, filePath);
+  return standards.length > 0
+    ? `Owning standard for ${toRepoPath(root, filePath)}: ${standards.join(', ')}.`
+    : '';
+};
+
+const filePaths = extractFilePaths(readPayload());
+const owners = [...new Set(filePaths.map(ownerOf).filter(Boolean))];
+
+for (const filePath of filePaths.filter((path) => isLinted(path) && existsSync(path))) {
+  const errors = lintErrors(filePath);
+  if (errors) {
+    const owner = ownerOf(filePath);
+    process.stderr.write(
+      `oxlint reported an error after editing ${filePath}:\n${cap(errors)}${owner ? `\n${owner}\n` : ''}`,
+    );
+    process.exit(2);
+  }
+}
+
+if (owners.length > 0) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: owners.join('\n') },
+    }),
+  );
+}
+process.exit(0);

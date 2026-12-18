@@ -7,7 +7,12 @@
   ],
   "plugins": ["unicorn", "typescript", "oxc", "import"],
   "rules": {
-    "unicorn/filename-case": ["error", { "case": "kebabCase" }],
+    "unicorn/filename-case": [
+      "error",
+      {
+        "case": "kebabCase"
+      }
+    ],
     "oss-boundaries/no-adhoc-zod-in-router": "error",
     "oss-boundaries/no-contracts-to-runtime": "error",
     "oss-boundaries/no-module-contract-to-runtime": "error",
@@ -27,7 +32,13 @@
     "oss-module-shape/no-float-money": "error",
     "oss-module-shape/drizzle-snake-case": "error",
     "oss-module-shape/no-raw-z-uuid": "error",
-    "oss-module-shape/no-inline-z-enum-outside-contract": "error"
+    "oss-module-shape/no-inline-z-enum-outside-contract": "error",
+    "oss-module-shape/admin-guard-first": "error",
+    "oss-module-shape/no-bare-emit-of-state-event": "error",
+    "oss-module-shape/no-error-subclass": "error",
+    "oss-module-shape/no-adapter-call-in-tx": "error",
+    "oss-module-shape/no-sleep-in-tests": "error",
+    "import/no-default-export": "error"
   },
   "ignorePatterns": [
     "**/node_modules*/**",
@@ -52,6 +63,23 @@
       "files": ["tools/**", "**/scripts/**", "packages/create-openora/src/**"],
       "rules": {
         "no-console": "off"
+      }
+    },
+    {
+      "files": [
+        "**/plugin.ts",
+        "**/*-plugin.ts",
+        "**/*-plugin.mjs",
+        "**/drizzle.config.ts",
+        "packages/core/src/*/server.ts",
+        "**/vitest*.config.ts",
+        "**/stryker.config.mjs",
+        "**/global-setup.ts",
+        "**/generators/config.ts",
+        "**/generators/src/config.ts"
+      ],
+      "rules": {
+        "import/no-default-export": "off"
       }
     }
   ]

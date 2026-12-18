@@ -10,7 +10,17 @@ const CONSUMER_SCRIPTS = new Set(['link:oss', 'unlink:oss', 'oss:worktree', 'syn
 
 const PNPM_BUILTINS = new Set(['install', 'exec', 'run', 'dlx', 'add', 'remove', 'why', 'setup']);
 
-const CHECKED_PATH_ROOTS = ['packages/', 'tools/', '.rulesync/', 'docs/'];
+const CHECKED_PATH_ROOTS = ['packages/', 'tools/', '.rulesync/', 'docs/', 'apps/', '.github/'];
+
+const OSS_DEV_SERVER = 'apps/mcp-server-dev/src/main.ts';
+
+const SHARED_MCP_TOOLS = 'packages/mcp/src/tools.ts';
+
+const GENERATOR_CONFIG = 'packages/core/generators/src/config.ts';
+
+const FENCE_ALLOWED_LANGUAGES = new Set(['mermaid']);
+
+const CITING_CONFIG_FILES = ['.dependency-cruiser.cjs'];
 
 const DESCRIBES_ANOTHER_REPO = new Set(['docs/guides/downstream-consumer.md']);
 
@@ -107,16 +117,158 @@ const checkBacktickPaths = (file: string, lines: string[]) => {
   });
 };
 
+const isKnownScript = (script: string) =>
+  PNPM_BUILTINS.has(script) ||
+  CONSUMER_SCRIPTS.has(script) ||
+  packageScripts.has(script) ||
+  binaries.has(script);
+
 const checkPnpmScripts = (file: string, lines: string[]) => {
   lines.forEach((line, index) => {
     for (const [, script] of line.matchAll(PNPM_SCRIPT)) {
-      if (PNPM_BUILTINS.has(script) || CONSUMER_SCRIPTS.has(script)) {
-        continue;
+      if (!isKnownScript(script)) {
+        report(file, index, `pnpm script does not exist: pnpm ${script}`);
       }
-      if (packageScripts.has(script) || binaries.has(script)) {
-        continue;
-      }
+    }
+  });
+};
+
+const WORKFLOW_PNPM = /^\s*(?:-\s+)?(?:run:\s*)?pnpm\s+(?!-)([a-z][\w:-]*)/;
+
+const checkWorkflowScripts = (file: string, lines: string[]) => {
+  lines.forEach((line, index) => {
+    const script = WORKFLOW_PNPM.exec(line)?.[1];
+    if (script && !isKnownScript(script)) {
       report(file, index, `pnpm script does not exist: pnpm ${script}`);
+    }
+  });
+};
+
+const readRepoFile = (path: string) =>
+  existsSync(join(repoRoot, path)) ? readFileSync(join(repoRoot, path), 'utf8') : null;
+
+const TOOL_REGISTRATION = /registerTool\(\s*'([^']+)'/g;
+
+const ossDevTools = (() => {
+  const server = readRepoFile(OSS_DEV_SERVER);
+  if (server === null) {
+    return null;
+  }
+  const names = new Set([...server.matchAll(TOOL_REGISTRATION)].map(([, name]) => name));
+  const shared = readRepoFile(SHARED_MCP_TOOLS) ?? '';
+  for (const block of shared.split(/^export function /m).slice(1)) {
+    const register = /^\w+/.exec(block)?.[0];
+    if (register && server.includes(`${register}(server`)) {
+      for (const [, name] of block.matchAll(TOOL_REGISTRATION)) {
+        names.add(name);
+      }
+    }
+  }
+  return names;
+})();
+
+const PREFIXED_OSS_DEV_TOOL = /mcp__oss-dev__([\w:-]+)/g;
+const BACKTICK_NAME = /`([a-z][a-z0-9]*(?:[-:][a-z0-9]+)*)`/g;
+const BACKTICK_MCP_TOOL = /`([a-z][a-z0-9]*(?:[-:][a-z0-9]+)*)`\s+(?:\(MCP\)|MCP tool)/g;
+
+const checkOssDevTools = (file: string, lines: string[]) => {
+  if (!ossDevTools) {
+    return;
+  }
+  const registered = ossDevTools;
+  lines.forEach((line, index) => {
+    const named = [
+      ...[...line.matchAll(PREFIXED_OSS_DEV_TOOL)].map(([, name]) => name),
+      ...[...line.matchAll(BACKTICK_MCP_TOOL)].map(([, name]) => name),
+    ];
+    if (line.includes('`oss-dev`')) {
+      named.push(
+        ...[...line.matchAll(BACKTICK_NAME)]
+          .map(([, name]) => name)
+          .filter((name) => /[-:]/.test(name)),
+      );
+    }
+    for (const name of named.filter((candidate) => candidate !== 'oss-dev')) {
+      if (!registered.has(name)) {
+        report(file, index, `oss-dev MCP tool is not registered in ${OSS_DEV_SERVER}: ${name}`);
+      }
+    }
+  });
+};
+
+const generators = (() => {
+  const config = readRepoFile(GENERATOR_CONFIG);
+  return config === null
+    ? null
+    : new Set([...config.matchAll(/setGenerator\(\s*'([^']+)'/g)].map(([, name]) => name));
+})();
+
+const GENERATOR_CLAIM = /pnpm gen ([a-z][\w-]*(?:\|[a-z][\w-]*)*)/g;
+
+const checkGenerators = (file: string, lines: string[]) => {
+  if (!generators) {
+    return;
+  }
+  const known = generators;
+  lines.forEach((line, index) => {
+    for (const [, claim] of line.matchAll(GENERATOR_CLAIM)) {
+      for (const name of claim.split('|').filter((generator) => !known.has(generator))) {
+        report(file, index, `generator does not exist in ${GENERATOR_CONFIG}: pnpm gen ${name}`);
+      }
+    }
+  });
+};
+
+const FENCE = /^\s*(?:```|~~~)\s*([\w-]*)/;
+
+const checkFences = (file: string, lines: string[]) => {
+  let open = false;
+  lines.forEach((line, index) => {
+    const fence = FENCE.exec(line);
+    if (!fence) {
+      return;
+    }
+    if (open) {
+      open = false;
+      return;
+    }
+    open = true;
+    if (!FENCE_ALLOWED_LANGUAGES.has(fence[1])) {
+      report(file, index, 'fenced code block in a doc: describe it in prose and point at the code');
+    }
+  });
+};
+
+const HEADING_CITATION = /`?([\w./-]+\.md)`? > (?=[\w`])(.+)$/;
+
+const headingsOf = (absolutePath: string) =>
+  readFileSync(absolutePath, 'utf8')
+    .split('\n')
+    .filter((line) => /^#+\s/.test(line))
+    .map((line) =>
+      line
+        .replace(/^#+\s*/, '')
+        .replace(/`/g, '')
+        .trim(),
+    );
+
+const checkHeadingCitations = (file: string, lines: string[]) => {
+  lines.forEach((line, index) => {
+    const citation = HEADING_CITATION.exec(line);
+    if (!citation) {
+      return;
+    }
+    const [, path, rest] = citation;
+    const absolutePath = [join(repoRoot, path), resolve(dirname(join(repoRoot, file)), path)].find(
+      (candidate) => existsSync(candidate),
+    );
+    if (!absolutePath) {
+      report(file, index, `cited file does not exist: ${path}`);
+      return;
+    }
+    const cited = rest.replace(/`/g, '');
+    if (!headingsOf(absolutePath).some((heading) => cited.startsWith(heading))) {
+      report(file, index, `cited heading not found in ${path}: ${cited}`);
     }
   });
 };
@@ -203,6 +355,32 @@ for (const file of markdownFiles) {
 
   if (file === '.rulesync/rules/overview.md') {
     checkRosterMentions(file, lines);
+  }
+
+  if (file.startsWith('apps/') || file.startsWith('.github/')) {
+    checkBacktickPaths(file, lines);
+  }
+
+  if (
+    file.startsWith('.rulesync/') ||
+    (file.startsWith('docs/') && !file.startsWith('docs/adr/'))
+  ) {
+    checkFences(file, lines);
+    checkOssDevTools(file, lines);
+    checkGenerators(file, lines);
+  }
+
+  checkHeadingCitations(file, lines);
+}
+
+for (const file of [
+  ...CITING_CONFIG_FILES.filter((path) => trackedFiles.includes(path)),
+  ...trackedFiles.filter((path) => path.startsWith('.github/') && /\.ya?ml$/.test(path)),
+]) {
+  const lines = readFileSync(join(repoRoot, file), 'utf8').split('\n');
+  checkHeadingCitations(file, lines);
+  if (file.startsWith('.github/')) {
+    checkWorkflowScripts(file, lines);
   }
 }
 

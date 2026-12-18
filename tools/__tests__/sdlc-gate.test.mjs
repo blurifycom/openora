@@ -7,24 +7,35 @@ import { fixture, root } from './sdlc-repo.mjs';
 
 const HOOKS = ['.rulesync/hooks', 'tools/templates/consumer/__dot__rulesync/hooks'];
 const DENIED = 2;
+const GUARD = {
+  '.rulesync/hooks': 'guard-vcs.mjs',
+  'tools/templates/consumer/__dot__rulesync/hooks': 'guard-review.mjs',
+};
+const guarded = (hooks, sdlc) => Object.assign(sdlc, { guard: GUARD[hooks] });
 
 const gate = (hooks) =>
-  fixture({
-    copy: [['tools/sdlc'], ['.rulesync/roles.json'], [hooks, '.rulesync/hooks']],
-    files: { '.claude/settings.json': '{"hooks":"guard-review.mjs"}' },
-  });
+  guarded(
+    hooks,
+    fixture({
+      copy: [['tools/sdlc'], ['.rulesync/roles.json'], [hooks, '.rulesync/hooks']],
+      files: { '.claude/settings.json': `{"hooks":"${GUARD[hooks]}"}` },
+    }),
+  );
 const SDLC_SCRIPTS = ['check.mjs', 'role.mjs', 'preflight.mjs'];
-const SETTINGS = '{"hooks":"guard-review.mjs"}';
+const settings = (hooks) => `{"hooks":"${GUARD[hooks]}"}`;
 const tracked = (path) => readFileSync(join(root, path), 'utf8');
 const oldFork = (hooks) => {
   const olderRoles = { ...JSON.parse(tracked('.rulesync/roles.json')), locked: [] };
-  const sdlc = fixture({
-    copy: [[hooks, '.rulesync/hooks']],
-    files: {
-      '.claude/settings.json': SETTINGS,
-      '.rulesync/roles.json': JSON.stringify(olderRoles),
-    },
-  });
+  const sdlc = guarded(
+    hooks,
+    fixture({
+      copy: [[hooks, '.rulesync/hooks']],
+      files: {
+        '.claude/settings.json': settings(hooks),
+        '.rulesync/roles.json': JSON.stringify(olderRoles),
+      },
+    }),
+  );
   sdlc.git('switch', '-q', 'dev');
   for (const name of SDLC_SCRIPTS) {
     sdlc.put(`tools/sdlc/${name}`, tracked(`tools/sdlc/${name}`));
@@ -52,7 +63,7 @@ const hook = (sdlc, name, payload, env) =>
   });
 
 for (const hooks of HOOKS) {
-  test(`guard-review runs the base copy of the check before a push (${hooks})`, () => {
+  test(`the push guard runs the base copy of the check before a push (${hooks})`, () => {
     const sdlc = gate(hooks);
     const push = (path, record = {}, env) => {
       sdlc.reset();
@@ -62,7 +73,7 @@ for (const hooks of HOOKS) {
         '.claude/reviews/topic.json',
         JSON.stringify({ sha, verdict: 'GO', round: 1, base: 'dev', ...record }),
       );
-      return hook(sdlc, 'guard-review.mjs', { tool_input: { command: 'git push' } }, env);
+      return hook(sdlc, sdlc.guard, { tool_input: { command: 'git push' } }, env);
     };
     assert.equal(push('a.md').status, 0);
     assert.match(push('.husky/pre-push').stderr, /locked path/);
@@ -77,10 +88,10 @@ for (const hooks of HOOKS) {
 }
 
 for (const hooks of HOOKS) {
-  test(`guard-review checks a branch forked before the check landed against the base tip (${hooks})`, () => {
+  test(`the push guard checks a branch forked before the check landed against the base tip (${hooks})`, () => {
     const sdlc = oldFork(hooks);
     approve(sdlc, '.husky/pre-push');
-    const pushed = hook(sdlc, 'guard-review.mjs', { tool_input: { command: 'git push' } });
+    const pushed = hook(sdlc, sdlc.guard, { tool_input: { command: 'git push' } });
     assert.equal(pushed.status, DENIED);
     assert.match(pushed.stderr, /\.husky\/pre-push: locked path/);
   });
@@ -91,10 +102,10 @@ const withoutBase = () => {
   delete roles.base;
   return JSON.stringify(roles);
 };
-const push = (sdlc) => hook(sdlc, 'guard-review.mjs', { tool_input: { command: 'git push' } });
+const push = (sdlc) => hook(sdlc, sdlc.guard, { tool_input: { command: 'git push' } });
 
 for (const hooks of HOOKS) {
-  test(`guard-review refuses a push when roles.json names no base (${hooks})`, () => {
+  test(`the push guard refuses a push when roles.json names no base (${hooks})`, () => {
     const sdlc = gate(hooks);
     sdlc.git('symbolic-ref', '--delete', 'refs/remotes/origin/HEAD');
     sdlc.put('.rulesync/roles.json', withoutBase());
@@ -104,7 +115,7 @@ for (const hooks of HOOKS) {
     assert.match(pushed.stderr, /no valid shared-branch "base"/);
   });
 
-  test(`guard-review takes the base from origin/HEAD, so a branch cannot drop it (${hooks})`, () => {
+  test(`the push guard takes the base from origin/HEAD, so a branch cannot drop it (${hooks})`, () => {
     const sdlc = gate(hooks);
     sdlc.put('.rulesync/roles.json', withoutBase());
     approve(sdlc, 'a.md');
@@ -113,11 +124,14 @@ for (const hooks of HOOKS) {
     assert.match(pushed.stderr, /\.rulesync\/roles\.json: locked path/);
   });
 
-  test(`guard-review needs no check in a repo without roles.json (${hooks})`, () => {
-    const sdlc = fixture({
-      copy: [[hooks, '.rulesync/hooks']],
-      files: { '.claude/settings.json': SETTINGS },
-    });
+  test(`the push guard needs no check in a repo without roles.json (${hooks})`, () => {
+    const sdlc = guarded(
+      hooks,
+      fixture({
+        copy: [[hooks, '.rulesync/hooks']],
+        files: { '.claude/settings.json': settings(hooks) },
+      }),
+    );
     approve(sdlc, 'a.md');
     assert.equal(push(sdlc).status, 0);
   });
@@ -130,10 +144,10 @@ const sideBranch = (sdlc, path) => {
   sdlc.git('switch', '-q', 'topic');
   return sha;
 };
-const pushing = (sdlc, command) => hook(sdlc, 'guard-review.mjs', { tool_input: { command } });
+const pushing = (sdlc, command) => hook(sdlc, sdlc.guard, { tool_input: { command } });
 
 for (const hooks of HOOKS) {
-  test(`guard-review judges the commit a refspec sends, not HEAD (${hooks})`, () => {
+  test(`the push guard judges the commit a refspec sends, not HEAD (${hooks})`, () => {
     const sdlc = gate(hooks);
     approve(sdlc, 'a.md');
     const sha = sideBranch(sdlc, 'b.md');
@@ -151,7 +165,7 @@ for (const hooks of HOOKS) {
     }
   });
 
-  test(`guard-review runs the check on the commit a refspec sends (${hooks})`, () => {
+  test(`the push guard runs the check on the commit a refspec sends (${hooks})`, () => {
     const sdlc = gate(hooks);
     approve(sdlc, 'a.md');
     const sha = sideBranch(sdlc, '.husky/pre-push');
@@ -164,7 +178,7 @@ for (const hooks of HOOKS) {
     assert.match(denied.stderr, /\.husky\/pre-push: locked path/);
   });
 
-  test(`guard-review denies a wildcard or unknown push source (${hooks})`, () => {
+  test(`the push guard denies a wildcard or unknown push source (${hooks})`, () => {
     const sdlc = gate(hooks);
     approve(sdlc, 'a.md');
     assert.match(
@@ -174,7 +188,7 @@ for (const hooks of HOOKS) {
     assert.match(pushing(sdlc, 'git push origin nosuch').stderr, /not a commit here/);
   });
 
-  test(`guard-review denies a push whose refspec is configured, not named (${hooks})`, () => {
+  test(`the push guard denies a push whose refspec is configured, not named (${hooks})`, () => {
     const sdlc = gate(hooks);
     approve(sdlc, 'a.md');
     assert.equal(pushing(sdlc, 'git push origin').status, 0);
@@ -221,7 +235,7 @@ const afterCap = (sdlc) => {
 };
 
 for (const hooks of HOOKS) {
-  test(`guard-review allows one verify round once the review rounds are spent (${hooks})`, () => {
+  test(`the push guard allows one verify round once the review rounds are spent (${hooks})`, () => {
     const sdlc = gate(hooks);
     const { record, verify } = afterCap(sdlc);
     const budget = pushing(sdlc, 'git push origin topic');
@@ -325,10 +339,11 @@ test('the consumer subagent guard reads a Codex brief and lets a skill brief thr
 });
 
 test('every hook command finds its script from the repository root', () => {
-  for (const path of HOOKS.map((dir) => join(dir, '..', 'hooks.json'))) {
-    const content = readFileSync(join(root, path), 'utf8');
+  for (const hooks of HOOKS) {
+    const content = readFileSync(join(root, hooks, '..', 'hooks.json'), 'utf8');
     assert.doesNotMatch(content, /CLAUDE_PROJECT_DIR/);
     assert.match(content, /git rev-parse --show-toplevel/);
-    assert.match(content, /--git-common-dir\)\/\.\.\/\.rulesync\/hooks\/guard-review\.mjs/);
+    assert.match(content, /--git-common-dir\)\/\.\.\/\.rulesync\/hooks/);
+    assert.ok(content.includes(GUARD[hooks]), hooks);
   }
 });

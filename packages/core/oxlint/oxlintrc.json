@@ -20,7 +20,7 @@
       }
     ],
     "import/no-duplicates": "error",
-    "openora-comments/no-comments": "warn"
+    "openora-comments/no-comments": "error"
   },
   "ignorePatterns": ["node_modules", "dist", ".next", "coverage", "*.generated.ts"],
   "overrides": [

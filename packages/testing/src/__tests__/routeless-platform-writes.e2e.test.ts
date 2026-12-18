@@ -9,6 +9,7 @@ import { JOB_QUEUE, MONEY_MODULE_IDS, queue } from '@openora/core/contracts';
 import {
   bootE2e,
   bootTestApp,
+  eventually,
   splitService,
   registerAndMaterializePlayer,
   uniqueUsername,
@@ -20,8 +21,6 @@ const MONEY_HOME = MONEY_MODULE_IDS;
 
 const RECONCILIATION_QUEUE = queue('wallet-reconciliation');
 const LEDGER_INVARIANT_QUEUE = queue('wallet-ledger-invariant');
-const POLL_MS = 100;
-const POLL_TIMEOUT_MS = 30_000;
 
 const PLAY_KIND = 'play_eligibility_drift';
 const LIMITS_KIND = 'rg_limits_drift';
@@ -71,18 +70,6 @@ async function withEnv<T>(env: Record<string, string>, boot: () => Promise<T>): 
         process.env[key] = value;
       }
     }
-  }
-}
-
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-async function eventually(reached: () => Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + POLL_TIMEOUT_MS;
-  while (!(await reached())) {
-    if (Date.now() >= deadline) {
-      throw new Error(`condition not met within ${POLL_TIMEOUT_MS}ms`);
-    }
-    await delay(POLL_MS);
   }
 }
 
