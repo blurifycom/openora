@@ -5,12 +5,12 @@
       {
         "type": "command",
         "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
-        "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-generated.mjs\""
+        "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-generated.mjs\" || exit 2"
       },
       {
         "type": "command",
         "matcher": "Bash",
-        "command": "h=\"$(git rev-parse --path-format=absolute --git-common-dir)/../.rulesync/hooks\"; for f in \"$h/guard-vcs.mjs\" \"$h/guard-review.mjs\"; do [ -f \"$f\" ] && exec node \"$f\"; done; echo \"Blocked: the main checkout has no guard-vcs hook\" >&2; exit 2"
+        "command": "h=\"$(git rev-parse --path-format=absolute --git-common-dir)/../.rulesync/hooks\"; for f in \"$h/guard-vcs.mjs\" \"$h/guard-review.mjs\"; do [ -f \"$f\" ] || continue; node \"$f\" && exit 0; exit 2; done; echo \"Blocked: the main checkout has no guard-vcs hook\" >&2; exit 2"
       },
       {
         "type": "command",

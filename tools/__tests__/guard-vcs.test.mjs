@@ -75,7 +75,7 @@ test('hooks.json runs guard-vcs once in place of the four guards it merges', () 
   }
 });
 
-test('the vcs hook runs the main checkout copy, falls back to its guard-review, and denies without either', () => {
+test('the vcs hook runs the main checkout copy, falls back to its guard-review, and denies without either or when one crashes', () => {
   const main = realpathSync(mkdtempSync(join(tmpdir(), 'guard-vcs-main-')));
   after(() => rmSync(main, { recursive: true, force: true }));
   execFileSync('git', ['init', '-q', main]);
@@ -88,10 +88,14 @@ test('the vcs hook runs the main checkout copy, falls back to its guard-review, 
   assert.match(denied.stderr, /no guard-vcs hook/);
   writeFileSync(join(mainHooks, 'guard-review.mjs'), 'process.stdout.write("review");');
   assert.equal(runHook().stdout, 'review');
+  writeFileSync(join(mainHooks, 'guard-review.mjs'), 'import "./missing.mjs";');
+  assert.equal(runHook().status, DENIED);
   writeFileSync(join(mainHooks, 'guard-vcs.mjs'), 'process.stdout.write("vcs"); process.exit(2);');
   const vcs = runHook();
   assert.equal(vcs.stdout, 'vcs');
   assert.equal(vcs.status, DENIED);
+  writeFileSync(join(mainHooks, 'guard-vcs.mjs'), 'process.exit(1);');
+  assert.equal(runHook().status, DENIED);
 });
 
 test('reads and local work are allowed', () => {

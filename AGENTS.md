@@ -101,7 +101,7 @@ Use pure, composable functions and explicit typed wiring. Match local naming and
 | KYC or responsible gambling                             | `docs/standards/compliance.md`          |
 | audit production or consumption                         | `docs/standards/audit.md`               |
 | async seam, event, job, or realtime                     | `messaging-and-microservices`           |
-| service manifest, process role, or remote port binding  | `docs/standards/deployment-topology.md` |
+| service placement, process role, or remote port binding | `docs/standards/deployment-topology.md` |
 | test                                                    | `docs/standards/testing.md`             |
 | comment or JSDoc                                        | `docs/standards/comments.md`            |
 | prose doc, README, guide                                | `docs/standards/documentation.md`       |
@@ -123,7 +123,7 @@ Use pure, composable functions and explicit typed wiring. Match local naming and
 
 # Deployment topology
 
-Before changing the runtime, the plugin host or a `*-remote` plugin, read `docs/standards/deployment-topology.md`. It owns `SERVICE_MANIFEST`, `:no-routes`, `JOB_WORKERS`, consumer groups, `REALTIME_NAMESPACE`, `chat-remote`, the account reader, the remote session resolver and the remote admin security policy.
+Before changing the runtime, the plugin host or a `*-remote` plugin, read `docs/standards/deployment-topology.md`. It owns service placement (`defineServices`, ADR-0071), routeless modules, `JOB_WORKERS`, consumer groups, `REALTIME_NAMESPACE`, `chat-remote`, the account reader, the remote session resolver and the remote admin security policy.
 
 # Messaging and microservices-readiness
 

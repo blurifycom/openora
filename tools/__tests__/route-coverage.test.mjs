@@ -175,3 +175,15 @@ test('an e2e test not yet added to git still counts', () => {
   });
   assert.equal(code, 0);
 });
+
+test('a request to a literal sibling route does not cover the param route', () => {
+  const { code, output } = run(
+    {
+      'packages/core/src/demo/things/contract/index.ts': `${CONTRACT.replace('};\n', '')}  search: oc.route({ method: 'GET', path: '/things/search' }),\n};\n`,
+      [E2E]: "await client.get('/things/search');\n",
+    },
+    ['POST /things/{thingId}/archive'],
+  );
+  assert.equal(code, 1);
+  assert.match(output, /GET \/things\/\{thingId\} has no e2e test/);
+});

@@ -40,7 +40,7 @@ Use pure, composable functions and explicit typed wiring. Match local naming and
 | KYC or responsible gambling                             | `docs/standards/compliance.md`          |
 | audit production or consumption                         | `docs/standards/audit.md`               |
 | async seam, event, job, or realtime                     | `messaging-and-microservices`           |
-| service manifest, process role, or remote port binding  | `docs/standards/deployment-topology.md` |
+| service placement, process role, or remote port binding | `docs/standards/deployment-topology.md` |
 | test                                                    | `docs/standards/testing.md`             |
 | comment or JSDoc                                        | `docs/standards/comments.md`            |
 | prose doc, README, guide                                | `docs/standards/documentation.md`       |

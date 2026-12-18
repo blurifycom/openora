@@ -11,4 +11,4 @@ globs:
 
 # Deployment topology
 
-Before changing the runtime, the plugin host or a `*-remote` plugin, read `docs/standards/deployment-topology.md`. It owns `SERVICE_MANIFEST`, `:no-routes`, `JOB_WORKERS`, consumer groups, `REALTIME_NAMESPACE`, `chat-remote`, the account reader, the remote session resolver and the remote admin security policy.
+Before changing the runtime, the plugin host or a `*-remote` plugin, read `docs/standards/deployment-topology.md`. It owns service placement (`defineServices`, ADR-0071), routeless modules, `JOB_WORKERS`, consumer groups, `REALTIME_NAMESPACE`, `chat-remote`, the account reader, the remote session resolver and the remote admin security policy.

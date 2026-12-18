@@ -167,14 +167,23 @@ const covers = (requested: Requested, route: Route, declared: string[]) =>
   requested.segments.length === declared.length &&
   declared.every((segment, index) => segment === PARAM || segment === requested.segments[index]);
 
+const literalCount = (declared: string[]) => declared.filter((segment) => segment !== PARAM).length;
+
 function uncoveredRoutes(routes: Route[]): Route[] {
   const requested = tracked('packages/testing/src/__tests__', (file) =>
     E2E_TEST.test(file),
   ).flatMap((file) => requestedPaths(readFileSync(join(repoRoot, file), 'utf8')));
-  return routes.filter((route) => {
-    const declared = segmentsOf(route.path);
-    return !requested.some((path) => covers(path, route, declared));
-  });
+  const declared = routes.map((route) => ({ route, segments: segmentsOf(route.path) }));
+  const covered = new Set<Route>(
+    requested.flatMap((path) => {
+      const matches = declared.filter(({ route, segments }) => covers(path, route, segments));
+      const mostSpecific = Math.max(...matches.map(({ segments }) => literalCount(segments)));
+      return matches
+        .filter(({ segments }) => literalCount(segments) === mostSpecific)
+        .map(({ route }) => route);
+    }),
+  );
+  return routes.filter((route) => !covered.has(route));
 }
 
 function printReport(routes: Route[], untouched: Route[]): void {

@@ -62,7 +62,7 @@ or a `*-remote` plugin. Channel choice and delivery semantics stay in the
   depends on a domain the service reaches remotely. A control no plugin is known to bind also
   refuses the boot while a module failed to register, a dropped dependent included; only a domain
   root this service reaches remotely refusing its own URL (chat's `RemoteDomainSelfRefusal`) is
-  expected and does not count.
+  expected and does not count; any other register error of a dropped module does.
 - A control marked `routesOnly` (identity's play-eligibility projection, which only identity's
   routes can need without wallet loaded) is enforced only where its module serves routes.
 - Plugins read the process's service from `ctx.service` (`name`, `null` in the monolith;

@@ -28,7 +28,7 @@ export const PATH_ROUTES = [
   { test: /\/jobs?\/|\/events?\.ts$|\/realtime\//, change: 'async seam' },
   {
     test: /^packages\/core\/src\/server\/(?:runtime|plugin-host)\/|-remote\//,
-    change: 'service manifest',
+    change: 'service placement',
   },
   { test: /^packages\/core\/src\/react\//, change: 'hook or typed client' },
   { test: /^docs\/.*\.md$|README\.md$/, change: 'prose doc' },
