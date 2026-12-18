@@ -58,6 +58,7 @@ import {
   type DepositAdmissionPolicy,
   type PlayEligibilityPort,
   DepositRefusedError,
+  type AddressBlocklist,
   type ExchangeRateReader,
   type AuditWritePort,
   type TagKey,
@@ -342,6 +343,12 @@ export const WithdrawalPrecisionError = createDomainError<
   'WithdrawalPrecisionError',
   (amount, currency, network, decimals) =>
     `${amount} ${currency} has more than ${decimals} decimal places, the most ${network} can pay out`,
+);
+
+export const AddressBlockedError = createDomainError<[]>(
+  'AddressBlockedError',
+  () => 'this request is not available from your network address',
+  { code: 'ADDRESS_BLOCKED' },
 );
 
 export const IdempotencyKeyReuseError = makeConflictError(
@@ -1189,6 +1196,7 @@ export type WalletServiceDeps = {
   mailDispatch?: MailDispatchPort;
   depositHold?: DepositHoldPolicy;
   depositAdmission?: DepositAdmissionPolicy;
+  addressBlocklist?: AddressBlocklist;
   playEligibility?: PlayEligibilityPort;
   grantLedger?: BonusGrantLedgerReader;
   bonusFundLocks?: BonusFundLockCommands;
@@ -1215,6 +1223,7 @@ export class WalletService {
   private readonly mailDispatch?: MailDispatchPort;
   private readonly depositHold?: DepositHoldPolicy;
   private readonly depositAdmission?: DepositAdmissionPolicy;
+  private readonly addressBlocklist?: AddressBlocklist;
   private readonly playEligibility?: PlayEligibilityPort;
 
   private readonly grantLedger?: BonusGrantLedgerReader;
@@ -1241,6 +1250,7 @@ export class WalletService {
     mailDispatch,
     depositHold,
     depositAdmission,
+    addressBlocklist,
     playEligibility,
     grantLedger,
     bonusFundLocks,
@@ -1265,6 +1275,7 @@ export class WalletService {
     this.mailDispatch = mailDispatch;
     this.depositHold = depositHold;
     this.depositAdmission = depositAdmission;
+    this.addressBlocklist = addressBlocklist;
     this.playEligibility = playEligibility;
     this.grantLedger = grantLedger;
     this.bonusFundLocks = bonusFundLocks;
@@ -2592,6 +2603,7 @@ export class WalletService {
     acknowledgedBonusGrantIds?: readonly string[] | undefined;
   } & ClientMeta): Promise<TransactionResult> {
     await this.rateLimit(userId);
+    await this.assertAddressNotBlocked(ip);
     const committed = await this.findCommittedWithdrawal({
       userId,
       idempotencyKey,
@@ -4498,6 +4510,12 @@ export class WalletService {
     }));
   }
 
+  private async assertAddressNotBlocked(ip: ClientMeta['ip']): Promise<void> {
+    if (ip && (await this.addressBlocklist?.isBlocked(ip))) {
+      throw new AddressBlockedError();
+    }
+  }
+
   async assertDepositAdmitted(userId: User['id']): Promise<void> {
     await this.assertDepositPlayable(userId);
     await this.assertDepositPolicyAdmits(userId);
@@ -4530,8 +4548,10 @@ export class WalletService {
   async getOrCreateDepositAddress(
     userId: User['id'],
     currency: string,
-    network?: string,
+    network: string | undefined,
+    meta: Pick<ClientMeta, 'ip'>,
   ): Promise<DepositAddressResult> {
+    await this.assertAddressNotBlocked(meta.ip);
     await this.assertDepositAdmitted(userId);
     await this.assertDepositable(currency, undefined, network);
 

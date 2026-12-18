@@ -7,6 +7,7 @@ export const GAME_GEO_DENIAL_REASONS = [
   'provider_block',
   'game_block',
   'geo_unresolved',
+  'address_blocked',
   'game_not_found',
 ] as const;
 

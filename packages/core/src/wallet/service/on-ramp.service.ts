@@ -172,6 +172,7 @@ export class OnRampService {
       userId,
       purchase.currency,
       purchase.network,
+      purchase.meta,
     );
     const purchaseId = await this.drizzle.db.transaction((tx) =>
       withAdvisoryXactLock(tx, depositSlotKey(userId), async () => {

@@ -1,5 +1,6 @@
 import {
   DrizzleService,
+  createLogger,
   findOneOrThrow,
   pageToOffset,
   makeConflictError,
@@ -49,12 +50,14 @@ import type {
   UpsertCountryRuleInput,
 } from '../contract/index.js';
 import {
+  ADDRESS_BLOCKED_REASON,
   HOUR_MS,
   GAME_BULK_CAP,
   GEO_RULE_ADMIN_SOURCE,
   GameBulkTooManyGamesError,
   ReplaceGameGeoRulesInputSchema,
   normalizeCountryCode,
+  type AddressBlocklist,
   type AuditWritePort,
   type CacheAdapter,
   type ClientMeta,
@@ -69,6 +72,8 @@ import {
   type GameGeoRules,
 } from '@openora/core/contracts';
 import { game, gameProvider } from '@openora/core/casino/schema/gaming';
+
+const logger = createLogger('compliance');
 
 export const LimitNotFoundError = makeNotFoundError('Limit');
 
@@ -389,6 +394,7 @@ export class ComplianceService {
     private readonly igaming: IgamingConfig | null = null,
     private readonly cache: CacheAdapter | null = null,
     private readonly mirrorTargetPolicy: MirrorTargetPolicy | null = null,
+    private readonly addressBlocklist: AddressBlocklist | null = null,
   ) {}
 
   private countryRuleView(row: typeof countryRule.$inferSelect) {
@@ -440,14 +446,14 @@ export class ComplianceService {
 
   private async isFirstVisitorBlockInWindow(
     ipAddress: string | null,
-    { countryCode }: { countryCode: string | null },
+    { countryCode, reason }: { countryCode: string | null; reason: string },
   ) {
     if (!this.cache) {
       return true;
     }
     try {
       return await this.cache.setIfAbsent(
-        `geo-check-audit:${ipAddress ?? 'unknown'}:${countryCode ?? 'unresolved'}`,
+        `geo-check-audit:${ipAddress ?? 'unknown'}:${countryCode ?? 'unresolved'}:${reason}`,
         true,
         { ttlMs: VISITOR_GEO_BLOCK_AUDIT_WINDOW_MS },
       );
@@ -480,6 +486,16 @@ export class ComplianceService {
         redirectUrl: null,
         isBlacklistAdmittedByMirror: false,
       }) as const;
+
+    if (ipAddress && (await this.addressBlocklist?.isBlocked(ipAddress))) {
+      return {
+        allowed: false,
+        countryCode: await this.resolveCountryForBlockedAddress(ipAddress),
+        reason: ADDRESS_BLOCKED_REASON,
+        redirectUrl: null,
+        isBlacklistAdmittedByMirror: false,
+      };
+    }
 
     if (!this.geoIp) {
       return open(null);
@@ -542,15 +558,30 @@ export class ComplianceService {
     };
   }
 
+  private async resolveCountryForBlockedAddress(ipAddress: string) {
+    if (!this.geoIp) {
+      return null;
+    }
+    try {
+      return normalizeCountryCode((await this.geoIp.lookup(ipAddress)).countryCode);
+    } catch (err) {
+      logger.warn({ err }, 'compliance: country lookup failed for a blocked address');
+      return null;
+    }
+  }
+
   async checkGame(input: GameGeoCheckInput) {
     const globalDecision = await this.geoCheck(input.ipAddress);
     if (!globalDecision.allowed) {
       return {
         allowed: false as const,
         countryCode: globalDecision.countryCode,
-        reason: globalDecision.countryCode
-          ? ('global_block' as const)
-          : ('geo_unresolved' as const),
+        reason:
+          globalDecision.reason === ADDRESS_BLOCKED_REASON
+            ? ('address_blocked' as const)
+            : globalDecision.countryCode
+              ? ('global_block' as const)
+              : ('geo_unresolved' as const),
       };
     }
 
@@ -605,6 +636,7 @@ export class ComplianceService {
       allowed: result.allowed,
       countryCode: result.countryCode,
       redirectUrl: result.redirectUrl,
+      reason: result.reason,
     };
   }
 

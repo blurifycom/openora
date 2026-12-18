@@ -11,6 +11,7 @@ import type { CoreTokenCatalog, DrizzleTx, Plugin, TypedContainer } from '@openo
 import * as z from 'zod';
 import {
   MINUTE_MS,
+  ADDRESS_BLOCKLIST,
   ADMIN_USER_DIRECTORY,
   AUDIT_WRITER,
   CACHE,
@@ -103,6 +104,7 @@ const makeComplianceService = (c: TypedContainer<CoreTokenCatalog>) =>
     c.has(IGAMING_CONFIG) ? c.get(IGAMING_CONFIG) : null,
     c.get(CACHE),
     c.has(MIRROR_TARGET_POLICY) ? c.get(MIRROR_TARGET_POLICY) : null,
+    c.has(ADDRESS_BLOCKLIST) ? c.get(ADDRESS_BLOCKLIST) : null,
   );
 
 function backfillRgLimitsAtBoot(c: TypedContainer<CoreTokenCatalog>) {
@@ -163,6 +165,12 @@ export default {
   id: 'compliance',
   dependsOn: ['player-management', 'identity', 'audit'],
   requiresPorts: [LOGIN_ENFORCEMENT, RG_LIMIT_LEDGER, WALLET_READER, EXCHANGE_RATE_READER],
+  optionalPorts: [
+    {
+      port: ADDRESS_BLOCKLIST,
+      without: 'no address is refused by the blocklist; the country rules decide alone',
+    },
+  ],
   register(ctx) {
     ctx.provide(GEO_CHECK_COMMANDS, makeComplianceService);
     ctx.provide(GAME_GEO_CHECK, makeComplianceService);

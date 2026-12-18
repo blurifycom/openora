@@ -43,6 +43,7 @@ import { CUSTODY_SWEEP_QUEUE } from '../service/custody-sweep.service.js';
 import {
   WalletService,
   WalletNotFoundError,
+  AddressBlockedError,
   WithdrawalNotFoundError,
   WithdrawalNotPendingError,
   InsufficientBalanceError,
@@ -242,7 +243,12 @@ export function createWalletRouter({
   };
 
   const onRampRefusals = {
-    FORBIDDEN: [OnRampRestrictedError, OnRampGeoBlockedError, DepositRefusedError],
+    FORBIDDEN: [
+      OnRampRestrictedError,
+      OnRampGeoBlockedError,
+      DepositRefusedError,
+      AddressBlockedError,
+    ],
     CONFLICT: [
       OnRampUnavailableError,
       OnRampVendorUnavailableError,
@@ -320,6 +326,7 @@ export function createWalletRouter({
             BonusForfeitNotAcknowledgedError,
             TurnoverLockedError,
           ],
+          FORBIDDEN: AddressBlockedError,
           SERVICE_UNAVAILABLE: WalletReferenceRateUnavailableError,
         },
         () =>
@@ -700,9 +707,15 @@ export function createWalletRouter({
           {
             BAD_REQUEST: [UnsupportedNetworkError, DepositDisabledError],
             CONFLICT: DepositAddressUnsupportedError,
-            FORBIDDEN: DepositRefusedError,
+            FORBIDDEN: [DepositRefusedError, AddressBlockedError],
           },
-          () => wallet.getOrCreateDepositAddress(getUserId(context), input.currency, input.network),
+          () =>
+            wallet.getOrCreateDepositAddress(
+              getUserId(context),
+              input.currency,
+              input.network,
+              context.clientMeta,
+            ),
         ),
       ),
     },

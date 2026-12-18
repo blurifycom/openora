@@ -7,6 +7,7 @@ import {
 } from '@openora/core/contracts';
 import { and, eq, inArray } from 'drizzle-orm';
 import { CREDENTIAL_PROVIDER_ID, account, user } from '../schema/index.js';
+import { isTwoFactorSetupOwed } from './two-factor-setup-policy.service.js';
 
 async function signInMethodsOf(drizzle: DrizzleService, userId: User['id']) {
   const rows = await drizzle.db
@@ -39,6 +40,7 @@ export async function getSecurityControls(
         loginWithdrawalAlertsEnabled: user.loginWithdrawalAlertsEnabled,
         autoLogoutDuration: user.autoLogoutDuration,
         requireTwoFactorOnLogin: user.requireTwoFactorOnLogin,
+        twoFactorSetupPending: user.twoFactorSetupPending,
         withdrawalPinHash: user.withdrawalPinHash,
         antiPhishingCode: user.antiPhishingCode,
       })
@@ -51,7 +53,7 @@ export async function getSecurityControls(
     return null;
   }
   const phone = E164PhoneSchema.safeParse(row.phoneNumber);
-  const { withdrawalPinHash, ...rest } = row;
+  const { withdrawalPinHash, twoFactorSetupPending, ...rest } = row;
   return {
     ...rest,
     ...signInMethods,
@@ -59,6 +61,7 @@ export async function getSecurityControls(
     phoneVerified: phone.success && row.phoneVerified,
     twoFactorEnabled: row.twoFactorEnabled ?? false,
     withdrawalPinSet: withdrawalPinHash !== null,
+    twoFactorSetupRequired: isTwoFactorSetupOwed({ ...rest, twoFactorSetupPending }),
     trustedDeviceDays,
   };
 }

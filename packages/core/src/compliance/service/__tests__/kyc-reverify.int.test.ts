@@ -140,6 +140,9 @@ async function holdReverifyLock(userId: User['id']) {
 const reverifyEvents = (emit: Mock) =>
   emit.mock.calls.filter(([, topic]) => topic === 'compliance.kyc.reverify_required');
 
+const kycUpdatedEvents = (emit: Mock) =>
+  emit.mock.calls.filter(([, topic]) => topic === 'compliance.kyc.updated');
+
 const crossing: WalletCurrencyTotal[] = [{ currency: PIVOT, total: '1500.00' }];
 
 describe('deposit re-KYC trigger', () => {
@@ -275,5 +278,83 @@ describe('deposit re-KYC trigger', () => {
     expect(await playerStatus(userId)).toBe('rejected');
     expect((await basicRows(userId)).at(-1)).toEqual({ status: 'rejected', triggeredBy: 'manual' });
     expect(reverifyEvents(emitInTransaction)).toHaveLength(0);
+  });
+
+  it('stores a manual approval as approved with the manual origin kept on the row', async () => {
+    const { service } = makeHarness();
+    const userId = await seedPlayer();
+
+    await service.overrideStatus(userId, 'basic', 'approved', 'documents checked', ADMIN_ID);
+
+    expect(await playerStatus(userId)).toBe('approved');
+    expect(await basicRows(userId)).toEqual([{ status: 'approved', triggeredBy: 'manual' }]);
+  });
+
+  it('leaves a manually approved player approved when deposits cross the threshold', async () => {
+    const { service, emitInTransaction, setDeposits } = makeHarness();
+    const userId = await seedPlayer();
+    await service.overrideStatus(userId, 'basic', 'approved', 'documents checked', ADMIN_ID);
+    setDeposits(crossing);
+
+    await service.handleDeposit(userId);
+
+    expect(await playerStatus(userId)).toBe('approved');
+    expect(await basicRows(userId)).toEqual([{ status: 'approved', triggeredBy: 'manual' }]);
+    expect(reverifyEvents(emitInTransaction)).toHaveLength(0);
+  });
+
+  it('honours an admin approval that commits while a deposit waits for the lock', async () => {
+    const { service, emitInTransaction, setDeposits } = makeHarness();
+    const userId = await seedPlayer();
+    await seedVendorApproval(userId);
+    setDeposits(crossing);
+
+    const releaseLock = await holdReverifyLock(userId);
+
+    const deposit = service.handleDeposit(userId);
+    try {
+      await waitForAdvisoryLockWaiter(db);
+      await service.overrideStatus(userId, 'basic', 'rejected', 'fraud review', ADMIN_ID);
+      await service.overrideStatus(userId, 'basic', 'approved', 'manual review passed', ADMIN_ID);
+    } finally {
+      await releaseLock();
+    }
+    await deposit;
+
+    expect(await playerStatus(userId)).toBe('approved');
+    expect((await basicRows(userId)).map((row) => row.status)).toEqual([
+      'approved',
+      'rejected',
+      'approved',
+    ]);
+    expect((await basicRows(userId)).at(-1)?.triggeredBy).toBe('manual');
+    expect(reverifyEvents(emitInTransaction)).toHaveLength(0);
+  });
+
+  it('records a manual row when an override matches the stored status but no row exists', async () => {
+    const { service, emitInTransaction } = makeHarness();
+    const userId = await seedPlayer();
+    await db.drizzle.db
+      .update(player)
+      .set({ kycStatus: 'approved' })
+      .where(eq(player.userId, userId));
+
+    const row = await service.overrideStatus(userId, 'basic', 'approved', 'backfill', ADMIN_ID);
+
+    expect(row.status).toBe('approved');
+    expect(await basicRows(userId)).toEqual([{ status: 'approved', triggeredBy: 'manual' }]);
+    expect(kycUpdatedEvents(emitInTransaction)).toHaveLength(1);
+  });
+
+  it('treats a repeat override to the current status as a no-op', async () => {
+    const { service, emitInTransaction } = makeHarness();
+    const userId = await seedPlayer();
+    await service.overrideStatus(userId, 'basic', 'approved', 'documents checked', ADMIN_ID);
+
+    const row = await service.overrideStatus(userId, 'basic', 'approved', 'again', ADMIN_ID);
+
+    expect(row.status).toBe('approved');
+    expect(await basicRows(userId)).toHaveLength(1);
+    expect(kycUpdatedEvents(emitInTransaction)).toHaveLength(1);
   });
 });

@@ -8,12 +8,7 @@ import {
   type KycStatus,
 } from '@openora/core/contracts';
 import type { PlayerKycView } from '../../contract/index.js';
-import {
-  gateVendorDecision,
-  isDecided,
-  resolveManualStatus,
-  toPlayerSummaryView,
-} from '../kyc.service.js';
+import { gateVendorDecision, isDecided, toPlayerSummaryView } from '../kyc.service.js';
 
 const adult = { underage: false, unreadable: false };
 const approvedChecks: KycCheckResult[] = [
@@ -190,28 +185,6 @@ describe('isDecided', () => {
     for (const status of KYC_STATUSES) {
       expect(isDecided(status)).toBe(decided.has(status));
     }
-  });
-});
-
-describe('resolveManualStatus', () => {
-  it('turns a manual approval into manually_overridden', () => {
-    expect(resolveManualStatus('approved')).toBe('manually_overridden');
-  });
-
-  it('leaves every other override status unchanged', () => {
-    for (const status of [
-      'rejected',
-      'resubmission_requested',
-      'pending',
-      'not_started',
-    ] as const) {
-      expect(() => resolveManualStatus(status as never)).not.toThrow();
-    }
-    expect(resolveManualStatus('rejected')).toBe('rejected');
-  });
-
-  it('always yields a decided status for an approval', () => {
-    expect(isDecided(resolveManualStatus('approved'))).toBe(true);
   });
 });
 
