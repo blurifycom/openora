@@ -16,9 +16,10 @@ import {
   TurnoverEntriesPageSchema,
 } from '@openora/core/wallet/contract';
 import { TurnoverSummarySchema } from '@openora/core/contracts';
-import { wallet, walletTransaction } from '@openora/core/wallet/schema';
+import { wallet, walletOnRampOrder, walletTransaction } from '@openora/core/wallet/schema';
 import { ledgerPlayEligibilityProjection } from '@openora/core/wallet/seed';
-import { registerAndMaterializePlayer } from '../index.js';
+import { readJson, registerAndMaterializePlayer } from '../index.js';
+import { blockTestAddressAfterAsks, unblockTestAddress } from '../test-address-blocklist-plugin.js';
 import { signTestOnRampWebhook, TEST_ON_RAMP_SIGNATURE_HEADER } from '../test-on-ramp-plugin.js';
 import {
   balanceOf,
@@ -53,6 +54,7 @@ let bare: WalletE2e;
 
 const GEO_BLOCKED_IP = '203.0.113.30';
 const GEO_BLOCKED_COUNTRY = 'TR';
+const LISTED_AFTER_ADMISSION_IP = '203.0.113.10';
 const ON_RAMP_CURRENCY = 'USDT';
 const ON_RAMP_NETWORK = 'TRC20';
 
@@ -61,6 +63,7 @@ beforeAll(async () => {
     plugin('testing-swap-vendor', './support/test-swap-vendor-plugin.ts'),
     plugin('testing-on-ramp', '../test-on-ramp-plugin.ts'),
     plugin('testing-geo-ip', '../test-geo-ip-plugin.ts'),
+    plugin('testing-address-blocklist', '../test-address-blocklist-plugin.ts'),
     plugin('testing-turnover-config', '../test-turnover-config-plugin.ts'),
   ]);
   bare = await bootWalletE2e();
@@ -532,6 +535,29 @@ describe('player on-ramp purchase', () => {
         blacklisted: false,
         expectedUpdatedAt: stored.updatedAt,
       });
+    }
+  });
+
+  it('an on-ramp checkout whose address is listed after admission is refused as blocked and opens no order', async () => {
+    const { client, userId } = await newPlayer();
+    blockTestAddressAfterAsks(LISTED_AFTER_ADMISSION_IP, 1);
+    try {
+      const res = await client.request('/wallet/on-ramp/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-real-ip': LISTED_AFTER_ADMISSION_IP },
+        body: JSON.stringify(checkoutBody()),
+      });
+
+      expect(res.status).toBe(403);
+      expect(await readJson(res)).toMatchObject({ data: { code: 'ADDRESS_BLOCKED' } });
+      expect(
+        await db()
+          .select({ id: walletOnRampOrder.id })
+          .from(walletOnRampOrder)
+          .where(eq(walletOnRampOrder.userId, userId)),
+      ).toEqual([]);
+    } finally {
+      unblockTestAddress(LISTED_AFTER_ADMISSION_IP);
     }
   });
 

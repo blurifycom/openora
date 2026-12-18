@@ -243,7 +243,12 @@ export function createWalletRouter({
   };
 
   const onRampRefusals = {
-    FORBIDDEN: [OnRampRestrictedError, OnRampGeoBlockedError, DepositRefusedError],
+    FORBIDDEN: [
+      OnRampRestrictedError,
+      OnRampGeoBlockedError,
+      DepositRefusedError,
+      AddressBlockedError,
+    ],
     CONFLICT: [
       OnRampUnavailableError,
       OnRampVendorUnavailableError,
