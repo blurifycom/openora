@@ -155,6 +155,13 @@
       "when": 1796493632260,
       "tag": "0021_sad_micromax",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796639108109,
+      "tag": "0022_remarkable_squadron_sinister",
+      "breakpoints": true
     }
   ]
 }
