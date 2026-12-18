@@ -3,6 +3,7 @@ import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const args = process.argv.slice(2);
 const mode = args.includes('--check') ? 'check' : args.includes('--update') ? 'update' : 'report';
@@ -16,28 +17,85 @@ const E2E_TEST = /^packages\/testing\/src\/__tests__\/[^/]+\.e2e\.test\.ts$/;
 const PARAM = '{}';
 
 const tracked = (dir: string, keep: (file: string) => boolean): string[] =>
-  execSync(`git ls-files ${dir}`, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 1e8 })
+  execSync(`git ls-files --cached --others --exclude-standard ${dir}`, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    maxBuffer: 1e8,
+  })
     .split('\n')
     .filter((file) => file !== '' && keep(file));
 
-const ROUTE = /(\w+):\s*oc[\s\S]{0,400}?\.route\(\{\s*method:\s*'(\w+)',\s*path:\s*'([^']+)'/g;
-
 type Route = { name: string; method: string; path: string; contract: string };
 
+const chainRoot = (node: ts.Expression): ts.Expression =>
+  ts.isCallExpression(node) || ts.isPropertyAccessExpression(node)
+    ? chainRoot(node.expression)
+    : node;
+
+function routeCall(node: ts.Expression): ts.CallExpression | undefined {
+  if (ts.isPropertyAccessExpression(node)) {
+    return routeCall(node.expression);
+  }
+  if (!ts.isCallExpression(node)) {
+    return undefined;
+  }
+  const callee = node.expression;
+  return ts.isPropertyAccessExpression(callee) && callee.name.text === 'route'
+    ? node
+    : routeCall(callee);
+}
+
+function literalOption(call: ts.CallExpression, key: string): string | undefined {
+  const [options] = call.arguments;
+  if (!options || !ts.isObjectLiteralExpression(options)) {
+    return undefined;
+  }
+  const property = options.properties.find(
+    (candidate): candidate is ts.PropertyAssignment =>
+      ts.isPropertyAssignment(candidate) && candidate.name.getText() === key,
+  );
+  return property && ts.isStringLiteralLike(property.initializer)
+    ? property.initializer.text
+    : undefined;
+}
+
+function contractRoutes(file: string): Route[] {
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(join(repoRoot, file), 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const routes: Route[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isPropertyAssignment(node) || ts.isVariableDeclaration(node)) {
+      const value = node.initializer;
+      const root = value && chainRoot(value);
+      if (value && root && ts.isIdentifier(root) && root.text === 'oc') {
+        const name = node.name.getText(source);
+        const call = routeCall(value);
+        const method = call && literalOption(call, 'method');
+        const path = call && literalOption(call, 'path');
+        if (!method || !path) {
+          throw new Error(
+            `${file}: contract ${name} declares no literal .route({ method, path }), so route coverage cannot see it`,
+          );
+        }
+        routes.push({ name, method, path, contract: file });
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return routes;
+}
+
 function declaredRoutes(): Route[] {
-  const contracts = tracked(
+  return tracked(
     'packages/core/src',
     (file) => file.includes('/contract/') && file.endsWith('.ts') && !file.includes('__tests__'),
-  );
-  return contracts.flatMap((file) => {
-    const source = readFileSync(join(repoRoot, file), 'utf8');
-    return [...source.matchAll(ROUTE)].map(([, name = '', method = '', path = '']) => ({
-      name,
-      method,
-      path,
-      contract: file,
-    }));
-  });
+  ).flatMap(contractRoutes);
 }
 
 const routeId = (route: Route) => `${route.method} ${route.path}`;
@@ -54,6 +112,8 @@ const PATH_LITERAL = /'(\/[^'\s]*)'|`((?:\/|\$\{\w+\})[^`\s]*)`/g;
 const VERB_CALL = /\.(get|post|put|patch|del|delete)\(\s*$/i;
 const REQUEST_CALL = /(?:\.request|\bfetch)\(\s*$/;
 const METHOD_OPTION = /method:\s*'(\w+)'/;
+const PATH_OPTION = /path:\s*$/;
+const CONSTANT_ARGUMENT = /(?:\.(?:get|post|put|patch|del|delete)|\.request|\bfetch)\(\s*(\w+)\b/gi;
 const VERBS: Record<string, string> = { del: 'DELETE' };
 
 type Requested = { segments: string[]; method: string | null };
@@ -63,6 +123,10 @@ function requestMethod(source: string, index: number): string | null {
   const verb = prefix.match(VERB_CALL)?.[1]?.toLowerCase();
   if (verb) {
     return VERBS[verb] ?? verb.toUpperCase();
+  }
+  if (PATH_OPTION.test(prefix)) {
+    const entry = source.slice(source.lastIndexOf('{', index), source.indexOf('}', index));
+    return entry.match(METHOD_OPTION)?.[1]?.toUpperCase() ?? null;
   }
   if (!REQUEST_CALL.test(prefix)) {
     return null;
@@ -83,17 +147,23 @@ function requestedPaths(source: string): Requested[] {
           const value = constants.get(name);
           return value === undefined ? whole : expand(value, depth + 1);
         });
-  return [...source.matchAll(PATH_LITERAL)]
+  const literals = [...source.matchAll(PATH_LITERAL)].map((match) => ({
+    path: expand(match[1] ?? match[2] ?? ''),
+    method: requestMethod(source, match.index),
+  }));
+  const constantArguments = [...source.matchAll(CONSTANT_ARGUMENT)]
+    .filter(([, name = '']) => constants.has(name))
     .map((match) => ({
-      path: expand(match[1] ?? match[2] ?? ''),
-      method: requestMethod(source, match.index),
-    }))
+      path: expand(constants.get(match[1] ?? '') ?? ''),
+      method: requestMethod(source, match.index + match[0].length - (match[1] ?? '').length),
+    }));
+  return [...literals, ...constantArguments]
     .filter(({ path }) => path.startsWith('/'))
     .map(({ path, method }) => ({ segments: segmentsOf(path), method }));
 }
 
 const covers = (requested: Requested, route: Route, declared: string[]) =>
-  (requested.method === null || requested.method === route.method.toUpperCase()) &&
+  requested.method === route.method.toUpperCase() &&
   requested.segments.length === declared.length &&
   declared.every((segment, index) => segment === PARAM || segment === requested.segments[index]);
 
