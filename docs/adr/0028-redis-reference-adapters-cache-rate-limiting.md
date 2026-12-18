@@ -78,5 +78,5 @@ clients coexist on one URL). Pinned exact (v5) per the repo policy.
 
 ## Follow-ups
 
-- Cache stampede single-flight and a sliding-window limiter, on evidence.
+- A sliding-window limiter, on evidence. Cache single-flight is in `cached()`, per process.
 - Strict `orderingKey` serialization for the BullMQ driver (Pro groups or a custom overlay), on evidence.
