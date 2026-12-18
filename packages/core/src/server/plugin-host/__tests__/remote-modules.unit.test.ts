@@ -25,7 +25,7 @@ function registry(graph: Record<string, Node>) {
   return { entries, readPlugin };
 }
 
-const ids = (entries: PluginEntry[]) => entries.map((entry) => entry.id);
+const ids = (entries: readonly PluginEntry[]) => entries.map((entry) => entry.id);
 
 const chatGraph = registry({
   identity: { dependsOn: [] },

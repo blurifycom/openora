@@ -4,6 +4,8 @@
 **Status**: Accepted
 **Amends**: [ADR-0059](./0059-withdrawal-saga-screening-verdict.md) (the screening verdict).
 
+**Superseded in part by [ADR-0071](./0071-typed-service-placement.md) (2026-12-07)**: a control without `boundBy` is checked in a process that selects a service, which loads the last plugin binding the port.
+
 **Update (2026-12-10)**: the screener is called from a `tag.withdrawal-screening` job
 (`TagEvaluationService.screenRequestedWithdrawal`), not inline in the event handler, and the job
 emits the verdict. A throw or an invalid answer still emits no verdict: the job is retried, then

@@ -16,7 +16,7 @@ describe('streamStartIdFromEnv', () => {
 
   it('refuses 0 outside a split service', () => {
     expect(() => streamStartIdFromEnv('0', false)).toThrow(
-      'EVENT_BUS_START_ID=0 needs SERVICE_MANIFEST',
+      'EVENT_BUS_START_ID=0 needs a selected service',
     );
   });
 
