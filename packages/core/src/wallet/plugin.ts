@@ -53,6 +53,7 @@ import {
   SWAP_WEBHOOK_VERIFIER,
   ON_RAMP_ADAPTER,
   ON_RAMP_WEBHOOK_VERIFIER,
+  ADDRESS_BLOCKLIST,
   GEO_CHECK_COMMANDS,
   CACHE,
   AUDIT_WRITER,
@@ -153,6 +154,10 @@ export default {
     {
       port: RG_LIMITS_SOURCE,
       without: 'reconciliation never compares the limits projection with compliance',
+    },
+    {
+      port: ADDRESS_BLOCKLIST,
+      without: 'a withdrawal request and a new deposit address are not refused by address',
     },
     {
       port: BONUS_FUND_LOCKS,
@@ -371,6 +376,7 @@ export default {
         depositAdmission: c.has(DEPOSIT_ADMISSION_POLICY)
           ? c.get(DEPOSIT_ADMISSION_POLICY)
           : undefined,
+        addressBlocklist: c.has(ADDRESS_BLOCKLIST) ? c.get(ADDRESS_BLOCKLIST) : undefined,
         playEligibility: sharedPlayEligibility(c),
         grantLedger: c.has(BONUS_GRANT_LEDGER) ? c.get(BONUS_GRANT_LEDGER) : undefined,
         bonusFundLocks: bonusFundLocks(c),
