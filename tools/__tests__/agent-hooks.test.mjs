@@ -122,6 +122,9 @@ test('guard-generated refuses a shell write to a generated file', () => {
     "sed -i -e 's|a|b|' AGENTS.md",
     'cp /tmp/x AGENTS.md',
     'mv -f tmp.json docs/catalog.json',
+    'cd docs && echo x > catalog.json',
+    "cd .claude/agents; sed -i '' 's/a/b/' builder.md",
+    'cd packages && cd core/src/wallet && cp /tmp/x drizzle/migrations/meta/_journal.json',
   ]) {
     assert.equal(runHook('guard-generated.mjs', { command }).status, DENIED, command);
   }
@@ -136,6 +139,8 @@ test('guard-generated refuses a shell write to a generated file', () => {
     'echo "AGENTS.md > x" > notes.md',
     'cp AGENTS.md /tmp/agents-copy.md',
     "sed -i 's|AGENTS.md|x|' docs/a.md",
+    'cd docs && echo x > AGENTS.md',
+    `cd ${outsideAnyRepo} && echo x > AGENTS.md`,
   ]) {
     assert.equal(runHook('guard-generated.mjs', { command }).status, ALLOWED, command);
   }

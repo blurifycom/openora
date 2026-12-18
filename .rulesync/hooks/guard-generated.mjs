@@ -52,6 +52,7 @@ const SEPARATOR = /^(?:&&|\|\||\$\(|[;|\n(){}`])/;
 const SED_IN_PLACE = /^(?:\S*\/)?g?sed\s(?:.*\s)?(?:-[a-zA-Z]*i\S*|--in-place\S*)(?:\s|$)/;
 const TEE = /^(?:\S*\/)?tee\s/;
 const COPY = /^(?:\S*\/)?(?:cp|mv|install)\s/;
+const CD = /^cd\s+(['"]?)([^\s'"]+)\1$/;
 
 const QUOTED = /(>>?\|?\s*)?(['"])(?:(?!\2)[\s\S])*\2/g;
 const WORD = /'[^']*'|"[^"]*"|\S+/g;
@@ -123,21 +124,30 @@ const sedTargets = (segment) => {
   return scriptGiven ? files : files.slice(1);
 };
 
-const writtenPaths = (command) => {
+const editedPaths = (segment) => {
+  if (SED_IN_PLACE.test(segment)) {
+    return sedTargets(segment);
+  }
+  if (COPY.test(segment)) {
+    return copyTargets(segment);
+  }
+  return TEE.test(segment) ? teeTargets(segment) : [];
+};
+
+const writtenPaths = (command, startCwd) => {
   const flat = command.replace(/\\\r?\n/g, ' ').replace(HEREDOC, '$3');
-  const redirected = [...maskQuotedText(flat).matchAll(REDIRECT)]
-    .map((match) => match[2])
-    .filter((target) => target && !target.startsWith('/dev/'));
-  const edited = segments(flat).flatMap((segment) => {
-    if (SED_IN_PLACE.test(segment)) {
-      return sedTargets(segment);
+  let cwd = startCwd;
+  return segments(flat).flatMap((segment) => {
+    const cd = CD.exec(segment);
+    if (cd) {
+      cwd = resolve(cwd, cd[2].replace(/^~(?=\/|$)/, process.env.HOME ?? '~'));
+      return [];
     }
-    if (COPY.test(segment)) {
-      return copyTargets(segment);
-    }
-    return TEE.test(segment) ? teeTargets(segment) : [];
+    const redirected = [...maskQuotedText(segment).matchAll(REDIRECT)]
+      .map((match) => match[2])
+      .filter((target) => target && !target.startsWith('/dev/'));
+    return [...redirected, ...editedPaths(segment)].map((path) => toRepoPath(path, cwd));
   });
-  return [...redirected, ...edited];
 };
 
 const refuse = (repoPath, entry) =>
@@ -147,10 +157,14 @@ const payload = readPayload();
 const cwd = payload.cwd ?? root;
 const filePaths = extractFilePaths(payload);
 const command = extractCommand(payload);
-const targets = filePaths.length > 0 ? filePaths : command ? writtenPaths(command) : [];
+const targets =
+  filePaths.length > 0
+    ? filePaths.map((path) => toRepoPath(path, cwd))
+    : command
+      ? writtenPaths(command, cwd)
+      : [];
 
-for (const target of targets) {
-  const repoPath = toRepoPath(target, cwd);
+for (const repoPath of targets) {
   const entry = generatedBy(repoPath);
   if (entry) {
     refuse(repoPath, entry);
