@@ -11,12 +11,6 @@ exports[`derived routeless closure over the shipped plugins > 'chat on its own d
     "iam",
     "identity",
     "mail",
-    "compliance",
-    "exchange-rate",
-    "wallet",
-    "gaming",
-    "tag",
-    "player-management",
   ],
 }
 `;
