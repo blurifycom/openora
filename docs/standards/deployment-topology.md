@@ -63,12 +63,14 @@ or a `*-remote` plugin. Channel choice and delivery semantics stay in the
   refuses the boot while a module failed to register, a dropped dependent included; only a domain
   root this service reaches remotely refusing its own URL (chat's `RemoteDomainSelfRefusal`) is
   expected and does not count; any other register error of a dropped module does.
-- A plugin that declares `bindsPorts` is never registered by a service that does not home it: the
-  placement takes the declared ports as what it binds, so an overlay that refuses its missing
-  vendor secrets in `register` no longer fails the services that do not hold them. A declared
-  control port still refuses as a dropped or unloaded binder. The boot that does register the
-  plugin refuses it when it binds a port its `bindsPorts` leaves out. Declare `bindsPorts` on any
-  plugin whose `register` reads env or config only its home service has.
+- A plugin that declares `bindsPorts` and fails to register on a service that does not home it
+  does not count as failed there: the placement takes the declared ports as what it binds, so an
+  overlay that refuses its missing vendor secrets in `register` no longer fails the services that
+  do not hold them. A declared control port still refuses as a dropped or unloaded binder. Where
+  the plugin registers cleanly, the placement uses the ports it bound and refuses the boot when one
+  is missing from `bindsPorts`, as every boot that registers it does. Declare `bindsPorts` on any
+  plugin whose `register` reads env or config only its home service has, and keep it complete: a
+  port left out is caught only where the plugin registers.
 - A control marked `routesOnly` (identity's play-eligibility projection, which only identity's
   routes can need without wallet loaded) is enforced only where its module serves routes.
 - Plugins read the process's service from `ctx.service` (`name`, `null` in the monolith;

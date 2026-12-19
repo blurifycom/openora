@@ -430,6 +430,32 @@ describe('assertServiceComplete', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('refuses a module homed elsewhere that registers a port its bindsPorts leaves out', async () => {
+    await expect(
+      complete({
+        plugins: [
+          module('wallet', { controlPorts: [{ port: CONTROL, without: 'unchecked' }] }),
+          module('kyc-vendor', { bindsPorts: [PAYMENT], register: binds(PAYMENT, CONTROL) }),
+        ],
+        home: ['wallet'],
+      }),
+    ).rejects.toThrow(/Plugin "kyc-vendor" binds CONTROL, which its `bindsPorts` does not declare/);
+  });
+
+  it('places the ports a module homed elsewhere registers, not the wider set it declares', async () => {
+    const plan = await selectServiceEntries(
+      selection({
+        plugins: [
+          binder('wallet', PAYMENT),
+          module('kyc-vendor', { bindsPorts: [PAYMENT, OPTIONAL], register: binds(OPTIONAL) }),
+        ],
+        home: ['wallet'],
+      }),
+    );
+    expect(plan.binders.get(PAYMENT)).toEqual(['wallet']);
+    expect(plan.binders.get(OPTIONAL)).toEqual(['kyc-vendor']);
+  });
+
   it('refuses a control while a home module that declares its ports failed to register', async () => {
     await expect(
       complete({

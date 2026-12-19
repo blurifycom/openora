@@ -178,7 +178,7 @@ function unboundOptionalPorts<C extends TokenCatalog>(
   );
 }
 
-function assertDeclaredBindings<C extends TokenCatalog>(
+export function assertDeclaredBindings<C extends TokenCatalog>(
   plugin: Plugin<C>,
   bound: readonly symbol[],
 ): void {

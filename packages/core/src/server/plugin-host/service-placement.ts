@@ -3,6 +3,7 @@ import type { TokenCatalog } from '@openora/core/contracts';
 import { Container } from '../kernel/index.js';
 import type { ControlPort, Plugin, ServiceView } from './define-plugin.js';
 import {
+  assertDeclaredBindings,
   portName,
   serviceView,
   topoSort,
@@ -346,10 +347,14 @@ async function portBinders<C extends TokenCatalog>(
   );
   for (const plugin of order) {
     const isDropped = droppedPlugins.has(plugin.id);
+    const probed = await probe(plugin, view, isDropped && selfRefusing.has(plugin.id));
     const declared = home.has(plugin.id) ? undefined : plugin.bindsPorts;
+    if (probed.failure === undefined) {
+      assertDeclaredBindings(plugin, probed.ports);
+    }
     const { ports, failure } =
-      declared === undefined
-        ? await probe(plugin, view, isDropped && selfRefusing.has(plugin.id))
+      declared === undefined || probed.failure === undefined
+        ? probed
         : { ports: declared, failure: undefined };
     if (failure !== undefined) {
       failed.push(failure);
