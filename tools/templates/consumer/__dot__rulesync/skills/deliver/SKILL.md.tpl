@@ -99,7 +99,7 @@ Add a worktree for the ticket branch off the freshly fetched `{{mrTarget}}`, per
 
 Run `node <main-checkout>/tools/sdlc/check.mjs build --base origin/{{mrTarget}}` in the worktree. It prints one JSON report: `pass`, the failing lines per check, the money and responsible-gambling paths the diff touches and the verifier model. It runs before any model reads the diff. Red goes back to the implementer with the failing lines. Exit 2 is a setup problem: report it and stop, it is not a round. A `locked` path the ticket asked for needs a person to set `SDLC_ALLOW_LOCKED=1`, then `--allow-locked`, and is named in the MR description. Still red after `limits.rounds` (three) rounds: stop and report.
 
-Tests run before review, so review reads the code and the tests that prove it in one pass. The one exception is a design-risky plan: one that adds or changes a table, a ledger entry type, a lock, a state machine or a guard on a money, KYC, responsible-gambling, authz or audit path. Run 5 before 4 there, so a wrong design is caught before a test pass is spent on it. A `moneyPaths` hit alone is not design-risky: it only sets the money verifier model.
+Tests run before review, so review reads the code and the tests that prove it in one pass. The one exception is a design-risky plan: one that adds or changes a table, a ledger entry type, a lock, a state machine or a guard on a money, KYC, responsible-gambling, authz or audit path. Run 5 before 4 there, so a wrong design is caught before a test pass is spent on it: that review reads the code without a verdict table, and after 4 only its re-check runs, on the tester's commits, with the claim audit of the `tests-vs-ac` lens over the table, not a second full review. A `moneyPaths` hit alone is not design-risky: it only sets the money verifier model.
 
 ### 4. Test
 
@@ -123,7 +123,7 @@ The code is final now, so videos are recorded once, here. Start a fresh `tester`
 
 ### 7. Open the MR
 
-The pushed HEAD is the commit the review approved: anything committed after it goes back to 3 and the re-check first (`guard-review` blocks the push otherwise). `--ask`: report the SHA and stop for "yes push". Then follow "Create the merge request" below with the tester's verdict table and clip paths. Comment the MR link on the ticket and move it to Code Review in the same turn. From here CI is a watch: no full local suite runs before or after the push.
+The pushed HEAD is the commit the review approved: anything committed after it goes back to 3 and the re-check first (`guard-review` blocks the push otherwise). `--ask`: report the SHA and stop for "yes push". Then follow "Create the merge request" below with the tester's verdict table and clip paths. Comment the MR link on the ticket and move it to Code Review in the same turn. From here CI is a watch: no full e2e suite runs locally before or after the push.
 
 ### 8. Red CI and review comments
 
