@@ -143,5 +143,6 @@ export type Plugin<C extends TokenCatalog> = {
   requiresPorts?: readonly C[keyof C][];
   optionalPorts?: readonly OptionalPort<C>[];
   controlPorts?: readonly ControlPort<C>[];
+  bindsPorts?: readonly C[keyof C][];
   register(ctx: PluginContext<C>): void | Promise<void>;
 };
