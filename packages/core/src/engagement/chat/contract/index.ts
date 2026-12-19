@@ -481,7 +481,7 @@ export const chatContract = {
     .input(
       z.object({
         roomId: UuidSchema,
-        limit: z.number().int().min(1).max(100).optional(),
+        limit: z.coerce.number().int().min(1).max(100).optional(),
         before: z.iso.datetime({ offset: true }).optional(),
       }),
     )
