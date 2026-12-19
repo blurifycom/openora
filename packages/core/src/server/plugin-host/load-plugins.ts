@@ -149,6 +149,7 @@ export async function loadPlugins<C extends TokenCatalog>(
     registry.setOwner(plugin.id);
     await plugin.register(registry);
     registry.setOwner(null);
+    assertDeclaredBindings(plugin, registry.boundBy(plugin.id));
     registry.recordRegistration(plugin.id);
   }
 
@@ -175,6 +176,24 @@ function unboundOptionalPorts<C extends TokenCatalog>(
       .filter(({ port }) => !container.has(port))
       .map(({ port, without }) => ({ plugin: plugin.id, port: portName(port), without })),
   );
+}
+
+function assertDeclaredBindings<C extends TokenCatalog>(
+  plugin: Plugin<C>,
+  bound: readonly symbol[],
+): void {
+  if (plugin.bindsPorts === undefined) {
+    return;
+  }
+  const declared = new Set<symbol>(plugin.bindsPorts);
+  const undeclared = [...new Set(bound)].filter((port) => !declared.has(port));
+  if (undeclared.length > 0) {
+    throw new Error(
+      `[plugin-host] Plugin "${plugin.id}" binds ${undeclared.map(portName).join(', ')}, which its ` +
+        '`bindsPorts` does not declare. A split service reads `bindsPorts` instead of registering ' +
+        'a plugin it does not home, so add each port to `bindsPorts`.',
+    );
+  }
 }
 
 function assertRequiredPorts<C extends TokenCatalog>(

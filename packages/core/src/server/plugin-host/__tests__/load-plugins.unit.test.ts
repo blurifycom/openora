@@ -104,11 +104,12 @@ describe('topoSort', () => {
 const PORT = Symbol.for('load-plugins-test.PORT');
 const dir = mkdtempSync(join(tmpdir(), 'load-plugins-'));
 
-function binderOf(id: string): PluginEntry {
+function binderOf(id: string, bindsPorts?: string): PluginEntry {
   const path = join(dir, `${id}.mjs`);
+  const declared = bindsPorts === undefined ? '' : ` bindsPorts: [Symbol.for('${bindsPorts}')],`;
   writeFileSync(
     path,
-    `export default { id: '${id}', register: (ctx) => ctx.provide(Symbol.for('load-plugins-test.PORT'), () => '${id}') };`,
+    `export default { id: '${id}',${declared} register: (ctx) => ctx.provide(Symbol.for('load-plugins-test.PORT'), () => '${id}') };`,
   );
   return { id, path };
 }
@@ -132,5 +133,23 @@ describe('loadPlugins with an install order', () => {
     await expect(
       loadPlugins(loaded, new Container(), { requiredPorts: 'defer', order: ['z'] }),
     ).rejects.toThrow(/registration order has no w/);
+  });
+});
+
+describe('loadPlugins with declared port binders', () => {
+  it('registers a plugin that binds only the ports it declares', async () => {
+    const container = new Container();
+    await loadPlugins([binderOf('declared', 'load-plugins-test.PORT')], container, {
+      requiredPorts: 'defer',
+    });
+    expect(container.get(PORT as never)).toBe('declared');
+  });
+
+  it('refuses a plugin that binds a port its bindsPorts leaves out', async () => {
+    await expect(
+      loadPlugins([binderOf('undeclared', 'load-plugins-test.OTHER')], new Container(), {
+        requiredPorts: 'defer',
+      }),
+    ).rejects.toThrow(/Plugin "undeclared" binds load-plugins-test.PORT, which its `bindsPorts`/);
   });
 });
