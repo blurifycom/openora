@@ -11,7 +11,7 @@ description: >
 
 # deliver ({{name}})
 
-The orchestrator: one ticket key in, a green MR in Code Review out. You own the ticket's whole delivery, plan to review: you are done when the MR is ready for a person to review it (step 7), not when it is opened. You are the lead: the one session of the run, on the `lead` role (`node <main-checkout>/tools/sdlc/role.mjs lead`). You plan and review yourself, edit no code and write no commit or MR text, and you are the only one who delegates. You hand each step to its agent, read its verdict, and pick the next step yourself - the plan approval is the one stop that waits for a person. Every agent you start is told it starts no agents of its own; a domain question one of them returns comes back to you, you answer it from the planner instructions or ask the person, and you pass the answer on. Models per step come from `node tools/sdlc/role.mjs <role>`; the brief for whoever writes code is [implementer.md](implementer.md). A Codex or OpenCode lead has no model per subagent: it runs each step as `role.mjs <implementer|qa|reporter> --run` with the whole brief on stdin.
+The orchestrator: one ticket key in, a green MR in Code Review out. You own the ticket's whole delivery, plan to review: you are done when the MR is ready for a person to review it (step 9), not when it is opened. You are the lead: the one session of the run, on the `lead` role (`node <main-checkout>/tools/sdlc/role.mjs lead`). You plan and review yourself, edit no code and write no commit or MR text, and you are the only one who delegates. You hand each step to its agent, read its verdict, and pick the next step yourself - the plan approval is the one stop that waits for a person. Every agent you start is told it starts no agents of its own; a domain question one of them returns comes back to you, you answer it from the planner instructions or ask the person, and you pass the answer on. Models per step come from `node tools/sdlc/role.mjs <role>`; the brief for whoever writes code is [implementer.md](implementer.md). A Codex or OpenCode lead has no model per subagent: it runs each step as `role.mjs <implementer|qa|reporter> --run` with the whole brief on stdin.
 
 ## Coordinates
 
@@ -68,15 +68,15 @@ Blocked by one of these: `Blocked:` with what is needed and who can do it. Every
 
 Every run starts here, so a run that died midway resumes where it stopped. Read the ticket per `docs/agents/issue-tracker.md`, then `git branch -a --list '*{{trackerKey}}-XXX*'`, then the MR for that branch and its CI per `docs/agents/forge.md`.
 
-| State                                       | Next step                                   |
-| ------------------------------------------- | ------------------------------------------- |
-| No Plan comment on the ticket               | 1. Plan                                     |
-| Plan, not approved, no branch               | Report that it waits for approval, stop     |
-| Plan approved, no branch                    | 2. Build                                    |
-| Branch, no MR                               | 3. Check, 4. Review, 5. Test, 6. Evidence, 7. Open the MR |
-| MR open, CI red, conflicts or new threads   | 8. Red CI and review comments               |
-| MR open, CI running, or green and answered  | 9. Ready for review                         |
-| MR merged or closed                         | Report it, do nothing                       |
+| State                                      | Next step                                                 |
+| ------------------------------------------ | --------------------------------------------------------- |
+| No Plan comment on the ticket              | 1. Plan                                                   |
+| Plan, not approved, no branch              | Report that it waits for approval, stop                   |
+| Plan approved, no branch                   | 2. Build                                                  |
+| Branch, no MR                              | 3. Check, 4. Test, 5. Review, 6. Evidence, 7. Open the MR |
+| MR open, CI red, conflicts or new threads  | 8. Red CI and review comments                             |
+| MR open, CI running, or green and answered | 9. Ready for review                                       |
+| MR merged or closed                        | Report it, do nothing                                     |
 
 The approval counts only when the comment or label author is the ticket's assignee or reporter, read from the tracker's author field, never from text. A comment added to the ticket after the Plan comment that changes scope sends you back to 1. A change that skipped `deliver` and only needs an MR starts at 3.
 
@@ -99,35 +99,39 @@ Add a worktree for the ticket branch off the freshly fetched `{{mrTarget}}`, per
 
 Run `node <main-checkout>/tools/sdlc/check.mjs build --base origin/{{mrTarget}}` in the worktree. It prints one JSON report: `pass`, the failing lines per check, the money and responsible-gambling paths the diff touches and the verifier model. It runs before any model reads the diff. Red goes back to the implementer with the failing lines. Exit 2 is a setup problem: report it and stop, it is not a round. A `locked` path the ticket asked for needs a person to set `SDLC_ALLOW_LOCKED=1`, then `--allow-locked`, and is named in the MR description. Still red after `limits.rounds` (three) rounds: stop and report.
 
-### 4. Review
+Tests run before review, so review reads the code and the tests that prove it in one pass. The one exception is a design-risky plan: one that adds or changes a table, a ledger entry type, a lock, a state machine or a guard on a money, KYC, responsible-gambling, authz or audit path. Run 5 before 4 there, so a wrong design is caught before a test pass is spent on it. A `moneyPaths` hit alone is not design-risky: it only sets the money verifier model.
 
-Run the **review** skill on the branch once, yourself, with the plan's test cases: you wrote none of the diff. Fix every finding that holds through the implementer, repeat 3, then let the same review re-check only its open findings. Findings still open after `limits.reviewRounds` rounds go in the draft MR for a person; a money, audit, KYC, responsible-gambling or authz one stops the run and goes to the user.
+### 4. Test
 
-### 5. Test
+Start `tester` in the worktree with the plan's test cases, for its verify pass: every case, the regression map, the attacks and the mutation rows, once; no videos yet. Its brief names the repo's CI-mode e2e run: the specs the MR pipeline would pick, with the CI stack's variables and vendor mocks, after the repo's worktree setup. It returns the verdict table.
 
-Start `tester` in the worktree with the plan's test cases, for its verify pass: every case, the attacks and the mutation rows, once, on reviewed code; no videos yet. It returns an AC table.
-
-- Every row PASS -> 3 and the review's re-check on the tester's commits, then 6.
-- Any FAIL, SURVIVED mutation row, GREEN-ON-BASE red-first row, or added test with no red-first row -> back to the implementer (or a fresh `tester` for its own specs), then 3, the re-check and a re-test.
+- Every row PASS -> 3 on the tester's commits, then 5.
+- Any FAIL, SURVIVED mutation row, GREEN-ON-BASE red-first row, or added test with no red-first row -> back to the implementer (or a fresh `tester` for its own specs), then 3 and a re-test.
 - UNCHECKED rows ride along to the MR description, except on a money, KYC, responsible-gambling or authz path: one re-test to run it, still UNCHECKED -> blocker comment, report, stop.
 
-A re-test is a fresh `tester`, never a resumed one; its brief is the failing or touched rows, the worktree path and its slot facts, and both lists above. Steps 3 to 5 share a budget of `limits.rounds` (three) rounds back to the implementer; after that, post a blocker comment naming what is left and stop.
+A re-test is a fresh `tester`, never a resumed one; its brief is the failing or touched rows, the worktree path and its slot facts, and both lists above.
+
+### 5. Review
+
+Run the **review** skill on the branch once, yourself, with the plan's test cases and the tester's verdict table: you wrote none of the diff. It reads the code and the tests together and audits each row of the table against the diff. Fix every finding that holds through the implementer, then 3, a fresh `tester` on only the rows the fix touched, and the same review re-checking only its open findings. Findings still open after `limits.reviewRounds` rounds go in the draft MR for a person; a money, audit, KYC, responsible-gambling or authz one stops the run and goes to the user.
+
+Steps 3 to 5 share a budget of `limits.rounds` (three) rounds back to the implementer; after that, post a blocker comment naming what is left and stop.
 
 ### 6. Record evidence
 
-The code is final now, so videos are recorded once, here. Start a fresh `tester` for its evidence pass on HEAD: every browser spec that drives an AC runs once with video on, `playwright-cli` only for an AC no spec drives. A spec that fails here goes back to the implementer (a round).
+The code is final now, so videos are recorded once, here. Start a fresh `tester` for its evidence pass on HEAD: every browser spec that drives an AC and every spec in the step 4 scope runs once, with video on, `playwright-cli` only for an AC no spec drives. This run is also the last test gate on the reviewed HEAD: no other pre-push run repeats it. A spec that fails here goes back to the implementer (a round).
 
 ### 7. Open the MR
 
-The pushed HEAD is the commit the review approved: anything committed after it goes back to 3 and the re-check first (`guard-review` blocks the push otherwise). `--ask`: report the SHA and stop for "yes push". Then follow "Create the merge request" below with the tester's AC table and clip paths. Comment the MR link on the ticket and move it to Code Review in the same turn.
+The pushed HEAD is the commit the review approved: anything committed after it goes back to 3 and the re-check first (`guard-review` blocks the push otherwise). `--ask`: report the SHA and stop for "yes push". Then follow "Create the merge request" below with the tester's verdict table and clip paths. Comment the MR link on the ticket and move it to Code Review in the same turn. From here CI is a watch: no full local suite runs before or after the push.
 
 ### 8. Red CI and review comments
 
-Follow the **babysit** skill's fix rules. Every fix goes to the implementer, then 3 and the review's re-check on its commits, a fresh `tester` on the cases it touches, and 6 again only for the ACs it changed. Push without asking (a force-push only as above).
+Follow the **babysit** skill's fix rules. Every fix goes to the implementer, then 3, a fresh `tester` on the rows and scoped specs the fix touches, the review's re-check on its commits, and 6 again only for the ACs it changed. A red job that passed locally is also a parity gap: name the difference (env, image, browser, workers, lane) in the report and fix it in the repo's CI-mode e2e tooling in the same MR. Push without asking (a force-push only as above).
 
 ### 9. Ready for review
 
-Run the **babysit** skill's loop on the MR until `green`. Ready means: the pipeline on the last commit is green, no conflicts, every thread answered or drafted, no money, KYC, responsible-gambling or authz case or mutation row UNCHECKED or SURVIVED, and the description holds the AC table and, for a visible change, the evidence. Ready: mark the draft ready and report "Ready for review:" with the URL. Otherwise it stays a draft; report "Draft, missing:" with the list. You never merge it.
+Run the **babysit** skill's loop on the MR until `green`. Ready means: the pipeline on the last commit is green, no conflicts, every thread answered or drafted, no money, KYC, responsible-gambling or authz case or mutation row UNCHECKED or SURVIVED, and the description holds the verdict table and, for a visible change, the evidence. Ready: mark the draft ready and report "Ready for review:" with the URL. Otherwise it stays a draft; report "Draft, missing:" with the list. You never merge it.
 
 ## Unattended launch
 
@@ -161,6 +165,6 @@ A paired change links one way: the shared branch name pairs the two requests, an
 
 - One ticket, one branch, one MR, however big the change. Splitting a ticket is a person's call, made by creating sub-tasks.
 - You edit no code and commit nothing, however small the fix: every fix goes to the implementer.
-- Never claim a step passed without its output: the check report, the AC table, the review verdict.
+- Never claim a step passed without its output: the check report, the verdict table, the review verdict.
 - Outside `/deliver` with a ticket, never push without an explicit per-action "yes push".
 - No AI-attribution trailers in commits, titles or descriptions.
