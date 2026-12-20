@@ -40,6 +40,22 @@ const isVendorExampleExempt = (file: string) =>
 
 const isText = (buffer: Buffer) => !buffer.subarray(0, BINARY_PROBE_BYTES).includes(0);
 
+const LONG_TOKEN_MIN_LENGTH = 5;
+
+const containsVendorName = (lowered: string) => {
+  if (lowered.length < LONG_TOKEN_MIN_LENGTH) {
+    return CLIENT_VENDOR_NAME_SHA256.has(sha256(lowered));
+  }
+  for (let start = 0; start + LONG_TOKEN_MIN_LENGTH <= lowered.length; start++) {
+    for (let end = start + LONG_TOKEN_MIN_LENGTH; end <= lowered.length; end++) {
+      if (CLIENT_VENDOR_NAME_SHA256.has(sha256(lowered.slice(start, end)))) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
 const vendorVerdicts = new Map<string, boolean>();
 const isVendorName = (token: string) => {
   const lowered = token.toLowerCase();
@@ -47,7 +63,7 @@ const isVendorName = (token: string) => {
   if (cached !== undefined) {
     return cached;
   }
-  const verdict = CLIENT_VENDOR_NAME_SHA256.has(sha256(lowered));
+  const verdict = containsVendorName(lowered);
   vendorVerdicts.set(lowered, verdict);
   return verdict;
 };

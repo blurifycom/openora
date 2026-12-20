@@ -90,6 +90,21 @@ test('matches a vendor name as a camel case token', () => {
   assert.match(output, /client\.ts:1: client\/vendor name/);
 });
 
+test('matches a long vendor name glued to other letters in a lowercase word', () => {
+  const { code, output } = run({
+    'packages/x/src/glued.ts': `export const url = '${OTHER_VENDOR}api';\n`,
+  });
+  assert.equal(code, 1);
+  assert.match(output, /glued\.ts:1: client\/vendor name/);
+});
+
+test('does not match a short fragment of a vendor name', () => {
+  const { code } = run({
+    'packages/x/src/short.ts': `export const word = 'feel';\n`,
+  });
+  assert.equal(code, 0);
+});
+
 test('stores the denylist as sha256 digests, not plaintext', () => {
   const source = readFileSync(script, 'utf8');
   for (const token of [VENDOR, OTHER_VENDOR, 'bf']) {
