@@ -90,12 +90,14 @@ jobs:
       - name: Welcome a first-time contributor
         env:
           AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
         run: |
           : > "$TRIAGE_DIR/welcome.md"
+          [ "$AUTHOR_TYPE" = Bot ] && exit 0
           case "$AUTHOR_ASSOCIATION" in
             FIRST_TIMER | FIRST_TIME_CONTRIBUTOR | NONE)
               {
-                echo '### Thanks for your first pull request'
+                echo '### Thanks for contributing'
                 echo
                 echo "Before review, read [Before you open a pull request](https://github.com/$REPO/blob/dev/CONTRIBUTING.md#before-you-open-a-pull-request)."
                 echo 'The **Description has a goal** check stays red until the **Goal** section says what was wrong and what this change does. Editing the description re-runs it.'

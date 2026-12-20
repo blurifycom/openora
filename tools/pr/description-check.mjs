@@ -89,7 +89,7 @@ export function requiredHeadings(result, labels = []) {
   return [...new Set(required)];
 }
 
-export function checkHeadings(body, headings) {
+function checkHeadings(body, headings) {
   const sections = parseSections(body);
   const problems = [];
   for (const heading of headings) {
@@ -151,6 +151,10 @@ function main(argv) {
       return 2;
     }
     options[flag.slice(2)] = argv[index + 1];
+  }
+  if (options.required && (options.classify || options.labels)) {
+    process.stderr.write('description-check: --required replaces --classify and --labels\n');
+    return 2;
   }
   if (!options.body || (!options.classify && !options.required)) {
     process.stderr.write('description-check: --body and --classify or --required are required\n');

@@ -143,6 +143,20 @@ test('CLI --required checks only the named headings and needs no classify file',
     assert.equal(runRequired('goal.md').status, 0);
     assert.equal(runRequired('goal.md', '## Goal,## Why').status, 1);
     assert.equal(runRequired('goal.md', 'Goal').status, 2);
+    const mixed = spawnSync(
+      process.execPath,
+      [
+        script,
+        '--required',
+        '## Goal',
+        '--classify',
+        join(dir, 'goal.md'),
+        '--body',
+        join(dir, 'goal.md'),
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(mixed.status, 2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
