@@ -360,3 +360,28 @@ test('a third full review round is still denied', () => {
   assert.match(verdict()[0], /round 3, past 2 review rounds/);
   assert.match(verdict()[0], /one verify round on the fix diff is allowed/);
 });
+
+test('the pr step asks for the sections the classifier triggers', () => {
+  const classified = fixture({
+    copy: [['tools/sdlc'], ['tools/pr'], ['.rulesync/roles.json']],
+    files: { '.github/pull_request_template.md': TEMPLATE, 'notes.md': 'base\n' },
+    scripts: { verify: 'true', commitlint: 'true', 'check:boundaries': 'true' },
+  });
+  classified.reset();
+  classified.put(
+    'packages/core/src/promo/x/drizzle/migrations/0001_a.sql',
+    'CREATE TABLE a (id integer);\n',
+  );
+  classified.commit('feat: table');
+  const body = (text) => {
+    classified.put('.claude/body.md', text);
+    return classified.check(['pr', '--static', '--pr-body', '.claude/body.md']);
+  };
+  const always =
+    '## Goal\ng\n\n## Decisions\nd\n\n## Why\nw\n\n## What was tested\nt\n\n## Consumer impact\nc\n';
+  const slots = '## 1. What\nx\n\n## 2. Testing\nNo visible change: table only\n\n';
+  const missing = body(`${slots}${always}`);
+  assert.ok(missing.lines('pr-template').some((line) => line.includes('## Migration')));
+  const filled = body(`${slots}${always}\n## Migration\nnew table, no lock on existing rows\n`);
+  assert.ok(!filled.lines('pr-template').some((line) => line.includes('## Migration')));
+});

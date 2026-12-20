@@ -34,5 +34,6 @@ Read this before a commit, PR, or branch operation.
   new branch after the folder when `-b` is left out), so a bad name fails before the branch
   exists, not at push. After `git worktree add` it copies the untracked files `.worktreeinclude`
   matches (gitignore syntax) from the main checkout into the new worktree when they are missing.
-- PR description is a review pack: the ticket key, then the same 14 slots in order (at most three text bullets per slot, only the critical ones a reviewer needs to approve; diagrams, the slot 12 table and an N/A line do not count), `N/A: <reason>` where one does not apply (the `deliver` skill lists them). No secrets,
+- PR description follows `docs/standards/pr-description.md`: the ticket key, the four always
+  sections, and only the triggered sections the diff calls for. Never an `N/A` heading. No secrets,
   internal hostnames, or PII - it is the public record.

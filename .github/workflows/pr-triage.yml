@@ -1,0 +1,99 @@
+name: PR triage
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, edited, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: pr-triage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      MARKER: '<!-- openora-pr-triage -->'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/pr
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Fetch PR files and body
+        id: fetch
+        run: |
+          echo "TRIAGE_DIR=$RUNNER_TEMP/pr-triage" >> "$GITHUB_ENV"
+          TRIAGE_DIR="$RUNNER_TEMP/pr-triage"
+          mkdir -p "$TRIAGE_DIR"
+          ok=true
+          gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" > "$TRIAGE_DIR/files.json" || ok=false
+          gh api "repos/$REPO/pulls/$PR_NUMBER" > "$TRIAGE_DIR/pr.json" || ok=false
+          if [ "$ok" = true ]; then
+            jq -r '.body // ""' "$TRIAGE_DIR/pr.json" > "$TRIAGE_DIR/body.md" || ok=false
+            jq '[.labels[].name]' "$TRIAGE_DIR/pr.json" > "$TRIAGE_DIR/labels.json" || ok=false
+            jq -r '.changed_files' "$TRIAGE_DIR/pr.json" > "$TRIAGE_DIR/count.txt" || ok=false
+          fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+      - name: Classify
+        env:
+          FETCH_OK: ${{ steps.fetch.outputs.ok }}
+        run: |
+          classify() {
+            if [ "$FETCH_OK" = true ] \
+              && node tools/pr/classify.mjs --files "$TRIAGE_DIR/files.json" --expected-count "$(cat "$TRIAGE_DIR/count.txt")" "$@" > "$TRIAGE_DIR/out.tmp"; then
+              cat "$TRIAGE_DIR/out.tmp"
+            elif [ "$FETCH_OK" = true ]; then
+              node tools/pr/classify.mjs --error "classifier rejected the PR file list" "$@"
+            else
+              node tools/pr/classify.mjs --error "GitHub API request for the PR failed" "$@"
+            fi
+          }
+          classify > "$TRIAGE_DIR/classify.json"
+          classify --markdown > "$TRIAGE_DIR/summary.md"
+          [ -f "$TRIAGE_DIR/body.md" ] || : > "$TRIAGE_DIR/body.md"
+          [ -f "$TRIAGE_DIR/labels.json" ] || echo '[]' > "$TRIAGE_DIR/labels.json"
+      - name: Check description
+        run: |
+          set +e
+          node tools/pr/description-check.mjs --classify "$TRIAGE_DIR/classify.json" --body "$TRIAGE_DIR/body.md" --labels "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/check.txt" 2>&1
+          status=$?
+          set -e
+          {
+            echo
+            echo '### Description check (report only)'
+            echo
+            if [ "$status" -eq 0 ]; then echo 'Passed.'; else echo 'Needs work:'; fi
+            echo
+            echo '```text'
+            cat "$TRIAGE_DIR/check.txt"
+            echo '```'
+          } >> "$TRIAGE_DIR/summary.md"
+          cat "$TRIAGE_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Add labels
+        continue-on-error: true
+        run: |
+          jq -c '{labels: .labels}' "$TRIAGE_DIR/classify.json" \
+            | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
+      - name: Upsert triage comment
+        continue-on-error: true
+        run: |
+          { echo "$MARKER"; cat "$TRIAGE_DIR/summary.md"; } | jq -Rs '{body: .}' > "$TRIAGE_DIR/comment.json"
+          comment_id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith(env.MARKER))) | .id' | head -n 1)
+          if [ -n "$comment_id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" --input "$TRIAGE_DIR/comment.json" > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" --input "$TRIAGE_DIR/comment.json" > /dev/null
+          fi

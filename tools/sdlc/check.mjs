@@ -189,7 +189,40 @@ const locked = ({ config, paths, allowLocked }) => {
       );
 };
 
-const template = ({ body }) => {
+const CLASSIFIER = 'tools/pr/classify.mjs';
+const DESCRIPTION_CHECK = 'tools/pr/description-check.mjs';
+
+const triggeredSections = ({ mergeBase, head, body }) => {
+  if (!existsSync(CLASSIFIER) || !existsSync(DESCRIPTION_CHECK)) {
+    return [];
+  }
+  const classified = spawnSync(
+    process.execPath,
+    [CLASSIFIER, '--base', mergeBase, '--head', head],
+    {
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+    },
+  );
+  if (classified.status !== 0) {
+    return ['the PR classifier failed:', ...tail(classified)];
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'sdlc-classify-'));
+  try {
+    const file = join(dir, 'classify.json');
+    writeFileSync(file, classified.stdout);
+    const checked = spawnSync(
+      process.execPath,
+      [DESCRIPTION_CHECK, '--classify', file, '--body', body],
+      { encoding: 'utf8' },
+    );
+    return checked.status === 0 ? [] : tail(checked);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const template = ({ body, mergeBase, head }) => {
   const file = TEMPLATES.find((path) => existsSync(path));
   if (!file) {
     return skipped('pr-template', 'the repo has no PR/MR template');
@@ -225,6 +258,7 @@ const template = ({ body }) => {
   if (text.includes('<!--')) {
     lines.push('template comments are still in the body');
   }
+  lines.push(...triggeredSections({ mergeBase, head, body }));
   return result('pr-template', lines);
 };
 
