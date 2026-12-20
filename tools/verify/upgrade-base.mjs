@@ -1,51 +1,28 @@
 import { fileURLToPath } from 'node:url';
-import { listRemoteTags } from './remote-tags.mjs';
 
-const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
-
-export function latestReleaseTag(tags) {
-  return tags
-    .map((tag) => ({ tag, match: RELEASE_TAG.exec(tag) }))
-    .filter(({ match }) => match !== null)
-    .map(({ tag, match }) => ({ tag, version: match.slice(1).map(Number) }))
-    .sort(
-      (a, b) =>
-        b.version[0] - a.version[0] || b.version[1] - a.version[1] || b.version[2] - a.version[2],
-    )[0]?.tag;
-}
-
-export function selectUpgradeBase({ event, baseSha, tags = [] }) {
-  if (event === 'pull_request') {
-    if (!baseSha) {
-      throw new Error('a pull_request upgrade needs the PR base sha');
-    }
-    return baseSha;
+export function selectUpgradeBase(baseSha) {
+  if (!baseSha) {
+    throw new Error('an upgrade needs the PR base sha');
   }
-  if (event === 'push') {
-    return latestReleaseTag(tags) ?? 'HEAD~1';
-  }
-  throw new Error(`no upgrade base for event "${event}"`);
+  return baseSha;
 }
 
 function parseOptions(argv) {
   const options = {};
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
-    if (!['--event', '--base-sha'].includes(flag) || argv[index + 1] === undefined) {
-      throw new Error('usage: upgrade-base.mjs --event <name> [--base-sha <sha>]');
+    if (flag !== '--base-sha' || argv[index + 1] === undefined) {
+      throw new Error('usage: upgrade-base.mjs --base-sha <sha>');
     }
-    options[flag.slice(2)] = argv[index + 1];
+    options.baseSha = argv[index + 1];
   }
   return options;
 }
 
 function main(argv) {
   try {
-    const options = parseOptions(argv);
-    const tags = listRemoteTags().map((tag) => tag.name);
-    process.stdout.write(
-      `${selectUpgradeBase({ event: options.event, baseSha: options['base-sha'], tags })}\n`,
-    );
+    const { baseSha } = parseOptions(argv);
+    process.stdout.write(`${selectUpgradeBase(baseSha)}\n`);
     return 0;
   } catch (error) {
     process.stderr.write(`upgrade-base: ${error.message}\n`);

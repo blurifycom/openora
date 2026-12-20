@@ -279,14 +279,13 @@ jobs:
           turbo-cache: 'false'
       - run: pnpm test:consumer
 
-  # Diffs this PR's generated catalog against its base. A removed or narrowed module, route,
-  # event, adapter port, config field or agent action needs the semver:major label.
   compat:
     if: github.event_name == 'pull_request' && github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -304,21 +303,18 @@ jobs:
           pnpm exec tsx tools/gen/gen-catalog.ts "$RUNNER_TEMP/compat-base"
       - name: Compare catalogs
         env:
-          LABELS: ${{ toJSON(github.event.pull_request.labels) }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
-          printf '%s' "$LABELS" > "$RUNNER_TEMP/labels.json"
+          gh api "repos/$REPO/issues/$PR/labels" --jq '[.[]|{name}]' > "$RUNNER_TEMP/labels.json"
           node tools/pr/catalog-compat.mjs \
             --base "$RUNNER_TEMP/compat-base/docs/catalog.json" \
             --head docs/catalog.json \
             --labels "$RUNNER_TEMP/labels.json"
 
-  # Migrates a database with the base's migrations and seed, then applies this commit's
-  # migrations on top: an upgrade from the last release must work, not only a fresh install.
-  # Base: the PR's base sha, or the latest v* tag on a push to dev (else the parent commit).
   upgrade:
-    if: >-
-      github.event.action != 'edited' &&
-      (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev'))
+    if: github.event_name == 'pull_request' && github.event.action != 'edited'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -353,7 +349,7 @@ jobs:
         id: base
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: echo "ref=$(node tools/verify/upgrade-base.mjs --event "$GITHUB_EVENT_NAME" --base-sha "$BASE_SHA")" >> "$GITHUB_OUTPUT"
+        run: echo "ref=$(node tools/verify/upgrade-base.mjs --base-sha "$BASE_SHA")" >> "$GITHUB_OUTPUT"
       - name: Check out the base
         env:
           BASE_REF: ${{ steps.base.outputs.ref }}

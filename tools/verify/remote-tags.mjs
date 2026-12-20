@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 
 const TAG_PREFIX = 'refs/tags/';
 const PEELED_SUFFIX = '^{}';
+const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 export function parseLsRemoteTags(output) {
   const direct = new Map();
@@ -18,6 +19,17 @@ export function parseLsRemoteTags(output) {
     }
   }
   return [...direct].map(([name, sha]) => ({ name, sha: peeled.get(name) ?? sha }));
+}
+
+export function latestReleaseTag(tags) {
+  return tags
+    .map((tag) => ({ tag, match: RELEASE_TAG.exec(tag) }))
+    .filter(({ match }) => match !== null)
+    .map(({ tag, match }) => ({ tag, version: match.slice(1).map(Number) }))
+    .sort(
+      (a, b) =>
+        b.version[0] - a.version[0] || b.version[1] - a.version[1] || b.version[2] - a.version[2],
+    )[0]?.tag;
 }
 
 export function listRemoteTags() {

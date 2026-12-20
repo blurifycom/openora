@@ -3,8 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { latestReleaseTag } from './upgrade-base.mjs';
-import { listRemoteTags } from './remote-tags.mjs';
+import { latestReleaseTag, listRemoteTags } from './remote-tags.mjs';
 
 export const BUMP_RANK = { none: -1, patch: 0, minor: 1, major: 2 };
 const SEMVER_LABEL = /^semver:(patch|minor|major)$/;
