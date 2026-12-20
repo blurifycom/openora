@@ -54,8 +54,9 @@ the diff, and the label a person sets must not be lower than what it detects.
 ## Channels
 
 - `canary` is published on every push to `dev` by `.github/workflows/pipeline.yml`. Its version is
-  `<base>-canary.<run>`, where the base is the package version when it is a prerelease, or the latest
-  stable patch-bumped otherwise. It is never the default.
+  `<base>.canary.<run>` when the base is a prerelease (the package version, for example
+  `1.0.0-rc.0.canary.42`), and `<base>-canary.<run>` when the base is a stable version, the latest
+  stable patch-bumped (for example `1.0.1-canary.42`). It is never the default.
 - `rc` is published by a tag `vX.Y.Z-rc.N` through `.github/workflows/release.yml`. An operator
   installs it by naming the `rc` dist-tag.
 - `latest` is published by a tag `vX.Y.Z`. An operator installs it by naming the `latest` dist-tag,
@@ -69,7 +70,8 @@ the diff, and the label a person sets must not be lower than what it detects.
 - No changeset goes into a feature or fix pull request. `docs/standards/git-delivery.md` owns that rule.
   The changeset is written in the release PR.
 - The CI gate in `tools/pr` blocks a missing label, more than one label, and a label below the bump
-  the classifier detects.
+  the classifier detects. The compat job reads the labels at run time, so after changing the label,
+  re-run the failed compat job.
 
 ## Release checklist
 
