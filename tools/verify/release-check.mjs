@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { latestReleaseTag } from './upgrade-base.mjs';
+import { listRemoteTags } from './remote-tags.mjs';
 
 export const BUMP_RANK = { none: -1, patch: 0, minor: 1, major: 2 };
 const SEMVER_LABEL = /^semver:(patch|minor|major)$/;
@@ -47,12 +49,14 @@ function git(args) {
   return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1e8 });
 }
 
-function previousTag() {
-  try {
-    return git(['describe', '--tags', '--abbrev=0', '--match', 'v*']).trim();
-  } catch {
-    return null;
-  }
+export function isNotFound(text) {
+  return /HTTP 404|Not Found/.test(text);
+}
+
+function previousRelease() {
+  const remote = listRemoteTags();
+  const name = latestReleaseTag(remote.map((tag) => tag.name));
+  return remote.find((tag) => tag.name === name) ?? null;
 }
 
 function repository() {
@@ -73,9 +77,11 @@ function prLabels(repo, number) {
     );
     return JSON.parse(names);
   } catch (error) {
-    throw new Error(
-      `cannot read the labels of #${number} in ${repo}: ${error.stderr?.trim() ?? error.message}`,
-    );
+    const stderr = error.stderr?.trim() ?? '';
+    if (isNotFound(stderr)) {
+      return null;
+    }
+    throw new Error(`cannot read the labels of #${number} in ${repo}: ${stderr || error.message}`);
   }
 }
 
@@ -91,23 +97,34 @@ function changesetBumps() {
 }
 
 function main() {
-  const tag = previousTag();
-  if (!tag) {
-    process.stdout.write('release-check: no previous v* tag, nothing to reconcile. Passed.\n');
+  const previous = previousRelease();
+  if (!previous) {
+    process.stdout.write('release-check: no previous release, nothing to reconcile. Passed.\n');
     return 0;
   }
   const repo = repository();
-  const numbers = prNumbersFrom(git(['log', `${tag}..HEAD`, '--format=%s']).split('\n'));
-  const merged = numbers.map((number) => ({ number, labels: prLabels(repo, number) }));
-  const result = evaluateRelease({ previousTag: tag, merged, changesetBumps: changesetBumps() });
+  const numbers = prNumbersFrom(git(['log', `${previous.sha}..HEAD`, '--format=%s']).split('\n'));
+  const lookups = numbers.map((number) => ({ number, labels: prLabels(repo, number) }));
+  const merged = lookups
+    .filter(({ labels }) => labels !== null)
+    .map(({ number, labels }) => ({ number, labels }));
+  const missing = lookups
+    .filter(({ labels }) => labels === null)
+    .map(({ number }) => `#${number} is not a pull request in ${repo}; check the squash subject`);
+  const result = evaluateRelease({
+    previousTag: previous.name,
+    merged,
+    changesetBumps: changesetBumps(),
+  });
   process.stdout.write(
-    `release-check: since ${tag}, ${merged.length} merged PR(s) require ${result.labelBump}; pending changesets give ${result.changesetBump}.\n`,
+    `release-check: since ${previous.name}, ${merged.length} merged PR(s) require ${result.labelBump}; pending changesets give ${result.changesetBump}.\n`,
   );
-  if (result.problems.length === 0) {
+  const problems = [...result.problems, ...missing];
+  if (problems.length === 0) {
     process.stdout.write('release-check: passed.\n');
     return 0;
   }
-  for (const problem of result.problems) {
+  for (const problem of problems) {
     process.stdout.write(`- ${problem}\n`);
   }
   return 1;

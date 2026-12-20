@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { listRemoteTags } from './remote-tags.mjs';
 
 const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 
@@ -42,9 +42,7 @@ function parseOptions(argv) {
 function main(argv) {
   try {
     const options = parseOptions(argv);
-    const tags = execFileSync('git', ['tag', '--list', 'v*'], { encoding: 'utf8' })
-      .split('\n')
-      .filter(Boolean);
+    const tags = listRemoteTags().map((tag) => tag.name);
     process.stdout.write(
       `${selectUpgradeBase({ event: options.event, baseSha: options['base-sha'], tags })}\n`,
     );
