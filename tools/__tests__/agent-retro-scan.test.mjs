@@ -130,7 +130,7 @@ test('masks credentials in command examples', () => {
   const commands = [
     'curl -H "Authorization: Bearer sekret1aaaaaa" https://x',
     `echo '{"apiKey": "sekret2"}'`,
-    'FIREBLOCKS_API_KEY: sekret3 node x',
+    'PAYMENTS_API_KEY: sekret3 node x',
     'psql postgres://u:sekret4@host/db',
     'mysql --password sekret5',
     'curl -H "Cookie: session=sekret6; csrf=sekret7" https://x',
