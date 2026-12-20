@@ -189,25 +189,53 @@ const locked = ({ config, paths, allowLocked }) => {
       );
 };
 
-const template = ({ body }) => {
-  const file = TEMPLATES.find((path) => existsSync(path));
-  if (!file) {
-    return skipped('pr-template', 'the repo has no PR/MR template');
+const CLASSIFIER = 'tools/pr/classify.mjs';
+const DESCRIPTION_CHECK = 'tools/pr/description-check.mjs';
+
+const triggeredSections = ({ mergeBase, head, body, scripts }) => {
+  const missing = [CLASSIFIER, DESCRIPTION_CHECK].filter((path) => !existsSync(path));
+  if (missing.length > 0) {
+    return scripts['pr:classify']
+      ? [`package.json has a "pr:classify" script but ${missing.join(' and ')} is missing`]
+      : undefined;
   }
-  if (body === undefined) {
-    return skipped('pr-template', 'no --pr-body given');
+  const classified = spawnSync(
+    process.execPath,
+    [CLASSIFIER, '--base', mergeBase, '--head', head],
+    {
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+    },
+  );
+  if (classified.status !== 0) {
+    return ['the PR classifier failed:', ...tail(classified)];
   }
-  const strip = (text) => text.replace(/<!--[\s\S]*?-->/g, '');
+  const dir = mkdtempSync(join(tmpdir(), 'sdlc-classify-'));
+  try {
+    const file = join(dir, 'classify.json');
+    writeFileSync(file, classified.stdout);
+    const checked = spawnSync(
+      process.execPath,
+      [DESCRIPTION_CHECK, '--classify', file, '--body', body],
+      { encoding: 'utf8' },
+    );
+    return checked.status === 0 ? [] : tail(checked);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const templateSlots = (file, text) => {
+  const strip = (raw) => raw.replace(/<!--[\s\S]*?-->/g, '');
   const slot = (heading) => heading.match(/^## (\d+)\./)?.[1] ?? heading;
-  const sections = (text) =>
-    text
+  const sections = (raw) =>
+    raw
       .split(/^(?=## )/m)
       .filter((part) => part.startsWith('## '))
       .map((part) => {
         const [heading, ...rest] = part.split('\n');
         return { key: slot(heading.trim()), heading: heading.trim(), text: rest.join('\n').trim() };
       });
-  const text = readFileSync(body, 'utf8');
   const filled = sections(strip(text));
   const lines = [];
   let last = -1;
@@ -222,6 +250,19 @@ const template = ({ body }) => {
     }
     last = Math.max(last, index);
   }
+  return lines;
+};
+
+const template = ({ body, mergeBase, head, scripts }) => {
+  const file = TEMPLATES.find((path) => existsSync(path));
+  if (!file) {
+    return skipped('pr-template', 'the repo has no PR/MR template');
+  }
+  if (body === undefined) {
+    return skipped('pr-template', 'no --pr-body given');
+  }
+  const text = readFileSync(body, 'utf8');
+  const lines = triggeredSections({ mergeBase, head, body, scripts }) ?? templateSlots(file, text);
   if (text.includes('<!--')) {
     lines.push('template comments are still in the body');
   }

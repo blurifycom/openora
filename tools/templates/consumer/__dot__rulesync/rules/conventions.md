@@ -27,6 +27,7 @@ carrying all of it. The enforced import graph lives in `oss-boundaries`; Playwri
 | error class, catch, money path        | `docs/standards/errors.md`           |
 | a test                                | `docs/standards/testing.md`          |
 | commit, PR                            | `docs/standards/git-delivery.md`     |
+| PR description                        | `docs/standards/pr-description.md`   |
 | a failing gate, a new lint rule       | `docs/standards/enforcement.md`      |
 | React/UI component, page, styling     | `docs/standards/frontend.md`         |
 | SQL, Drizzle, migration, seed         | `docs/standards/database.md`         |
@@ -112,10 +113,11 @@ above) if this repo has no UI apps.
   on the committed tree before the PR (the `guard-mr` hook refuses to open one until it passed on
   HEAD). Conventional commits, lowercase subject (PR
   title too - a squash merge turns it into the commit), one PR per ticket (a story or a sub-task),
-  however big - never split by size. Never push without explicit confirmation. The description is
-  the review pack from the `deliver` skill (the bare ticket key, then the same 14 slots in every
-  PR, `N/A: <reason>` where one does not apply) - but no bare test-file list or CI checklist the diff and pipeline already show, no URLs,
-  hostnames, secrets, or PII. Detail: `docs/standards/git-delivery.md`.
+  however big - never split by size. Never push without explicit confirmation. The description
+  follows `docs/standards/pr-description.md` (the ticket key, four always sections, and only the
+  triggered sections the diff calls for, never an `N/A` heading) - no bare test-file list or CI
+  checklist the diff and pipeline already show, no URLs, hostnames, secrets, or PII. Detail:
+  `docs/standards/git-delivery.md`.
 - **Fix the import, never work around a lint or boundary violation.** Agent rules are generated
   from `.rulesync/` via `pnpm gen:agents` - never hand-edit a generated file. Detail:
   `docs/standards/enforcement.md`.

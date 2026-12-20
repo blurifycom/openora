@@ -153,6 +153,7 @@
     "^\\.claude/settings\\.json$",
     "^\\.rulesync/(hooks/|hooks\\.json$|roles\\.json$)",
     "^tools/sdlc/",
+    "^tools/pr/",
     "^\\.dependency-cruiser\\.cjs$",
     "^\\.oxlintrc[^/]*$",
     "^commitlint\\.config\\.[cm]?js$",

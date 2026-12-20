@@ -360,3 +360,74 @@ test('a third full review round is still denied', () => {
   assert.match(verdict()[0], /round 3, past 2 review rounds/);
   assert.match(verdict()[0], /one verify round on the fix diff is allowed/);
 });
+
+test('the pr step asks for the sections the classifier triggers', () => {
+  const classified = fixture({
+    copy: [['tools/sdlc'], ['tools/pr'], ['.rulesync/roles.json']],
+    files: { '.github/pull_request_template.md': TEMPLATE, 'notes.md': 'base\n' },
+    scripts: { verify: 'true', commitlint: 'true', 'check:boundaries': 'true' },
+  });
+  classified.reset();
+  classified.put(
+    'packages/core/src/promo/x/drizzle/migrations/0001_a.sql',
+    'CREATE TABLE a (id integer);\n',
+  );
+  classified.commit('feat: table');
+  const body = (text) => {
+    classified.put('.claude/body.md', text);
+    return classified.check(['pr', '--static', '--pr-body', '.claude/body.md']);
+  };
+  const always =
+    '## Goal\ng\n\n## Decisions\nd\n\n## Why\nw\n\n## What was tested\nt\n\n## Consumer impact\nc\n';
+  const slots = '## 1. What\nx\n\n## 2. Testing\nNo visible change: table only\n\n';
+  const missing = body(`${slots}${always}`);
+  assert.ok(missing.lines('pr-template').some((line) => line.includes('## Migration')));
+  const filled = body(`${slots}${always}\n## Migration\nnew table, no lock on existing rows\n`);
+  assert.ok(!filled.lines('pr-template').some((line) => line.includes('## Migration')));
+});
+
+test('a docs-only PR the description check accepts passes the pr template step', () => {
+  const classified = fixture({
+    copy: [['tools/sdlc'], ['tools/pr'], ['.rulesync/roles.json']],
+    files: { '.github/pull_request_template.md': TEMPLATE, 'notes.md': 'base\n' },
+    scripts: { verify: 'true', commitlint: 'true', 'check:boundaries': 'true' },
+  });
+  classified.reset();
+  classified.put('docs/guide.md', 'a guide\n');
+  classified.commit('docs: guide');
+  classified.put('.claude/body.md', '## Goal\nExplain the guide.\n');
+  const { lines } = classified.check(['pr', '--static', '--pr-body', '.claude/body.md']);
+  assert.deepEqual(lines('pr-template'), []);
+});
+
+test('a pr:classify script without the classifier file fails the template step', () => {
+  const broken = fixture({
+    copy: [['tools/sdlc'], ['.rulesync/roles.json']],
+    files: { '.github/pull_request_template.md': TEMPLATE, 'notes.md': 'base\n' },
+    scripts: {
+      verify: 'true',
+      commitlint: 'true',
+      'check:boundaries': 'true',
+      'pr:classify': 'node tools/pr/classify.mjs',
+    },
+  });
+  broken.reset();
+  broken.put('notes.md', 'changed\n');
+  broken.commit('docs: notes');
+  broken.put('.claude/body.md', '## 1. What\nx\n\n## 2. Testing\nNo visible change: notes\n');
+  const { lines } = broken.check(['pr', '--static', '--pr-body', '.claude/body.md']);
+  assert.ok(
+    lines('pr-template').some((line) =>
+      /"pr:classify" script but tools\/pr\/classify\.mjs and tools\/pr\/description-check\.mjs is missing/.test(
+        line,
+      ),
+    ),
+  );
+});
+
+test('a change under tools/pr is a locked path', () => {
+  put('tools/pr/classify.mjs', 'export {};\n');
+  const { failed, lines } = check(['build']);
+  assert.deepEqual(failed, ['locked']);
+  assert.match(lines('locked')[0], /^tools\/pr\/classify\.mjs: locked path/);
+});

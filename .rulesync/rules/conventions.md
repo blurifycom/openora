@@ -46,6 +46,7 @@ Use pure, composable functions and explicit typed wiring. Match local naming and
 | prose doc, README, guide                                | `docs/standards/documentation.md`       |
 | hook or typed client                                    | `docs/standards/react-sdk.md`           |
 | commit or PR                                            | `docs/standards/git-delivery.md`        |
+| PR description                                          | `docs/standards/pr-description.md`      |
 | failing gate or lint rule                               | `docs/standards/enforcement.md`         |
 
 ## Universal baseline

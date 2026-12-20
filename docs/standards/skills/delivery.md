@@ -54,10 +54,10 @@ Use `gh` against `github.com/blurifycom/openora`. Promotion follows `feature -> 
 `reporter` does steps 1 and 2; the lead does the rest and writes none of that text itself.
 
 1. Stage only this work's files; report foreign edits and leave them. Create a lowercase conventional commit with no AI trailers or sensitive data. A change that skipped `deliver` needs the check and the review first.
-2. Read the template from freshly fetched `origin/dev`, not the checkout, and fill it as a review pack: every slot in order, at most three text bullets each, `N/A: <reason>` where one does not apply. Diagrams, the schema diff and spans come from the diff, never from memory.
+2. Read the template from freshly fetched `origin/dev`, not the checkout, and fill it per `docs/standards/pr-description.md`. Run `pnpm pr:classify --base origin/dev --head HEAD --markdown` for the labels and the triggered sections, and add exactly those sections. Leave out what does not apply, never an `N/A` heading. Diagrams, the schema diff and traces come from the diff and real runs, never from memory.
 3. Run `check.mjs pr --pr-body <file>`; it also needs the GO record and the `pnpm verify` stamp for HEAD, a walkthrough video or `No visible change: <why>`, and no red pipeline. A `locked` path the task asked for needs a person to set `SDLC_ALLOW_LOCKED=1`, then `--allow-locked`; name each one in the description. It must pass.
 4. Outside `deliver`, report the commit SHA and wait for a yes before the push.
-5. Push, reuse a matching PR if one exists, else `gh pr create --draft`, and report the URL.
+5. Push, reuse a matching PR if one exists, else `gh pr create --draft`, add the labels `pr:classify` printed (never remove one), and report the URL.
 
 ### Public-record rules
 

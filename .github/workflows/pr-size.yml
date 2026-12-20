@@ -1,0 +1,53 @@
+name: Package size
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [dev]
+
+concurrency:
+  group: pr-size-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/bootstrap
+        with:
+          turbo-cache: 'false'
+      - name: Build core
+        run: pnpm --filter @openora/core build
+      - name: Download dev baseline
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --workflow pr-size.yml --event merge_group --status success --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty' || true)
+          if [ -n "$run_id" ] && gh run download "$run_id" --name size-report --dir size-baseline; then
+            echo "Baseline: [merge-queue run $run_id]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Size report
+        continue-on-error: true
+        run: |
+          mkdir -p size-results
+          node tools/pr/size-report.mjs --out size-results/size-report.json --baseline size-baseline/size-report.json \
+            | tee size-results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload size report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: size-report
+          path: size-results/
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
+          if-no-files-found: ignore
