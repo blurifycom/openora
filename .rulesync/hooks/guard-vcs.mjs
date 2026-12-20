@@ -251,7 +251,7 @@ const reviewTarget = (segment, cwd) => {
 };
 
 const BOOLEAN_FLAG =
-  /^(?:--(?:draft|fill|fill-first|fill-verbose|web|dry-run|no-maintainer-edit|remove-source-branch|squash-before-merge|allow-collaboration|copy-issue-labels|yes|wip|no-editor|recover)|-[dfwy]+)$/;
+  /^(?:--(?:draft|fill|fill-first|fill-verbose|web|dry-run|no-maintainer-edit|remove-source-branch|squash-before-merge|allow-collaboration|copy-issue-labels|yes|wip|no-editor)|-[dfwy]+)$/;
 
 const opensAsDraft = (args) =>
   args
@@ -649,30 +649,42 @@ const PLAIN_READY = new RegExp(
 const PLAIN_ONLY =
   'Blocked: run `gh pr ready <number>` as a plain command of its own, with no wrapper, quotes or variables, so its review can be checked.';
 
+const HEREDOC_BODY = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|\)|$)/g;
+const PROSE_VALUE =
+  /(\s(?:-[tbm]|--(?:title|body|message|description))(?:=|\s+))("(?:[^"\\]|\\.)*"|'[^']*')/g;
+const withoutProse = (command) =>
+  command.replace(HEREDOC_BODY, '<<EOF').replace(PROSE_VALUE, '$1x');
+const DYNAMIC_SUBCOMMAND =
+  /\b(?:g\s*h|glab)\b(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+(?:\S*[$`]|(?:pr|mr)\s+(?:-\S+\s+\S+\s+)*\S*[$`])/;
+const count = (pattern, text) => [...text.matchAll(new RegExp(pattern.source, 'g'))].length;
+
 const guardReady = (raw, cwd) => {
   const joined = raw.replace(/\\\r?\n/g, ' ');
-  const plain = joined.replace(/['"\\]/g, '');
+  const plain = withoutProse(joined).replace(/['"\\]/g, '');
   if (/\bgh\s+alias\s+(?:set|import)\b/.test(plain)) {
     deny('Blocked: agent sessions add no gh aliases; an alias hides the command from the guards.');
   }
-  if (/\b(?:gh|glab)\s/.test(plain) && GRAPHQL_READY.test(plain)) {
-    deny('Blocked: mark a draft ready with `gh pr ready`, which checks its review.');
+  const unquoted = joined.replace(/'[^']*'/g, "''");
+  if (
+    /\b(?:gh|glab)\s/.test(plain) &&
+    (GRAPHQL_READY.test(joined.replace(/['"\\]/g, '')) ||
+      (/\bgraphql\b/.test(plain) && /\bmutation\b/.test(joined) && /\$\{?\w|`/.test(unquoted)))
+  ) {
+    deny(
+      'Blocked: mark a draft ready with `gh pr ready`, and keep a GraphQL mutation in single quotes so the guards can read it.',
+    );
   }
   const command = blankProse(joined);
   if (opensFromHead(raw, command) || opensFromHead(plain, blankProse(plain))) {
     deny('Blocked: open a pull request with `gh pr create --draft`, which checks its review.');
   }
-  const parts = segments(raw);
-  const onlyGit =
-    parts.every((segment) =>
-      /^(?:cd\s|git\s+(?:commit|add|status|log|diff|show|push|fetch|pull|switch|checkout|branch|rebase|tag|worktree|restore|rm|mv)\b)/.test(
-        segment,
-      ),
-    ) && !/`|\$\((?!cat\s*<<)/.test(joined);
-  if (onlyGit) {
-    return;
+  if (DYNAMIC_SUBCOMMAND.test(plain)) {
+    deny(
+      'Blocked: spell out the gh or glab subcommand; a variable or substitution in it hides the command from the guards.',
+    );
   }
-  if (MENTIONS_CREATE.test(plain) && !parts.some((segment) => OPENS_REVIEW.test(segment))) {
+  const creates = segments(raw).filter((segment) => OPENS_REVIEW.test(segment)).length;
+  if (count(MENTIONS_CREATE, plain) > creates) {
     deny(
       'Blocked: run `gh pr create --draft` as a plain command, with no wrapper or variables, so its review can be checked.',
     );
