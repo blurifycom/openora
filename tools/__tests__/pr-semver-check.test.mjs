@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classify } from '../pr/classify.mjs';
-import { checkSemver } from '../pr/semver-check.mjs';
+import { checkSemver, resolveSemverLabels } from '../pr/semver-check.mjs';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '../pr/semver-check.mjs');
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -88,6 +88,45 @@ test('a change whose file list could not be read fails closed', () => {
   assert.match(outcome.problems[0], /cannot compute the required semver: no changed files/);
 });
 
+const resolve = (files, labels = []) => resolveSemverLabels(classify(files), labels);
+
+test('the bot adds the required label when none is set', () => {
+  assert.deepEqual(resolve([additiveMigration]), { add: ['semver:minor'], remove: [] });
+});
+
+test('the bot raises a label below the required level', () => {
+  assert.deepEqual(resolve([dropColumn], ['semver:minor']), {
+    add: ['semver:major'],
+    remove: ['semver:minor'],
+  });
+});
+
+test('the bot keeps a label set higher than the required level', () => {
+  assert.deepEqual(resolve([docs], ['semver:minor']), { add: [], remove: [] });
+});
+
+test('the bot keeps the highest of several labels', () => {
+  assert.deepEqual(resolve([docs], ['semver:patch', 'semver:major']), {
+    add: [],
+    remove: ['semver:patch'],
+  });
+});
+
+test('the breaking label makes the bot set major', () => {
+  assert.deepEqual(resolve([docs], ['breaking']), { add: ['semver:major'], remove: [] });
+});
+
+test('the bot sets no label when the file list could not be read', () => {
+  assert.deepEqual(resolveSemverLabels(classify([], {}), []), { add: [], remove: [] });
+});
+
+test('a resolved label set passes the check', () => {
+  const labels = ['semver:patch'];
+  const { add, remove } = resolve([additiveMigration], labels);
+  const next = [...labels.filter((label) => !remove.includes(label)), ...add];
+  assert.deepEqual(check([additiveMigration], next).problems, []);
+});
+
 test('the CLI exits 1 with the problems and 0 when the label matches', () => {
   const dir = mkdtempSync(join(tmpdir(), 'semver-check-'));
   try {
@@ -111,6 +150,14 @@ test('the CLI exits 1 with the problems and 0 when the label matches', () => {
       { encoding: 'utf8' },
     );
     assert.equal(passed.status, 0, passed.stdout);
+    writeFileSync(labelsPath, JSON.stringify([]));
+    const resolved = spawnSync(
+      process.execPath,
+      [script, '--resolve', '--classify', classifyPath, '--body', bodyPath, '--labels', labelsPath],
+      { encoding: 'utf8' },
+    );
+    assert.equal(resolved.status, 0, resolved.stderr);
+    assert.deepEqual(JSON.parse(resolved.stdout), { add: ['semver:minor'], remove: [] });
     const usage = spawnSync(process.execPath, [script, '--classify', classifyPath], {
       encoding: 'utf8',
     });
@@ -120,9 +167,12 @@ test('the CLI exits 1 with the problems and 0 when the label matches', () => {
   }
 });
 
-test('the triage workflow runs the semver check as a blocking step', () => {
+test('the triage workflow sets the label, then runs the semver check as a blocking step, and posts no comment', () => {
   const workflow = readFileSync(join(repoRoot, '.github/workflows/pr-triage.yml'), 'utf8');
-  assert.match(workflow, /node tools\/pr\/semver-check\.mjs --classify/);
+  const resolveAt = workflow.indexOf('node tools/pr/semver-check.mjs --resolve');
+  const checkAt = workflow.indexOf('node tools/pr/semver-check.mjs --classify');
+  assert.ok(resolveAt > 0 && checkAt > resolveAt);
+  assert.doesNotMatch(workflow, /issues\/\$PR_NUMBER\/comments/);
   assert.match(
     workflow,
     /name: Enforce semver label\n\s+run: exit "\$\(cat "\$TRIAGE_DIR\/semver\.status"\)"/,

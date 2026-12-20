@@ -113,7 +113,7 @@ Use pure, composable functions and explicit typed wiring. Match local naming and
 
 ## Releases and versioning
 
-- Every pull request carries exactly one `semver:patch|minor|major` label, and the `tools/pr` gate blocks a missing or too-low label.
+- Every pull request carries exactly one `semver:patch|minor|major` label. The triage job sets it from the classifier and only raises it; raise it by hand for a break the classifier cannot see.
 - A `semver:major` pull request needs a `## Breaking change` section and prefers expand/contract over a removal.
 - No changeset goes into a feature or fix pull request; the release PR writes them.
 - Release only through the checklist in `docs/standards/versioning.md`, from `dev`, by tagging a commit that is already on `dev`.

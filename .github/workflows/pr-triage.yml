@@ -22,7 +22,6 @@ jobs:
       REPO: ${{ github.repository }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      MARKER: '<!-- openora-pr-triage -->'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -82,6 +81,18 @@ jobs:
             echo '```'
           } >> "$TRIAGE_DIR/summary.md"
           cat "$TRIAGE_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Set semver label
+        run: |
+          node tools/pr/semver-check.mjs --resolve --classify "$TRIAGE_DIR/classify.json" --body "$TRIAGE_DIR/body.md" --labels "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/resolve.json"
+          jq -r '.remove[] | @uri' "$TRIAGE_DIR/resolve.json" | while read -r label; do
+            gh api -X DELETE "repos/$REPO/issues/$PR_NUMBER/labels/$label" > /dev/null
+          done
+          if [ "$(jq '.add | length' "$TRIAGE_DIR/resolve.json")" -gt 0 ]; then
+            jq -c '{labels: .add}' "$TRIAGE_DIR/resolve.json" \
+              | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
+          fi
+          jq --slurpfile r "$TRIAGE_DIR/resolve.json" '(. - $r[0].remove) + $r[0].add' "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/labels.next.json"
+          mv "$TRIAGE_DIR/labels.next.json" "$TRIAGE_DIR/labels.json"
       - name: Check semver label
         run: |
           set +e
@@ -98,22 +109,11 @@ jobs:
             echo '```text'
             cat "$TRIAGE_DIR/semver.txt"
             echo '```'
-          } | tee -a "$TRIAGE_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Add labels
         continue-on-error: true
         run: |
           jq -c '{labels: .labels}' "$TRIAGE_DIR/classify.json" \
             | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
-      - name: Upsert triage comment
-        continue-on-error: true
-        run: |
-          { echo "$MARKER"; cat "$TRIAGE_DIR/summary.md"; } | jq -Rs '{body: .}' > "$TRIAGE_DIR/comment.json"
-          comment_id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith(env.MARKER))) | .id' | head -n 1)
-          if [ -n "$comment_id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" --input "$TRIAGE_DIR/comment.json" > /dev/null
-          else
-            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" --input "$TRIAGE_DIR/comment.json" > /dev/null
-          fi
       - name: Enforce semver label
         run: exit "$(cat "$TRIAGE_DIR/semver.status")"

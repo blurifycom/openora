@@ -64,14 +64,15 @@ the diff, and the label a person sets must not be lower than what it detects.
 
 ## Per pull request
 
-- Every pull request carries exactly one `semver:patch`, `semver:minor` or `semver:major` label.
+- Every pull request carries exactly one `semver:patch`, `semver:minor` or `semver:major` label. The
+  triage job sets it to the bump the classifier detects and only ever raises it. An author raises it
+  by hand for a break the classifier cannot see.
 - A `semver:major` pull request has a `## Breaking change` section that names the contract item and
   the migration path, per `docs/standards/pr-description.md`.
 - No changeset goes into a feature or fix pull request. `docs/standards/git-delivery.md` owns that rule.
   The changeset is written in the release PR.
-- The CI gate in `tools/pr` blocks a missing label, more than one label, and a label below the bump
-  the classifier detects. The compat job reads the labels at run time, so after changing the label,
-  re-run the failed compat job.
+- The compat job fails a removed or narrowed catalog entry without `semver:major` and reads the
+  labels at run time, so after raising the label, re-run the failed compat job.
 
 ## Release checklist
 

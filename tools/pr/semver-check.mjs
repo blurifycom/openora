@@ -30,15 +30,9 @@ function reasonsAt(reasons, level) {
     .join('; ');
 }
 
-export function checkSemver(result, { labels = [], body = '' } = {}) {
-  const inputError = (result.risk ?? []).find((entry) => entry.rule === 'input-error');
-  if (inputError) {
-    return {
-      required: null,
-      declared: [],
-      problems: [`cannot compute the required semver: ${inputError.reason}`],
-    };
-  }
+const inputErrorOf = (result) => (result.risk ?? []).find((entry) => entry.rule === 'input-error');
+
+function requiredLevel(result, labels) {
   const reasons = [...(result.requiredSemver?.reasons ?? [])];
   if (labels.includes('breaking')) {
     reasons.push({ level: 'major', rule: 'breaking label', files: [] });
@@ -47,6 +41,35 @@ export function checkSemver(result, { labels = [], body = '' } = {}) {
     (top, reason) => (RANK[reason.level] > RANK[top] ? reason.level : top),
     'patch',
   );
+  return { required, reasons };
+}
+
+export function resolveSemverLabels(result, labels = []) {
+  if (inputErrorOf(result)) {
+    return { add: [], remove: [] };
+  }
+  const { required } = requiredLevel(result, labels);
+  const declared = labels.filter((label) => SEMVER_LABELS.includes(label));
+  const target = declared
+    .map(levelOf)
+    .reduce((top, level) => (RANK[level] > RANK[top] ? level : top), required);
+  const label = `semver:${target}`;
+  return {
+    add: declared.includes(label) ? [] : [label],
+    remove: declared.filter((existing) => existing !== label),
+  };
+}
+
+export function checkSemver(result, { labels = [], body = '' } = {}) {
+  const inputError = inputErrorOf(result);
+  if (inputError) {
+    return {
+      required: null,
+      declared: [],
+      problems: [`cannot compute the required semver: ${inputError.reason}`],
+    };
+  }
+  const { required, reasons } = requiredLevel(result, labels);
   const declared = labels.filter((label) => SEMVER_LABELS.includes(label));
   const problems = [];
   if (declared.length === 0) {
@@ -94,9 +117,14 @@ function parseOptions(argv) {
   const options = {};
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
+    if (flag === '--resolve') {
+      options.resolve = true;
+      index -= 1;
+      continue;
+    }
     if (!['--classify', '--body', '--labels'].includes(flag) || argv[index + 1] === undefined) {
       throw new Error(
-        'usage: semver-check.mjs --classify <json file> --body <file> [--labels <json file>]',
+        'usage: semver-check.mjs --classify <json file> --body <file> [--labels <json file>] [--resolve]',
       );
     }
     options[flag.slice(2)] = argv[index + 1];
@@ -114,6 +142,10 @@ function main(argv) {
     const result = JSON.parse(readFileSync(options.classify, 'utf8'));
     const body = readFileSync(options.body, 'utf8');
     const labels = options.labels ? readLabels(options.labels) : [];
+    if (options.resolve) {
+      process.stdout.write(`${JSON.stringify(resolveSemverLabels(result, labels))}\n`);
+      return 0;
+    }
     checked = checkSemver(result, { labels, body });
   } catch (error) {
     process.stderr.write(`semver-check: ${error.message}\n`);
