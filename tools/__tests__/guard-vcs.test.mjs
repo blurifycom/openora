@@ -143,6 +143,7 @@ test('opening a PR needs a verify stamp, then an approved review', () => {
     'x=create; gh pr $x --fill',
     "gh pr create --draft --fill; bash -c 'gh pr create --fill'",
     'gh pr create --draft --fill; "gh" pr create --fill',
+    'git commit --allow-empty -m "$(gh pr create --fill)"',
   ]) {
     assert.equal(exitCode(command), DENIED, command);
   }
@@ -150,10 +151,11 @@ test('opening a PR needs a verify stamp, then an approved review', () => {
     'gh pr create --title x --draft --fill',
     'gh pr create --draft --title "fix: gate gh pr ready on GO" --body-file f',
     `gh pr create --draft --title x --body "$(cat <<'EOF'\nRun gh pr ready and gh pr create.\nEOF\n)"`,
-    'git commit -m "fix: gate `gh pr ready` on GO"',
+    "git commit -m 'fix: gate `gh pr ready` on GO'",
     'gh pr view 5 --json body',
     'gh pr checks 5 --watch',
     'gh api repos/o/r/pulls/$PR/comments',
+    'gh -R $REPO pr view 5',
   ]) {
     assert.equal(exitCode(command), ALLOWED, command);
   }
@@ -219,6 +221,13 @@ test('marking a draft ready needs a GO review of the PR head', () => {
     'gh pr $(echo ready) 5',
     'p=pr; gh $p ready 5',
     'gh pr rea${E}dy 5',
+    'x=ready; gh pr --repo=o/r $x 5',
+    'x=ready; G=gh; $G pr $x 5',
+    'git commit --allow-empty -m "$(gh pr ready 5)"',
+    'git commit --allow-empty -m "`gh pr ready 5`"',
+    'gh pr create --draft --fill --title "$(gh pr ready 5)"',
+    'bash <<EOF\ngh pr ready 5\nEOF',
+    "sh <<'X'\ngh pr ready 5\nX",
     'M=markPullRequest; gh api graphql -f query="mutation{${M}ReadyForReview(input:{}){clientMutationId}}"',
     "gh api graphql -f query='mutation{markPullRequest''ReadyForReview(input:{}){clientMutationId}}'",
   ]) {

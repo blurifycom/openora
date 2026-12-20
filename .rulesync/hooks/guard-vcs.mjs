@@ -649,13 +649,42 @@ const PLAIN_READY = new RegExp(
 const PLAIN_ONLY =
   'Blocked: run `gh pr ready <number>` as a plain command of its own, with no wrapper, quotes or variables, so its review can be checked.';
 
-const HEREDOC_BODY = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|\)|$)/g;
+const HEREDOC_BODY = /(\bcat\s*)<<-?\s*(['"]?)(\w+)\2[^\n]*\n[\s\S]*?\n\s*\3(?=\s|\)|$)/g;
 const PROSE_VALUE =
   /(\s(?:-[tbm]|--(?:title|body|message|description))(?:=|\s+))("(?:[^"\\]|\\.)*"|'[^']*')/g;
+const RUNS_CODE = /`|\$\((?!cat\s*<<)/;
+const literalHeredocs = (text) =>
+  text.replace(HEREDOC_BODY, (body, cat, quote) =>
+    quote || !RUNS_CODE.test(body.slice(cat.length)) ? `${cat}<<EOF` : body,
+  );
 const withoutProse = (command) =>
-  command.replace(HEREDOC_BODY, '<<EOF').replace(PROSE_VALUE, '$1x');
-const DYNAMIC_SUBCOMMAND =
-  /\b(?:g\s*h|glab)\b(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+(?:\S*[$`]|(?:pr|mr)\s+(?:-\S+\s+\S+\s+)*\S*[$`])/;
+  literalHeredocs(command).replace(PROSE_VALUE, (value, flag, quoted) =>
+    quoted.startsWith('"') && RUNS_CODE.test(literalHeredocs(quoted)) ? value : `${flag}x`,
+  );
+const FORGE_WORD = /^(?:\S*\/)?(?:gh|glab)$|^\$\{?\w+\}?$/;
+const dynamicSubcommand = (plain) =>
+  plain
+    .split(/&&|\|\||[;|&\n()]/)
+    .map((part) => part.trim().split(/\s+/))
+    .some((words) => {
+      const at = words.findIndex((word) => FORGE_WORD.test(word));
+      if (at === -1) {
+        return false;
+      }
+      const subcommand = [];
+      for (let i = at + 1; i < words.length && subcommand.length < 2; i += 1) {
+        if (/^(?:-R|--repo)$/.test(words[i])) {
+          i += 1;
+        } else if (!words[i].startsWith('-') || /[$`]/.test(words[i])) {
+          subcommand.push(words[i]);
+        }
+      }
+      const [group, verb = ''] = subcommand;
+      return (
+        /[$`]/.test(group ?? '') ||
+        (/^(?:pr|mr|stack|alias)$/.test(group ?? '') && /[$`]/.test(verb))
+      );
+    });
 const count = (pattern, text) => [...text.matchAll(new RegExp(pattern.source, 'g'))].length;
 
 const guardReady = (raw, cwd) => {
@@ -678,7 +707,7 @@ const guardReady = (raw, cwd) => {
   if (opensFromHead(raw, command) || opensFromHead(plain, blankProse(plain))) {
     deny('Blocked: open a pull request with `gh pr create --draft`, which checks its review.');
   }
-  if (DYNAMIC_SUBCOMMAND.test(plain)) {
+  if (dynamicSubcommand(plain)) {
     deny(
       'Blocked: spell out the gh or glab subcommand; a variable or substitution in it hides the command from the guards.',
     );
