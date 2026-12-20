@@ -52,10 +52,21 @@ const stamp = (lifecycleEvent) =>
     cwd: repo,
     env: { ...process.env, npm_lifecycle_event: lifecycleEvent },
   }).status;
-const approve = () => {
+const review = (verdict) => {
   mkdirSync(reviews, { recursive: true });
-  writeFileSync(join(reviews, 'feat-x.json'), JSON.stringify({ sha: head, verdict: 'APPROVED' }));
+  writeFileSync(join(reviews, 'feat-x.json'), JSON.stringify({ sha: head, verdict }));
 };
+const approve = () => review('APPROVED');
+const fakeGh = join(repo, 'node_modules', '.bin-test');
+mkdirSync(fakeGh, { recursive: true });
+writeFileSync(join(fakeGh, 'gh'), `#!/bin/sh\necho ${head}\n`, { mode: 0o755 });
+const runWithGh = (command) =>
+  spawnSync('node', [guard], {
+    cwd: repo,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${fakeGh}:${process.env.PATH}` },
+    input: JSON.stringify({ tool_input: { command }, cwd: repo }),
+  });
 const DENIED = 2;
 const ALLOWED = 0;
 
@@ -114,13 +125,15 @@ test('--stamp records the clean HEAD only inside pnpm verify', () => {
 test('opening a PR needs a verify stamp, then an approved review', () => {
   assert.match(run('gh pr create --fill').stderr, /run `pnpm verify`/);
   stamp('verify');
-  assert.match(run('gh pr create --fill').stderr, /no APPROVED review/);
-  approve();
-  assert.equal(exitCode('gh pr create --fill'), ALLOWED);
+  assert.match(run('gh pr create --fill').stderr, /no review of commit/);
+  review('NO-GO');
+  assert.equal(exitCode('gh pr create --draft --fill'), ALLOWED);
 });
 
 test('a push needs an approved review and never reaches a shared branch', () => {
   assert.equal(exitCode('git push -u origin feat/x'), DENIED);
+  review('NO-GO');
+  assert.equal(exitCode('git push -u origin feat/x'), ALLOWED);
   approve();
   assert.equal(exitCode('git push -u origin feat/x'), ALLOWED);
   assert.match(run('git push origin HEAD:dev').stderr, /shared branch/);
@@ -132,12 +145,28 @@ test('a hand merge is denied', () => {
   assert.equal(exitCode('glab mr accept 2'), DENIED);
 });
 
-test('a PR based on a feature branch is a stack', () => {
+test('a PR may target a feature branch', () => {
   stamp('verify');
   approve();
-  assert.match(run('gh pr create --base feat/a --fill').stderr, /is a stack/);
-  assert.equal(exitCode('gh pr edit 12 --base=feat/a'), DENIED);
-  assert.equal(exitCode('gh pr create --base dev --fill'), ALLOWED);
+  assert.equal(exitCode('gh pr create --base feat/a --fill'), ALLOWED);
+  assert.equal(exitCode('gh pr edit 12 --base=feat/a'), ALLOWED);
+});
+
+test('marking a draft ready needs a GO review of the PR head', () => {
+  assert.match(runWithGh('gh pr ready 5').stderr, /needs a GO review/);
+  review('NO-GO');
+  assert.match(runWithGh('gh pr ready').stderr, /needs-human/);
+  approve();
+  assert.equal(runWithGh('gh pr ready 5').status, ALLOWED);
+  assert.equal(runWithGh('gh -R o/r pr ready 5').status, ALLOWED);
+  rmSync(reviews, { recursive: true, force: true });
+  assert.equal(runWithGh('gh pr ready 5 --undo').status, ALLOWED);
+  assert.match(
+    run(
+      `gh api graphql -f query='mutation { markPullRequestReadyForReview(input: {}) { clientMutationId } }'`,
+    ).stderr,
+    /gh pr ready/,
+  );
 });
 
 test('posting on a pull or merge request is denied, a reaction is not', () => {

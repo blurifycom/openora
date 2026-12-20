@@ -304,32 +304,35 @@ const pushedCommits = (dir, pushArgs, pushOptions, raw) => {
   });
 };
 
-const approvedIn = (dir, head) => {
+const ANY_VERDICT = /^(?:APPROVED|GO|NO-GO)\b/i;
+const GO_VERDICT = /^(?:APPROVED|GO\b)/i;
+
+const verdictsIn = (dir, head) => {
   const reviews = join(dir, '.claude', 'reviews');
   if (!existsSync(reviews)) {
-    return false;
+    return [];
   }
   return readdirSync(reviews)
     .filter((name) => name.endsWith('.json'))
-    .some((name) => {
+    .flatMap((name) => {
       try {
         const state = JSON.parse(readFileSync(join(reviews, name), 'utf8'));
-        return (
-          String(state.sha ?? '').toLowerCase() === head &&
-          /^(?:APPROVED|GO\b)/i.test(String(state.verdict ?? ''))
-        );
+        const verdict = String(state.verdict ?? '');
+        return String(state.sha ?? '').toLowerCase() === head && ANY_VERDICT.test(verdict)
+          ? [verdict]
+          : [];
       } catch {
-        return false;
+        return [];
       }
     });
 };
 
-const isApproved = (dirs, head) =>
-  dirs.some((dir) => {
+const verdictsFor = (dirs, head) =>
+  dirs.flatMap((dir) => {
     try {
-      return approvedIn(dir, head);
+      return verdictsIn(dir, head);
     } catch {
-      return false;
+      return [];
     }
   });
 
@@ -379,7 +382,7 @@ const trustedCheck = (top, mainCheckout, base) => {
   return existsSync(rendered) && isRender ? { script: rendered } : undefined;
 };
 
-const runCheck = (top, mainCheckout, head, onlyVerdict = false) => {
+const runCheck = (top, mainCheckout, head, needsGo) => {
   const { base, hasRoles } = configuredBase(top, [mainCheckout, top]);
   if (!hasRoles) {
     return [];
@@ -399,7 +402,7 @@ const runCheck = (top, mainCheckout, head, onlyVerdict = false) => {
       trusted.script,
       'build',
       '--static',
-      '--verdict',
+      needsGo ? '--verdict' : '--reviewed',
       '--allow-locked',
       '--base',
       `origin/${base}`,
@@ -419,11 +422,6 @@ const runCheck = (top, mainCheckout, head, onlyVerdict = false) => {
     report = JSON.parse(child.stdout);
   } catch {
     report = { error: child.stderr.trim() };
-  }
-  if (onlyVerdict) {
-    return (report.checks ?? [])
-      .filter((entry) => entry.name === 'review-verdict' && !entry.pass)
-      .flatMap((entry) => entry.lines);
   }
   const failures = (report.checks ?? [])
     .filter((entry) => !entry.pass)
@@ -462,7 +460,7 @@ const pushesShared = (dir, pushArgs, branch) => {
   });
 };
 
-const requireApprovedReview = (
+const requireReview = (
   { dir, opensReview, pushArgs, pushOptions, sendsNothingNew, source },
   raw,
 ) => {
@@ -500,16 +498,74 @@ const requireApprovedReview = (
     return;
   }
   for (const head of heads) {
-    if (!isApproved(checkouts, head)) {
-      const notes = runCheck(top, mainCheckout, head, true).filter(
-        (line) => !line.startsWith('no GO verdict'),
-      );
+    if (verdictsFor(checkouts, head).length === 0) {
       deny(
-        `Blocked: no APPROVED review of commit ${head.slice(0, 9)}.${notes.map((note) => ` ${note}.`).join('')} Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
+        `Blocked: no review of commit ${head.slice(0, 9)}. Run \`deliver\` for a ticket, or the \`review\` skill on this branch, then push. A GO or a NO-GO record is enough to push and open a draft; only \`gh pr ready\` needs GO. A person can still push from their own terminal.`,
       );
     }
-    runCheck(top, mainCheckout, head);
+    runCheck(top, mainCheckout, head, false);
   }
+};
+
+const GRAPHQL_READY = /\bmarkPullRequestReadyForReview\b/;
+
+const readyArgs = (segment) => {
+  const cli = FORGE_CLI.exec(segment);
+  if (cli?.[1] !== 'gh') {
+    return null;
+  }
+  const words = cli[2].split(/\s+/).filter(Boolean);
+  const command = words.indexOf('pr');
+  const subcommand = words.findIndex(
+    (word, i) => i > command && !word.startsWith('-') && !/^(?:-R|--repo)$/.test(words[i - 1]),
+  );
+  if (command < 0 || words[subcommand] !== 'ready' || words.includes('--undo')) {
+    return null;
+  }
+  return words.filter((_, i) => i !== command && i !== subcommand).map(unquote);
+};
+
+const prHead = (cwd, args) => {
+  try {
+    return execFileSync(
+      'gh',
+      ['pr', 'view', ...args, '--json', 'headRefOid', '--jq', '.headRefOid'],
+      {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    )
+      .trim()
+      .toLowerCase();
+  } catch {
+    return '';
+  }
+};
+
+const requireGoForReady = (args, cwd) => {
+  const top = git(cwd, 'rev-parse', '--show-toplevel');
+  const common = git(cwd, 'rev-parse', '--git-common-dir');
+  if (!top || !common || !wiresReviewGate(top)) {
+    return;
+  }
+  const head = prHead(cwd, args);
+  if (!/^[0-9a-f]{40}$/.test(head)) {
+    deny(
+      'Blocked: `gh pr ready` could not read the pull request head with `gh pr view`, so its review cannot be checked. Run it from the PR branch checkout, or name the PR.',
+    );
+  }
+  const mainCheckout = dirname(isAbsolute(common) ? common : resolve(cwd, common));
+  if (
+    !verdictsFor([...new Set([top, mainCheckout])], head).some((verdict) =>
+      GO_VERDICT.test(verdict),
+    )
+  ) {
+    deny(
+      `Blocked: \`gh pr ready\` needs a GO review of the PR head ${head.slice(0, 9)}. A NO-GO pull request stays a draft with the \`needs-human\` label until a person reviews it.`,
+    );
+  }
+  runCheck(top, mainCheckout, head, true);
 };
 
 const guardReviewAndMerge = (raw, startCwd) => {
@@ -520,10 +576,17 @@ const guardReviewAndMerge = (raw, startCwd) => {
     if (cd) {
       cwd = within(cwd, cd[1]);
     }
+    if (/\b(?:gh|glab)\s/.test(segment) && GRAPHQL_READY.test(raw)) {
+      deny('Blocked: mark a draft ready with `gh pr ready`, which checks its review.');
+    }
     if (isHandMerge(segment) || (/\b(?:gh|glab)\s/.test(segment) && GRAPHQL_MERGE.test(raw))) {
       deny(
         'Blocked: the merge bot merges, never an agent. Leave the merge/pull request to it; a person who has to merge by hand runs it from their own terminal (`! <command>` in Claude Code).',
       );
+    }
+    const ready = readyArgs(segment);
+    if (ready) {
+      requireGoForReady(ready, cwd);
     }
     const target = reviewTarget(segment, cwd);
     if (target && headMoved && !target.sendsNothingNew) {
@@ -532,26 +595,9 @@ const guardReviewAndMerge = (raw, startCwd) => {
       );
     }
     if (target) {
-      requireApprovedReview(target, raw);
+      requireReview(target, raw);
     }
     headMoved ||= MOVES_HEAD.test(segment) && !movesNothing(segment);
-  }
-};
-
-const PR_COMMAND = new RegExp(
-  String.raw`(?:^|[;&|\n(])\s*(?:(?:env\s+)?\w+=\S*\s+)*(?:(?:command|env|time|nohup)\s+)?(?:\S*\/)?gh${REPO}\s+pr${REPO}\s+(?:create|new|edit)\b([^;&|\n]*)`,
-  'g',
-);
-const BASE_FLAG = /\s(?:--base(?:=|\s+)|-[defw]*B(?:=|\s*))['"]?([^\s'"]+)/g;
-
-const refuseStackedBase = (raw) => {
-  const base = [...blankProse(raw).matchAll(PR_COMMAND)]
-    .flatMap((pr) => [...pr[1].matchAll(BASE_FLAG)].map((flag) => flag[1]))
-    .find((name) => !SHARED.test(name));
-  if (base) {
-    deny(
-      `Blocked: a PR based on \`${base}\` is a stack. Use \`gh stack\` (gh extension install github/gh-stack): \`gh stack init\` or \`gh stack init <branches...>\`, \`gh stack add <branch>\`, then \`gh stack submit --auto\` (layers open as drafts). Review each layer on its own; the merge bot merges.`,
-    );
   }
 };
 
@@ -624,7 +670,6 @@ try {
   }
   requireVerifiedSource(raw, cwd);
   guardReviewAndMerge(raw, cwd);
-  refuseStackedBase(raw);
   refuseReviewPosts(raw);
 } catch (error) {
   deny(

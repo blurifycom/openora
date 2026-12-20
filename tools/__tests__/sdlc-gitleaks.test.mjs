@@ -51,11 +51,7 @@ test('a branch cannot allowlist its own secret with .gitleaks.toml', () => {
   const { sdlc, invocations, text } = scan({
     branchFiles: { '.gitleaks.toml': '[allowlist]\npaths = ["^branch-only/"]\n' },
   });
-  const locked = sdlc.check(['build', '--static']);
-  assert.deepEqual(
-    locked.lines('locked').map((line) => line.split(':')[0]),
-    ['.gitleaks.toml'],
-  );
+  sdlc.check(['build', '--static']);
   assert.ok(text.includes(DEFAULTS));
   assert.ok(!text.includes('branch-only'));
   assert.equal(existsSync(argument(invocations[0], '--gitleaks-ignore-path')), false);

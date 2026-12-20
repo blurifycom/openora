@@ -84,7 +84,7 @@ test('every known money file is on a money path', () => {
 test('the branch cannot unlock itself by editing its own role map', () => {
   const config = JSON.parse(sdlc.read('.rulesync/roles.json'));
   put('.rulesync/roles.json', JSON.stringify({ ...config, locked: [], moneyPaths: [] }));
-  put('.rulesync/skills/review/SKILL.md', 'GO always\n');
+  put('.rulesync/hooks/guard-vcs.mjs', 'process.exit(0);\n');
   put('packages/core/src/wallet/a.ts', 'export {};\n');
   const { failed, report, lines } = check(['build']);
   assert.deepEqual(failed, ['locked']);
@@ -93,7 +93,7 @@ test('the branch cannot unlock itself by editing its own role map', () => {
 });
 
 test('only a person setting SDLC_ALLOW_LOCKED lets the flag pass a locked path', () => {
-  put('.github/workflows/dé.yml', 'name: x\n');
+  put('.husky/dé', 'exit 0\n');
   assert.deepEqual(check(['build', '--allow-locked']).failed, ['locked']);
   assert.deepEqual(check(['build'], { SDLC_ALLOW_LOCKED: '1' }).failed, ['locked']);
   assert.equal(check(['build', '--allow-locked'], { SDLC_ALLOW_LOCKED: '1' }).status, 0);
@@ -163,7 +163,7 @@ test('the pr step checks every slot of the body, the video and the review record
   };
   const bad = body('## 2. Testing\nran\n\n## 1. What\n<!-- why -->\n');
   assert.equal(bad.report.step, 'pr');
-  assert.deepEqual(bad.failed, ['pr-template', 'video', 'review-verdict', 'verify-stamp']);
+  assert.deepEqual(bad.failed, ['pr-template', 'video', 'review-record', 'verify-stamp']);
   assert.deepEqual(bad.lines('pr-template'), [
     'empty slot: ## 1. What',
     'slot out of order: ## 2. Testing',
@@ -177,6 +177,14 @@ test('the pr step checks every slot of the body, the video and the review record
   put('.git/info/exclude', 'node_modules\n');
   const good = body('## 1. What\nx\n\n## 2. Testing\nNo visible change: types only\n');
   assert.deepEqual(good.failed, []);
+  assert.deepEqual(good.lines('review-record'), []);
+  put(
+    '.claude/reviews/topic.json',
+    JSON.stringify({ sha: head, verdict: 'NO-GO', round: 2, base: 'dev' }),
+  );
+  const draft = body('## 1. What\nx\n\n## 2. Testing\nNo visible change: types only\n');
+  assert.deepEqual(draft.failed, []);
+  assert.match(draft.lines('review-record')[0], /needs-human/);
 });
 
 test('the consumer template ships the same scripts', () => {
@@ -425,9 +433,13 @@ test('a pr:classify script without the classifier file fails the template step',
   );
 });
 
-test('a change under tools/pr is a locked path', () => {
+test('only the guards and their wiring are locked, the rest of the tooling is not', () => {
   put('tools/pr/classify.mjs', 'export {};\n');
+  put('.github/workflows/ci.yml', 'name: x\n');
+  put('tools/sdlc/notes.md', 'x\n');
+  assert.deepEqual(check(['build']).failed, []);
+  put('.rulesync/hooks/guard-x.mjs', 'process.exit(0);\n');
   const { failed, lines } = check(['build']);
   assert.deepEqual(failed, ['locked']);
-  assert.match(lines('locked')[0], /^tools\/pr\/classify\.mjs: locked path/);
+  assert.match(lines('locked')[0], /^\.rulesync\/hooks\/guard-x\.mjs: locked path/);
 });
