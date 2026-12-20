@@ -1,13 +1,3 @@
-# Tag-driven releases, cut from `dev`. The tag name is the version and must match the packages.
-#
-#   v1.2.3-rc.1  -> RC pre-release   : npm dist-tag `rc`,     GitHub pre-release
-#   v1.2.3       -> STABLE release   : npm dist-tag `latest`, GitHub Release
-#
-# The release checklist (release PR, changeset version, release:check, tag on the merge commit) is in
-# docs/standards/versioning.md. This workflow refuses to publish unless the tagged commit is on
-# origin/dev, its checks are green, and the package versions equal the tag.
-#
-# canary builds are separate and automatic on every dev push (pipeline.yml).
 # Auth: NPM_TOKEN (npm automation / 2FA-bypass token); provenance signed via OIDC (id-token).
 name: Release
 
@@ -81,12 +71,18 @@ jobs:
           fi
 
           CHECKS=$(gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
-            --jq '.check_runs[] | select(.name != "release") | [.name, .status, (.conclusion // "")] | @tsv')
+            --jq '.check_runs[] | select(.name != "release" and .name != "bump") | [.name, .status, (.conclusion // "")] | @tsv')
           if [ -z "$CHECKS" ]; then
             echo "::error::no check runs found for $SHA"
             exit 1
           fi
-          BAD=$(printf '%s\n' "$CHECKS" | awk -F'\t' '!($2 == "completed" && ($3 == "success" || $3 == "skipped"))')
+          RUNNING=$(printf '%s\n' "$CHECKS" | awk -F'\t' '$2 != "completed"')
+          if [ -n "$RUNNING" ]; then
+            echo "::error::checks still running for $SHA, wait for the commit's checks and re-run this workflow:"
+            printf '%s\n' "$RUNNING"
+            exit 1
+          fi
+          BAD=$(printf '%s\n' "$CHECKS" | awk -F'\t' '!($3 == "success" || $3 == "skipped")')
           if [ -n "$BAD" ]; then
             echo "::error::checks not green for $SHA:"
             printf '%s\n' "$BAD"
