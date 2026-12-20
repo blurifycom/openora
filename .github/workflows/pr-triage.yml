@@ -87,10 +87,26 @@ jobs:
         run: |
           jq -c '{labels: .labels}' "$TRIAGE_DIR/classify.json" \
             | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
+      - name: Welcome a first-time contributor
+        env:
+          AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
+        run: |
+          : > "$TRIAGE_DIR/welcome.md"
+          case "$AUTHOR_ASSOCIATION" in
+            FIRST_TIMER | FIRST_TIME_CONTRIBUTOR | NONE)
+              {
+                echo '### Thanks for your first pull request'
+                echo
+                echo "Before review, read [Before you open a pull request](https://github.com/$REPO/blob/dev/CONTRIBUTING.md#before-you-open-a-pull-request)."
+                echo 'The **Description has a goal** check stays red until the **Goal** section says what was wrong and what this change does. Editing the description re-runs it.'
+                echo
+              } > "$TRIAGE_DIR/welcome.md"
+              ;;
+          esac
       - name: Upsert triage comment
         continue-on-error: true
         run: |
-          { echo "$MARKER"; cat "$TRIAGE_DIR/summary.md"; } | jq -Rs '{body: .}' > "$TRIAGE_DIR/comment.json"
+          { echo "$MARKER"; cat "$TRIAGE_DIR/welcome.md" "$TRIAGE_DIR/summary.md"; } | jq -Rs '{body: .}' > "$TRIAGE_DIR/comment.json"
           comment_id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith(env.MARKER))) | .id' | head -n 1)
           if [ -n "$comment_id" ]; then
@@ -98,3 +114,26 @@ jobs:
           else
             gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" --input "$TRIAGE_DIR/comment.json" > /dev/null
           fi
+
+  goal:
+    name: Description has a goal
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/pr
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Require a filled Goal section
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/body.md"
+          node tools/pr/description-check.mjs --required '## Goal' --body "$RUNNER_TEMP/body.md"
