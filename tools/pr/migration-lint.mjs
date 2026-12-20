@@ -15,6 +15,10 @@ export const MIGRATION_RULES = {
   'type-change': 'Column type change rewrites the table and breaks the previous release.',
   rename: 'Rename breaks code from the previous release that still uses the old name.',
   drop: 'Drop loses data and breaks code from the previous release.',
+  'drop-guard':
+    'Drop of an index, trigger, function or policy removes a guarantee or a query path the previous release relies on.',
+  'disable-trigger': 'Disabling a trigger skips the checks or audit writes it enforces.',
+  'lock-table': 'Explicit table lock blocks reads or writes for the rest of the migration.',
   'enum-value-used': 'Enum value added and used in the same transaction fails in Postgres.',
   backfill: 'Data backfill in a migration holds locks for its whole run; batch it instead.',
   unparseable: 'Statement the analyzer cannot read; review it by hand.',
@@ -27,9 +31,9 @@ const VOLATILE =
 const SAFE_STATEMENT = new RegExp(
   [
     String.raw`^CREATE (?:OR REPLACE )?(?:FUNCTION|PROCEDURE|TRIGGER|CONSTRAINT TRIGGER|EXTENSION|SCHEMA|SEQUENCE|VIEW|MATERIALIZED VIEW|POLICY|ROLE|DOMAIN|AGGREGATE|RULE|PUBLICATION|TYPE)\b`,
-    String.raw`^(?:COMMENT ON|GRANT|REVOKE|SET|RESET|SELECT|ANALYZE|REFRESH MATERIALIZED VIEW|LOCK)\b`,
+    String.raw`^(?:COMMENT ON|GRANT|REVOKE|SET|RESET|SELECT|ANALYZE|REFRESH MATERIALIZED VIEW)\b`,
     String.raw`^ALTER (?:SEQUENCE|FUNCTION|PROCEDURE|SCHEMA|POLICY|ROLE|DEFAULT PRIVILEGES|VIEW|MATERIALIZED VIEW|EXTENSION|DOMAIN|INDEX|TRIGGER|PUBLICATION)\b`,
-    String.raw`^DROP (?:INDEX|FUNCTION|TRIGGER|POLICY|EXTENSION|PROCEDURE|RULE|PUBLICATION)\b`,
+    String.raw`^DROP (?:EXTENSION|PROCEDURE|RULE|PUBLICATION)\b`,
   ].join('|'),
   'i',
 );
@@ -253,6 +257,9 @@ function alterTableAction(action) {
   if (match(String.raw`^DROP (?:COLUMN |CONSTRAINT )?(?:IF EXISTS )?${NAME}`, action)) {
     return ['drop'];
   }
+  if (match(String.raw`^DISABLE TRIGGER\b`, action)) {
+    return ['disable-trigger'];
+  }
   if (
     match(
       String.raw`^(?:RENAME CONSTRAINT|VALIDATE CONSTRAINT|ENABLE|DISABLE|FORCE|NO FORCE|OWNER TO|SET \(|RESET \(|REPLICA IDENTITY|CLUSTER|SET WITHOUT|ATTACH PARTITION|DETACH PARTITION|INHERIT|NO INHERIT|ALTER CONSTRAINT)\b`,
@@ -279,6 +286,9 @@ function analyzeStatement(text, context) {
     text,
   );
   if (createIndex) {
+    if (createIndex[3]) {
+      context.indexes.add(normalizeName(createIndex[3]));
+    }
     const rules = createIndex[2] ? ['concurrently-in-transaction'] : [];
     if (created(createIndex[4])) {
       return rules;
@@ -327,6 +337,19 @@ function analyzeStatement(text, context) {
   if (drop) {
     const name = normalizeName(drop[1]);
     return context.tables.has(name) || context.types.has(name) ? [] : ['drop'];
+  }
+  const dropIndex = match(
+    String.raw`^DROP INDEX (?:CONCURRENTLY )?(?:IF EXISTS )?${NAME}(?: (?:CASCADE|RESTRICT))?$`,
+    text,
+  );
+  if (dropIndex) {
+    return context.indexes.has(normalizeName(dropIndex[1])) ? [] : ['drop-guard'];
+  }
+  if (/^DROP (?:INDEX|TRIGGER|FUNCTION|POLICY)\b/i.test(text)) {
+    return ['drop-guard'];
+  }
+  if (/^LOCK\b/i.test(text)) {
+    return ['lock-table'];
   }
   const write = match(
     String.raw`^(?:UPDATE (?:ONLY )?|DELETE FROM (?:ONLY )?|INSERT INTO )${NAME}(.*)$`,
@@ -381,7 +404,7 @@ function analyzeDoBlock(text, context) {
 }
 
 export function lintMigration(sql) {
-  const context = { tables: new Set(), types: new Set(), addedValues: [] };
+  const context = { tables: new Set(), types: new Set(), indexes: new Set(), addedValues: [] };
   const { statements, error } = splitStatements(sql);
   const flags = [];
   for (const { line, text } of statements) {

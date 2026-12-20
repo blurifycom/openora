@@ -52,7 +52,7 @@ Labels are set by the classifier. An agent may add a label with a reason in the 
 | `risk:sealed`         | Touches a sealed service or its binding. Two approvals, one from the owning team, none from the author.                                                           |
 | `risk:auth`           | Touches identity, sessions, the admin guard or guard calls. One owner approval besides the usual one.                                                             |
 | `risk:shared`         | Touches shared contracts, the kernel, the plugin host, the database layer or the app factory. One owner approval, who also names the category above that applies. |
-| `risk:low`            | Docs only, tests only, or a lockfile-only dependency bump. The usual review.                                                                                      |
+| `risk:low`            | Docs only, tests only, or a lockfile-only bump, and no other risk label. The usual review.                                                                        |
 | `untriaged`           | A path matched no rule, or the file list could not be read. A maintainer sets the category before review.                                                         |
 | `migration`           | A migration file changed. The Migration section is required.                                                                                                      |
 | `migration:dangerous` | The migration analyzer flagged a statement, such as a locking index or a dropped column. One owner approval.                                                      |

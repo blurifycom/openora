@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compare, renderMarkdown } from '../pr/size-report.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { compare, compareWithBaseline, renderMarkdown } from '../pr/size-report.mjs';
 
 const report = ({ gzip = 100_000, packed = 1_000_000, dependencies = { zod: '4.6.7' } } = {}) => ({
   bundler: 'esbuild 0.28.2',
@@ -88,5 +91,21 @@ test('a missing baseline reads "no baseline", never a pass', () => {
     const markdown = renderMarkdown(report(), comparison);
     assert.match(markdown, /no baseline/);
     assert.doesNotMatch(markdown, /within floors/);
+  }
+});
+
+test('a corrupt baseline file reads as not measured instead of crashing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'size-baseline-'));
+  try {
+    const path = join(dir, 'size-report.json');
+    writeFileSync(path, '{"pack": ');
+    const comparison = compareWithBaseline(report(), path);
+    assert.equal(comparison.status, 'not measured');
+    assert.match(renderMarkdown(report(), comparison), /Compared with dev: not measured/);
+    writeFileSync(path, 'null');
+    assert.equal(compareWithBaseline(report(), path).status, 'not measured');
+    assert.equal(compareWithBaseline(report(), join(dir, 'absent.json')).status, 'no baseline');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

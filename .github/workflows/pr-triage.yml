@@ -21,6 +21,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       REPO: ${{ github.repository }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       MARKER: '<!-- openora-pr-triage -->'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -61,7 +62,7 @@ jobs:
             fi
           }
           classify > "$TRIAGE_DIR/classify.json"
-          classify --markdown > "$TRIAGE_DIR/summary.md"
+          classify --markdown --head-sha "$HEAD_SHA" > "$TRIAGE_DIR/summary.md"
           [ -f "$TRIAGE_DIR/body.md" ] || : > "$TRIAGE_DIR/body.md"
           [ -f "$TRIAGE_DIR/labels.json" ] || echo '[]' > "$TRIAGE_DIR/labels.json"
       - name: Check description

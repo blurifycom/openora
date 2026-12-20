@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -119,5 +119,32 @@ test('CLI exits 1 with a hint and the doc link, 0 when complete, 2 on bad input'
     assert.equal(runCheck('absent.md').status, 2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('lines starting with N/A, TBD or TODO and lone details tags are placeholders', () => {
+  const body =
+    filled(['## Goal', '## Decisions', '## Risk', '## Migration']) +
+    '\n## Why\n\nN/A.\n\n## What was tested\n\n- TODO\nTBD: later\n' +
+    '\n## Consumer impact\n\n<details>\n<summary>\n</summary>\nN/A: no env change\n</details>\n';
+  assert.deepEqual(problems(body), [
+    'empty ## Why',
+    'empty ## What was tested',
+    'empty ## Consumer impact',
+  ]);
+});
+
+test('words that only start like a placeholder still count as content', () => {
+  const body =
+    filled(['## Goal', '## Decisions', '## Why', '## What was tested', '## Risk', '## Migration']) +
+    '\n## Consumer impact\n\nNational limits route is unchanged.\n';
+  assert.deepEqual(problems(body), []);
+});
+
+test('the PR template and the standard both allow a section added by hand', () => {
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
+  const rule = 'You may also add one by hand when it helps the reviewer.';
+  for (const path of ['.github/pull_request_template.md', 'docs/standards/pr-description.md']) {
+    assert.ok(readFileSync(join(repoRoot, path), 'utf8').includes(rule), path);
   }
 });

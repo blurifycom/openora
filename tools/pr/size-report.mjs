@@ -180,6 +180,22 @@ export function compare(current, baseline) {
   return { status: flagged ? 'flagged' : 'ok', metrics, newDependencies };
 }
 
+export function compareWithBaseline(current, path) {
+  if (!path || !existsSync(path)) {
+    return compare(current, null);
+  }
+  let baseline;
+  try {
+    baseline = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    baseline = null;
+  }
+  if (!baseline || typeof baseline !== 'object' || Array.isArray(baseline)) {
+    return { status: 'not measured', metrics: [], newDependencies: [] };
+  }
+  return compare(current, baseline);
+}
+
 const kb = (bytes) =>
   bytes === null || bytes === undefined ? '-' : `${(bytes / 1024).toFixed(1)} KB`;
 const signedKb = (bytes) => (bytes === null ? '-' : `${bytes > 0 ? '+' : ''}${kb(bytes)}`);
@@ -206,6 +222,11 @@ export function renderMarkdown(current, comparison) {
   ];
   if (comparison.status === 'no baseline') {
     return [...lines, 'Compared with dev: no baseline.', ''].join('\n');
+  }
+  if (comparison.status === 'not measured') {
+    return [...lines, 'Compared with dev: not measured, the baseline file is unreadable.', ''].join(
+      '\n',
+    );
   }
   lines.push(
     `Compared with dev: ${comparison.status === 'flagged' ? 'flagged' : 'within floors'} (floors: ${ABSOLUTE_FLOOR_BYTES / 1024} KB and ${RELATIVE_FLOOR * 100}%, both must be exceeded).`,
@@ -239,9 +260,5 @@ if (import.meta.main) {
   if (values.out) {
     writeFileSync(values.out, `${JSON.stringify(current, null, 2)}\n`);
   }
-  const baseline =
-    values.baseline && existsSync(values.baseline)
-      ? JSON.parse(readFileSync(values.baseline, 'utf8'))
-      : null;
-  process.stdout.write(renderMarkdown(current, compare(current, baseline)));
+  process.stdout.write(renderMarkdown(current, compareWithBaseline(current, values.baseline)));
 }

@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { RULES } from './risk-rules.mjs';
 
-const PLACEHOLDER = /^(?:n\/?a|tbd|[-*+]+)?$/i;
+const PLACEHOLDER =
+  /^(?:(?:n\/?a|tbd|todo)(?![a-z0-9]).*|[-*+]+|<\/?(?:details|summary)\b[^>]*>)?$/is;
 
 const headingKey = (heading) =>
   heading

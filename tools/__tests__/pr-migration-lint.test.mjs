@@ -164,3 +164,27 @@ test('comments, breakpoints and safe statements raise nothing', () => {
     [],
   );
 });
+
+test('dropping an index, trigger, function or policy is flagged', () => {
+  assert.deepEqual(rules('DROP INDEX "wallet_user_idx";'), ['drop-guard']);
+  assert.deepEqual(rules('DROP INDEX IF EXISTS public."wallet_user_idx" CASCADE;'), ['drop-guard']);
+  assert.deepEqual(rules('DROP TRIGGER "audit_immutable" ON "audit_log";'), ['drop-guard']);
+  assert.deepEqual(rules('DROP FUNCTION "audit_block_update"();'), ['drop-guard']);
+  assert.deepEqual(rules('DROP POLICY "owner_only" ON "wallet";'), ['drop-guard']);
+});
+
+test('an index created earlier in the same migration may be dropped', () => {
+  assert.deepEqual(
+    rules(
+      'CREATE TABLE "x" ("id" uuid);\nCREATE INDEX "x_idx" ON "x" ("id");\nDROP INDEX "x_idx";',
+    ),
+    [],
+  );
+});
+
+test('disabling a trigger and locking a table are flagged, enabling a trigger is not', () => {
+  assert.deepEqual(rules('ALTER TABLE "audit_log" DISABLE TRIGGER ALL;'), ['disable-trigger']);
+  assert.deepEqual(rules('ALTER TABLE "audit_log" ENABLE TRIGGER ALL;'), []);
+  assert.deepEqual(rules('LOCK TABLE "wallet" IN ACCESS EXCLUSIVE MODE;'), ['lock-table']);
+  assert.deepEqual(rules('LOCK "wallet";'), ['lock-table']);
+});

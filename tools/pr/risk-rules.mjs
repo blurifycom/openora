@@ -1,6 +1,33 @@
 const CORE = 'packages/core/src';
 const TS = '{ts,tsx,mts,mjs,js}';
 
+export const MONEY_PATHS = [
+  '^packages/core/src/(wallet|compliance|audit|promo|sportsbook|money-remote|fx|casino/gaming|pam/identity|server/db/outbox)/',
+  '(^|[-_./])(wallets?|payments?|custody|ledger|bonus(es)?|limits?|kyc|aml|audit|self-exclusion|exclusions?|responsible-gambling|rng|on-ramp|swaps?|turnover|eligibility|aggregator|exchange-rate|sportsbook|promo|compliance|gaming-commands|rg|geo|money|outbox|sealed|deposits?|withdraw(s|al|als)?|wager(s|ing)?|payouts?|cashouts?|settle(d|ment|ments)?|balances?)([-_./]|$)',
+];
+
+export const SEALED_TOKEN_NAMES = [
+  'RG_SELF_EXCLUSION_SERVICE',
+  'NATIONAL_SE_REGISTRY',
+  'AML_SAR_WRITER',
+  'LEDGER_WRITER',
+  'AUDIT_WRITER',
+  'GAME_OUTCOME_AUTHORITY',
+  'BONUS_WAGERING',
+  'BONUS_FUND_LOCKS',
+  'RG_LIMIT_COOLING_TIMER',
+  'AGE_VERIFICATION_GATE',
+  'GEO_PLATFORM_DENY_LIST',
+  'GDPR_DATA_RIGHTS_WORKFLOW',
+  'LEDGER_PLAY_ELIGIBILITY',
+  'PLAY_ELIGIBILITY_PROJECTION',
+  'RG_LIMITS',
+  'RG_LIMIT_LEDGER',
+  'PLAY_ELIGIBILITY_SOURCE',
+  'RG_LIMITS_SOURCE',
+  'SESSION_LIMIT_CLOCK',
+];
+
 export const RULES = {
   version: 1,
   docLink: 'docs/standards/pr-description.md',
@@ -20,6 +47,12 @@ export const RULES = {
       id: 'money-wallet',
       label: 'risk:money',
       include: [`${CORE}/wallet/**`, `${CORE}/money-remote/**`],
+    },
+    {
+      id: 'money-paths',
+      label: 'risk:money',
+      paths: MONEY_PATHS,
+      exclude: ['docs/**', '**/*.{md,mdx}'],
     },
     {
       id: 'money-ledger',
@@ -135,6 +168,7 @@ export const RULES = {
         `${CORE}/contracts/adapters/bonus-fund-locks.ts`,
         `${CORE}/contracts/adapters/play-eligibility.ts`,
         `${CORE}/contracts/adapters/rg-limits.ts`,
+        `${CORE}/contracts/adapters/rng.ts`,
       ],
     },
     {
@@ -149,6 +183,7 @@ export const RULES = {
         `${CORE}/wallet/service/ledger-rg-limits.service.ts`,
         `${CORE}/compliance/service/rg-limits-publisher.service.ts`,
         `${CORE}/pam/identity/service/play-eligibility.service.ts`,
+        `${CORE}/money-remote/service/remote-money-port.service.ts`,
       ],
     },
     {
@@ -156,6 +191,12 @@ export const RULES = {
       label: 'risk:sealed',
       include: [`${CORE}/**/*.${TS}`],
       patch: /provideSealed|createSealedToken|SealedToken\b|SEALED_TOKENS/,
+    },
+    {
+      id: 'sealed-token-in-plugin',
+      label: 'risk:sealed',
+      include: [`${CORE}/**/plugin.ts`],
+      patch: new RegExp(`\\b(?:${SEALED_TOKEN_NAMES.join('|')})\\b`),
     },
     {
       id: 'shared-contracts',
@@ -193,6 +234,12 @@ export const RULES = {
       ],
     },
     {
+      id: 'shared-testing-harness',
+      label: 'risk:shared',
+      include: ['packages/testing/**'],
+      exclude: ['**/__tests__/**', '**/*.{test,spec}.{ts,tsx,mts,mjs,js}', '**/*.{md,mdx}'],
+    },
+    {
       id: 'shared-ci-triage',
       label: 'risk:shared',
       include: ['.github/workflows/**', '.github/actions/**', 'tools/pr/**', 'CODEOWNERS'],
@@ -209,7 +256,6 @@ export const RULES = {
       include: [
         '**/__tests__/**',
         '**/*.{test,spec}.{ts,tsx,mts,mjs,js}',
-        'packages/testing/**',
         `${CORE}/testing/**`,
         'apps/e2e/**',
       ],
@@ -313,7 +359,7 @@ export const RULES = {
         `${CORE}/**/*session*`,
         `${CORE}/casino/gaming/service/gaming.service.ts`,
       ],
-      exclude: ['**/__tests__/**', '**/*.test.ts', '**/drizzle/**'],
+      exclude: ['**/__tests__/**', '**/*.test.ts', '**/drizzle/**', '**/*.{md,mdx}'],
       hint: 'Latency and lock numbers for the hot path, or not measured.',
     },
     {

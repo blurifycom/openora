@@ -74,7 +74,14 @@ export function globToRegExp(glob) {
 }
 
 const anyGlob = (globs, path) => (globs ?? []).some((glob) => globToRegExp(glob).test(path));
-const pathMatches = (rule, path) => anyGlob(rule.include, path) && !anyGlob(rule.exclude, path);
+const words = (path) => path.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+const anyPattern = (patterns, path) =>
+  (patterns ?? []).some((pattern) => {
+    const expression = new RegExp(pattern, 'i');
+    return expression.test(path) || expression.test(words(path));
+  });
+const pathMatches = (rule, path) =>
+  (anyGlob(rule.include, path) || anyPattern(rule.paths, path)) && !anyGlob(rule.exclude, path);
 
 function changedLines(patch) {
   return (patch ?? '')
@@ -239,7 +246,7 @@ export function classify(files, { readHead, expectedCount } = {}) {
     .map((hit) => ({ label: hit.label, rule: hit.rule, files: [...hit.files].sort() }))
     .sort((a, b) => RISK_ORDER.indexOf(a.label) - RISK_ORDER.indexOf(b.label));
   const coreUnmatched = unmatched.filter((path) => globToRegExp(RULES.core).test(path));
-  if (allLow) {
+  if (allLow && risk.length === 0) {
     const rule =
       lowKinds.size === 1
         ? { docs: 'docs-only', tests: 'tests-only', deps: 'deps-only' }[[...lowKinds][0]]
@@ -434,8 +441,11 @@ function fileList(files, max = 10) {
   return files.length > max ? `${shown} and ${files.length - max} more` : shown;
 }
 
-export function toMarkdown(result) {
+export function toMarkdown(result, { headSha } = {}) {
   const lines = ['### PR triage', ''];
+  if (headSha) {
+    lines.push(`Head: ${code(headSha)}`, '');
+  }
   lines.push(`Labels: ${result.labels.map(code).join(' ') || 'none'}`, '');
   lines.push('| Label | Rule | Files |', '| --- | --- | --- |');
   for (const entry of result.risk) {
@@ -477,7 +487,9 @@ function parseArgs(argv) {
     const arg = argv[index];
     if (arg === '--markdown') {
       options.markdown = true;
-    } else if (['--base', '--head', '--files', '--error', '--expected-count'].includes(arg)) {
+    } else if (
+      ['--base', '--head', '--head-sha', '--files', '--error', '--expected-count'].includes(arg)
+    ) {
       const value = argv[index + 1];
       if (value === undefined) {
         throw new Error(`${arg} needs a value`);
@@ -491,8 +503,10 @@ function parseArgs(argv) {
   return options;
 }
 
-function emit(result, markdown) {
-  process.stdout.write(markdown ? toMarkdown(result) : `${JSON.stringify(result, null, 2)}\n`);
+function emit(result, { markdown, 'head-sha': headSha } = {}) {
+  process.stdout.write(
+    markdown ? toMarkdown(result, { headSha }) : `${JSON.stringify(result, null, 2)}\n`,
+  );
 }
 
 function main(argv) {
@@ -500,7 +514,7 @@ function main(argv) {
   try {
     options = parseArgs(argv);
     if (options.error !== undefined) {
-      emit(untriagedResult(options.error), options.markdown);
+      emit(untriagedResult(options.error), options);
       return 0;
     }
     let expectedCount;
@@ -519,11 +533,11 @@ function main(argv) {
     } else {
       throw new Error('pass --files <json> or --base <ref> --head <ref>');
     }
-    emit(result, options.markdown);
+    emit(result, options);
     return 0;
   } catch (error) {
     process.stderr.write(`classify: ${error.message}\n`);
-    emit(untriagedResult(`bad input: ${error.message}`), options.markdown);
+    emit(untriagedResult(`bad input: ${error.message}`), options);
     return 2;
   }
 }

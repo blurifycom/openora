@@ -1,14 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classify, globToRegExp, toMarkdown } from '../pr/classify.mjs';
+import { MONEY_PATHS, SEALED_TOKEN_NAMES } from '../pr/risk-rules.mjs';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '../pr/classify.mjs');
 const CORE = 'packages/core/src';
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
 const file = (filename, extra = {}) => ({ filename, status: 'modified', ...extra });
 const rulesFor = (result, label) =>
@@ -81,9 +83,10 @@ test('docs only, tests only and lockfile only give risk:low with the kind as the
   assert.deepEqual(classify([file('docs/a.md'), file('README.md')]).risk, [
     { label: 'risk:low', rule: 'docs-only', files: ['README.md', 'docs/a.md'] },
   ]);
-  assert.deepEqual(rulesFor(classify([file(`${CORE}/wallet/__tests__/a.test.ts`)]), 'risk:low'), [
-    'tests-only',
-  ]);
+  assert.deepEqual(
+    rulesFor(classify([file(`${CORE}/engagement/chat/__tests__/a.test.ts`)]), 'risk:low'),
+    ['tests-only'],
+  );
   assert.deepEqual(rulesFor(classify([file('pnpm-lock.yaml')]), 'risk:low'), ['deps-only']);
   assert.deepEqual(classify([file('.rulesync/rules/conventions.md')]).labels, ['untriaged']);
 });
@@ -163,7 +166,10 @@ test('a sealed binding call in any core file is sealed risk', () => {
       patch: '@@ -1 +1 @@\n+    ctx.provideSealed(RG_LIMITS, x);',
     }),
   ]);
-  assert.deepEqual(rulesFor(result, 'risk:sealed'), ['sealed-binding-call']);
+  assert.deepEqual(rulesFor(result, 'risk:sealed'), [
+    'sealed-binding-call',
+    'sealed-token-in-plugin',
+  ]);
 });
 
 test('route and plugin changes trigger endpoints and trace, tools trigger sample output', () => {
@@ -233,7 +239,7 @@ test('CLI git mode reads renames, deletes and migration content at head', () => 
     git(
       'mv',
       `${CORE}/compliance/service/limits.service.ts`,
-      `${CORE}/engagement/chat/limits.service.ts`,
+      `${CORE}/engagement/chat/room.service.ts`,
     );
     git('rm', '-q', `${CORE}/server/auth/permissions.ts`);
     write(
@@ -251,7 +257,11 @@ test('CLI git mode reads renames, deletes and migration content at head', () => 
     assert.ok(result.labels.includes('risk:compliance'));
     assert.ok(result.labels.includes('risk:auth'));
     assert.ok(result.labels.includes('untriaged'));
-    assert.deepEqual(rulesFor(result, 'risk:money').sort(), ['money-sql-table', 'money-wallet']);
+    assert.deepEqual(rulesFor(result, 'risk:money').sort(), [
+      'money-paths',
+      'money-sql-table',
+      'money-wallet',
+    ]);
     assert.deepEqual(result.migrations, [
       {
         file: `${CORE}/wallet/drizzle/migrations/0001_x.sql`,
@@ -267,4 +277,92 @@ test('CLI git mode reads renames, deletes and migration content at head', () => 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('the remote money port, the RNG port and a sealed token named in a plugin are sealed', () => {
+  assert.ok(
+    rulesFor(
+      classify([file(`${CORE}/money-remote/service/remote-money-port.service.ts`)]),
+      'risk:sealed',
+    ).includes('sealed-implementation'),
+  );
+  assert.ok(
+    rulesFor(classify([file(`${CORE}/contracts/adapters/rng.ts`)]), 'risk:sealed').includes(
+      'sealed-token-port',
+    ),
+  );
+  const plugin = classify([
+    file(`${CORE}/casino/lobby/plugin.ts`, {
+      patch: '@@ -1 +1 @@\n+    ctx.provide(GAME_OUTCOME_AUTHORITY, outcomes);',
+    }),
+  ]);
+  assert.deepEqual(rulesFor(plugin, 'risk:sealed'), ['sealed-token-in-plugin']);
+  const unrelated = classify([
+    file(`${CORE}/casino/lobby/plugin.ts`, {
+      patch: '@@ -1 +1 @@\n+    ctx.provide(LOBBY_READER, reader);',
+    }),
+  ]);
+  assert.deepEqual(rulesFor(unrelated, 'risk:sealed'), []);
+});
+
+test('the sealed token names match the SEALED_TOKENS registry', () => {
+  const source = readFileSync(join(repoRoot, `${CORE}/compliance/sealed.ts`), 'utf8');
+  const body = /export const SEALED_TOKENS\b[^=]*=\s*\[([\s\S]*?)\];/.exec(source)?.[1];
+  assert.ok(body);
+  const names = body.match(/[A-Z][A-Z0-9_]+/g);
+  assert.deepEqual([...SEALED_TOKEN_NAMES].sort(), [...names].sort());
+});
+
+test('the money rule mirrors moneyPaths in the role map', () => {
+  const roles = JSON.parse(readFileSync(join(repoRoot, '.rulesync/roles.json'), 'utf8'));
+  assert.deepEqual(MONEY_PATHS, roles.moneyPaths);
+});
+
+test('wallet and gaming ports, the wallet-tx schema and the db outbox are money', () => {
+  for (const path of [
+    `${CORE}/contracts/adapters/wallet-commands.ts`,
+    `${CORE}/contracts/adapters/wallet-reader.ts`,
+    `${CORE}/contracts/adapters/gaming-commands.ts`,
+    `${CORE}/contracts/schemas/wallet-tx.ts`,
+    `${CORE}/server/db/outbox/relay.ts`,
+    'apps/x/playerWithdrawals.ts',
+  ]) {
+    assert.ok(classify([file(path)]).labels.includes('risk:money'), path);
+  }
+  assert.ok(!classify([file('docs/standards/money.md')]).labels.includes('risk:money'));
+});
+
+test('risk:low only comes out when no other risk label applies', () => {
+  const result = classify([file(`${CORE}/wallet/__tests__/a.test.ts`)]);
+  assert.deepEqual(result.labels, ['risk:money']);
+  assert.deepEqual(rulesFor(classify([file(`${CORE}/wallet/AGENTS.md`)]), 'risk:low'), []);
+});
+
+test('AGENTS.md and markdown under a hot module do not ask for Performance', () => {
+  const result = classify([file(`${CORE}/wallet/AGENTS.md`), file(`${CORE}/wallet/notes.md`)]);
+  assert.ok(!headings(result).includes('## Performance'));
+  assert.ok(
+    headings(classify([file(`${CORE}/wallet/service/x.service.ts`)])).includes('## Performance'),
+  );
+});
+
+test('a change to the shared testing harness is shared risk, its own tests stay low', () => {
+  assert.deepEqual(classify([file('packages/testing/src/boot.ts')]).labels, ['risk:shared']);
+  assert.deepEqual(classify([file('packages/testing/src/__tests__/x.test.ts')]).labels, [
+    'risk:low',
+  ]);
+});
+
+test('the triage markdown names the head commit', () => {
+  const output = run(['--markdown', '--head-sha', 'abc1234'], JSON.stringify([file('docs/a.md')]));
+  assert.equal(output.status, 0, output.stderr);
+  assert.match(output.stdout, /^Head: `abc1234`$/m);
+  const failed = run(['--error', 'x', '--markdown', '--head-sha', 'abc1234']);
+  assert.match(failed.stdout, /^Head: `abc1234`$/m);
+});
+
+test('the triage workflow passes the PR head commit to the markdown summary', () => {
+  const workflow = readFileSync(join(repoRoot, '.github/workflows/pr-triage.yml'), 'utf8');
+  assert.match(workflow, /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(workflow, /classify --markdown --head-sha "\$HEAD_SHA"/);
 });

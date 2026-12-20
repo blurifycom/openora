@@ -1,6 +1,6 @@
 Closes #<issue>
 
-<!-- Rules: docs/standards/pr-description.md. Add a triggered section only when the triage comment asks for it. -->
+<!-- Rules: docs/standards/pr-description.md. Add a section when the triage comment asks for it. You may also add one by hand when it helps the reviewer. -->
 
 ## Goal
 
