@@ -81,6 +81,11 @@ jobs:
             echo '```'
           } >> "$TRIAGE_DIR/summary.md"
           cat "$TRIAGE_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Add labels
+        continue-on-error: true
+        run: |
+          jq -c '{labels: .labels}' "$TRIAGE_DIR/classify.json" \
+            | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
       - name: Set semver label
         run: |
           node tools/pr/semver-check.mjs --resolve --classify "$TRIAGE_DIR/classify.json" --body "$TRIAGE_DIR/body.md" --labels "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/resolve.json"
@@ -110,10 +115,5 @@ jobs:
             cat "$TRIAGE_DIR/semver.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Add labels
-        continue-on-error: true
-        run: |
-          jq -c '{labels: .labels}' "$TRIAGE_DIR/classify.json" \
-            | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
       - name: Enforce semver label
         run: exit "$(cat "$TRIAGE_DIR/semver.status")"

@@ -30,7 +30,7 @@ the contract. Their shape may change in any release.
 | major | Removal or narrowing of any contract item. A rename. A required field or method added to an adapter port or a plugin hook. Required config without a default. A migration that drops, renames, changes the type of, or narrows a column. A NOT NULL without a backfill. A new CHECK or UNIQUE that can fail on existing rows. A migration that needs a manual step or downtime. Raising the minimum Node or Postgres version. |
 
 When a change fits two rows, the higher bump wins. The classifier in `tools/pr` detects the bump from
-the diff, and the label a person sets must not be lower than what it detects.
+the diff, and the triage job sets the label to that bump and only raises it.
 
 ## Migrations
 
@@ -72,7 +72,7 @@ the diff, and the label a person sets must not be lower than what it detects.
 - No changeset goes into a feature or fix pull request. `docs/standards/git-delivery.md` owns that rule.
   The changeset is written in the release PR.
 - The compat job fails a removed or narrowed catalog entry without `semver:major` and reads the
-  labels at run time, so after raising the label, re-run the failed compat job.
+  labels at run time, so after raising the label, by you or by the triage job, re-run the failed compat job.
 
 ## Release checklist
 

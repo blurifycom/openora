@@ -172,6 +172,9 @@ test('the triage workflow sets the label, then runs the semver check as a blocki
   const resolveAt = workflow.indexOf('node tools/pr/semver-check.mjs --resolve');
   const checkAt = workflow.indexOf('node tools/pr/semver-check.mjs --classify');
   assert.ok(resolveAt > 0 && checkAt > resolveAt);
+  assert.ok(workflow.indexOf('name: Add labels') < resolveAt);
+  assert.match(workflow, /issues\/\$PR_NUMBER\/labels\/\$label/);
+  assert.match(workflow, /--slurpfile r .*'\(\. - \$r\[0\]\.remove\) \+ \$r\[0\]\.add'/);
   assert.doesNotMatch(workflow, /issues\/\$PR_NUMBER\/comments/);
   assert.match(
     workflow,
