@@ -149,6 +149,7 @@
   "locked": [
     "^\\.husky/",
     "^\\.claude/settings\\.json$",
-    "^\\.rulesync/(hooks/|hooks\\.json$|roles\\.json$)"
+    "^\\.rulesync/(hooks/|hooks\\.json$|roles\\.json$)",
+    "^\\.github/(workflows|actions)/"
   ]
 }

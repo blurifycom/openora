@@ -433,13 +433,19 @@ test('a pr:classify script without the classifier file fails the template step',
   );
 });
 
-test('only the guards and their wiring are locked, the rest of the tooling is not', () => {
+test('only the guards, their wiring and the pipelines are locked, the rest of the tooling is not', () => {
   put('tools/pr/classify.mjs', 'export {};\n');
-  put('.github/workflows/ci.yml', 'name: x\n');
+  put('.github/pull_request_template.md', 'x\n');
   put('tools/sdlc/notes.md', 'x\n');
   assert.deepEqual(check(['build']).failed, []);
   put('.rulesync/hooks/guard-x.mjs', 'process.exit(0);\n');
+  put('.github/workflows/ci.yml', 'name: x\n');
   const { failed, lines } = check(['build']);
   assert.deepEqual(failed, ['locked']);
-  assert.match(lines('locked')[0], /^\.rulesync\/hooks\/guard-x\.mjs: locked path/);
+  assert.deepEqual(
+    lines('locked')
+      .map((line) => line.split(':')[0])
+      .sort(),
+    ['.github/workflows/ci.yml', '.rulesync/hooks/guard-x.mjs'],
+  );
 });

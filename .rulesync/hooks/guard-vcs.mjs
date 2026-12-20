@@ -247,8 +247,10 @@ const reviewTarget = (segment, cwd) => {
   if (source && SHARED.test(source)) {
     return null;
   }
-  return { dir: cwd, opensReview: true, source };
+  return { dir: cwd, opensReview: true, isDraft: DRAFT_FLAG.test(opens[3]), source };
 };
+
+const DRAFT_FLAG = /\s(?:--draft(?:=true)?|-[fw]*d[fw]*)(?=\s|$)/;
 
 const sentCommit = (dir, source) =>
   source ? branchCommit(dir, source) : git(dir, 'rev-parse', 'HEAD');
@@ -461,7 +463,7 @@ const pushesShared = (dir, pushArgs, branch) => {
 };
 
 const requireReview = (
-  { dir, opensReview, pushArgs, pushOptions, sendsNothingNew, source },
+  { dir, isDraft, opensReview, pushArgs, pushOptions, sendsNothingNew, source },
   raw,
 ) => {
   const branch = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
@@ -498,9 +500,15 @@ const requireReview = (
     return;
   }
   for (const head of heads) {
-    if (verdictsFor(checkouts, head).length === 0) {
+    const verdicts = verdictsFor(checkouts, head);
+    if (verdicts.length === 0) {
       deny(
         `Blocked: no review of commit ${head.slice(0, 9)}. Run \`deliver\` for a ticket, or the \`review\` skill on this branch, then push. A GO or a NO-GO record is enough to push and open a draft; only \`gh pr ready\` needs GO. A person can still push from their own terminal.`,
+      );
+    }
+    if (opensReview && !isDraft && !verdicts.some((verdict) => GO_VERDICT.test(verdict))) {
+      deny(
+        `Blocked: commit ${head.slice(0, 9)} has no GO review, so it opens only as a draft: add \`--draft\` and the \`needs-human\` label.`,
       );
     }
     runCheck(top, mainCheckout, head, false);
@@ -508,22 +516,6 @@ const requireReview = (
 };
 
 const GRAPHQL_READY = /\bmarkPullRequestReadyForReview\b/;
-
-const readyArgs = (segment) => {
-  const cli = FORGE_CLI.exec(segment);
-  if (cli?.[1] !== 'gh') {
-    return null;
-  }
-  const words = cli[2].split(/\s+/).filter(Boolean);
-  const command = words.indexOf('pr');
-  const subcommand = words.findIndex(
-    (word, i) => i > command && !word.startsWith('-') && !/^(?:-R|--repo)$/.test(words[i - 1]),
-  );
-  if (command < 0 || words[subcommand] !== 'ready' || words.includes('--undo')) {
-    return null;
-  }
-  return words.filter((_, i) => i !== command && i !== subcommand).map(unquote);
-};
 
 const prHead = (cwd, args) => {
   try {
@@ -543,10 +535,17 @@ const prHead = (cwd, args) => {
   }
 };
 
+const NAMES_REPO = (args) => args.some((arg) => /^(?:-R|--repo(?:=.*)?|https?:\/\/.*)$/.test(arg));
+
 const requireGoForReady = (args, cwd) => {
   const top = git(cwd, 'rev-parse', '--show-toplevel');
   const common = git(cwd, 'rev-parse', '--git-common-dir');
   if (!top || !common || !wiresReviewGate(top)) {
+    if (NAMES_REPO(args)) {
+      deny(
+        'Blocked: `gh pr ready` names a repository from outside its checkout, so its review cannot be checked. Run it from the PR branch checkout.',
+      );
+    }
     return;
   }
   const head = prHead(cwd, args);
@@ -576,17 +575,10 @@ const guardReviewAndMerge = (raw, startCwd) => {
     if (cd) {
       cwd = within(cwd, cd[1]);
     }
-    if (/\b(?:gh|glab)\s/.test(segment) && GRAPHQL_READY.test(raw)) {
-      deny('Blocked: mark a draft ready with `gh pr ready`, which checks its review.');
-    }
     if (isHandMerge(segment) || (/\b(?:gh|glab)\s/.test(segment) && GRAPHQL_MERGE.test(raw))) {
       deny(
         'Blocked: the merge bot merges, never an agent. Leave the merge/pull request to it; a person who has to merge by hand runs it from their own terminal (`! <command>` in Claude Code).',
       );
-    }
-    const ready = readyArgs(segment);
-    if (ready) {
-      requireGoForReady(ready, cwd);
     }
     const target = reviewTarget(segment, cwd);
     if (target && headMoved && !target.sendsNothingNew) {
@@ -620,6 +612,55 @@ const POST_MUTATION =
   /\b(?:addComment|addPullRequestReview\w*|submitPullRequestReview|updateIssueComment|updatePullRequestReview\w*|create(?:Diff|ImageDiff)?Note|createDiscussion|updateNote)\b/;
 const OPAQUE_QUERY = /query=["']?(?:@|\$(?!\(cat\s*<<)|`)|--input\b/;
 const SHELL_SCRIPT = /\b(?:ba|z|da)?sh\s+-\w*c\s+(["'])([\s\S]*?)\1/g;
+
+const GH_REPO = String.raw`((?:\s+(?:-R\s*|--repo(?:=|\s+))\S+)*)`;
+const READY_CALL = new RegExp(
+  `${START}(xargs\\b[^;]*?)?gh${GH_REPO}\\s+pr${GH_REPO}\\s+ready\\b(.*)$`,
+);
+const WRAPPED = /\b(?:eval|xargs|parallel|watch|source)\b|\b(?:ba|z|da)?sh\s+-\w*c\b|(?:^|\s)\.\s/;
+const MENTIONS_READY = /\bgh\b[\s\S]*\bready\b/;
+
+const guardReady = (raw, cwd) => {
+  if (/\bgh\s+alias\s+(?:set|import)\b/.test(raw)) {
+    deny('Blocked: agent sessions add no gh aliases; an alias hides the command from the guards.');
+  }
+  if (/\b(?:gh|glab)\s/.test(raw) && GRAPHQL_READY.test(raw)) {
+    deny('Blocked: mark a draft ready with `gh pr ready`, which checks its review.');
+  }
+  const command = blankProse(raw.replace(/\\\r?\n/g, ' '));
+  if (opensFromHead(raw, command)) {
+    deny('Blocked: open a pull request with `gh pr create --draft`, which checks its review.');
+  }
+  const calls = command
+    .split(/&&|\|\||\$\(|[;|&\n`(){}]/)
+    .map((call) => call.trim())
+    .flatMap((call) => {
+      const ready = READY_CALL.exec(call);
+      return ready ? [ready] : [];
+    });
+  if (calls.length === 0) {
+    if (WRAPPED.test(raw) && MENTIONS_READY.test(raw)) {
+      deny(
+        'Blocked: run `gh pr ready` as a plain command of its own, so its review can be checked.',
+      );
+    }
+    return;
+  }
+  if (calls.length > 1 || /(?:^|[;&|\s])cd\s/.test(command)) {
+    deny('Blocked: run `gh pr ready` as a plain command of its own, so its review can be checked.');
+  }
+  const [ready] = calls;
+  const args = `${ready[2]} ${ready[3]} ${ready[4]}`.split(/\s+/).filter(Boolean).map(unquote);
+  if (args.includes('--undo')) {
+    return;
+  }
+  if (ready[1]) {
+    deny(
+      'Blocked: run `gh pr ready <number>` as a plain command of its own, so its review can be checked.',
+    );
+  }
+  requireGoForReady(args, cwd);
+};
 
 const methodsOf = (call) => {
   const explicit = [...call.matchAll(EXPLICIT_METHODS)].map((match) => match[1].toUpperCase());
@@ -669,6 +710,7 @@ try {
     deny('Blocked: only a person adds the sdlc:allow-locked label.');
   }
   requireVerifiedSource(raw, cwd);
+  guardReady(raw, cwd);
   guardReviewAndMerge(raw, cwd);
   refuseReviewPosts(raw);
 } catch (error) {

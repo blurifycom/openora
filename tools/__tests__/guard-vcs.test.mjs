@@ -128,6 +128,10 @@ test('opening a PR needs a verify stamp, then an approved review', () => {
   assert.match(run('gh pr create --fill').stderr, /no review of commit/);
   review('NO-GO');
   assert.equal(exitCode('gh pr create --draft --fill'), ALLOWED);
+  assert.equal(exitCode('gh pr create -d --fill'), ALLOWED);
+  assert.match(run('gh pr create --fill').stderr, /no GO review/);
+  assert.equal(exitCode('gh pr create --draft=false --fill'), DENIED);
+  assert.equal(exitCode('gh api repos/o/r/pulls -f head=feat/x -f base=dev -f title=x'), DENIED);
 });
 
 test('a push needs an approved review and never reaches a shared branch', () => {
@@ -156,9 +160,32 @@ test('marking a draft ready needs a GO review of the PR head', () => {
   assert.match(runWithGh('gh pr ready 5').stderr, /needs a GO review/);
   review('NO-GO');
   assert.match(runWithGh('gh pr ready').stderr, /needs-human/);
+  for (const command of [
+    'gh -R o/r pr ready 5',
+    'gh pr ready https://github.com/o/r/pull/5',
+    'gh pr ready feat/x',
+    'timeout 30 gh pr ready 5',
+    'sudo gh pr ready 5',
+    'exec gh pr ready 5',
+    'echo 5 | xargs gh pr ready',
+    'eval "gh pr ready 5"',
+    "bash -c 'gh pr ready 5'",
+    'cd /tmp && gh pr ready 5',
+    'gh pr ready 5; gh pr ready 6',
+    'gh alias set rd "pr ready"',
+  ]) {
+    assert.equal(runWithGh(command).status, DENIED, command);
+  }
   approve();
   assert.equal(runWithGh('gh pr ready 5').status, ALLOWED);
   assert.equal(runWithGh('gh -R o/r pr ready 5').status, ALLOWED);
+  const outside = spawnSync('node', [guard], {
+    cwd: tmpdir(),
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${fakeGh}:${process.env.PATH}` },
+    input: JSON.stringify({ tool_input: { command: 'gh -R o/r pr ready 5' }, cwd: tmpdir() }),
+  });
+  assert.equal(outside.status, DENIED);
   rmSync(reviews, { recursive: true, force: true });
   assert.equal(runWithGh('gh pr ready 5 --undo').status, ALLOWED);
   assert.match(
