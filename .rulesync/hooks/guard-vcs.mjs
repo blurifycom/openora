@@ -247,10 +247,33 @@ const reviewTarget = (segment, cwd) => {
   if (source && SHARED.test(source)) {
     return null;
   }
-  return { dir: cwd, opensReview: true, isDraft: DRAFT_FLAG.test(opens[3]), source };
+  return { dir: cwd, opensReview: true, isDraft: opensAsDraft(opens[3]), source };
 };
 
-const DRAFT_FLAG = /\s(?:--draft(?:=true)?|-[fw]*d[fw]*)(?=\s|$)/;
+const BOOLEAN_FLAG =
+  /^(?:--(?:draft|fill|fill-first|fill-verbose|web|dry-run|no-maintainer-edit|remove-source-branch|squash-before-merge|allow-collaboration|copy-issue-labels|yes|wip|no-editor|recover)|-[dfwy]+)$/;
+
+const opensAsDraft = (args) =>
+  args
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .reduce(
+      ({ draft, skip }, arg) => {
+        if (skip) {
+          return { draft, skip: false };
+        }
+        const valued = arg.startsWith('-') && !arg.includes('=') && !BOOLEAN_FLAG.test(arg);
+        if (arg === '--draft' || arg === '--draft=true' || /^-[fwy]*d[fwy]*$/.test(arg)) {
+          return { draft: true, skip: false };
+        }
+        if (arg.startsWith('--draft=')) {
+          return { draft: false, skip: false };
+        }
+        return { draft, skip: valued };
+      },
+      { draft: false, skip: false },
+    ).draft;
 
 const sentCommit = (dir, source) =>
   source ? branchCommit(dir, source) : git(dir, 'rev-parse', 'HEAD');
@@ -613,51 +636,57 @@ const POST_MUTATION =
 const OPAQUE_QUERY = /query=["']?(?:@|\$(?!\(cat\s*<<)|`)|--input\b/;
 const SHELL_SCRIPT = /\b(?:ba|z|da)?sh\s+-\w*c\s+(["'])([\s\S]*?)\1/g;
 
-const GH_REPO = String.raw`((?:\s+(?:-R\s*|--repo(?:=|\s+))\S+)*)`;
-const READY_CALL = new RegExp(
-  `${START}(xargs\\b[^;]*?)?gh${GH_REPO}\\s+pr${GH_REPO}\\s+ready\\b(.*)$`,
+const READY_REPO = String.raw`(?:\s+(?:-R\s*|--repo(?:=|\s+))\S+)*`;
+const NAMED_COMMAND = String.raw`(?:\bg\s*h\b|\$\{?\w+\}?|\x60|\$\()[\s\S]*?\b`;
+const MENTIONS_READY = new RegExp(`${NAMED_COMMAND}pr${READY_REPO}\\s+ready\\b`);
+const MENTIONS_CREATE = new RegExp(
+  `${NAMED_COMMAND}(?:pr${READY_REPO}\\s+(?:create|new)|mr${READY_REPO}\\s+(?:create|new)|stack\\s+(?:submit|push))\\b`,
 );
-const WRAPPED = /\b(?:eval|xargs|parallel|watch|source)\b|\b(?:ba|z|da)?sh\s+-\w*c\b|(?:^|\s)\.\s/;
-const MENTIONS_READY = /\bgh\b[\s\S]*\bready\b/;
+const PLAIN_ARG = String.raw`[\w./:#=@+-]+`;
+const PLAIN_READY = new RegExp(
+  `^gh((?:\\s+(?:-R\\s*|--repo(?:=|\\s+))${PLAIN_ARG})*)\\s+pr((?:\\s+(?:-R\\s*|--repo(?:=|\\s+))${PLAIN_ARG})*)\\s+ready((?:\\s+${PLAIN_ARG})*)\\s*$`,
+);
+const PLAIN_ONLY =
+  'Blocked: run `gh pr ready <number>` as a plain command of its own, with no wrapper, quotes or variables, so its review can be checked.';
 
 const guardReady = (raw, cwd) => {
-  if (/\bgh\s+alias\s+(?:set|import)\b/.test(raw)) {
+  const joined = raw.replace(/\\\r?\n/g, ' ');
+  const plain = joined.replace(/['"\\]/g, '');
+  if (/\bgh\s+alias\s+(?:set|import)\b/.test(plain)) {
     deny('Blocked: agent sessions add no gh aliases; an alias hides the command from the guards.');
   }
-  if (/\b(?:gh|glab)\s/.test(raw) && GRAPHQL_READY.test(raw)) {
+  if (/\b(?:gh|glab)\s/.test(plain) && GRAPHQL_READY.test(plain)) {
     deny('Blocked: mark a draft ready with `gh pr ready`, which checks its review.');
   }
-  const command = blankProse(raw.replace(/\\\r?\n/g, ' '));
-  if (opensFromHead(raw, command)) {
+  const command = blankProse(joined);
+  if (opensFromHead(raw, command) || opensFromHead(plain, blankProse(plain))) {
     deny('Blocked: open a pull request with `gh pr create --draft`, which checks its review.');
   }
-  const calls = command
-    .split(/&&|\|\||\$\(|[;|&\n`(){}]/)
-    .map((call) => call.trim())
-    .flatMap((call) => {
-      const ready = READY_CALL.exec(call);
-      return ready ? [ready] : [];
-    });
-  if (calls.length === 0) {
-    if (WRAPPED.test(raw) && MENTIONS_READY.test(raw)) {
-      deny(
-        'Blocked: run `gh pr ready` as a plain command of its own, so its review can be checked.',
-      );
-    }
+  const parts = segments(raw);
+  const onlyGit =
+    parts.every((segment) =>
+      /^(?:cd\s|git\s+(?:commit|add|status|log|diff|show|push|fetch|pull|switch|checkout|branch|rebase|tag|worktree|restore|rm|mv)\b)/.test(
+        segment,
+      ),
+    ) && !/`|\$\((?!cat\s*<<)/.test(joined);
+  if (onlyGit) {
     return;
   }
-  if (calls.length > 1 || /(?:^|[;&|\s])cd\s/.test(command)) {
-    deny('Blocked: run `gh pr ready` as a plain command of its own, so its review can be checked.');
+  if (MENTIONS_CREATE.test(plain) && !parts.some((segment) => OPENS_REVIEW.test(segment))) {
+    deny(
+      'Blocked: run `gh pr create --draft` as a plain command, with no wrapper or variables, so its review can be checked.',
+    );
   }
-  const [ready] = calls;
-  const args = `${ready[2]} ${ready[3]} ${ready[4]}`.split(/\s+/).filter(Boolean).map(unquote);
+  if (!MENTIONS_READY.test(plain)) {
+    return;
+  }
+  const ready = PLAIN_READY.exec(joined.trim());
+  if (!ready) {
+    deny(PLAIN_ONLY);
+  }
+  const args = `${ready[1]} ${ready[2]} ${ready[3]}`.split(/\s+/).filter(Boolean);
   if (args.includes('--undo')) {
     return;
-  }
-  if (ready[1]) {
-    deny(
-      'Blocked: run `gh pr ready <number>` as a plain command of its own, so its review can be checked.',
-    );
   }
   requireGoForReady(args, cwd);
 };

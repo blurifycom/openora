@@ -130,7 +130,23 @@ test('opening a PR needs a verify stamp, then an approved review', () => {
   assert.equal(exitCode('gh pr create --draft --fill'), ALLOWED);
   assert.equal(exitCode('gh pr create -d --fill'), ALLOWED);
   assert.match(run('gh pr create --fill').stderr, /no GO review/);
-  assert.equal(exitCode('gh pr create --draft=false --fill'), DENIED);
+  for (const command of [
+    'gh pr create --draft=false --fill',
+    'gh pr create -t -d -b x',
+    'gh pr create --title --draft -b x',
+    'gh pr create --draft --draft=false --fill',
+    'gh pr create -d --draft=false --fill',
+    "bash -c 'gh pr create --draft --fill'",
+    '"gh" pr create --fill',
+    'G=gh; $G pr create --fill',
+  ]) {
+    assert.equal(exitCode(command), DENIED, command);
+  }
+  assert.equal(exitCode('gh pr create --title x --draft --fill'), ALLOWED);
+  assert.equal(
+    exitCode(`git commit -m "$(cat <<'EOF'\nfix: then gh pr create and gh pr ready\nEOF\n)"`),
+    ALLOWED,
+  );
   assert.equal(exitCode('gh api repos/o/r/pulls -f head=feat/x -f base=dev -f title=x'), DENIED);
 });
 
@@ -173,6 +189,17 @@ test('marking a draft ready needs a GO review of the PR head', () => {
     'cd /tmp && gh pr ready 5',
     'gh pr ready 5; gh pr ready 6',
     'gh alias set rd "pr ready"',
+    '$(echo gh) pr ready 5',
+    'g\\h pr ready 5',
+    '"gh" pr ready 5',
+    'gh pr "ready" 5',
+    "gh pr re''ady 5",
+    'G=gh; $G pr ready 5',
+    'nice -n 5 gh pr ready 5',
+    '/usr/bin/env gh pr ready 5',
+    'env -S "gh pr ready 5"',
+    'GH_REPO=o/r gh pr ready 5',
+    "gh api graphql -f query='mutation{markPullRequest''ReadyForReview(input:{}){clientMutationId}}'",
   ]) {
     assert.equal(runWithGh(command).status, DENIED, command);
   }
