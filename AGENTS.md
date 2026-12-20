@@ -109,6 +109,15 @@ Use pure, composable functions and explicit typed wiring. Match local naming and
 | commit or PR                                            | `docs/standards/git-delivery.md`        |
 | PR description                                          | `docs/standards/pr-description.md`      |
 | failing gate or lint rule                               | `docs/standards/enforcement.md`         |
+| release, version bump, changeset, semver label          | `docs/standards/versioning.md`          |
+
+## Releases and versioning
+
+- Every pull request carries exactly one `semver:patch|minor|major` label, and the `tools/pr` gate blocks a missing or too-low label.
+- A `semver:major` pull request needs a `## Breaking change` section and prefers expand/contract over a removal.
+- No changeset goes into a feature or fix pull request; the release PR writes them.
+- Release only through the checklist in `docs/standards/versioning.md`, from `dev`, by tagging a commit that is already on `dev`.
+- Never publish by hand: no `npm publish` or `changeset publish` from a workstation or an agent run.
 
 ## Universal baseline
 
