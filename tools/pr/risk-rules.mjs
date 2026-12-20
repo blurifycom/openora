@@ -386,5 +386,17 @@ export const RULES = {
     },
   ],
   migrationLabels: { changed: 'migration', dangerous: 'migration:dangerous' },
+  semver: {
+    majorMigrationRules: [
+      'drop',
+      'rename',
+      'type-change',
+      'not-null-no-default',
+      'set-not-null',
+      'unique-on-existing',
+    ],
+    minorSections: ['endpoints', 'events', 'env'],
+    minorPaths: [`${CORE}/contracts/adapters/**`],
+  },
   maxApiFiles: 3000,
 };

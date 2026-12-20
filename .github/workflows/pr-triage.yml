@@ -82,6 +82,23 @@ jobs:
             echo '```'
           } >> "$TRIAGE_DIR/summary.md"
           cat "$TRIAGE_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check semver label
+        run: |
+          set +e
+          node tools/pr/semver-check.mjs --classify "$TRIAGE_DIR/classify.json" --body "$TRIAGE_DIR/body.md" --labels "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/semver.txt" 2>&1
+          status=$?
+          set -e
+          echo "$status" > "$TRIAGE_DIR/semver.status"
+          {
+            echo
+            echo '### Semver label (blocking)'
+            echo
+            if [ "$status" -eq 0 ]; then echo 'Passed.'; else echo 'Failed, the job stays red until fixed:'; fi
+            echo
+            echo '```text'
+            cat "$TRIAGE_DIR/semver.txt"
+            echo '```'
+          } | tee -a "$TRIAGE_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Add labels
         continue-on-error: true
         run: |
@@ -98,3 +115,5 @@ jobs:
           else
             gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" --input "$TRIAGE_DIR/comment.json" > /dev/null
           fi
+      - name: Enforce semver label
+        run: exit "$(cat "$TRIAGE_DIR/semver.status")"

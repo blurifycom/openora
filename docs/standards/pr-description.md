@@ -45,20 +45,25 @@ Add a section when its trigger fires. You may also add one by hand when it helps
 
 Labels are set by the classifier. An agent may add a label with a reason in the body, never remove one. Only a maintainer sets `risk:low` on an untriaged PR.
 
-| Label                 | What it means for review                                                                                                                                          |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `risk:money`          | Touches a balance, ledger, payment or bonus money path. Two approvals, one from the owning team, none from the author.                                            |
-| `risk:compliance`     | Touches KYC, responsible gambling, AML or geo. Two approvals, one from the owning team, none from the author.                                                     |
-| `risk:sealed`         | Touches a sealed service or its binding. Two approvals, one from the owning team, none from the author.                                                           |
-| `risk:auth`           | Touches identity, sessions, the admin guard or guard calls. One owner approval besides the usual one.                                                             |
-| `risk:shared`         | Touches shared contracts, the kernel, the plugin host, the database layer or the app factory. One owner approval, who also names the category above that applies. |
-| `risk:low`            | Docs only, tests only, or a lockfile-only bump, and no other risk label. The usual review.                                                                        |
-| `untriaged`           | A path matched no rule, or the file list could not be read. A maintainer sets the category before review.                                                         |
-| `migration`           | A migration file changed. The Migration section is required.                                                                                                      |
-| `migration:dangerous` | The migration analyzer flagged a statement, such as a locking index or a dropped column. One owner approval.                                                      |
-| `size`                | The size report flagged a delta. The Package size section is required.                                                                                            |
-| `perf`                | Set by hand or by a hot path. The Performance section is required.                                                                                                |
-| `breaking`            | A consumer-facing contract breaks. The Breaking change section is required.                                                                                       |
+The author sets exactly one `semver:*` label; the classifier does not. `pr-triage` fails the job when the label is missing, doubled or below the level the change requires, and names the files that require it. `semver:major` also needs a non-empty `## Breaking change` section. The compat job fails a PR that removes or narrows a generated catalog entry unless it carries `semver:major`.
+
+| Label                 | What it means for review                                                                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `risk:money`          | Touches a balance, ledger, payment or bonus money path. Two approvals, one from the owning team, none from the author.                                                      |
+| `risk:compliance`     | Touches KYC, responsible gambling, AML or geo. Two approvals, one from the owning team, none from the author.                                                               |
+| `risk:sealed`         | Touches a sealed service or its binding. Two approvals, one from the owning team, none from the author.                                                                     |
+| `risk:auth`           | Touches identity, sessions, the admin guard or guard calls. One owner approval besides the usual one.                                                                       |
+| `risk:shared`         | Touches shared contracts, the kernel, the plugin host, the database layer or the app factory. One owner approval, who also names the category above that applies.           |
+| `risk:low`            | Docs only, tests only, or a lockfile-only bump, and no other risk label. The usual review.                                                                                  |
+| `untriaged`           | A path matched no rule, or the file list could not be read. A maintainer sets the category before review.                                                                   |
+| `migration`           | A migration file changed. The Migration section is required.                                                                                                                |
+| `migration:dangerous` | The migration analyzer flagged a statement, such as a locking index or a dropped column. One owner approval.                                                                |
+| `size`                | The size report flagged a delta. The Package size section is required.                                                                                                      |
+| `perf`                | Set by hand or by a hot path. The Performance section is required.                                                                                                          |
+| `breaking`            | A consumer-facing contract breaks. The Breaking change section is required.                                                                                                 |
+| `semver:patch`        | Author-set. Breaks nothing and adds no migration, route, event, adapter port or config field: docs, tests, fixes.                                                           |
+| `semver:minor`        | Author-set. Adds a migration, route contract, event schema, adapter port or config field, and breaks nothing.                                                               |
+| `semver:major`        | Author-set. Removes or narrows a public surface, or drops, renames or retypes a column, or makes one NOT NULL without a default. Needs a non-empty Breaking change section. |
 
 ## Find the required sections
 
