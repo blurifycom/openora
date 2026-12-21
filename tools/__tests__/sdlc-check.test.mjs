@@ -378,11 +378,11 @@ test('the pr step asks for the sections the classifier triggers', () => {
     return classified.check(['pr', '--static', '--pr-body', '.claude/body.md']);
   };
   const always =
-    '## Goal\ng\n\n## Decisions\nd\n\n## Why\nw\n\n## What was tested\nt\n\n## Consumer impact\nc\n';
+    '## Goal\ng\n\n## Decisions\n- d\n\n## What was tested\n- t\n\n## Consumer impact\n- c\n';
   const slots = '## 1. What\nx\n\n## 2. Testing\nNo visible change: table only\n\n';
   const missing = body(`${slots}${always}`);
   assert.ok(missing.lines('pr-template').some((line) => line.includes('## Migration')));
-  const filled = body(`${slots}${always}\n## Migration\nnew table, no lock on existing rows\n`);
+  const filled = body(`${slots}${always}\n## Migration\n- new table, no lock on existing rows\n`);
   assert.ok(!filled.lines('pr-template').some((line) => line.includes('## Migration')));
 });
 

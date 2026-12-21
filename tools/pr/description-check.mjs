@@ -89,6 +89,104 @@ export function requiredHeadings(result, labels = []) {
   return [...new Set(required)];
 }
 
+export const LIMITS = { bullets: 3, bulletWords: 40, goalSentences: 2, goalWords: 60 };
+
+const GOAL = headingKey('## Goal');
+const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
+const wordCount = (text) => text.split(/\s+/).filter(Boolean).length;
+const sentenceCount = (text) =>
+  text
+    .replace(/`[^`]*`/g, 'code')
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9*_`])/)
+    .filter((sentence) => sentence.trim()).length;
+
+function textLines(lines) {
+  const kept = [];
+  let fence = null;
+  for (const line of lines) {
+    const fenceMark = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fenceMark) {
+      if (!fence) {
+        fence = fenceMark[1][0];
+      } else if (fenceMark[1][0] === fence) {
+        fence = null;
+      }
+      continue;
+    }
+    if (!fence && hasContent([line])) {
+      kept.push(line);
+    }
+  }
+  return kept;
+}
+
+function items(lines) {
+  const found = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^\S/.test(line) && LIST_ITEM.test(trimmed)) {
+      found.push(trimmed.replace(LIST_ITEM, ''));
+    } else if (/^\s+\S/.test(line) && found.length > 0 && !LIST_ITEM.test(trimmed)) {
+      found[found.length - 1] += ` ${trimmed}`;
+    }
+  }
+  return found;
+}
+
+const isStructure = (line) => {
+  const trimmed = line.trim();
+  return (
+    LIST_ITEM.test(trimmed) ||
+    /^\s+\S/.test(line) ||
+    trimmed.startsWith('|') ||
+    /^#{3,}\s/.test(trimmed) ||
+    /^!?\[[^\]]*\]\([^)]*\)$/.test(trimmed) ||
+    /^<(?:img|video)\b/i.test(trimmed)
+  );
+};
+
+function shapeProblems(key, heading, lines) {
+  const text = textLines(lines);
+  if (text.length === 0) {
+    return [];
+  }
+  if (key === GOAL) {
+    const prose = text.map((line) => line.trim().replace(LIST_ITEM, '')).join(' ');
+    const sentences = sentenceCount(prose);
+    const words = wordCount(prose);
+    return sentences > LIMITS.goalSentences || words > LIMITS.goalWords
+      ? [
+          {
+            heading,
+            problem: 'long',
+            hint: `At most ${LIMITS.goalSentences} sentences and ${LIMITS.goalWords} words, this has ${sentences} and ${words}.`,
+          },
+        ]
+      : [];
+  }
+  const problems = [];
+  if (text.some((line) => !isStructure(line))) {
+    problems.push({ heading, problem: 'prose', hint: 'Write it as bullets or a table.' });
+  }
+  const bullets = items(text);
+  if (bullets.length > LIMITS.bullets) {
+    problems.push({
+      heading,
+      problem: 'long',
+      hint: `At most ${LIMITS.bullets} bullets, this has ${bullets.length}. Keep the ones a reviewer needs, or use a table.`,
+    });
+  }
+  const wordy = bullets.filter((bullet) => wordCount(bullet) > LIMITS.bulletWords).length;
+  if (wordy > 0) {
+    problems.push({
+      heading,
+      problem: 'long',
+      hint: `${wordy} bullet(s) over ${LIMITS.bulletWords} words. One idea per bullet.`,
+    });
+  }
+  return problems;
+}
+
 function checkHeadings(body, headings) {
   const sections = parseSections(body);
   const problems = [];
@@ -100,6 +198,9 @@ function checkHeadings(body, headings) {
       problems.push({ heading, problem: 'empty', hint: hintFor(heading) });
     }
   }
+  for (const [key, lines] of sections) {
+    problems.push(...shapeProblems(key, `## ${key.replace(/^./, (c) => c.toUpperCase())}`, lines));
+  }
   return problems;
 }
 
@@ -109,10 +210,10 @@ export function checkDescription(body, result, labels = []) {
 
 export function formatProblems(problems) {
   if (problems.length === 0) {
-    return 'description-check: every required section has content.\n';
+    return 'description-check: every required section has content and the expected shape.\n';
   }
   const lines = [
-    `description-check: ${problems.length} section(s) need content. Rules: ${RULES.docLink}`,
+    `description-check: ${problems.length} problem(s). Rules: ${RULES.docLink}`,
     ...problems.map(({ heading, problem, hint }) => `- ${problem} ${heading}: ${hint}`),
   ];
   return `${lines.join('\n')}\n`;

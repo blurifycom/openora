@@ -92,7 +92,8 @@ Full standard: [`.rulesync/rules/conventions.md`](.rulesync/rules/conventions.md
 ## Before you open a pull request
 
 A maintainer reviews from the description first. A pull request with an empty one waits until it
-has one, and the **Description has a goal** check stays red until it does.
+has one, and the **Description has a goal** check stays red until it does. Every section but
+Goal is bullets or a table, at most three bullets each.
 
 1. **Start from an issue.** Link it on the first line with `Closes #<issue>`. For anything bigger
    than a typo or a small fix, open the issue first so the approach is agreed before you build it.
@@ -108,7 +109,7 @@ What each section needs, at minimum:
 
 - **Goal** - one or two sentences: what was wrong or missing, and what this change does about it.
 - **Decisions** - each choice the issue did not settle: what you chose, what you didn't, and why. No real choice: one line saying the issue settled it.
-- **Why** - for a fix, where you found it, the cause, and how you reproduced it.
+- **Why** (optional) - for a fix, where you found it, the cause, and how you reproduced it.
 - **What was tested** - the two or three cases most likely to break, not "tests pass".
 - **Consumer impact** - what changes for someone using `@openora/core`, and whether it breaks them.
 

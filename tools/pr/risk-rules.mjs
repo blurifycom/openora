@@ -32,7 +32,7 @@ export const RULES = {
   version: 1,
   docLink: 'docs/standards/pr-description.md',
   core: `${CORE}/**`,
-  always: ['## Goal', '## Decisions', '## Why', '## What was tested', '## Consumer impact'],
+  always: ['## Goal', '## Decisions', '## What was tested', '## Consumer impact'],
   alwaysHints: {
     '## Goal': 'One or two sentences: the problem and the result.',
     '## Decisions': 'Chose, instead of, because; one bullet when the issue settled it.',

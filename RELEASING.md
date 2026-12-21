@@ -53,5 +53,6 @@ and example-demo redeploys fire from the `canary` channel via repo secrets - all
 
 The `PR triage` workflow sets the risk and semver labels and lists the description sections the diff
 triggers in its job summary. It posts no comment. Its **Description has a goal** job fails while the `## Goal`
-section is missing or empty. Make that job a required status check on `dev` in the branch
+section is missing, empty or over two sentences, or another section is a paragraph instead of
+bullets or a table. Make that job a required status check on `dev` in the branch
 protection settings so a blank description cannot merge.

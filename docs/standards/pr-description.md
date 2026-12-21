@@ -2,7 +2,7 @@
 
 The one rule for a pull request description in this repo. Read it before writing or reviewing one. The template, the delivery workflow and any skill that writes PR text point here; none of them owns a rule.
 
-A description lets a reviewer approve without reading the diff, and every claim in it can be checked. Five sections are always there. The rest appear only when the change triggers them. A section that does not apply is left out, never kept as an `N/A` heading.
+A description lets a reviewer approve without reading the diff, and every claim in it can be checked. Four sections are always there. The rest appear only when the change triggers them, or when you add one by hand. A section that does not apply is left out, never kept as an `N/A` heading.
 
 ## Shape
 
@@ -14,9 +14,8 @@ A description lets a reviewer approve without reading the diff, and every claim 
 
 | Heading              | What goes in it                                                                                                                                                                                                                                                         |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `## Goal`            | One or two sentences: the problem and the result after this PR.                                                                                                                                                                                                         |
+| `## Goal`            | One or two sentences, at most 60 words: the problem and the result after this PR. Prose is fine here.                                                                                                                                                                   |
 | `## Decisions`       | One bullet per call the issue did not settle: `- **Chose:** X. **Instead of:** Y, because <one clause>.` Add `**Set by:** Z.` only when a person or a document settled it, never a team or role name as filler. No real choice: one bullet saying the issue settled it. |
-| `## Why`             | A fix: the bullets `Found:` (report, CI, a consumer), `Lives in:` (module or package), `Cause:`, `Reproduced:`. Anything else: at most three bullets. A temporary CI change ends with `Revert when: <condition>`.                                                       |
 | `## What was tested` | The riskiest two or three hostile cases tried, one bullet each, no lead-in line. Never "green", a test count or a list of test files: the checks and the diff show those.                                                                                               |
 | `## Consumer impact` | Which exports, routes, events or config fields change for a consumer, and whether that is backward compatible or breaking.                                                                                                                                              |
 
@@ -24,12 +23,14 @@ A description lets a reviewer approve without reading the diff, and every claim 
 
 Add a section when its trigger fires. You may also add one by hand when it helps the reviewer.
 
+`## Why` has no trigger. Add it for a fix, with the bullets `Found:` (report, CI, a consumer), `Lives in:` (module or package), `Cause:` and `Reproduced:`, or for a temporary CI change, ending with `Revert when: <condition>`. Leave it out when Goal already says why.
+
 | Heading                        | Appears when                                                                           | What goes in it                                                                                                                                                                                                                       |
 | ------------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `## Risk`                      | The PR carries a money, compliance, auth, sealed or shared risk label                  | `Not covered:` what no test reaches. `Revert leaves:` the state a revert leaves behind. `Dropped findings:` each review finding not fixed, with why; security ones as a count only.                                                   |
 | `## Migration`                 | A database migration file is added or changed                                          | Per file: the lock each statement takes, time and rows on seeded test data (else "not measured"), data loss yes or no, the expand and contract step, whether the previous release runs on the new schema, backfill and rollback plan. |
 | `## Data model`                | A table schema changes                                                                 | One erDiagram: the changed tables plus one foreign key away, keys and marked columns only.                                                                                                                                            |
-| `## Env`                       | A config field or env variable is added, changed or removed                            | Per field: name, Lives in, Set in, Default, Copy value from, and a bold "Before release:" line. Set in and Copy value from name a role or a public doc, never a host, URL or vault path. Never a value.                               |
+| `## Env`                       | A config field or env variable is added, changed or removed                            | Per field: name, Lives in, Set in, Default, Copy value from, and a bold "Before release:" bullet. Set in and Copy value from name a role or a public doc, never a host, URL or vault path. Never a value.                             |
 | `## Endpoints and permissions` | A route contract, router or module plugin changes                                      | A flowchart from caller to endpoint, the guard and role on the edge, the response and new status codes in the node, and "backward compatible" or "breaking".                                                                          |
 | `## Event and audit flow`      | An event, the outbox or an audit write changes                                         | Producer, outbox write, "after commit +lag ms", handler, each sink.                                                                                                                                                                   |
 | `## State machine`             | A status or state value is added or removed                                            | One stateDiagram-v2 with the states and moves that changed.                                                                                                                                                                           |
@@ -71,7 +72,9 @@ Run `pnpm pr:classify --base origin/dev --head HEAD --markdown`. It lists the la
 
 ## Writing rules
 
-- Bullets only, at most three text bullets per section, only the ones a reviewer needs to approve. Diagrams and tables do not count toward the three.
+- Every section but Goal is bullets or a table. A paragraph fails the description check.
+- At most three bullets per section and 40 words per bullet, only what a reviewer needs to approve. More points go in a table; tables, diagrams and code blocks have no limit.
+- Say each thing once. Goal says what and why, Decisions only the calls a reviewer would question, What was tested only the hostile cases.
 - Plain, short sentences, one idea per bullet, the overall picture before the details.
 - No code, paths or symbol names in prose. Diagrams and tables may name what they show.
 - No `<details>` folds.
@@ -93,7 +96,7 @@ Run `pnpm pr:classify --base origin/dev --head HEAD --markdown`. It lists the la
 
 A fork gets no agent help. Write the description by hand:
 
-1. Keep the five headings from the template and fill each one.
+1. Keep the four headings from the template and fill each one with bullets.
 2. Wait for the triage check on your PR. Its job summary lists the labels and any extra section the change needs. Add those sections with the exact heading.
 3. Edit the description when the check names a missing or empty section. You do not need to set labels.
 

@@ -6,8 +6,6 @@ Closes #<issue>
 
 ## Decisions
 
-## Why
-
 ## What was tested
 
 ## Consumer impact

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { checkDescription } from '../pr/description-check.mjs';
 
 const script = join(dirname(fileURLToPath(import.meta.url)), '../pr/description-check.mjs');
-const ALWAYS = ['## Goal', '## Decisions', '## Why', '## What was tested', '## Consumer impact'];
+const ALWAYS = ['## Goal', '## Decisions', '## What was tested', '## Consumer impact'];
 
 const result = (overrides = {}) => ({
   version: 1,
@@ -46,7 +46,7 @@ test('a template of comments only fails every required section', () => {
   const body =
     '<!-- fill in -->\n' +
     [...ALWAYS, '## Risk', '## Migration'].map((h) => `${h}\n<!-- x -->`).join('\n');
-  assert.equal(problems(body).length, 7);
+  assert.equal(problems(body).length, 6);
 });
 
 test('placeholders and empty bullets count as empty', () => {
@@ -89,7 +89,7 @@ test('risk:low docs only needs only Goal', () => {
     risk: [{ label: 'risk:low', rule: 'tests-only', files: ['a.test.ts'] }],
     sections: [],
   });
-  assert.equal(problems('## Goal\n\nCover the retry.\n', testsOnly).length, 4);
+  assert.equal(problems('## Goal\n\nCover the retry.\n', testsOnly).length, 3);
 });
 
 test('a hand-added label requires its section', () => {
@@ -167,18 +167,85 @@ test('lines starting with N/A, TBD or TODO and lone details tags are placeholder
     filled(['## Goal', '## Decisions', '## Risk', '## Migration']) +
     '\n## Why\n\nN/A.\n\n## What was tested\n\n- TODO\nTBD: later\n' +
     '\n## Consumer impact\n\n<details>\n<summary>\n</summary>\nN/A: no env change\n</details>\n';
-  assert.deepEqual(problems(body), [
-    'empty ## Why',
-    'empty ## What was tested',
-    'empty ## Consumer impact',
-  ]);
+  assert.deepEqual(problems(body), ['empty ## What was tested', 'empty ## Consumer impact']);
 });
 
 test('words that only start like a placeholder still count as content', () => {
   const body =
     filled(['## Goal', '## Decisions', '## Why', '## What was tested', '## Risk', '## Migration']) +
-    '\n## Consumer impact\n\nNational limits route is unchanged.\n';
+    '\n## Consumer impact\n\n- National limits route is unchanged.\n';
   assert.deepEqual(problems(body), []);
+});
+
+const shaped = (sections) =>
+  [
+    ...ALWAYS.filter((heading) => !(heading in sections)).map(
+      (heading) => `${heading}\n\n- Real content for ${heading}.\n`,
+    ),
+    ...Object.entries(sections).map(([heading, text]) => `${heading}\n\n${text}\n`),
+  ].join('\n');
+const docsOnlyResult = () =>
+  result({
+    labels: ['risk:low'],
+    risk: [{ label: 'risk:low', rule: 'docs-only', files: ['docs/a.md'] }],
+    sections: [],
+  });
+const shapes = (sections) => problems(shaped(sections), docsOnlyResult());
+
+test('a section other than Goal written as prose fails as prose', () => {
+  assert.deepEqual(shapes({ '## Decisions': 'We chose the queue because it retries.' }), [
+    'prose ## Decisions',
+  ]);
+});
+
+test('bullets, tables, nested bullets, sub-headings, images and code fences pass', () => {
+  assert.deepEqual(
+    shapes({
+      '## Decisions': '- **Chose:** a queue.\n  - nested detail\n  wrapped continuation',
+      '## What was tested': '| Case | Result |\n| --- | --- |\n| retry | pays once |',
+      '## Endpoints and permissions':
+        '### Admin\n\n```mermaid\nflowchart LR\nA --> B\n```\n\n- Breaking.',
+      '## Evidence': '![walkthrough](https://example.test/a.mp4)',
+    }),
+    [],
+  );
+});
+
+test('more than three bullets or a bullet over forty words is long', () => {
+  assert.deepEqual(shapes({ '## Decisions': '- a\n- b\n- c\n- d' }), ['long ## Decisions']);
+  assert.deepEqual(shapes({ '## Decisions': `- ${'word '.repeat(41)}` }), ['long ## Decisions']);
+  assert.deepEqual(shapes({ '## Decisions': `- ${'word '.repeat(40)}` }), []);
+});
+
+test('a table of any length passes the bullet limit', () => {
+  const rows = Array.from({ length: 8 }, (_, index) => `| case ${index} | ok |`).join('\n');
+  assert.deepEqual(
+    shapes({ '## What was tested': `| Case | Result |\n| --- | --- |\n${rows}` }),
+    [],
+  );
+});
+
+test('Goal may be prose but holds at most two sentences and sixty words', () => {
+  assert.deepEqual(shapes({ '## Goal': 'The page dropped a row. Now it shows every row.' }), []);
+  assert.deepEqual(shapes({ '## Goal': 'One. Two. Three.' }), ['long ## Goal']);
+  assert.deepEqual(shapes({ '## Goal': `${'word '.repeat(61)}.` }), ['long ## Goal']);
+  assert.deepEqual(shapes({ '## Goal': 'Use `a.b` and `c.d` in one sentence.' }), []);
+});
+
+test('the required-headings CLI also fails a prose section', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pr-description-'));
+  try {
+    writeFileSync(join(dir, 'prose.md'), '## Goal\n\nFix it.\n\n## Decisions\n\nWe chose X.\n');
+    const run = spawnSync(
+      process.execPath,
+      [script, '--required', '## Goal', '--body', join(dir, 'prose.md')],
+      { encoding: 'utf8' },
+    );
+    assert.equal(run.status, 1);
+    assert.match(run.stdout, /- prose ## Decisions: Write it as bullets or a table\./);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('the PR template and the standard both allow a section added by hand', () => {
