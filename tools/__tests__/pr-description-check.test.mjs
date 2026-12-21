@@ -211,10 +211,59 @@ test('bullets, tables, nested bullets, sub-headings, images and code fences pass
   );
 });
 
+test('a lazy bullet continuation, a blockquote and a nested fence are not prose', () => {
+  assert.deepEqual(
+    shapes({
+      '## Risk': '- one long line\ncontinued without indent\n\n> a quoted note',
+      '## Sample output': '````md\n```sh\nrun\n```\nstill inside\n````',
+    }),
+    [],
+  );
+  assert.deepEqual(shapes({ '## Risk': '- a bullet\n\nA paragraph after a blank line.' }), [
+    'prose ## Risk',
+  ]);
+});
+
+test('abbreviations do not end a Goal sentence', () => {
+  assert.deepEqual(shapes({ '## Goal': 'Limits, e.g. Deposits, now hold. Dr. Who found it.' }), []);
+});
+
+test('the External contributors example in the standard passes the check', () => {
+  const standard = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '../../docs/standards/pr-description.md'),
+    'utf8',
+  );
+  const example = standard
+    .split('\n')
+    .filter((line) => line.startsWith('>'))
+    .map((line) => line.replace(/^> ?/, ''))
+    .join('\n');
+  assert.match(example, /## Why/);
+  assert.deepEqual(problems(example, result({ labels: [], risk: [], sections: [] })), []);
+});
+
 test('more than three bullets or a bullet over forty words is long', () => {
   assert.deepEqual(shapes({ '## Decisions': '- a\n- b\n- c\n- d' }), ['long ## Decisions']);
   assert.deepEqual(shapes({ '## Decisions': `- ${'word '.repeat(41)}` }), ['long ## Decisions']);
   assert.deepEqual(shapes({ '## Decisions': `- ${'word '.repeat(40)}` }), []);
+});
+
+test('a description over 150 words outside tables and code is long', () => {
+  const bullets = (words) => `- ${'word '.repeat(words)}\n- ${'word '.repeat(words)}`;
+  const body = (words) =>
+    shaped({
+      '## Decisions': bullets(words),
+      '## What was tested': bullets(words),
+      '## Risk': bullets(words),
+    });
+  const longBody = problems(body(30), docsOnlyResult());
+  assert.deepEqual(longBody, ['long description']);
+  assert.deepEqual(problems(body(20), docsOnlyResult()), []);
+  const table = Array.from({ length: 40 }, () => `| ${'cell '.repeat(10)} | ok |`).join('\n');
+  assert.deepEqual(
+    shapes({ '## What was tested': `| Case | Result |\n| --- | --- |\n${table}` }),
+    [],
+  );
 });
 
 test('a table of any length passes the bullet limit', () => {

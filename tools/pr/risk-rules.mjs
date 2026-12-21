@@ -36,7 +36,7 @@ export const RULES = {
   alwaysHints: {
     '## Goal': 'One or two sentences: the problem and the result.',
     '## Decisions': 'Chose, instead of, because; one bullet when the issue settled it.',
-    '## Why': 'Found, lives in, cause, reproduced for a fix; else up to three bullets.',
+    '## Why': 'Found, cause, reproduced for a fix; else up to three bullets.',
     '## What was tested': 'The riskiest two or three hostile cases, one bullet each.',
     '## Consumer impact':
       'Exports, routes, events and config a consumer sees; compatible or breaking.',

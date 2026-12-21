@@ -109,7 +109,7 @@ What each section needs, at minimum:
 
 - **Goal** - one or two sentences: what was wrong or missing, and what this change does about it.
 - **Decisions** - each choice the issue did not settle: what you chose, what you didn't, and why. No real choice: one line saying the issue settled it.
-- **Why** (optional) - for a fix, where you found it, the cause, and how you reproduced it.
+- **Why** (optional) - for a fix, where you found it, the cause, and how you reproduced it, as three bullets.
 - **What was tested** - the two or three cases most likely to break, not "tests pass".
 - **Consumer impact** - what changes for someone using `@openora/core`, and whether it breaks them.
 

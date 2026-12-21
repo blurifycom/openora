@@ -23,7 +23,7 @@ A description lets a reviewer approve without reading the diff, and every claim 
 
 Add a section when its trigger fires. You may also add one by hand when it helps the reviewer.
 
-`## Why` has no trigger. Add it for a fix, with the bullets `Found:` (report, CI, a consumer), `Lives in:` (module or package), `Cause:` and `Reproduced:`, or for a temporary CI change, ending with `Revert when: <condition>`. Leave it out when Goal already says why.
+`## Why` has no trigger. Add it for a fix, with the bullets `Found:` (report, CI, a consumer), `Cause:` (and the module or package it lives in) and `Reproduced:`, or for a temporary CI change, ending with `Revert when: <condition>`. Leave it out when Goal already says why.
 
 | Heading                        | Appears when                                                                           | What goes in it                                                                                                                                                                                                                       |
 | ------------------------------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -73,12 +73,14 @@ Run `pnpm pr:classify --base origin/dev --head HEAD --markdown`. It lists the la
 ## Writing rules
 
 - Every section but Goal is bullets or a table. A paragraph fails the description check.
+- A reviewer reads the whole description in 30 seconds: at most 150 words outside tables, diagrams and code.
 - At most three bullets per section and 40 words per bullet, only what a reviewer needs to approve. More points go in a table; tables, diagrams and code blocks have no limit.
 - Say each thing once. Goal says what and why, Decisions only the calls a reviewer would question, What was tested only the hostile cases.
-- Plain, short sentences, one idea per bullet, the overall picture before the details.
+- Simple technical English, in the style of ASD-STE100: common words, one meaning per word, active voice, present tense, short sentences. A reader with English as a second language understands it at first read.
+- One idea per bullet, the overall picture before the details.
 - No code, paths or symbol names in prose. Diagrams and tables may name what they show.
 - No `<details>` folds.
-- What nobody measured stays visible: "not labelled", "not measured", "not traced".
+- What nobody measured stays visible as a bullet: `- not labelled`, `- not measured`, `- not traced`. A note under a diagram, such as backward compatible or breaking, is a bullet too.
 - This repo is public: no internal URLs, hosts, operator or customer names, ticket URLs or personal data. Every number comes from a local run on seeded test data, with no ids, emails, amounts or hosts.
 - Never a placeholder: a section with only `N/A`, `TBD`, `-`, an empty bullet or a comment counts as missing.
 
@@ -90,7 +92,7 @@ Run `pnpm pr:classify --base origin/dev --head HEAD --markdown`. It lists the la
 
 - The content comes from a real run, never by hand. CI's "Backend trace report" step writes a job summary that compares every procedure against `dev` on each PR. Copy the gantt for each changed procedure from there.
 - Locally, the integration suite records a span per request, oRPC step and pg query into `packages/testing/trace-results/`. `node packages/testing/scripts/trace-report.ts packages/testing/trace-results [<baseline dir>] --gantt <procedure>` prints the gantt: row and advisory locks as red bars, writes as light bars, statements new since the baseline prefixed `+`.
-- Queries and indexes: the index each new query uses, any N+1, and queries added per request. No run: write "not traced". A removed procedure says "removed, nothing to trace".
+- Queries and indexes: the index each new query uses, any N+1, and queries added per request. No run: the bullet `- not traced`. A removed procedure: `- removed, nothing to trace`.
 
 ## External contributors
 
@@ -115,8 +117,7 @@ A complete small fix PR. Copy it without the quote marks:
 > ## Why
 >
 > - **Found:** a bug report from a player.
-> - **Lives in:** the leaderboard module.
-> - **Cause:** the page count rounded down.
+> - **Cause:** the leaderboard module rounded the page count down.
 > - **Reproduced:** a list of exactly two full pages lost its last row.
 >
 > ## What was tested

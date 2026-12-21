@@ -89,7 +89,13 @@ export function requiredHeadings(result, labels = []) {
   return [...new Set(required)];
 }
 
-export const LIMITS = { bullets: 3, bulletWords: 40, goalSentences: 2, goalWords: 60 };
+export const LIMITS = {
+  bullets: 3,
+  bulletWords: 40,
+  goalSentences: 2,
+  goalWords: 60,
+  totalWords: 150,
+};
 
 const GOAL = headingKey('## Goal');
 const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
@@ -97,28 +103,58 @@ const wordCount = (text) => text.split(/\s+/).filter(Boolean).length;
 const sentenceCount = (text) =>
   text
     .replace(/`[^`]*`/g, 'code')
+    .replace(/\b(?:e\.g|i\.e|vs|etc|Dr|Mr|Ms|No)\./gi, 'abbr')
     .split(/(?<=[.!?])\s+(?=[A-Z0-9*_`])/)
     .filter((sentence) => sentence.trim()).length;
 
 function textLines(lines) {
   const kept = [];
   let fence = null;
+  let afterBlank = true;
   for (const line of lines) {
     const fenceMark = /^\s*(`{3,}|~{3,})/.exec(line);
     if (fenceMark) {
       if (!fence) {
-        fence = fenceMark[1][0];
-      } else if (fenceMark[1][0] === fence) {
+        fence = fenceMark[1];
+      } else if (fenceMark[1][0] === fence[0] && fenceMark[1].length >= fence.length) {
         fence = null;
       }
+      afterBlank = true;
       continue;
     }
-    if (!fence && hasContent([line])) {
+    if (fence) {
+      continue;
+    }
+    if (line.trim() === '') {
+      afterBlank = true;
+      continue;
+    }
+    const previous = kept.at(-1);
+    const lazy =
+      !afterBlank &&
+      previous !== undefined &&
+      LIST_ITEM.test(previous.trim()) &&
+      !isBlockStart(line);
+    afterBlank = false;
+    if (lazy) {
+      kept[kept.length - 1] = `${previous} ${line.trim()}`;
+    } else if (hasContent([line])) {
       kept.push(line);
     }
   }
   return kept;
 }
+
+const isBlockStart = (line) => {
+  const trimmed = line.trim();
+  return (
+    LIST_ITEM.test(trimmed) ||
+    /^\s+\S/.test(line) ||
+    trimmed.startsWith('|') ||
+    trimmed.startsWith('>') ||
+    /^#{3,}\s/.test(trimmed)
+  );
+};
 
 function items(lines) {
   const found = [];
@@ -139,6 +175,7 @@ const isStructure = (line) => {
     LIST_ITEM.test(trimmed) ||
     /^\s+\S/.test(line) ||
     trimmed.startsWith('|') ||
+    trimmed.startsWith('>') ||
     /^#{3,}\s/.test(trimmed) ||
     /^!?\[[^\]]*\]\([^)]*\)$/.test(trimmed) ||
     /^<(?:img|video)\b/i.test(trimmed)
@@ -201,7 +238,27 @@ function checkHeadings(body, headings) {
   for (const [key, lines] of sections) {
     problems.push(...shapeProblems(key, `## ${key.replace(/^./, (c) => c.toUpperCase())}`, lines));
   }
+  const words = proseWords(sections);
+  if (words > LIMITS.totalWords) {
+    problems.push({
+      heading: 'description',
+      problem: 'long',
+      hint: `At most ${LIMITS.totalWords} words outside tables and code, this has ${words}. A reviewer reads it in 30 seconds.`,
+    });
+  }
   return problems;
+}
+
+function proseWords(sections) {
+  let total = 0;
+  for (const lines of sections.values()) {
+    for (const line of textLines(lines)) {
+      if (!line.trim().startsWith('|')) {
+        total += wordCount(line.trim().replace(LIST_ITEM, ''));
+      }
+    }
+  }
+  return total;
 }
 
 export function checkDescription(body, result, labels = []) {
