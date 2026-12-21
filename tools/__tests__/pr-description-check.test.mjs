@@ -122,6 +122,46 @@ test('CLI exits 1 with a hint and the doc link, 0 when complete, 2 on bad input'
   }
 });
 
+test('CLI --required checks only the named headings and needs no classify file', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pr-description-'));
+  try {
+    const template = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../../.github/pull_request_template.md'),
+      'utf8',
+    );
+    writeFileSync(join(dir, 'template.md'), template);
+    writeFileSync(join(dir, 'empty.md'), '');
+    writeFileSync(join(dir, 'goal.md'), '## Goal\n\nCoerce the limit query to a number.\n');
+    const runRequired = (body, required = '## Goal') =>
+      spawnSync(process.execPath, [script, '--required', required, '--body', join(dir, body)], {
+        encoding: 'utf8',
+      });
+    const untouched = runRequired('template.md');
+    assert.equal(untouched.status, 1);
+    assert.match(untouched.stdout, /- empty ## Goal: One or two sentences/);
+    assert.match(runRequired('empty.md').stdout, /- missing ## Goal/);
+    assert.equal(runRequired('goal.md').status, 0);
+    assert.equal(runRequired('goal.md', '## Goal,## Why').status, 1);
+    assert.equal(runRequired('goal.md', 'Goal').status, 2);
+    const mixed = spawnSync(
+      process.execPath,
+      [
+        script,
+        '--required',
+        '## Goal',
+        '--classify',
+        join(dir, 'goal.md'),
+        '--body',
+        join(dir, 'goal.md'),
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(mixed.status, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('lines starting with N/A, TBD or TODO and lone details tags are placeholders', () => {
   const body =
     filled(['## Goal', '## Decisions', '## Risk', '## Migration']) +

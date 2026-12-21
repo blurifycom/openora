@@ -89,10 +89,10 @@ export function requiredHeadings(result, labels = []) {
   return [...new Set(required)];
 }
 
-export function checkDescription(body, result, labels = []) {
+function checkHeadings(body, headings) {
   const sections = parseSections(body);
   const problems = [];
-  for (const heading of requiredHeadings(result, labels)) {
+  for (const heading of headings) {
     const lines = sections.get(headingKey(heading));
     if (!lines) {
       problems.push({ heading, problem: 'missing', hint: hintFor(heading) });
@@ -101,6 +101,10 @@ export function checkDescription(body, result, labels = []) {
     }
   }
   return problems;
+}
+
+export function checkDescription(body, result, labels = []) {
+  return checkHeadings(body, requiredHeadings(result, labels));
 }
 
 export function formatProblems(problems) {
@@ -122,34 +126,54 @@ function readLabels(path) {
   return parsed.map((label) => (typeof label === 'string' ? label : label?.name)).filter(Boolean);
 }
 
+function parseRequired(value) {
+  const headings = value
+    .split(',')
+    .map((heading) => heading.trim())
+    .filter(Boolean);
+  if (headings.length === 0 || headings.some((heading) => !/^##\s+\S/.test(heading))) {
+    throw new Error('--required takes comma-separated "## Heading" names');
+  }
+  return headings;
+}
+
 function main(argv) {
   const options = {};
   for (let index = 0; index < argv.length; index += 2) {
     const flag = argv[index];
-    if (!['--classify', '--body', '--labels'].includes(flag) || argv[index + 1] === undefined) {
+    if (
+      !['--classify', '--body', '--labels', '--required'].includes(flag) ||
+      argv[index + 1] === undefined
+    ) {
       process.stderr.write(
-        'usage: description-check.mjs --classify <json file> --body <file> [--labels <json file>]\n',
+        'usage: description-check.mjs (--classify <json file> | --required <heading,...>) --body <file> [--labels <json file>]\n',
       );
       return 2;
     }
     options[flag.slice(2)] = argv[index + 1];
   }
-  if (!options.classify || !options.body) {
-    process.stderr.write('description-check: --classify and --body are required\n');
+  if (options.required && (options.classify || options.labels)) {
+    process.stderr.write('description-check: --required replaces --classify and --labels\n');
     return 2;
   }
-  let result;
-  let body;
-  let labels = [];
+  if (!options.body || (!options.classify && !options.required)) {
+    process.stderr.write('description-check: --body and --classify or --required are required\n');
+    return 2;
+  }
+  let problems;
   try {
-    result = JSON.parse(readFileSync(options.classify, 'utf8'));
-    body = readFileSync(options.body, 'utf8');
-    labels = options.labels ? readLabels(options.labels) : [];
+    const body = readFileSync(options.body, 'utf8');
+    problems = options.required
+      ? checkHeadings(body, parseRequired(options.required))
+      : checkDescription(
+          body,
+          JSON.parse(readFileSync(options.classify, 'utf8')),
+          options.labels ? readLabels(options.labels) : [],
+        );
   } catch (error) {
     process.stderr.write(`description-check: ${error.message}\n`);
     return 2;
   }
-  const problems = checkDescription(body, result, labels);
   process.stdout.write(formatProblems(problems));
   return problems.length > 0 ? 1 : 0;
 }
