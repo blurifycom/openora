@@ -89,6 +89,141 @@ export function requiredHeadings(result, labels = []) {
   return [...new Set(required)];
 }
 
+export const LIMITS = {
+  bullets: 3,
+  bulletWords: 40,
+  goalSentences: 2,
+  goalWords: 60,
+  totalWords: 150,
+};
+
+const GOAL = headingKey('## Goal');
+const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
+const wordCount = (text) => text.split(/\s+/).filter(Boolean).length;
+const sentenceCount = (text) =>
+  text
+    .replace(/`[^`]*`/g, 'code')
+    .replace(/\b(?:e\.g|i\.e|vs|etc|Dr|Mr|Ms|No)\./gi, 'abbr')
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9*_`])/)
+    .filter((sentence) => sentence.trim()).length;
+
+function textLines(lines) {
+  const kept = [];
+  let fence = null;
+  let afterBlank = true;
+  for (const line of lines) {
+    const fenceMark = /^\s*(`{3,}|~{3,})/.exec(line);
+    if (fenceMark) {
+      if (!fence) {
+        fence = fenceMark[1];
+      } else if (fenceMark[1][0] === fence[0] && fenceMark[1].length >= fence.length) {
+        fence = null;
+      }
+      afterBlank = true;
+      continue;
+    }
+    if (fence) {
+      continue;
+    }
+    if (line.trim() === '') {
+      afterBlank = true;
+      continue;
+    }
+    const previous = kept.at(-1);
+    const lazy =
+      !afterBlank &&
+      previous !== undefined &&
+      LIST_ITEM.test(previous.trim()) &&
+      !isBlockStart(line);
+    afterBlank = false;
+    if (lazy) {
+      kept[kept.length - 1] = `${previous} ${line.trim()}`;
+    } else if (hasContent([line])) {
+      kept.push(line);
+    }
+  }
+  return kept;
+}
+
+const isBlockStart = (line) => {
+  const trimmed = line.trim();
+  return (
+    LIST_ITEM.test(trimmed) ||
+    /^\s+\S/.test(line) ||
+    trimmed.startsWith('|') ||
+    trimmed.startsWith('>') ||
+    /^#{3,}\s/.test(trimmed)
+  );
+};
+
+function items(lines) {
+  const found = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^\S/.test(line) && LIST_ITEM.test(trimmed)) {
+      found.push(trimmed.replace(LIST_ITEM, ''));
+    } else if (/^\s+\S/.test(line) && found.length > 0 && !LIST_ITEM.test(trimmed)) {
+      found[found.length - 1] += ` ${trimmed}`;
+    }
+  }
+  return found;
+}
+
+const isStructure = (line) => {
+  const trimmed = line.trim();
+  return (
+    LIST_ITEM.test(trimmed) ||
+    /^\s+\S/.test(line) ||
+    trimmed.startsWith('|') ||
+    trimmed.startsWith('>') ||
+    /^#{3,}\s/.test(trimmed) ||
+    /^!?\[[^\]]*\]\([^)]*\)$/.test(trimmed) ||
+    /^<(?:img|video)\b/i.test(trimmed)
+  );
+};
+
+function shapeProblems(key, heading, lines) {
+  const text = textLines(lines);
+  if (text.length === 0) {
+    return [];
+  }
+  if (key === GOAL) {
+    const prose = text.map((line) => line.trim().replace(LIST_ITEM, '')).join(' ');
+    const sentences = sentenceCount(prose);
+    const words = wordCount(prose);
+    return sentences > LIMITS.goalSentences || words > LIMITS.goalWords
+      ? [
+          {
+            heading,
+            problem: 'long',
+            hint: `At most ${LIMITS.goalSentences} sentences and ${LIMITS.goalWords} words, this has ${sentences} and ${words}.`,
+          },
+        ]
+      : [];
+  }
+  const problems = [];
+  if (text.some((line) => !isStructure(line))) {
+    problems.push({ heading, problem: 'prose', hint: 'Write it as bullets or a table.' });
+  }
+  const bullets = items(text);
+  if (bullets.length > LIMITS.bullets) {
+    problems.push({
+      heading,
+      problem: 'long',
+      hint: `At most ${LIMITS.bullets} bullets, this has ${bullets.length}. Keep the ones a reviewer needs, or use a table.`,
+    });
+  }
+  const wordy = bullets.filter((bullet) => wordCount(bullet) > LIMITS.bulletWords).length;
+  if (wordy > 0) {
+    problems.push({
+      heading,
+      problem: 'long',
+      hint: `${wordy} bullet(s) over ${LIMITS.bulletWords} words. One idea per bullet.`,
+    });
+  }
+  return problems;
+}
+
 function checkHeadings(body, headings) {
   const sections = parseSections(body);
   const problems = [];
@@ -100,7 +235,30 @@ function checkHeadings(body, headings) {
       problems.push({ heading, problem: 'empty', hint: hintFor(heading) });
     }
   }
+  for (const [key, lines] of sections) {
+    problems.push(...shapeProblems(key, `## ${key.replace(/^./, (c) => c.toUpperCase())}`, lines));
+  }
+  const words = proseWords(sections);
+  if (words > LIMITS.totalWords) {
+    problems.push({
+      heading: 'description',
+      problem: 'long',
+      hint: `At most ${LIMITS.totalWords} words outside tables and code, this has ${words}. A reviewer reads it in 30 seconds.`,
+    });
+  }
   return problems;
+}
+
+function proseWords(sections) {
+  let total = 0;
+  for (const lines of sections.values()) {
+    for (const line of textLines(lines)) {
+      if (!line.trim().startsWith('|')) {
+        total += wordCount(line.trim().replace(LIST_ITEM, ''));
+      }
+    }
+  }
+  return total;
 }
 
 export function checkDescription(body, result, labels = []) {
@@ -109,10 +267,10 @@ export function checkDescription(body, result, labels = []) {
 
 export function formatProblems(problems) {
   if (problems.length === 0) {
-    return 'description-check: every required section has content.\n';
+    return 'description-check: every required section has content and the expected shape.\n';
   }
   const lines = [
-    `description-check: ${problems.length} section(s) need content. Rules: ${RULES.docLink}`,
+    `description-check: ${problems.length} problem(s). Rules: ${RULES.docLink}`,
     ...problems.map(({ heading, problem, hint }) => `- ${problem} ${heading}: ${hint}`),
   ];
   return `${lines.join('\n')}\n`;

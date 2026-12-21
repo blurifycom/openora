@@ -23,7 +23,7 @@ const STEPS = {
   build: DIFF_CHECKS,
   test: ['verify'],
   review: DIFF_CHECKS,
-  pr: [...DIFF_CHECKS, 'template', 'video', 'review-verdict', 'verify-stamp', 'ci'],
+  pr: [...DIFF_CHECKS, 'template', 'video', 'review-record', 'verify-stamp', 'ci'],
   ci: ['ci'],
 };
 const GO = /^(?:APPROVED|GO\b)/i;
@@ -334,6 +334,15 @@ const verifyProblem = ({ record, full, verifies, root, head, rounds }) => {
   return undefined;
 };
 
+const moneyModelProblem = (config, moneyPaths, reviewed, kind) => {
+  const models = moneyPaths.length > 0 ? moneyVerifierModels(config) : undefined;
+  return !models || reviewed.some((record) => models.includes(record.model))
+    ? []
+    : [
+        `money paths changed: the ${kind} needs "model" to be the money verifier (${[...new Set(models)].join(' or ')})`,
+      ];
+};
+
 const reviewVerdict = ({ config, root, baseRef, head, moneyPaths, isPipeline }) => {
   if (isPipeline) {
     return skipped('review-verdict', 'review records stay on the machine that reviewed');
@@ -376,15 +385,37 @@ const reviewVerdict = ({ config, root, baseRef, head, moneyPaths, isPipeline }) 
   if (valid.length === 0) {
     return result('review-verdict', [...new Set(outcomes.map((outcome) => outcome.problem))]);
   }
-  const models = moneyPaths.length > 0 ? moneyVerifierModels(config) : undefined;
-  return result(
-    'review-verdict',
-    !models || valid.some((record) => models.includes(record.model))
-      ? []
-      : [
-          `money paths changed: the GO record needs "model" to be the money verifier (${[...new Set(models)].join(' or ')})`,
-        ],
+  return result('review-verdict', moneyModelProblem(config, moneyPaths, valid, 'GO record'));
+};
+
+const reviewRecord = ({ config, root, baseRef, head, moneyPaths, isPipeline }) => {
+  if (isPipeline) {
+    return skipped('review-record', 'review records stay on the machine that reviewed');
+  }
+  const reviewed = records(root).filter(
+    (record) =>
+      sameBase(record, baseRef) &&
+      shaOf(record) === head &&
+      /^(?:APPROVED|GO|NO-GO)\b/i.test(String(record?.verdict ?? '')),
   );
+  if (reviewed.length === 0) {
+    return result('review-record', [
+      'no review record for HEAD in .claude/reviews: run the review',
+    ]);
+  }
+  const problems = moneyModelProblem(config, moneyPaths, reviewed, 'review record');
+  if (problems.length > 0) {
+    return result('review-record', problems);
+  }
+  return reviewed.some((record) => GO.test(String(record.verdict)))
+    ? result('review-record', [])
+    : {
+        name: 'review-record',
+        pass: true,
+        lines: [
+          'NO-GO: open the pull request as a draft with the needs-human label and list the open findings in it',
+        ],
+      };
 };
 
 const verifyStamp = ({ root, head, isPipeline }) => {
@@ -460,6 +491,7 @@ const run = () => {
       'pr-body': { type: 'string' },
       static: { type: 'boolean', default: false },
       verdict: { type: 'boolean', default: false },
+      reviewed: { type: 'boolean', default: false },
       'allow-locked': { type: 'boolean', default: false },
     },
   });
@@ -516,10 +548,15 @@ const run = () => {
     template,
     video,
     'review-verdict': reviewVerdict,
+    'review-record': reviewRecord,
     'verify-stamp': verifyStamp,
     ci: ciStatus,
   };
-  const names = [...STEPS[step], ...(values.verdict ? ['review-verdict'] : [])];
+  const names = [
+    ...STEPS[step],
+    ...(values.verdict ? ['review-verdict'] : []),
+    ...(values.reviewed ? ['review-record'] : []),
+  ];
   const checks = [
     ...[...new Set(names)].map((name) => runners[name](context)),
     ...(precheck.failure ? [precheck.failure] : []),

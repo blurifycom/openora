@@ -51,7 +51,8 @@ and example-demo redeploys fire from the `canary` channel via repo secrets - all
 
 ## Pull request checks
 
-The `PR triage` workflow posts a comment with risk labels and the description sections the diff
-triggers; that part is report only. Its **Description has a goal** job fails while the `## Goal`
-section is missing or empty. Make that job a required status check on `dev` in the branch
+The `PR triage` workflow sets the risk and semver labels and lists the description sections the diff
+triggers in its job summary. It posts no comment. Its **Description has a goal** job fails while the `## Goal`
+section is missing or empty, or the description breaks a shape limit in
+`docs/standards/pr-description.md` (prose outside Goal, too many bullets, over 150 words). Make that job a required status check on `dev` in the branch
 protection settings so a blank description cannot merge.

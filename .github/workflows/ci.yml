@@ -279,10 +279,104 @@ jobs:
           turbo-cache: 'false'
       - run: pnpm test:consumer
 
+  compat:
+    if: github.event_name == 'pull_request' && github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/bootstrap
+        with:
+          turbo-cache: 'false'
+      - name: Generate the head and base catalogs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/compat-base" "$BASE_SHA"
+          pnpm gen:catalog
+          pnpm exec tsx tools/gen/gen-catalog.ts "$RUNNER_TEMP/compat-base"
+      - name: Compare catalogs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$REPO/issues/$PR/labels" --jq '[.[]|{name}]' > "$RUNNER_TEMP/labels.json"
+          node tools/pr/catalog-compat.mjs \
+            --base "$RUNNER_TEMP/compat-base/docs/catalog.json" \
+            --head docs/catalog.json \
+            --labels "$RUNNER_TEMP/labels.json"
+
+  upgrade:
+    if: github.event_name == 'pull_request' && github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/oss_upgrade
+      DATABASE_ADMIN_URL: postgres://postgres:postgres@localhost:5432/oss_upgrade
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/oss_upgrade
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/bootstrap
+        with:
+          turbo-cache: 'false'
+      - name: Pick the base
+        id: base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: echo "ref=$(node tools/verify/upgrade-base.mjs --base-sha "$BASE_SHA")" >> "$GITHUB_OUTPUT"
+      - name: Check out the base
+        env:
+          BASE_REF: ${{ steps.base.outputs.ref }}
+        run: git worktree add --detach "$RUNNER_TEMP/upgrade-base" "$BASE_REF"
+      - name: Install and build the base
+        working-directory: ${{ runner.temp }}/upgrade-base
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec turbo run build --filter=@openora/core
+      - name: Prepare the upgrade database
+        run: pnpm db:setup:test --fresh
+      - name: Migrate and seed the base
+        working-directory: ${{ runner.temp }}/upgrade-base
+        run: |
+          pnpm db:migrate
+          pnpm db:seed
+      - name: Build this commit
+        run: pnpm exec turbo run build --filter=@openora/core
+      - name: Apply this commit's migrations on the base data
+        run: pnpm db:migrate
+      - name: Check migrations
+        run: pnpm check:migrations
+
   # Stable required-check name; aggregates the jobs above.
   verify:
     if: always() && github.event.action != 'edited'
-    needs: [changes, checks, integration, consumer, sdlc]
+    needs: [changes, checks, integration, consumer, sdlc, compat, upgrade]
     runs-on: ubuntu-latest
     steps:
       # `integration` may be skipped only when `changes` succeeded and said so.
@@ -291,7 +385,11 @@ jobs:
           RESULTS: ${{ needs.changes.result }} ${{ needs.checks.result }} ${{ needs.consumer.result }} ${{ needs.sdlc.result }}
           INTEGRATION: ${{ needs.integration.result }}
           NEEDED: ${{ needs.changes.outputs.integration }}
+          COMPAT: ${{ needs.compat.result }}
+          UPGRADE: ${{ needs.upgrade.result }}
         run: |
-          echo "changes checks consumer sdlc: $RESULTS, integration: $INTEGRATION (needed: $NEEDED)"
+          echo "changes checks consumer sdlc: $RESULTS, integration: $INTEGRATION (needed: $NEEDED), compat: $COMPAT, upgrade: $UPGRADE"
           [ "$RESULTS" = "success success success success" ] || exit 1
           [ "$INTEGRATION" = success ] || [ "$INTEGRATION-$NEEDED" = skipped-false ] || exit 1
+          [ "$COMPAT" = success ] || { [ "$COMPAT" = skipped ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; } || exit 1
+          [ "$UPGRADE" = success ] || { [ "$UPGRADE" = skipped ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; } || exit 1

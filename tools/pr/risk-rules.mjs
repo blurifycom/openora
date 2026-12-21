@@ -32,11 +32,11 @@ export const RULES = {
   version: 1,
   docLink: 'docs/standards/pr-description.md',
   core: `${CORE}/**`,
-  always: ['## Goal', '## Decisions', '## Why', '## What was tested', '## Consumer impact'],
+  always: ['## Goal', '## Decisions', '## What was tested', '## Consumer impact'],
   alwaysHints: {
     '## Goal': 'One or two sentences: the problem and the result.',
     '## Decisions': 'Chose, instead of, because; one bullet when the issue settled it.',
-    '## Why': 'Found, lives in, cause, reproduced for a fix; else up to three bullets.',
+    '## Why': 'Found, cause, reproduced for a fix; else up to three bullets.',
     '## What was tested': 'The riskiest two or three hostile cases, one bullet each.',
     '## Consumer impact':
       'Exports, routes, events and config a consumer sees; compatible or breaking.',
@@ -386,5 +386,17 @@ export const RULES = {
     },
   ],
   migrationLabels: { changed: 'migration', dangerous: 'migration:dangerous' },
+  semver: {
+    majorMigrationRules: [
+      'drop',
+      'rename',
+      'type-change',
+      'not-null-no-default',
+      'set-not-null',
+      'unique-on-existing',
+    ],
+    minorSections: ['endpoints', 'events', 'env'],
+    minorPaths: [`${CORE}/contracts/adapters/**`],
+  },
   maxApiFiles: 3000,
 };

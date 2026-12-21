@@ -1,5 +1,13 @@
 # @openora/mcp-server-dev
 
+## 1.0.0-rc.0
+
+### Patch Changes
+
+- Updated dependencies
+  - @openora/core@1.0.0-rc.0
+  - @openora/mcp@1.0.0-rc.0
+
 ## 0.4.0
 
 ### Patch Changes

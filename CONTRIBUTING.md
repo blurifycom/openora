@@ -92,7 +92,8 @@ Full standard: [`.rulesync/rules/conventions.md`](.rulesync/rules/conventions.md
 ## Before you open a pull request
 
 A maintainer reviews from the description first. A pull request with an empty one waits until it
-has one, and the **Description has a goal** check stays red until it does.
+has one, and the **Description has a goal** check stays red until it does. Every section but
+Goal is bullets or a table, at most three bullets each.
 
 1. **Start from an issue.** Link it on the first line with `Closes #<issue>`. For anything bigger
    than a typo or a small fix, open the issue first so the approach is agreed before you build it.
@@ -100,15 +101,15 @@ has one, and the **Description has a goal** check stays red until it does.
    run `pnpm regen` first and commit the generated output, or the drift check fails.
 3. **Sign off every commit** with `git commit -s` (see [License](#license-and-contributions)).
 4. **Fill in the description** from the template, at least the sections listed below.
-5. **Read the triage comment.** A bot labels the pull request by risk and lists any extra section
-   the diff needs (migration, env, endpoints). Edit the description to add it; the check re-runs on
-   every edit.
+5. **Check the triage job summary.** A bot labels the pull request by risk and semver, and the
+   summary lists any extra section the diff needs (migration, env, endpoints). Edit the description
+   to add it; the check re-runs on every edit.
 
 What each section needs, at minimum:
 
 - **Goal** - one or two sentences: what was wrong or missing, and what this change does about it.
 - **Decisions** - each choice the issue did not settle: what you chose, what you didn't, and why. No real choice: one line saying the issue settled it.
-- **Why** - for a fix, where you found it, the cause, and how you reproduced it.
+- **Why** (optional) - for a fix, where you found it, the cause, and how you reproduced it, as three bullets.
 - **What was tested** - the two or three cases most likely to break, not "tests pass".
 - **Consumer impact** - what changes for someone using `@openora/core`, and whether it breaks them.
 

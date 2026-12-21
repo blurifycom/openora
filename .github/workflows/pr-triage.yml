@@ -22,7 +22,6 @@ jobs:
       REPO: ${{ github.repository }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      MARKER: '<!-- openora-pr-triage -->'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -87,35 +86,37 @@ jobs:
         run: |
           jq -c '{labels: .labels}' "$TRIAGE_DIR/classify.json" \
             | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
-      - name: Welcome a first-time contributor
-        env:
-          AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
-          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+      - name: Set semver label
         run: |
-          : > "$TRIAGE_DIR/welcome.md"
-          [ "$AUTHOR_TYPE" = Bot ] && exit 0
-          case "$AUTHOR_ASSOCIATION" in
-            FIRST_TIMER | FIRST_TIME_CONTRIBUTOR | NONE)
-              {
-                echo '### Thanks for contributing'
-                echo
-                echo "Before review, read [Before you open a pull request](https://github.com/$REPO/blob/dev/CONTRIBUTING.md#before-you-open-a-pull-request)."
-                echo 'The **Description has a goal** check stays red until the **Goal** section says what was wrong and what this change does. Editing the description re-runs it.'
-                echo
-              } > "$TRIAGE_DIR/welcome.md"
-              ;;
-          esac
-      - name: Upsert triage comment
-        continue-on-error: true
-        run: |
-          { echo "$MARKER"; cat "$TRIAGE_DIR/welcome.md" "$TRIAGE_DIR/summary.md"; } | jq -Rs '{body: .}' > "$TRIAGE_DIR/comment.json"
-          comment_id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith(env.MARKER))) | .id' | head -n 1)
-          if [ -n "$comment_id" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$comment_id" --input "$TRIAGE_DIR/comment.json" > /dev/null
-          else
-            gh api -X POST "repos/$REPO/issues/$PR_NUMBER/comments" --input "$TRIAGE_DIR/comment.json" > /dev/null
+          node tools/pr/semver-check.mjs --resolve --classify "$TRIAGE_DIR/classify.json" --body "$TRIAGE_DIR/body.md" --labels "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/resolve.json"
+          jq -r '.remove[] | @uri' "$TRIAGE_DIR/resolve.json" | while read -r label; do
+            gh api -X DELETE "repos/$REPO/issues/$PR_NUMBER/labels/$label" > /dev/null
+          done
+          if [ "$(jq '.add | length' "$TRIAGE_DIR/resolve.json")" -gt 0 ]; then
+            jq -c '{labels: .add}' "$TRIAGE_DIR/resolve.json" \
+              | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
           fi
+          jq --slurpfile r "$TRIAGE_DIR/resolve.json" '(. - $r[0].remove) + $r[0].add' "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/labels.next.json"
+          mv "$TRIAGE_DIR/labels.next.json" "$TRIAGE_DIR/labels.json"
+      - name: Check semver label
+        run: |
+          set +e
+          node tools/pr/semver-check.mjs --classify "$TRIAGE_DIR/classify.json" --body "$TRIAGE_DIR/body.md" --labels "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/semver.txt" 2>&1
+          status=$?
+          set -e
+          echo "$status" > "$TRIAGE_DIR/semver.status"
+          {
+            echo
+            echo '### Semver label (blocking)'
+            echo
+            if [ "$status" -eq 0 ]; then echo 'Passed.'; else echo 'Failed, the job stays red until fixed:'; fi
+            echo
+            echo '```text'
+            cat "$TRIAGE_DIR/semver.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Enforce semver label
+        run: exit "$(cat "$TRIAGE_DIR/semver.status")"
 
   goal:
     name: Description has a goal

@@ -1,15 +1,3 @@
-# Tag-driven releases. Cut from `stage` by pushing a version tag; the tag name IS the version.
-#
-#   v1.2.3-rc.1  -> RC pre-release   : npm dist-tag `rc`,     GitHub pre-release
-#   v1.2.3       -> STABLE release   : npm dist-tag `latest`, GitHub Release
-#
-# Cutting a stable release (from stage):
-#   1. `pnpm changeset version`  (consumes changesets, bumps `@openora/*`, writes CHANGELOGs)
-#   2. commit + push stage (and fast-forward dev), then `git tag vX.Y.Z && git push origin vX.Y.Z`
-# Cutting an rc: from stage, `git tag vX.Y.Z-rc.N && git push origin vX.Y.Z-rc.N` (no changeset
-# consumption - a candidate of the upcoming X.Y.Z; the tag sets the published version).
-#
-# canary builds are separate and automatic on every dev push (pipeline.yml).
 # Auth: NPM_TOKEN (npm automation / 2FA-bypass token); provenance signed via OIDC (id-token).
 name: Release
 
@@ -29,6 +17,8 @@ jobs:
       id-token: write # npm provenance (signed build attestation)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       # pnpm from package.json `packageManager`, then a frozen install - the same path as CI.
       - uses: ./.github/actions/bootstrap
@@ -57,15 +47,54 @@ jobs:
             echo "prerelease=" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Verify the release may be cut
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          V: ${{ steps.rel.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          for p in packages/core packages/mcp packages/create-openora; do
+            PKG_VERSION=$(node -p "require('./$p/package.json').version")
+            if [ "$PKG_VERSION" != "$V" ]; then
+              echo "::error::$p is at $PKG_VERSION, the tag is $V. Merge the release PR before tagging."
+              exit 1
+            fi
+          done
+
+          git fetch --no-tags origin '+refs/heads/dev:refs/remotes/origin/dev'
+          if ! git merge-base --is-ancestor "$SHA" origin/dev; then
+            echo "::error::$SHA is not on origin/dev. Releases are cut from dev."
+            exit 1
+          fi
+
+          CHECKS=$(gh api --paginate "repos/$REPO/commits/$SHA/check-runs?per_page=100" \
+            --jq '.check_runs[] | select(.name != "release" and .name != "bump") | [.name, .status, (.conclusion // "")] | @tsv')
+          if [ -z "$CHECKS" ]; then
+            echo "::error::no check runs found for $SHA"
+            exit 1
+          fi
+          RUNNING=$(printf '%s\n' "$CHECKS" | awk -F'\t' '$2 != "completed"')
+          if [ -n "$RUNNING" ]; then
+            echo "::error::checks still running for $SHA, wait for the commit's checks and re-run this workflow:"
+            printf '%s\n' "$RUNNING"
+            exit 1
+          fi
+          BAD=$(printf '%s\n' "$CHECKS" | awk -F'\t' '!($3 == "success" || $3 == "skipped")')
+          if [ -n "$BAD" ]; then
+            echo "::error::checks not green for $SHA:"
+            printf '%s\n' "$BAD"
+            exit 1
+          fi
+
       - name: Build and publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           PNPM_CONFIG_PROVENANCE: true # pnpm reads only PNPM_CONFIG_*, never NPM_CONFIG_*
-          V: ${{ steps.rel.outputs.version }}
           DISTTAG: ${{ steps.rel.outputs.disttag }}
         run: |
-          # Pin the publishable packages to the tag's exact version (ephemeral - not committed).
-          node -e "for (const p of ['packages/core/package.json','packages/mcp/package.json','packages/create-openora/package.json']) { const fs=require('fs'); const j=JSON.parse(fs.readFileSync(p,'utf8')); j.version=process.env.V; fs.writeFileSync(p, JSON.stringify(j,null,2)+'\n'); }"
           pnpm build
           pnpm gen:dep-graph
           if [ "$DISTTAG" = "latest" ]; then
@@ -73,6 +102,19 @@ jobs:
           else
             pnpm changeset publish --no-git-tag --tag "$DISTTAG"
           fi
+
+      - name: Verify published versions
+        env:
+          V: ${{ steps.rel.outputs.version }}
+        run: |
+          set -euo pipefail
+          for pkg in @openora/core @openora/mcp @openora/create; do
+            PUBLISHED=$(npm view "$pkg@$V" version)
+            if [ "$PUBLISHED" != "$V" ]; then
+              echo "::error::$pkg@$V is not on npm (got '$PUBLISHED')"
+              exit 1
+            fi
+          done
 
       - name: GitHub Release
         env:

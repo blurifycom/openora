@@ -38,6 +38,7 @@
     "test:scaffold": "tsx tools/gen/eval-scaffold.ts",
     "pr:classify": "node tools/pr/classify.mjs",
     "pr:check-description": "node tools/pr/description-check.mjs",
+    "release:check": "node tools/verify/release-check.mjs",
     "sdlc:check": "node tools/sdlc/check.mjs",
     "agents:preflight": "node tools/sdlc/preflight.mjs --runtime codex",
     "report:route-coverage": "tsx tools/lint/report-route-coverage.ts",

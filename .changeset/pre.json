@@ -1,0 +1,12 @@
+{
+  "mode": "pre",
+  "tag": "rc",
+  "initialVersions": {
+    "@openora/mcp-server-dev": "0.4.0",
+    "@openora/core": "0.4.0",
+    "@openora/create": "0.4.0",
+    "@openora/mcp": "0.4.0",
+    "@openora/testing": "0.4.0"
+  },
+  "changesets": ["first-release-candidate"]
+}

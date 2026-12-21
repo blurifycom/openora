@@ -181,6 +181,41 @@ test('route and plugin changes trigger endpoints and trace, tools trigger sample
   ]);
 });
 
+test('requiredSemver is major for a dropped column, minor for an added route or migration, else patch', () => {
+  const dropped = classify([
+    file(`${CORE}/wallet/drizzle/migrations/0070_accounts.sql`, {
+      status: 'added',
+      patch: '@@ -0,0 +1 @@\n+ALTER TABLE "wallet"."accounts" DROP COLUMN "legacy";',
+    }),
+  ]);
+  assert.equal(dropped.requiredSemver.level, 'major');
+  assert.ok(
+    dropped.requiredSemver.reasons.some(
+      (reason) => reason.rule === 'drop' && reason.level === 'major',
+    ),
+  );
+  const additive = classify([
+    file(`${CORE}/wallet/drizzle/migrations/0071_notes.sql`, {
+      status: 'added',
+      patch: '@@ -0,0 +1 @@\n+CREATE TABLE "wallet"."notes" ("id" text);',
+    }),
+    file(`${CORE}/wallet/contract/index.ts`),
+  ]);
+  assert.equal(additive.requiredSemver.level, 'minor');
+  assert.deepEqual(
+    additive.requiredSemver.reasons.map((reason) => reason.rule),
+    ['migration', 'endpoints'],
+  );
+  const adapter = classify([file(`${CORE}/contracts/adapters/payment.ts`)]);
+  assert.equal(adapter.requiredSemver.level, 'minor');
+  assert.deepEqual(
+    adapter.requiredSemver.reasons.map((reason) => reason.rule),
+    ['adapter-port'],
+  );
+  const docsOnly = classify([file('docs/a.md')]);
+  assert.deepEqual(docsOnly.requiredSemver, { level: 'patch', reasons: [] });
+});
+
 test('CLI reads paginated API pages and prints the JSON contract', () => {
   const pages = JSON.stringify([[file('docs/a.md')], [file(`${CORE}/wallet/plugin.ts`)]]);
   const output = run([], pages);
@@ -194,6 +229,7 @@ test('CLI reads paginated API pages and prints the JSON contract', () => {
     'always',
     'migrations',
     'untriaged',
+    'requiredSemver',
   ]);
   assert.ok(result.labels.includes('risk:money'));
 });

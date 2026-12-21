@@ -204,7 +204,55 @@ function emptyResult() {
     always: [...RULES.always],
     migrations: [],
     untriaged: [],
+    requiredSemver: { level: 'patch', reasons: [] },
   };
+}
+
+const SEMVER_RANK = { patch: 0, minor: 1, major: 2 };
+
+export function requiredSemverFor(files, sections, migrations) {
+  const reasons = new Map();
+  const add = (level, rule, paths) => {
+    if (paths.length === 0) {
+      return;
+    }
+    const key = `${level}:${rule}`;
+    const entry = reasons.get(key) ?? { level, rule, files: new Set() };
+    paths.forEach((path) => entry.files.add(path));
+    reasons.set(key, entry);
+  };
+  const sectionFiles = (id) => sections.find((section) => section.id === id)?.files ?? [];
+  add('major', 'removed-export', sectionFiles('breaking'));
+  for (const entry of migrations) {
+    for (const flag of entry.flags) {
+      if (RULES.semver.majorMigrationRules.includes(flag.rule)) {
+        add('major', flag.rule, [entry.file]);
+      }
+    }
+  }
+  add(
+    'minor',
+    'migration',
+    migrations.map((entry) => entry.file),
+  );
+  for (const id of RULES.semver.minorSections) {
+    add('minor', id, sectionFiles(id));
+  }
+  add(
+    'minor',
+    'adapter-port',
+    files.flatMap(pathsOf).filter((path) => anyGlob(RULES.semver.minorPaths, path)),
+  );
+  const orderedReasons = [...reasons.values()].map((entry) => ({
+    level: entry.level,
+    rule: entry.rule,
+    files: [...entry.files].sort(),
+  }));
+  const level = orderedReasons.reduce(
+    (top, reason) => (SEMVER_RANK[reason.level] > SEMVER_RANK[top] ? reason.level : top),
+    'patch',
+  );
+  return { level, reasons: orderedReasons };
 }
 
 export function classify(files, { readHead, expectedCount } = {}) {
@@ -331,6 +379,7 @@ export function classify(files, { readHead, expectedCount } = {}) {
     always: [...RULES.always],
     migrations,
     untriaged: [...new Set(unmatched)].sort(),
+    requiredSemver: requiredSemverFor(files, sections, migrations),
   };
   const limit = RULES.maxApiFiles;
   if (typeof expectedCount === 'number' && files.length < expectedCount) {
@@ -447,6 +496,11 @@ export function toMarkdown(result, { headSha } = {}) {
     lines.push(`Head: ${code(headSha)}`, '');
   }
   lines.push(`Labels: ${result.labels.map(code).join(' ') || 'none'}`, '');
+  lines.push(`Required semver: ${code(result.requiredSemver?.level ?? 'patch')}`);
+  for (const reason of result.requiredSemver?.reasons ?? []) {
+    lines.push(`- ${code(reason.level)} from ${code(reason.rule)}: ${fileList(reason.files, 3)}`);
+  }
+  lines.push('');
   lines.push('| Label | Rule | Files |', '| --- | --- | --- |');
   for (const entry of result.risk) {
     const files = entry.reason ? code(entry.reason) : fileList(entry.files);
