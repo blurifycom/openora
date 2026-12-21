@@ -97,7 +97,12 @@ jobs:
         run: |
           pnpm build
           pnpm gen:dep-graph
-          if [ "$DISTTAG" = "latest" ]; then
+          PRE_TAG=$(node -p "const fs=require('fs'); const f='.changeset/pre.json'; fs.existsSync(f) && JSON.parse(fs.readFileSync(f,'utf8')).mode === 'pre' ? JSON.parse(fs.readFileSync(f,'utf8')).tag : ''")
+          if [ -n "$PRE_TAG" ] && [ "$PRE_TAG" != "$DISTTAG" ]; then
+            echo "::error::changesets pre mode publishes to '$PRE_TAG', the tag asks for '$DISTTAG'."
+            exit 1
+          fi
+          if [ "$DISTTAG" = "latest" ] || [ -n "$PRE_TAG" ]; then
             pnpm changeset publish --no-git-tag
           else
             pnpm changeset publish --no-git-tag --tag "$DISTTAG"
