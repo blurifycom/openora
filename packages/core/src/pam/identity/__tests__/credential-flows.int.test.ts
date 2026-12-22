@@ -456,6 +456,48 @@ it('returns the same neutral response to simultaneous registrations of one email
   ).toHaveLength(1);
 });
 
+async function requestPhoneCode(phone: string) {
+  const { db, identity, player, requestHeaders, smsCodes, makeRouter } = await credentialWorld();
+  const { phoneVerification } = makeRouter();
+  const signedIn = new Headers();
+  await identity.login({ email: player.email, password }, requestHeaders, signedIn);
+  const [{ id: sessionId }] = await db
+    .select({ id: session.id })
+    .from(session)
+    .where(eq(session.userId, player.id));
+  const context = {
+    request: { headers: { cookie: cookie(signedIn) } },
+    clientMeta: { ip: null, userAgent: null },
+    auth: { userId: player.id, sessionId },
+  };
+  await call(phoneVerification.request, { phone, currentPassword: password }, { context });
+  const code = smsCodes.at(-1);
+  if (!code) {
+    throw new Error('Missing phone verification code');
+  }
+  return {
+    confirm: () => call(phoneVerification.confirm, { code }, { context }),
+    savedPhone: () =>
+      db
+        .select({ phone: user.phoneNumber, isVerified: user.phoneVerified })
+        .from(user)
+        .where(eq(user.id, player.id)),
+  };
+}
+
+it('gives a phone number to the first of two players who confirm it', async () => {
+  const phone = `+1202${randomInt(2_000_000, 10_000_000)}`;
+  const first = await requestPhoneCode(phone);
+  const second = await requestPhoneCode(phone);
+  await first.confirm();
+  await expect(second.confirm()).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: 'Phone number is unavailable.',
+  });
+  await expect(first.savedPhone()).resolves.toEqual([{ phone, isVerified: true }]);
+  await expect(second.savedPhone()).resolves.toEqual([{ phone: null, isVerified: false }]);
+});
+
 it('allows only one registration for a username and refuses registration from a blocked country', async () => {
   const { db, identity, registrationIp, requestHeaders, makeRouter } = await credentialWorld(true);
   const first = registrationInput();

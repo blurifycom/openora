@@ -89,6 +89,32 @@ function runOxlint(): Diagnostic[] {
 
 const ruleOf = (code: string) => /\(([^)]+)\)/.exec(code)?.[1] ?? code;
 
+const DISABLE_DIRECTIVE = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?![\w-])([\s\S]*)/;
+
+const RATCHET_RULE = /\bmax-(?:lines|lines-per-function|params|depth)\b/;
+
+function countRatchetDisables(text: string): number {
+  return [...text.matchAll(/\/\*([\s\S]*?)\*\/|\/\/(.*)/g)].filter(([, block, line]) => {
+    const rules = DISABLE_DIRECTIVE.exec(block ?? line)?.[1].split(' --')[0];
+    return rules !== undefined && (rules.trim() === '' || RATCHET_RULE.test(rules));
+  }).length;
+}
+
+function measureDisables(): Baseline {
+  const files = globSync(`{${SCANNED_DIRS.join(',')}}/**/*.{ts,tsx,js,jsx,mjs,cjs}`, {
+    cwd: repoRoot,
+    exclude: IGNORED,
+  });
+  return Object.fromEntries(
+    files
+      .map(
+        (file) => [file, countRatchetDisables(readFileSync(join(repoRoot, file), 'utf8'))] as const,
+      )
+      .filter(([, count]) => count > 0)
+      .map(([file, count]) => [file, { 'no-ratchet-disable': count }]),
+  );
+}
+
 const measuredValue = (message: string) => Number(/\((\d+)\)/.exec(message)?.[1] ?? Number.NaN);
 
 function nameOf(node: ts.Node): string | undefined {
@@ -229,6 +255,8 @@ const ADVICE: Record<string, string> = {
   'max-depth': 'return early or extract a function instead of nesting deeper than 3',
   'index-is-barrel':
     'move the declarations to a named file and re-export them; an index.ts in contract/ or router/ may also compose its groups',
+  'no-ratchet-disable':
+    'remove the lint disable comment and split the code; the caps have no per-file exception',
   'unique-export-name':
     'another file in packages/core/src already exports this name; import that one, or give this one a name of its own',
 };
@@ -237,7 +265,7 @@ enforceBaseline({
   label: 'ratchet',
   root: repoRoot,
   baselineFile: 'tools/lint/ratchet-baseline.json',
-  current: merge(measure(runOxlint()), measureStructure()),
+  current: merge(measure(runOxlint()), measureStructure(), measureDisables()),
   flags: args,
   advice: (rule) => ADVICE[rule] ?? 'split it below the threshold',
 });

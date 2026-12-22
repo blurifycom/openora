@@ -224,6 +224,7 @@
     "packages/core/src/pam/tag/service/tag.service.ts:AmlSubjectMismatchError",
     "packages/core/src/pam/tag/service/tag.service.ts:PlayerNotEligibleForTagError",
     "packages/core/src/pam/tag/service/tag.service.ts:PlayerNotFoundError",
+    "packages/core/src/pam/tag/service/tag.service.ts:TagAlreadyInUseError",
     "packages/core/src/pam/tag/service/tag.service.ts:TagAssignmentNotFoundError",
     "packages/core/src/pam/tag/service/tag.service.ts:TagInUseError",
     "packages/core/src/pam/tag/service/tag.service.ts:TagKeyConflictError",

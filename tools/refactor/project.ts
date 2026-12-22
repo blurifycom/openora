@@ -139,6 +139,7 @@ export function statementNames(statement: ts.Statement): string[] {
     ts.isFunctionDeclaration(statement) ||
     ts.isClassDeclaration(statement) ||
     ts.isTypeAliasDeclaration(statement) ||
-    ts.isInterfaceDeclaration(statement);
+    ts.isInterfaceDeclaration(statement) ||
+    ts.isEnumDeclaration(statement);
   return isNamed && statement.name ? [statement.name.text] : [];
 }

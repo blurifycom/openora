@@ -73,7 +73,7 @@ export const fileMatchesExport = {
   },
 };
 
-const ERROR_FACTORY = /^(?:createDomainError|make\w*Error)$/;
+const ERROR_FACTORY = /^(?:createDomainError|(?:make|alreadyInUse)\w*Error)$/;
 const ERROR_BASE = /(?:Error|Refused|Refusal)$/;
 
 const isErrorFactoryCall = (node) =>

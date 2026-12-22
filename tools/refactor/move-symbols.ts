@@ -228,6 +228,43 @@ function barrelLine(source: string, group: Group, leaked: ReadonlySet<string>) {
   return [`export { ${names.join(', ')} } from '${specifier}';`];
 }
 
+function appendBarrel(
+  project: Project,
+  source: string,
+  groups: readonly Group[],
+  leaked: ReadonlySet<string>,
+) {
+  const lines = groups
+    .filter((group) => group.path !== source)
+    .flatMap((group) => barrelLine(source, group, leaked));
+  project.write(source, `${project.read(source).trimEnd()}\n${lines.join('\n')}\n`);
+}
+
+const localName = ({ clause }: Binding) => /(\w+)\}?$/.exec(clause)?.[1] ?? clause;
+
+function assertNoClash(project: Project, group: Group, needs: readonly Binding[]) {
+  const text = project.read(group.path);
+  const target = ts.createSourceFile(group.path, text, ts.ScriptTarget.Latest, true);
+  const imports = importBindings(target);
+  const declared = new Set(target.statements.flatMap(statementNames));
+  const isOther = (need: Binding) => {
+    const present = imports.get(localName(need));
+    const isEqual = present?.specifier === need.specifier && present.clause === need.clause;
+    return declared.has(localName(need)) || (present !== undefined && !isEqual);
+  };
+  const clashes = [
+    ...group.statements
+      .flatMap(statementNames)
+      .filter((name) => declared.has(name) || imports.has(name)),
+    ...needs.filter(isOther).map(localName),
+  ];
+  if (clashes.length > 0) {
+    throw new Error(
+      `${project.rel(group.path)} already binds ${[...new Set(clashes)].join(', ')} to something else`,
+    );
+  }
+}
+
 export function moveSymbols(project: Project, sourcePath: string, moves: Moves) {
   const source = project.abs(sourcePath);
   const isBarrel = basename(source) === 'index.ts';
@@ -276,6 +313,9 @@ export function moveSymbols(project: Project, sourcePath: string, moves: Moves) 
   };
 
   const needs = new Map(groups.map((group) => [group.path, needsOf(group)]));
+  groups
+    .filter((group) => group.path !== source)
+    .forEach((group) => assertNoClash(project, group, needs.get(group.path) ?? []));
   const leaked = new Set(
     file.statements
       .filter((item) => !isExported(item))
@@ -305,9 +345,6 @@ export function moveSymbols(project: Project, sourcePath: string, moves: Moves) 
     project.write(source, '');
   }
   if (isBarrel) {
-    const lines = groups
-      .filter((group) => group.path !== source)
-      .flatMap((group) => barrelLine(source, group, leaked));
-    project.write(source, `${project.read(source).trimEnd()}\n${lines.join('\n')}\n`);
+    appendBarrel(project, source, groups, leaked);
   }
 }

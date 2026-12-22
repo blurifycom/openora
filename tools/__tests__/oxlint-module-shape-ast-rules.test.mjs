@@ -95,15 +95,47 @@ test('admin-guard-first accepts requireAdmin as the first middleware', () => {
   const guard = ".use(requireAdmin(adminGuard, 'withdrawal', 'view'))";
   assert.deepEqual(lint('admin-guard-first', ROUTER, route(guard)), []);
   assert.deepEqual(lint('admin-guard-first', ROUTER, route(`${guard}.use(audit)`)), []);
-  for (const chain of [
-    '.use(audit)',
-    `.use(audit)${guard}`,
-    '.use(requireAdmin(adminGuard))',
-    '.use(requireAdmin)',
-  ]) {
+  const late = lint('admin-guard-first', ROUTER, route(`.use(audit)${guard}`));
+  assert.equal(late.length, 1);
+  assert.match(
+    late[0],
+    /admin\.withdrawals\.list route runs another middleware before requireAdmin/,
+  );
+  for (const chain of ['.use(audit)', '.use(requireAdmin(adminGuard))', '.use(requireAdmin)']) {
     const reports = lint('admin-guard-first', ROUTER, route(chain));
     assert.equal(reports.length, 1, chain);
     assert.match(reports[0], /admin\.withdrawals\.list handler does not call adminGuard/);
+  }
+});
+
+test('admin-guard-first checks the order of requireAdmin on a route without an admin name', () => {
+  const guard = ".use(requireAdmin(adminGuard, 'withdrawal', 'view'))";
+  const route = (chain, body) =>
+    `export const r = os.withdrawals.list${chain}.handler(async ({ input }) => {${body}});\n`;
+  const second = "if (input.big) { await adminGuard.assertSuperAdmin(context, 'x', 'y'); }";
+  assert.equal(lint('admin-guard-first', ROUTER, route(`.use(load)${guard}`, '')).length, 1);
+  assert.deepEqual(lint('admin-guard-first', ROUTER, route(guard, `await load(); ${second}`)), []);
+});
+
+test('admin-guard-first follows an alias back to the admin contract', () => {
+  const handler = 'handler(async ({ input }) => wipe(input));';
+  const guard = ".use(requireAdmin(adminGuard, 'wallet', 'adjust'))";
+  for (const setup of [
+    `const staff = os.admin; export const r = staff.wipe.${handler}`,
+    `const { admin: staff } = os; export const r = staff.wipe.${handler}`,
+    `const os = implement(contract.admin).$context(); export const r = os.wipe.${handler}`,
+    `const staff = os['admin']; export const r = staff.wipe.${handler}`,
+  ]) {
+    const reports = lint('admin-guard-first', ROUTER, setup);
+    assert.equal(reports.length, 1, setup);
+    assert.match(reports[0], /wipe handler does not call adminGuard/);
+  }
+  for (const setup of [
+    `const staff = os.admin${guard}; export const r = staff.wipe.${handler}`,
+    `const { chat } = contract; const os = implement(chat).use(errors); export const r = os.wipe${guard}.${handler}`,
+    `const os = implement(contract).use(errors); export const r = os.admin.wipe${guard}.${handler}`,
+  ]) {
+    assert.deepEqual(lint('admin-guard-first', ROUTER, setup), [], setup);
   }
 });
 

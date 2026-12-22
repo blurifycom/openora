@@ -27,20 +27,50 @@ function isHandlerCallWith(call, fn) {
 function enclosingHandler(node) {
   for (let current = node.parent; current; current = current.parent) {
     if (FUNCTION_NODE_TYPES.has(current.type) && isHandlerCallWith(current.parent, current)) {
-      return { fn: current, call: current.parent };
+      return current;
     }
   }
   return null;
 }
 
-function procedureOf(node) {
-  const middlewares = [];
-  let current = node;
-  while (current?.type === 'CallExpression' && current.callee.property?.name === 'use') {
-    middlewares.unshift(current.arguments[0]);
-    current = current.callee.object;
+function procedureOf(node, aliases) {
+  if (node?.type === 'MemberExpression') {
+    const { contract, path, middlewares } = procedureOf(node.object, aliases);
+    const segment = node.property.name ?? node.property.value ?? '?';
+    return { contract, path: [...path, segment], middlewares };
   }
-  return { path: memberChainNames(current).slice(1), middlewares };
+  if (node?.type === 'Identifier' && aliases.has(node.name)) {
+    const { init, segments } = aliases.get(node.name);
+    const others = new Map([...aliases].filter(([name]) => name !== node.name));
+    const { contract, path, middlewares } = procedureOf(init, others);
+    return { contract, path: [...path, ...segments], middlewares };
+  }
+  if (node?.type !== 'CallExpression') {
+    return { contract: [], path: [], middlewares: [] };
+  }
+  if (node.callee.type !== 'MemberExpression') {
+    const { contract, path } = procedureOf(node.arguments[0], aliases);
+    return { contract: [...contract, ...path], path: [], middlewares: [] };
+  }
+  const procedure = procedureOf(node.callee.object, aliases);
+  const [middleware] = node.arguments;
+  const isRouteMiddleware =
+    node.callee.property.name === 'use' &&
+    (procedure.path.length > 0 || isRequireAdminCall(middleware));
+  return isRouteMiddleware
+    ? { ...procedure, middlewares: [...procedure.middlewares, middleware] }
+    : procedure;
+}
+
+function aliasesOf({ id, init }) {
+  if (id.type === 'Identifier') {
+    return [[id.name, { init, segments: [] }]];
+  }
+  return id.type === 'ObjectPattern'
+    ? id.properties
+        .filter(({ value }) => value?.type === 'Identifier')
+        .map(({ key, value }) => [value.name, { init, segments: [key.name ?? key.value] }])
+    : [];
 }
 
 function isRequireAdminCall(node) {
@@ -88,14 +118,32 @@ function isCoreRouterFile(file) {
 
 const ADMIN_PROCEDURE_SEGMENT = /^(?:admin|backoffice)/i;
 
-function adminProcedureHandler(node) {
-  const fn = node.arguments?.[0];
-  if (!FUNCTION_NODE_TYPES.has(fn?.type) || !isHandlerCallWith(node, fn)) {
+const REMEDY =
+  'Put `.use(requireAdmin(adminGuard, <resource>, <action>))` first on the procedure, or make ' +
+  '`await adminGuard.assert(context, <resource>, <action>)` (or assertSuperAdmin) the first ' +
+  'statement of the handler.';
+
+function guardProblem({ contract, path, middlewares }, fn, callsGuard) {
+  const procedure = path.join('.');
+  if (isRequireAdminCall(middlewares[0])) {
     return null;
   }
-  const { path, middlewares } = procedureOf(node.callee.object);
-  const isAdmin = path.some((segment) => ADMIN_PROCEDURE_SEGMENT.test(segment));
-  return isAdmin && !isRequireAdminCall(middlewares[0]) ? { fn, procedure: path.join('.') } : null;
+  if (middlewares.some(isRequireAdminCall)) {
+    return (
+      `The ${procedure} route runs another middleware before requireAdmin, so code runs before ` +
+      'the caller is authorized. '
+    );
+  }
+  if (callsGuard) {
+    return guardIsFirstStatement(fn)
+      ? null
+      : `The ${procedure} handler calls adminGuard but not as its first statement, so code runs ` +
+          'before the caller is authorized. ';
+  }
+  return [...contract, ...path].some((segment) => ADMIN_PROCEDURE_SEGMENT.test(segment))
+    ? `The admin ${procedure} handler does not call adminGuard, so nothing in it shows the ` +
+        'caller is authorized. '
+    : null;
 }
 
 export const adminGuardFirst = {
@@ -103,51 +151,33 @@ export const adminGuardFirst = {
     if (!isCoreRouterFile(filename(context))) {
       return {};
     }
-    const checked = new Set();
-    const adminHandlers = [];
+    const aliases = new Map();
+    const handlers = [];
+    const guarded = new Set();
     return {
-      'Program:exit'() {
-        for (const { fn, procedure } of adminHandlers) {
-          if (checked.has(fn)) {
-            continue;
-          }
-          reportUnlessBaselined(context, 'admin-guard-first', procedure, {
-            node: fn,
-            message: cite(
-              `The admin ${procedure} handler does not call adminGuard, so nothing in it shows the caller is authorized. ` +
-                'Put `.use(requireAdmin(adminGuard, <resource>, <action>))` first on the procedure, or ' +
-                'make `await adminGuard.assertSuperAdmin(context)` the first statement of the handler.',
-              DOCS.moduleStructure,
-            ),
-          });
-        }
+      VariableDeclarator(node) {
+        aliasesOf(node).forEach(([name, alias]) => aliases.set(name, alias));
       },
       CallExpression(node) {
-        const admin = adminProcedureHandler(node);
-        if (admin) {
-          adminHandlers.push(admin);
+        const fn = node.arguments[0];
+        if (FUNCTION_NODE_TYPES.has(fn?.type) && isHandlerCallWith(node, fn)) {
+          handlers.push({ fn, chain: node.callee.object });
         }
-        if (!isAdminGuardCall(node)) {
-          return;
+        if (isAdminGuardCall(node)) {
+          guarded.add(enclosingHandler(node));
         }
-        const handler = enclosingHandler(node);
-        if (!handler || checked.has(handler.fn)) {
-          return;
+      },
+      'Program:exit'() {
+        for (const { fn, chain } of handlers) {
+          const procedure = procedureOf(chain, aliases);
+          const problem = guardProblem(procedure, fn, guarded.has(fn));
+          if (problem) {
+            reportUnlessBaselined(context, 'admin-guard-first', procedure.path.join('.'), {
+              node: fn,
+              message: cite(problem + REMEDY, DOCS.moduleStructure),
+            });
+          }
         }
-        checked.add(handler.fn);
-        if (guardIsFirstStatement(handler.fn)) {
-          return;
-        }
-        const procedure = procedureOf(handler.call.callee.object).path.join('.');
-        reportUnlessBaselined(context, 'admin-guard-first', procedure, {
-          node: handler.fn,
-          message: cite(
-            `The ${procedure} handler calls adminGuard but not as its first statement, so code ` +
-              'runs before the caller is authorized. Make `await adminGuard.assert(context, ' +
-              '<resource>, <action>)` (or assertSuperAdmin) the first statement of the handler.',
-            DOCS.moduleStructure,
-          ),
-        });
       },
     };
   },

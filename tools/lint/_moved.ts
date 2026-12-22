@@ -16,6 +16,9 @@ const isSameSymbol = (recorded: string, candidate: string) => {
 
 export const fileSymbol = (file: string) => basename(file);
 
+const isSharedFileName = ({ file, symbol }: Offence) =>
+  symbol === fileSymbol(file) && /^(?:index|plugin)\.tsx?$/.test(symbol);
+
 function declaredName(node: ts.Node): string | undefined {
   if (ts.isConstructorDeclaration(node)) {
     return 'constructor';
@@ -77,7 +80,7 @@ export function planMoves(
   fresh: Offence[],
 ): { moves: Move[]; problems: string[] } {
   const matches = stale
-    .filter((record) => !isStillThere(root, record))
+    .filter((record) => !isSharedFileName(record) && !isStillThere(root, record))
     .map((from) => ({
       from,
       targets: fresh.filter(

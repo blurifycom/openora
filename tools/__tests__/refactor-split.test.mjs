@@ -13,6 +13,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tsImport } from 'tsx/esm/api';
+
+const { compareBodies } = await tsImport('../refactor/bodies.ts', import.meta.url);
 
 const tools = join(dirname(fileURLToPath(import.meta.url)), '../refactor');
 const repoRoot = join(tools, '../..');
@@ -84,6 +87,25 @@ const MANIFEST = {
   rewritten: ['main', 'route'],
 };
 
+const PRICE = 'pkg/src/shop/price/price-of.ts';
+const ROUTER = 'pkg/src/shop/router.ts';
+
+const ROUNDING = {
+  'pkg/src/shop/round-up.ts': 'export const round = (value: number) => Math.ceil(value);\n',
+  'pkg/src/shop/round-down.ts': 'export const round = (value: number) => Math.floor(value);\n',
+  [ROUTER]: `import { round } from './round-down.js';
+import { ShopService } from './shop.service.js';
+
+export enum Scale {
+  Money = 18,
+}
+
+export function route(shop: ShopService) {
+  return round(shop.priceOf('a')) * Scale.Money;
+}
+`,
+};
+
 function workspace(files = FILES, manifest = MANIFEST) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'refactor-split-')));
   const write = (path, contents) => {
@@ -91,36 +113,34 @@ function workspace(files = FILES, manifest = MANIFEST) {
     writeFileSync(join(root, path), contents);
   };
   Object.entries(files).forEach(([path, contents]) => write(path, contents));
+  const edit = (path, from, to) => {
+    const text = readFileSync(join(root, path), 'utf8');
+    assert.ok(text.includes(from), `${path} has no ${from}`);
+    writeFileSync(join(root, path), text.replace(from, to));
+  };
   write('.oxfmtrc.json', JSON.stringify({ singleQuote: true }));
   write('manifest.json', JSON.stringify(manifest));
   const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
   git('init', '-q');
-  git('add', '-A');
-  git(
-    '-c',
-    'user.name=t',
-    '-c',
-    'user.email=t@example.test',
-    'commit',
-    '-qm',
-    'base',
-    '--no-verify',
-  );
-  const run = (script) => {
+  const commit = () => {
+    git('add', '-A');
+    const author = ['-c', 'user.name=t', '-c', 'user.email=t@example.test'];
+    git(...author, 'commit', '-qm', 'step', '--no-verify');
+  };
+  commit();
+  const run = (script, ...args) => {
     const result = spawnSync(
       join(repoRoot, 'node_modules/.bin/tsx'),
-      [join(tools, script), 'manifest.json'],
-      {
-        cwd: root,
-        encoding: 'utf8',
-        env: { ...process.env, PATH: `${join(repoRoot, 'node_modules/.bin')}:${process.env.PATH}` },
-      },
+      [join(tools, script), 'manifest.json', ...args],
+      { cwd: root, encoding: 'utf8' },
     );
     return { code: result.status, output: result.stdout + result.stderr };
   };
   return {
     run,
     write,
+    edit,
+    commit,
     has: (path) => existsSync(join(root, path)),
     read: (path) => readFileSync(join(root, path), 'utf8'),
     typecheck: () =>
@@ -147,17 +167,114 @@ test('splits a class into files of functions that still compile', () => {
   demo.remove();
 });
 
-test('the pure-move check accepts the split and names a changed body', () => {
+test('the pure-move check accepts the split before and after its commit', () => {
   const demo = workspace();
   demo.run('split.ts');
-  const clean = demo.run('pure-move.ts');
-  assert.equal(clean.code, 0, clean.output);
-  const path = 'pkg/src/shop/price/price-of.ts';
-  demo.write(path, demo.read(path).replace('TAX = 2', 'TAX = 3'));
-  const dirty = demo.run('pure-move.ts');
-  assert.equal(dirty.code, 1);
-  assert.match(dirty.output, /changed\s+TAX/);
+  const loose = demo.run('pure-move.ts');
+  assert.equal(loose.code, 0, loose.output);
+  demo.commit();
+  const committed = demo.run('pure-move.ts', 'HEAD~1', 'HEAD');
+  assert.equal(committed.code, 0, committed.output);
   demo.remove();
+});
+
+const HAND_EDITS = [
+  ['a changed constant', PRICE, 'TAX = 2', 'TAX = 3', /changed {2}TAX/],
+  ['a swapped import', ROUTER, 'round-down', 'round-up', /edited {2}pkg\/src\/shop\/router\.ts/],
+  ['a changed enum', ROUTER, 'Money = 18', 'Money = 2', /changed {2}Scale/],
+  ['a dropped export', PRICE, 'export function currency', 'function currency', /edited/],
+  ['a changed receiver', PRICE, 'findItem(deps, id)', 'findItem({ items: [] }, id)', /priceOf/],
+];
+
+for (const [title, path, from, to, expected] of HAND_EDITS) {
+  test(`the pure-move check rejects ${title}`, () => {
+    const demo = workspace({ ...FILES, ...ROUNDING }, { ...MANIFEST, rewritten: [] });
+    demo.run('split.ts');
+    demo.edit(path, from, to);
+    const { code, output } = demo.run('pure-move.ts');
+    assert.equal(code, 1, output);
+    assert.match(output, expected);
+    demo.remove();
+  });
+}
+
+test('a listed file is shown to the reader instead of failing the check', () => {
+  const demo = workspace({ ...FILES, ...ROUNDING }, { ...MANIFEST, rewritten: [ROUTER, 'Scale'] });
+  demo.run('split.ts');
+  demo.edit(ROUTER, 'Money = 18', 'Money = 2');
+  const { code, output } = demo.run('pure-move.ts');
+  assert.equal(code, 0, output);
+  assert.match(output, /read by hand:[\s\S]*-\s+Money = 18,[\s\S]*\+\s+Money = 2,/);
+  demo.remove();
+});
+
+test('a default export is listed by its path and the word default', () => {
+  const plugin = 'pkg/src/shop/plugin.ts';
+  const files = { ...FILES, [plugin]: "export default { id: 'shop', version: 1 };\n" };
+  for (const [rewritten, expected] of [
+    [[...MANIFEST.rewritten, plugin], 1],
+    [[...MANIFEST.rewritten, ROUTER, plugin, `${plugin} default`], 0],
+  ]) {
+    const demo = workspace(files, { ...MANIFEST, rewritten });
+    demo.run('split.ts');
+    demo.edit(plugin, 'version: 1', 'version: 2');
+    const { code, output } = demo.run('pure-move.ts');
+    assert.equal(code, expected, output);
+    assert.match(output, /changed {2}pkg\/src\/shop\/plugin\.ts default/);
+    demo.remove();
+  }
+});
+
+test('a public name that disappears is a problem unless the plan names it', () => {
+  const tsconfig = JSON.parse(FILES['pkg/tsconfig.json']);
+  tsconfig.compilerOptions.paths = { '@demo/pkg': ['./src/shop/index.ts'] };
+  const demo = workspace({
+    ...FILES,
+    'pkg/tsconfig.json': JSON.stringify(tsconfig),
+    'pkg/src/shop/index.ts': "export { ShopService, type Item } from './shop.service.js';\n",
+  });
+  demo.run('split.ts');
+  const planned = demo.run('pure-move.ts');
+  assert.equal(planned.code, 0, planned.output);
+  assert.match(planned.output, /read by hand:[\s\S]*lost export {2}@demo\/pkg ShopService/);
+  demo.write('pkg/src/shop/index.ts', 'export {};\n');
+  assert.match(
+    demo.run('pure-move.ts').output,
+    /not a pure move:[\s\S]*lost export {2}@demo\/pkg Item/,
+  );
+  demo.remove();
+});
+
+test('a move into a file that binds the same name stops the split', () => {
+  const demo = workspace({
+    ...FILES,
+    [PRICE]: 'const TAX = 10;\n\nexport const tax = () => TAX;\n',
+  });
+  const { code, output } = demo.run('split.ts');
+  assert.equal(code, 1);
+  assert.match(output, /price-of\.ts already binds TAX to something else/);
+  assert.equal(demo.has(SERVICE), true);
+  demo.remove();
+});
+
+test('field reads and receivers keep their own identity in the body comparison', () => {
+  const before = `class Shop { limit = 1; cache = new Map();
+    left(limit: number) { return this.limit - limit; }
+    other() { return helper(this); }
+    get(id: string) { return this.cache?.get(id); } }`;
+  const after = (left, other, get) => `
+    export function left(deps: ShopDeps, limit: number) { return ${left}; }
+    export function other(deps: ShopDeps) { return ${other}; }
+    export function get(deps: ShopDeps, id: string) { return ${get}; }`;
+  const changed = (...bodies) =>
+    compareBodies(new Map([['a.ts', before]]), new Map([['b.ts', after(...bodies)]]), [
+      { file: 'a.ts', class: 'Shop', deps: 'ShopDeps' },
+    ]).changed.map(({ name }) => name);
+  const moved = ['deps.limit - limit', 'helper(deps)', 'deps.cache?.get(id)'];
+  assert.deepEqual(changed(...moved), []);
+  assert.deepEqual(changed('limit - limit', moved[1], moved[2]), ['left']);
+  assert.deepEqual(changed(moved[0], 'helper()', moved[2]), ['other']);
+  assert.deepEqual(changed(moved[0], moved[1], 'deps.cache.get(id)'), ['get']);
 });
 
 test('a method passed as a value stops the split before any file is written', () => {

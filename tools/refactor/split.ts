@@ -4,6 +4,7 @@ import type { ClassPlan } from './class-shape.js';
 import { classToFunctions } from './class-to-functions.js';
 import { type Moves, moveSymbols } from './move-symbols.js';
 import { openProject } from './project.js';
+import { toolBin } from './snapshot.js';
 import { removeUnusedImports, tidy } from './tidy.js';
 
 type Manifest = {
@@ -37,5 +38,5 @@ lap('unused imports');
 tidy(project, project.changed());
 lap('tidy');
 const written = project.flush();
-execFileSync('pnpm', ['exec', 'oxfmt', ...written], { stdio: 'inherit' });
+execFileSync(toolBin('oxfmt'), written, { stdio: 'inherit' });
 process.stdout.write(`${written.map((path) => project.rel(path)).join('\n')}\n`);
