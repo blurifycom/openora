@@ -49,6 +49,7 @@ const withdrawal = { userId: 'u1', transactionId: 't1', amount: '5', currency: '
 const withdrawalAfter = { ...withdrawal, reason: null };
 const invitation = { invitationId: 'i1', email: 'a@example.com', roleId: 'r1' };
 const role = { roleId: 'r1', actorId: 'a1' };
+const roleSubject = { actorType: 'admin', actorId: 'a1', resourceType: 'role' };
 const session = { userId: 'u1', playerId: 'p1', sessionId: 's1' };
 const room = { roomId: 'm1', actorId: 'a1' };
 const invite = { inviteId: 'v1', roomId: 'm1', inviterId: 'p1', inviteeId: 'p2', playerId: null };
@@ -121,9 +122,21 @@ const cases: [string, Record<string, unknown>, Record<string, unknown>][] = [
       resourceType: 'role',
       resourceId: 'r1',
       before: null,
-      after: null,
+      after: { name: 'support' },
     },
   ],
+  [
+    'iam.role.updated',
+    { ...role, name: 'helpdesk', previousName: 'support' },
+    { ...roleSubject, resourceId: 'r1', before: { name: 'support' }, after: { name: 'helpdesk' } },
+  ],
+  ['iam.role.updated', role, { ...roleSubject, resourceId: 'r1', before: null, after: null }],
+  [
+    'iam.role.deleted',
+    { ...role, name: 'support' },
+    { ...roleSubject, resourceId: 'r1', before: { name: 'support' }, after: null },
+  ],
+  ['iam.role.deleted', role, { ...roleSubject, resourceId: 'r1', before: null, after: null }],
   [
     'iam.role.permissions.changed',
     { ...role, before: [], after: [{ resource: 'wallet', level: 'read' }] },

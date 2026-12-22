@@ -30,32 +30,32 @@ export async function updateRole(
   input: { roleId: AdminRole['id']; name?: string; caller: Caller },
 ) {
   await assertSuperAdmin(deps, input.caller);
-  const existing = findOneOrThrow(
-    await deps.drizzle.db.select().from(adminRole).where(eq(adminRole.id, input.roleId)),
-    new RoleNotFoundError(input.roleId),
-  );
+  const { row, previousName } = await deps.drizzle.db.transaction(async (tx) => {
+    const existing = findOneOrThrow(
+      await tx.select().from(adminRole).where(eq(adminRole.id, input.roleId)).for('update'),
+      new RoleNotFoundError(input.roleId),
+    );
 
-  if (existing.isSuperAdmin) {
-    throw new ProtectedRoleError();
-  }
+    if (existing.isSuperAdmin) {
+      throw new ProtectedRoleError();
+    }
 
-  const patch: Partial<typeof adminRole.$inferInsert> = {};
-  if (input.name !== undefined) {
-    patch.name = input.name;
-  }
+    const patch: Partial<typeof adminRole.$inferInsert> = {};
+    if (input.name !== undefined) {
+      patch.name = input.name;
+    }
 
-  const row = findOneOrThrow(
-    await deps.drizzle.db
-      .update(adminRole)
-      .set(patch)
-      .where(eq(adminRole.id, input.roleId))
-      .returning(),
-    new RoleNotFoundError(input.roleId),
-  );
+    const row = findOneOrThrow(
+      await tx.update(adminRole).set(patch).where(eq(adminRole.id, input.roleId)).returning(),
+      new RoleNotFoundError(input.roleId),
+    );
+    return { row, previousName: existing.name };
+  });
   const dto = toRoleDto(row);
   deps.events.emit('iam.role.updated', {
     roleId: dto.id,
     name: input.name,
+    previousName: input.name === undefined ? undefined : previousName,
     actorId: input.caller.userId,
     ip: input.caller.ip ?? null,
     userAgent: input.caller.userAgent ?? null,
@@ -100,6 +100,7 @@ export async function deleteRole(
   }
   deps.events.emit('iam.role.deleted', {
     roleId: input.roleId,
+    name: row.name,
     actorId: input.caller.userId,
     ip: input.caller.ip ?? null,
     userAgent: input.caller.userAgent ?? null,

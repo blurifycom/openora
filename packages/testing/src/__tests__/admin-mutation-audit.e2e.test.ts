@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ORPCError } from '@orpc/server';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -172,5 +173,25 @@ describe('the record of an admin change', () => {
     expect(await auditRows(playerId, 'admin.player.removed')).toEqual([
       expect.objectContaining({ before: { status: 'suspended' }, after: { status: 'closed' } }),
     ]);
+  });
+
+  it('holds the role through its creation, rename and removal', async () => {
+    const name = `audited ${randomUUID()}`;
+    const renamed = `renamed ${randomUUID()}`;
+    const role = await (await admin.post('/iam/roles', { name })).json();
+
+    await admin.patch(`/iam/roles/${role.id}`, { name: renamed });
+    await admin.del(`/iam/roles/${role.id}`);
+
+    await vi.waitFor(async () => {
+      const recorded = await Promise.all(
+        ['created', 'updated', 'deleted'].map((change) => auditRows(role.id, `iam.role.${change}`)),
+      );
+      expect(recorded.flat().map(({ before, after }) => ({ before, after }))).toEqual([
+        { before: null, after: { name } },
+        { before: { name }, after: { name: renamed } },
+        { before: { name: renamed }, after: null },
+      ]);
+    });
   });
 });

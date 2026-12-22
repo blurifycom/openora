@@ -31,6 +31,8 @@ const roleMemberRecord = (
   p: DomainEventPayload<'iam.role.assigned' | 'iam.role.revoked'>,
 ): EventRecordOverrides => ({ ...roleRecord(p), after: { userId: p.userId } });
 
+const roleNamed = (name: string | undefined) => (name === undefined ? null : { name });
+
 export const IAM_EVENT_RECORDS = {
   'iam.invitation.created': (p) => ({
     ...invitationRecord(p),
@@ -42,9 +44,13 @@ export const IAM_EVENT_RECORDS = {
     actorId: p.userId,
     after: { email: p.email, roleId: p.roleId, userId: p.userId },
   }),
-  'iam.role.created': roleRecord,
-  'iam.role.updated': roleRecord,
-  'iam.role.deleted': roleRecord,
+  'iam.role.created': (p) => ({ ...roleRecord(p), after: roleNamed(p.name) }),
+  'iam.role.updated': (p) => ({
+    ...roleRecord(p),
+    before: roleNamed(p.previousName),
+    after: roleNamed(p.name),
+  }),
+  'iam.role.deleted': (p) => ({ ...roleRecord(p), before: roleNamed(p.name) }),
   'iam.role.permissions.changed': (p) => ({ ...roleRecord(p), before: p.before, after: p.after }),
   'iam.role.assigned': roleMemberRecord,
   'iam.role.revoked': roleMemberRecord,
