@@ -91,7 +91,8 @@ const ruleOf = (code: string) => /\(([^)]+)\)/.exec(code)?.[1] ?? code;
 
 const DISABLE_DIRECTIVE = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?![\w-])([\s\S]*)/;
 
-const RATCHET_RULE = /\bmax-(?:lines|lines-per-function|params|depth)\b/;
+const RATCHET_RULE =
+  /\b(?:max-(?:lines|lines-per-function|params|depth)|no-(?:class|let|array-mutation|property-assignment))\b/;
 
 function commentsOf(file: string, text: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
@@ -274,7 +275,7 @@ const ADVICE: Record<string, string> = {
   'index-is-barrel':
     'move the declarations to a named file and re-export them; an index.ts in contract/ or router/ may also compose its groups',
   'no-ratchet-disable':
-    'remove the lint disable comment and split the code; the caps have no per-file exception',
+    'remove the lint disable comment and fix the code; the caps and the oss-functional rules have no per-file exception',
   'unique-export-name':
     'another file in packages/core/src already exports this name; import that one, or give this one a name of its own',
 };

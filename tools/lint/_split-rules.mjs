@@ -3,7 +3,7 @@ import { enclosingSymbol, reportUnlessBaselined } from './_baseline.mjs';
 import { coreSrcSegments, filename, isTestFile, placeInLayer } from './_layout.mjs';
 import { cite, DOCS } from './_messages.mjs';
 
-const isCoreSource = (file) => coreSrcSegments(file) !== null && !isTestFile(file);
+export const isCoreSource = (file) => coreSrcSegments(file) !== null && !isTestFile(file);
 
 function report(context, rule, symbol, node, message, doc) {
   reportUnlessBaselined(context, rule, symbol, { node, message: cite(message, doc) });
@@ -81,7 +81,7 @@ const ERROR_BASE = /(?:Error|Refused|Refusal)$/;
 const isErrorFactoryCall = (node) =>
   node?.type === 'CallExpression' && ERROR_FACTORY.test(node.callee.name ?? '');
 
-const isErrorClass = ({ superClass }) =>
+export const isErrorClass = ({ superClass }) =>
   isErrorFactoryCall(superClass) || ERROR_BASE.test(superClass?.name ?? '');
 
 export const errorClassInErrorsFile = {

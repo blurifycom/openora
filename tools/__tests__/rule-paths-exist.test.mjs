@@ -87,7 +87,7 @@ test('every path in risk-rules.mjs matches a file', () => {
 });
 
 const pluginSources = tracked.filter((file) =>
-  /^tools\/lint\/(?:oxlint-[\w-]+-plugin|module-shape\/[\w-]+)\.mjs$/.test(file),
+  /^tools\/lint\/(?:oxlint-[\w-]+-plugin|(?:module-shape|functional)\/[\w-]+)\.mjs$/.test(file),
 );
 
 for (const plugin of pluginSources) {

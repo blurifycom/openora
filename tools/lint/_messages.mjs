@@ -2,6 +2,7 @@ export const DOCS = {
   audit: 'docs/standards/audit.md',
   database: 'docs/standards/database.md',
   errors: 'docs/standards/errors.md',
+  functions: 'docs/standards/functions.md',
   money: 'docs/standards/money.md',
   moduleStructure: 'docs/standards/module-structure.md',
   testing: 'docs/standards/testing.md',
