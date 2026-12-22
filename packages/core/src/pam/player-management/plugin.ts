@@ -1,4 +1,4 @@
-import { EVENT_BUS, DRIZZLE, ADMIN_GUARD } from '@openora/core/server';
+import { optionalPort, EVENT_BUS, DRIZZLE, ADMIN_GUARD } from '@openora/core/server';
 import {
   AUDIT_WRITER,
   KYC_STATUS_WRITER,
@@ -38,7 +38,7 @@ function makePlayerService(c: TypedContainer<CoreTokenCatalog>) {
     c.get(SESSION_COMMANDS),
     c.get(USER_COMMANDS),
     c.get(WALLET_READER),
-    c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
+    optionalPort(c, EXCHANGE_RATE_READER),
   );
 }
 

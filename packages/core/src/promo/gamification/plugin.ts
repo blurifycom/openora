@@ -30,6 +30,7 @@ import {
   type WagerTrackingWalletCredit,
 } from '@openora/core/contracts';
 import {
+  optionalPort,
   ADMIN_GUARD,
   DRIZZLE,
   EVENT_BUS,
@@ -164,7 +165,7 @@ const playEligibilityOf = (c: TypedContainer<CoreTokenCatalog>) => {
   if (c.has(LEDGER_PLAY_ELIGIBILITY)) {
     return c.get(LEDGER_PLAY_ELIGIBILITY);
   }
-  return c.has(PLAY_ELIGIBILITY) ? c.get(PLAY_ELIGIBILITY) : undefined;
+  return optionalPort(c, PLAY_ELIGIBILITY);
 };
 
 const rankService = (c: TypedContainer<CoreTokenCatalog>) =>
@@ -190,11 +191,11 @@ const raceService = (c: TypedContainer<CoreTokenCatalog>) =>
   new RaceService(c.get(DRIZZLE), c.get(EXCHANGE_RATE_READER), logger, c.get(IDENTITY_READER));
 
 const promoConfig = (c: TypedContainer<CoreTokenCatalog>) =>
-  resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined);
+  resolvePromoConfig(optionalPort(c, PLATFORM_CONFIG));
 
 const rakebackService = (c: TypedContainer<CoreTokenCatalog>) =>
   new RakebackService(
-    () => (c.has(WALLET_COMMANDS) ? c.get(WALLET_COMMANDS) : undefined),
+    () => optionalPort(c, WALLET_COMMANDS),
     logger,
     c.get(AUDIT_WRITER),
     promoConfig(c).rakeback,
@@ -518,13 +519,11 @@ export default {
     });
 
     ctx.routers.add('promo-gamification', (c, options) => {
-      const payoutCurrency = resolveWalletDefaultCurrency(
-        c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).wallet : undefined,
-      );
+      const payoutCurrency = resolveWalletDefaultCurrency(optionalPort(c, PLATFORM_CONFIG)?.wallet);
       rankPayouts = new RankPayoutService(
         c.get(DRIZZLE),
-        c.has(BONUS_GRANTS) ? c.get(BONUS_GRANTS) : undefined,
-        c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : undefined,
+        optionalPort(c, BONUS_GRANTS),
+        optionalPort(c, LEDGER_PLAY_ELIGIBILITY),
         c.get(EXCHANGE_RATE_READER),
         c.get(WALLET_READER),
         c.get(EVENT_BUS),
@@ -533,7 +532,7 @@ export default {
       );
       streakPayouts = new StreakPayoutService({
         drizzle: c.get(DRIZZLE),
-        grants: c.has(BONUS_GRANTS) ? c.get(BONUS_GRANTS) : undefined,
+        grants: optionalPort(c, BONUS_GRANTS),
         eligibility: playEligibilityOf(c),
         rates: c.get(EXCHANGE_RATE_READER),
         walletReader: c.get(WALLET_READER),
@@ -544,7 +543,7 @@ export default {
       racePayouts = new RacePayoutService({
         drizzle: c.get(DRIZZLE),
         eligibility: playEligibilityOf(c),
-        wallet: c.has(WALLET_COMMANDS) ? c.get(WALLET_COMMANDS) : undefined,
+        wallet: optionalPort(c, WALLET_COMMANDS),
         rates: c.get(EXCHANGE_RATE_READER),
         payoutCurrency,
         audit: c.get(AUDIT_WRITER),
@@ -555,7 +554,7 @@ export default {
       rankChallengePayouts = new RankChallengePayoutService(
         c.get(DRIZZLE),
         playEligibilityOf(c),
-        c.has(WALLET_COMMANDS) ? c.get(WALLET_COMMANDS) : undefined,
+        optionalPort(c, WALLET_COMMANDS),
         c.get(EXCHANGE_RATE_READER),
         payoutCurrency,
         c.get(AUDIT_WRITER),
@@ -567,13 +566,13 @@ export default {
       events = c.get(EVENT_BUS);
       const schedule = promoConfig(c);
       const referenceCurrency = resolveWalletReferenceCurrency(
-        c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).wallet : undefined,
+        optionalPort(c, PLATFORM_CONFIG)?.wallet,
       );
       rakebackClaims = new RakebackClaimService({
         drizzle: c.get(DRIZZLE),
-        wallet: c.has(WALLET_COMMANDS) ? c.get(WALLET_COMMANDS) : undefined,
-        eligibility: c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : undefined,
-        exclusions: c.has(RG_EXCLUSION_READER) ? c.get(RG_EXCLUSION_READER) : undefined,
+        wallet: optionalPort(c, WALLET_COMMANDS),
+        eligibility: optionalPort(c, LEDGER_PLAY_ELIGIBILITY),
+        exclusions: optionalPort(c, RG_EXCLUSION_READER),
         rates: c.get(EXCHANGE_RATE_READER),
         referenceCurrency,
         claimMinimum: schedule.rakeback.claimMinimum,
@@ -584,9 +583,9 @@ export default {
       });
       rankRewardClaims = new RankRewardClaimService({
         drizzle: c.get(DRIZZLE),
-        wallet: c.has(WALLET_COMMANDS) ? c.get(WALLET_COMMANDS) : undefined,
-        eligibility: c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : undefined,
-        exclusions: c.has(RG_EXCLUSION_READER) ? c.get(RG_EXCLUSION_READER) : undefined,
+        wallet: optionalPort(c, WALLET_COMMANDS),
+        eligibility: optionalPort(c, LEDGER_PLAY_ELIGIBILITY),
+        exclusions: optionalPort(c, RG_EXCLUSION_READER),
         audit: c.get(AUDIT_WRITER),
         events: c.get(EVENT_BUS),
         logger,
@@ -703,7 +702,7 @@ export default {
           referenceCurrency,
         }),
         rankRewards: rankRewardClaims,
-        rateLimiter: c.has(RATE_LIMITER) ? c.get(RATE_LIMITER) : undefined,
+        rateLimiter: optionalPort(c, RATE_LIMITER),
         adminGuard: c.get(ADMIN_GUARD),
       });
     });

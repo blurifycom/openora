@@ -14,7 +14,7 @@ import {
   RATE_LIMITER,
   SMS_ADAPTER,
 } from '@openora/core/contracts';
-import { DRIZZLE, EVENT_BUS, resolveSocialAuthConfig } from '@openora/core/server';
+import { optionalPort, DRIZZLE, EVENT_BUS, resolveSocialAuthConfig } from '@openora/core/server';
 import { DrizzleAccountReader } from '../adapters/account-reader.service.js';
 import { DrizzleAdminUserDirectory } from '../admin-user-directory.js';
 import { LoginEnforcementService } from '../service/login/login-enforcement.service.js';
@@ -26,7 +26,6 @@ import {
   makeSessionDeps,
   makeTrustedDevices,
   makeTwoFactorLockout,
-  optionalPort,
   type IdentityContainer,
 } from './shared.js';
 

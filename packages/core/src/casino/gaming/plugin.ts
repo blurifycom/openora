@@ -1,4 +1,5 @@
 import {
+  optionalPort,
   EVENT_BUS,
   DRIZZLE,
   ADMIN_GUARD,
@@ -123,7 +124,7 @@ export default {
         c.get(WALLET_COMMANDS),
         c.get(IDENTITY_READER),
         c.get(RG_LIMITS),
-        c.has(GAME_GEO_CHECK) ? c.get(GAME_GEO_CHECK) : undefined,
+        optionalPort(c, GAME_GEO_CHECK),
         c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).gaming.allowedThumbnailHosts : [],
       ));
 

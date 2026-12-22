@@ -7,14 +7,20 @@ import {
   type RealtimeTransport,
   type SessionCommands,
 } from '@openora/core/contracts';
-import { DRIZZLE, EVENT_BUS, type CoreTokenCatalog, type Plugin } from '@openora/core/server';
+import {
+  optionalPort,
+  DRIZZLE,
+  EVENT_BUS,
+  type CoreTokenCatalog,
+  type Plugin,
+} from '@openora/core/server';
 import { revokeAllSessions } from '../service/session/revoke-all-sessions.js';
 import {
   sessionEventsChannel,
   type SessionEventsPush,
 } from '../service/session/session-events-channel.js';
 import { SessionIdleService, stampSessionSeen } from '../service/session/session-idle.service.js';
-import { makeSessionDeps, optionalPort, type IdentityContainer } from './shared.js';
+import { makeSessionDeps, type IdentityContainer } from './shared.js';
 
 type IdentityPluginContext = Parameters<Plugin<CoreTokenCatalog>['register']>[0];
 

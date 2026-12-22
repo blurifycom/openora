@@ -6,6 +6,7 @@ import {
   type PlayEligibilitySourcePort,
 } from '@openora/core/contracts';
 import {
+  optionalPort,
   DRIZZLE,
   EVENT_BUS,
   projectionHeartbeatArmed,
@@ -24,7 +25,7 @@ import { PlayEligibilityPublisher } from '../service/eligibility/play-eligibilit
 import { republishPlayEligibility } from '../service/eligibility/republish-play-eligibility.js';
 import { requestPlayEligibilityRepair } from '../service/eligibility/request-play-eligibility-repair.js';
 import { identityLogger } from '../service/shared/identity-logger.js';
-import { optionalPort, type IdentityContainer } from './shared.js';
+import { type IdentityContainer } from './shared.js';
 
 type IdentityPluginContext = Parameters<Plugin<CoreTokenCatalog>['register']>[0];
 

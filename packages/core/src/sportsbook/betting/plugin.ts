@@ -1,4 +1,4 @@
-import { ADMIN_GUARD, DRIZZLE, EVENT_BUS, createLogger } from '@openora/core/server';
+import { optionalPort, ADMIN_GUARD, DRIZZLE, EVENT_BUS, createLogger } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import {
   AUDIT_WRITER,
@@ -73,7 +73,7 @@ export default {
         const audit = c.get(AUDIT_WRITER);
         const identity = c.get(IDENTITY_READER);
         const walletReader = c.get(WALLET_READER);
-        const provider = c.has(SPORTSBOOK_PROVIDER) ? c.get(SPORTSBOOK_PROVIDER) : undefined;
+        const provider = optionalPort(c, SPORTSBOOK_PROVIDER);
         if (provider) {
           SportsbookProviderNameSchema.parse(provider.name);
         }
@@ -93,7 +93,7 @@ export default {
           config,
           playEligibility: c.get(LEDGER_PLAY_ELIGIBILITY),
           walletReader,
-          geoCheck: c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : undefined,
+          geoCheck: optionalPort(c, GEO_CHECK_COMMANDS),
           provider,
         });
         const ledger = new SportsbookLedgerService({
@@ -107,8 +107,8 @@ export default {
           identity,
           wallet,
           walletReader,
-          rates: c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
-          wagerTracking: c.has(WAGER_TRACKING) ? c.get(WAGER_TRACKING) : undefined,
+          rates: optionalPort(c, EXCHANGE_RATE_READER),
+          wagerTracking: optionalPort(c, WAGER_TRACKING),
         });
         const align = new SportsbookAlignService({ drizzle, ledger, audit, provider });
         ref = {

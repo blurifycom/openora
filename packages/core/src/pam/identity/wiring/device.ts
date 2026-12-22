@@ -1,11 +1,10 @@
 import { GEO_IP_ADAPTER, IDENTITY_READER, MAIL_DISPATCH } from '@openora/core/contracts';
-import { AUTH_SESSION, DRIZZLE, EVENT_BUS } from '@openora/core/server';
+import { optionalPort, AUTH_SESSION, DRIZZLE, EVENT_BUS } from '@openora/core/server';
 import { AdminSecurityService } from '../service/device/admin-security.service.js';
 import {
   adminSecurityConfig,
   makeSessionDeps,
   makeTrustedDevices,
-  optionalPort,
   type IdentityContainer,
 } from './shared.js';
 

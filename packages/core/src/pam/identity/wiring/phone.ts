@@ -7,14 +7,9 @@ import {
   RATE_LIMITER,
   SMS_ADAPTER,
 } from '@openora/core/contracts';
-import { AUTH_SESSION, DRIZZLE, EVENT_BUS } from '@openora/core/server';
+import { optionalPort, AUTH_SESSION, DRIZZLE, EVENT_BUS } from '@openora/core/server';
 import type { PhoneDeps } from '../service/phone/phone.types.js';
-import {
-  adminSecurityConfig,
-  makeTwoFactorLockout,
-  optionalPort,
-  type IdentityContainer,
-} from './shared.js';
+import { adminSecurityConfig, makeTwoFactorLockout, type IdentityContainer } from './shared.js';
 
 export function makePhoneDeps(c: IdentityContainer): PhoneDeps {
   return {

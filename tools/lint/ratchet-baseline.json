@@ -484,7 +484,7 @@
     "unique-export-name:PromoOffer": 1
   },
   "packages/core/src/promo/bonus/plugin.ts": {
-    "max-lines-per-function:register": 199
+    "max-lines-per-function:register": 191
   },
   "packages/core/src/promo/bonus/router/index.ts": {
     "index-is-barrel": 5,
@@ -534,9 +534,9 @@
     "max-lines": 786
   },
   "packages/core/src/promo/gamification/plugin.ts": {
-    "max-lines": 670,
-    "max-lines-per-function:register": 475,
-    "max-lines-per-function:register.ctx.routers.add()": 189
+    "max-lines": 669,
+    "max-lines-per-function:register": 473,
+    "max-lines-per-function:register.ctx.routers.add()": 187
   },
   "packages/core/src/promo/gamification/router/index.ts": {
     "index-is-barrel": 3,

@@ -1,4 +1,10 @@
-import { EVENT_BUS, DRIZZLE, ADMIN_GUARD, parseInternalCallers } from '@openora/core/server';
+import {
+  optionalPort,
+  EVENT_BUS,
+  DRIZZLE,
+  ADMIN_GUARD,
+  parseInternalCallers,
+} from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import {
   ADMIN_PERMISSION_RESOLVER,
@@ -43,10 +49,7 @@ export default {
   register(ctx) {
     let resolverRef: DbAdminPermissionResolver | null = null;
     ctx.provide(ADMIN_PERMISSION_RESOLVER, (c) => {
-      resolverRef = new DbAdminPermissionResolver(
-        c.get(DRIZZLE),
-        c.has(CACHE) ? c.get(CACHE) : undefined,
-      );
+      resolverRef = new DbAdminPermissionResolver(c.get(DRIZZLE), optionalPort(c, CACHE));
       return resolverRef;
     });
 

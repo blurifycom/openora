@@ -33,6 +33,7 @@ import {
   type Uuid,
 } from '@openora/core/contracts';
 import {
+  optionalPort,
   ADMIN_GUARD,
   DRIZZLE,
   EVENT_BUS,
@@ -82,7 +83,7 @@ const playEligibilityOf = (c: TypedContainer<CoreTokenCatalog>) =>
   c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : c.get(PLAY_ELIGIBILITY);
 
 const exchangeRates = (c: TypedContainer<CoreTokenCatalog>) =>
-  c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined;
+  optionalPort(c, EXCHANGE_RATE_READER);
 
 const offerServiceOf = (c: TypedContainer<CoreTokenCatalog>) =>
   new OfferService({
@@ -97,8 +98,7 @@ const offerServiceOf = (c: TypedContainer<CoreTokenCatalog>) =>
   });
 
 const grantConcurrency = (c: TypedContainer<CoreTokenCatalog>) =>
-  resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined).bonus
-    .grantConcurrency;
+  resolvePromoConfig(optionalPort(c, PLATFORM_CONFIG)).bonus.grantConcurrency;
 
 const ForfeitJobSchema = z.object({
   userId: UuidSchema,
@@ -141,11 +141,7 @@ export default {
     });
     ctx.provideSealed(
       BONUS_WAGERING,
-      (c) =>
-        new WageringService(
-          c.get(AUDIT_WRITER),
-          c.has(WAGER_TRACKING) ? c.get(WAGER_TRACKING) : undefined,
-        ),
+      (c) => new WageringService(c.get(AUDIT_WRITER), optionalPort(c, WAGER_TRACKING)),
     );
     ctx.provide(BONUS_DEPOSITS, (c): BonusDepositCommands => {
       const service = offerServiceOf(c);
@@ -176,7 +172,7 @@ export default {
       (c) =>
         new FundLockService(
           grantLifecycle(c),
-          resolvePromoConfig(c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined).bonus,
+          resolvePromoConfig(optionalPort(c, PLATFORM_CONFIG)).bonus,
         ),
     );
 
@@ -317,18 +313,14 @@ export default {
           c.get(DRIZZLE),
           c.get(AUDIT_WRITER),
           c.get(EVENT_BUS),
-          () => (c.has(WALLET_COMMANDS) ? c.get(WALLET_COMMANDS) : undefined),
-          isTurnoverEnabled(
-            resolveWalletTurnoverConfig(
-              c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).wallet : undefined,
-            ),
-          ),
+          () => optionalPort(c, WALLET_COMMANDS),
+          isTurnoverEnabled(resolveWalletTurnoverConfig(optionalPort(c, PLATFORM_CONFIG)?.wallet)),
           logger,
           c.get(IDENTITY_READER),
         ),
         adminGuard: c.get(ADMIN_GUARD),
         limiter: c.get(RATE_LIMITER),
-        geoCheck: c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : undefined,
+        geoCheck: optionalPort(c, GEO_CHECK_COMMANDS),
       });
     });
   },

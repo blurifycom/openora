@@ -1,4 +1,5 @@
 import {
+  optionalPort,
   EVENT_BUS,
   DRIZZLE,
   ADMIN_GUARD,
@@ -128,7 +129,7 @@ export default {
         identityReader: c.get(IDENTITY_READER),
         adminUserDirectory: c.get(ADMIN_USER_DIRECTORY),
         jobQueue: c.get(JOB_QUEUE),
-        withdrawalScreener: c.has(WITHDRAWAL_SCREENER) ? c.get(WITHDRAWAL_SCREENER) : undefined,
+        withdrawalScreener: optionalPort(c, WITHDRAWAL_SCREENER),
       }));
 
     ctx.provide(PLAYER_TAGS, tagService);

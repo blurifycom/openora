@@ -8,18 +8,12 @@ import {
 import {
   DRIZZLE,
   EVENT_BUS,
+  optionalPort,
   type CoreTokenCatalog,
   type TypedContainer,
 } from '@openora/core/server';
 
 export type IdentityContainer = TypedContainer<CoreTokenCatalog>;
-
-export function optionalPort<T extends CoreTokenCatalog[keyof CoreTokenCatalog]>(
-  c: IdentityContainer,
-  token: T,
-) {
-  return c.has(token) ? c.get(token) : undefined;
-}
 
 export function adminSecurityConfig(c: IdentityContainer) {
   return optionalPort(c, PLATFORM_CONFIG)?.adminSecurity ?? AdminSecurityConfigSchema.parse({});
