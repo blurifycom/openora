@@ -1,17 +1,38 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import ts from 'typescript';
+import type { ClassPlan } from '../refactor/class-shape.js';
 
 export type Offence = { file: string; rule: string; symbol: string; value: number };
 export type Move = { from: Offence; to: Offence };
+type Renames = Map<string, string>;
+
+export function movedFlag(args: string[]): { isMoved: boolean; renames: Renames } {
+  const at = args.indexOf('--moved');
+  const manifest = at === -1 ? undefined : args[at + 1];
+  if (!manifest || manifest.startsWith('--')) {
+    return { isMoved: at !== -1, renames: new Map() };
+  }
+  const { classes = [] } = JSON.parse(readFileSync(manifest, 'utf8')) as { classes?: ClassPlan[] };
+  const renames = classes.flatMap((plan) => [
+    [`${plan.class}.constructor`, `create${plan.deps}`] as const,
+    ...Object.entries(plan.rename ?? {}).map(
+      ([method, name]) => [`${plan.class}.${method}`, name] as const,
+    ),
+  ]);
+  return { isMoved: true, renames: new Map(renames) };
+}
 
 const withoutReceiver = (symbol: string) => symbol.replace(/(^|[.:])(?:this|deps)\./g, '$1');
 
 const withoutClass = (symbol: string) => symbol.replace(/^[A-Z]\w*\.(?=.)/, '');
 
-const isSameSymbol = (recorded: string, candidate: string) => {
+const withRename = (symbol: string, renames: Renames) =>
+  symbol.replace(/^[A-Z]\w*\.\w+/, (method) => renames.get(method) ?? method);
+
+const isSameSymbol = (recorded: string, candidate: string, renames: Renames) => {
   const [from, to] = [withoutReceiver(recorded), withoutReceiver(candidate)];
-  return to === from || to === withoutClass(from);
+  return [from, withoutClass(from), withRename(from, renames)].includes(to);
 };
 
 export const fileSymbol = (file: string) => basename(file);
@@ -78,6 +99,7 @@ export function planMoves(
   root: string,
   stale: Offence[],
   fresh: Offence[],
+  renames: Renames = new Map(),
 ): { moves: Move[]; problems: string[] } {
   const matches = stale
     .filter((record) => !isSharedFileName(record) && !isStillThere(root, record))
@@ -85,7 +107,9 @@ export function planMoves(
       from,
       targets: fresh.filter(
         (to) =>
-          to.rule === from.rule && to.file !== from.file && isSameSymbol(from.symbol, to.symbol),
+          to.rule === from.rule &&
+          to.file !== from.file &&
+          isSameSymbol(from.symbol, to.symbol, renames),
       ),
     }))
     .filter(({ targets }) => targets.length > 0);

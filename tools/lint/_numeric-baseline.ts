@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type Offence, fileSymbol, planMoves } from './_moved.js';
+import { type Offence, fileSymbol, movedFlag, planMoves } from './_moved.js';
 
 export type Baseline = Record<string, Record<string, number>>;
 
@@ -67,9 +67,10 @@ function compare({ baselineFile, current, advice }: Gate, baseline: Baseline): F
   ];
 }
 
-function moveRecords({ root, current }: Gate, baseline: Baseline) {
+function moveRecords({ root, current, flags }: Gate, baseline: Baseline) {
   const fresh = missingFrom(current, baseline);
-  const { moves, problems } = planMoves(root, missingFrom(baseline, current), fresh);
+  const stale = missingFrom(baseline, current);
+  const { moves, problems } = planMoves(root, stale, fresh, movedFlag(flags).renames);
   const moved = structuredClone(baseline);
   for (const { from, to } of moves) {
     delete moved[from.file][keyOf(from)];
@@ -113,7 +114,7 @@ export function enforceBaseline(gate: Gate): void {
 
   let baseline = recorded;
   const problems: string[] = [];
-  if (flags.includes('--moved')) {
+  if (movedFlag(flags).isMoved) {
     const result = moveRecords(gate, recorded);
     write(result.moved);
     console.log(`[${label}] moved ${result.count} baseline record(s)`);
