@@ -22,15 +22,13 @@ export function closeLedgerRound(
       const round = await deps.deps
         .gamingCommands()
         .accumulateExternalRound(tx, { ...args, isFinal: true });
-      await announceRound(deps, tx, round, args.userId, playerId);
-      await closeLedgerBonusRound(
-        deps,
-        tx,
-        args.userId,
-        args.currency,
-        args.externalRoundId,
-        await betProviders(tx, args.userId, args.externalRoundId),
-      );
+      await announceRound(deps, tx, { round, userId: args.userId, playerId });
+      await closeLedgerBonusRound(deps, tx, {
+        userId: args.userId,
+        currency: args.currency,
+        externalRoundId: args.externalRoundId,
+        providerNames: await betProviders(tx, args.userId, args.externalRoundId),
+      });
       return {
         status: 'closed' as const,
         roundId: round.roundId,
@@ -65,10 +63,17 @@ async function betProviders(
 export async function closeLedgerBonusRound(
   deps: LedgerApiContext,
   tx: DrizzleTx,
-  userId: Uuid,
-  currency: string,
-  externalRoundId: LedgerV1CloseRoundArgs['externalRoundId'],
-  providerNames: readonly string[],
+  {
+    userId,
+    currency,
+    externalRoundId,
+    providerNames,
+  }: {
+    userId: Uuid;
+    currency: string;
+    externalRoundId: LedgerV1CloseRoundArgs['externalRoundId'];
+    providerNames: readonly string[];
+  },
 ): Promise<void> {
   for (const providerName of providerNames) {
     const closed = await deps.deps.walletCommands.closeRound?.(tx, {
@@ -76,6 +81,6 @@ export async function closeLedgerBonusRound(
       currency,
       providerRef: { providerName, externalRoundId },
     });
-    await emitCompleted(deps, tx, userId, currency, closed?.completed ?? []);
+    await emitCompleted(deps, tx, { userId, currency, completed: closed?.completed ?? [] });
   }
 }

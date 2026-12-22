@@ -11,7 +11,8 @@ import {
 import { type DrizzleTx, withAdvisoryXactLocks } from '@openora/core/server';
 import { ledgerApiLogger, type LedgerApiContext } from './deps.js';
 import { type LedgerKey, lockKey, findRequest, storeRequest } from './find-request.js';
-import { LedgerRefusal, refusalOf, STORES_REFUSAL, WalletLevelReplay } from './ledger-refusal.js';
+import { LedgerApiRefusal, WalletLevelReplay } from './ledger-api.errors.js';
+import { refusalOf, STORES_REFUSAL } from './refusal-of.js';
 
 export function parseArgs<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   const parsed = schema.safeParse(input);
@@ -19,7 +20,7 @@ export function parseArgs<S extends z.ZodType>(schema: S, input: unknown): z.out
     return parsed.data;
   }
   if (parsed.error.issues.every((issue) => issue.path[0] === 'amount')) {
-    throw new LedgerRefusal('invalid_amount');
+    throw new LedgerApiRefusal('invalid_amount');
   }
   throw parsed.error;
 }
@@ -32,10 +33,10 @@ export async function answer<T>(run: () => Promise<T>): Promise<T | LedgerV1Refu
     if (!refusal) {
       throw err;
     }
-    if (!(err instanceof LedgerRefusal) && refusal.reason === 'fingerprint_mismatch') {
+    if (!(err instanceof LedgerApiRefusal) && refusal.reason === 'fingerprint_mismatch') {
       ledgerApiLogger.warn({ err }, 'ledger api: a key was reused by a different request');
     }
-    if (!(err instanceof LedgerRefusal) && refusal.reason === 'round_mismatch') {
+    if (!(err instanceof LedgerApiRefusal) && refusal.reason === 'round_mismatch') {
       ledgerApiLogger.warn({ err }, 'ledger api: a move was refused on a round it does not match');
     }
     return refusal.toAnswer();
@@ -44,10 +45,17 @@ export async function answer<T>(run: () => Promise<T>): Promise<T | LedgerV1Refu
 
 export function keyed(
   deps: LedgerApiContext,
-  key: LedgerKey,
-  operation: LedgerV1KeyedOperation,
-  print: string,
-  lockRefs: readonly string[],
+  {
+    key,
+    operation,
+    print,
+    lockRefs,
+  }: {
+    key: LedgerKey;
+    operation: LedgerV1KeyedOperation;
+    print: string;
+    lockRefs: readonly string[];
+  },
   move: (tx: DrizzleTx) => Promise<{
     move: LedgerV1Move;
     targetRefId?: string;
@@ -66,7 +74,7 @@ export function keyed(
               { ...key, operation },
               'ledger api: a key was reused by a different request',
             );
-            throw new LedgerRefusal('fingerprint_mismatch');
+            throw new LedgerApiRefusal('fingerprint_mismatch');
           }
           const refused = LedgerV1RefusedSchema.safeParse(stored.response);
           return refused.success

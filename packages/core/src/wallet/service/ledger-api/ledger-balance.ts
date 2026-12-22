@@ -13,7 +13,7 @@ import type { DrizzleTx } from '@openora/core/server';
 import { wallet } from '../../schema/index.js';
 import { readWalletBalance } from '../shared/read-wallet-balance.js';
 import type { LedgerApiContext } from './deps.js';
-import { LedgerRefusal, WalletLevelReplay } from './ledger-refusal.js';
+import { LedgerApiRefusal, WalletLevelReplay } from './ledger-api.errors.js';
 
 export async function ledgerBalance(
   deps: LedgerApiContext,
@@ -41,13 +41,13 @@ export function assertCredited(
 ): { transactionId: string; newBalance: string; completed?: BonusCompletion[] } {
   if (!credit.ok) {
     if (credit.reason === 'wallet not found') {
-      throw new LedgerRefusal('wallet_not_found');
+      throw new LedgerApiRefusal('wallet_not_found');
     }
     if (credit.reason === WALLET_BET_ALREADY_REVERSED) {
-      throw new LedgerRefusal('already_reversed');
+      throw new LedgerApiRefusal('already_reversed');
     }
     if (credit.reason === WALLET_REVERSAL_UNMATCHED) {
-      throw new LedgerRefusal('bet_not_found');
+      throw new LedgerApiRefusal('bet_not_found');
     }
     throw new Error(`ledger api: credit refused: ${credit.reason}`);
   }
@@ -70,7 +70,7 @@ export async function readLedgerBalance(
 ): Promise<string> {
   const [row] = await tx.select({ id: wallet.id }).from(wallet).where(eq(wallet.userId, userId));
   if (!row) {
-    throw new LedgerRefusal('wallet_not_found');
+    throw new LedgerApiRefusal('wallet_not_found');
   }
   return readWalletBalance(tx, row.id, currency);
 }

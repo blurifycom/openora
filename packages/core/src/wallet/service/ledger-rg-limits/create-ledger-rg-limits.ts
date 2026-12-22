@@ -33,14 +33,17 @@ export function createLedgerRgLimits(
   const deps: RgLimitsDeps = createRgLimitsDeps(drizzle, rates, freshness);
   return {
     heartbeat: () => beatRgLimits(deps),
-    checkDeposit: (...args) => checkDeposit(deps, ...args),
-    checkWager: (...args) => checkWager(deps, ...args),
+    checkDeposit: (tx, userId, amount, currency) =>
+      checkDeposit(deps, tx, { userId, amount, currency }),
+    checkWager: (tx, userId, amount, currency) =>
+      checkWager(deps, tx, { userId, amount, currency }),
     referenceCurrency,
     write: writeRgLimits,
     writeFromRemote: writeRgLimitsFromRemote,
     reconcile: (...args) => reconcileRgLimits(deps, ...args),
     drifted: (...args) => driftedRgLimits(deps, ...args),
     compare: (...args) => compareRgLimits(deps, ...args),
-    spendFor: (...args) => spendFor(deps, ...args),
+    spendFor: (...[db, userId, type, period, from, limitCurrency]) =>
+      spendFor(deps, db, { userId, type, period, from, limitCurrency }),
   };
 }

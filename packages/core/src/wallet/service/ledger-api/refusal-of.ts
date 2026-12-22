@@ -1,7 +1,5 @@
 import {
   type LedgerV1RefusalReason,
-  type LedgerV1Refused,
-  type LedgerV1Move,
   WalletReplayMismatchError,
   LedgerProjectionStaleError,
   RgLimitExceededError,
@@ -11,32 +9,7 @@ import {
   WalletCommandAmountError,
 } from '@openora/core/contracts';
 import { WalletRgRestrictedError } from '../commands/commands.errors.js';
-
-export class LedgerRefusal extends Error {
-  constructor(
-    readonly reason: LedgerV1RefusalReason,
-    readonly available?: string,
-    readonly tombstoneRef?: string,
-  ) {
-    super(`ledger api refused: ${reason}`);
-    this.name = 'LedgerRefusal';
-  }
-
-  toAnswer(): LedgerV1Refused {
-    return {
-      status: 'refused',
-      reason: this.reason,
-      ...(this.available === undefined ? {} : { available: this.available }),
-    };
-  }
-}
-
-export class WalletLevelReplay extends Error {
-  constructor(readonly move: LedgerV1Move) {
-    super('ledger api: wallet replayed the key');
-    this.name = 'WalletLevelReplay';
-  }
-}
+import { LedgerApiRefusal } from './ledger-api.errors.js';
 
 const REFUSAL_BY_ERROR: ReadonlyArray<
   readonly [new (...args: never[]) => Error, LedgerV1RefusalReason]
@@ -67,10 +40,10 @@ export const STORES_REFUSAL: Readonly<Record<LedgerV1RefusalReason, boolean>> = 
   already_reversed: true,
 };
 
-export function refusalOf(err: unknown): LedgerRefusal | undefined {
-  if (err instanceof LedgerRefusal) {
+export function refusalOf(err: unknown): LedgerApiRefusal | undefined {
+  if (err instanceof LedgerApiRefusal) {
     return err;
   }
   const mapped = REFUSAL_BY_ERROR.find(([type]) => err instanceof type);
-  return mapped ? new LedgerRefusal(mapped[1]) : undefined;
+  return mapped ? new LedgerApiRefusal(mapped[1]) : undefined;
 }

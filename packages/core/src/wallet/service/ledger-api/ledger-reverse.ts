@@ -17,7 +17,7 @@ import { announceRound, emitMove, emitCompleted } from './emit-move.js';
 import { isReversed, holdsProviderRef, findRequest, type LedgerKey } from './find-request.js';
 import { reverseFingerprint } from './fingerprint.js';
 import { assertCredited } from './ledger-balance.js';
-import { LedgerRefusal } from './ledger-refusal.js';
+import { LedgerApiRefusal } from './ledger-api.errors.js';
 
 export function ledgerReverse(
   deps: LedgerApiContext,
@@ -31,13 +31,15 @@ export function ledgerReverse(
 
     return keyed(
       deps,
-      { providerName, providerRefId },
-      'reverse',
-      print,
-      [targetRefId],
+      {
+        key: { providerName, providerRefId },
+        operation: 'reverse',
+        print,
+        lockRefs: [targetRefId],
+      },
       async (tx) => {
         if (await isReversed(tx, providerName, targetRefId)) {
-          throw new LedgerRefusal('already_reversed');
+          throw new LedgerApiRefusal('already_reversed');
         }
         const [bet] = await tx
           .select({
@@ -60,7 +62,7 @@ export function ledgerReverse(
           .limit(1);
         if (!bet?.externalRoundId) {
           const held = await holdsProviderRef(tx, providerName, targetRefId);
-          throw new LedgerRefusal('bet_not_found', undefined, held ? undefined : targetRefId);
+          throw new LedgerApiRefusal('bet_not_found', undefined, held ? undefined : targetRefId);
         }
         const placedHere = await findRequest(tx, {
           providerName,
@@ -118,7 +120,7 @@ export async function returnStake(
     ...args.round,
     betDelta: `-${amount}`,
   });
-  await announceRound(deps, tx, round, userId, playerId);
+  await announceRound(deps, tx, { round, userId, playerId });
   const credit = await deps.deps.walletCommands.credit(tx, {
     userId,
     amount,
@@ -129,14 +131,16 @@ export async function returnStake(
     reversesTransactionId: args.betTransactionId,
   });
   const moved = assertCredited(credit, round.roundId, currency);
-  await emitMove(deps, tx, userId, playerId, {
+  await emitMove(deps, tx, {
+    userId,
+    playerId,
     amount,
     currency,
     transactionId: moved.transactionId,
     type: 'bet_reversal',
     direction: 'credit',
   });
-  await emitCompleted(deps, tx, userId, currency, moved.completed ?? []);
+  await emitCompleted(deps, tx, { userId, currency, completed: moved.completed ?? [] });
   return {
     transactionId: moved.transactionId,
     roundId: round.roundId,

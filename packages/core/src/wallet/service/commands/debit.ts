@@ -102,16 +102,14 @@ export async function debit(
   };
 
   if (type === 'loss') {
-    const loss = await writeLedgerRow(
-      deps,
-      txn,
-      debitRow,
-      'loss',
-      '0',
-      'debit',
+    const loss = await writeLedgerRow(deps, txn, {
+      row: debitRow,
+      type: 'loss',
+      amount: '0',
+      direction: 'debit',
       providerRef,
-      available,
-    );
+      balanceAfter: available,
+    });
     if (loss.replayed && providerRef) {
       return replay(loss.row, providerRef, { ...request, amount: '0' });
     }
@@ -125,7 +123,11 @@ export async function debit(
             realBalance: available,
           })
         : { completed: [] };
-    const newBalance = await convertAll(deps, txn, debitRow, closed.completed, available);
+    const newBalance = await convertAll(deps, txn, {
+      debitRow,
+      completed: closed.completed,
+      balance: available,
+    });
     if (providerRef?.externalRoundId) {
       const turnover = activeTurnover(deps);
       if (turnover) {
@@ -235,17 +237,15 @@ export async function debit(
               realPart,
             })
           : null;
-      const { row: ledgerRow, replayed } = await writeLedgerRow(
-        deps,
-        sp,
-        debitRow,
+      const { row: ledgerRow, replayed } = await writeLedgerRow(deps, sp, {
+        row: debitRow,
         type,
         amount,
-        'debit',
+        direction: 'debit',
         providerRef,
-        debitedBalance,
-        type === 'bet' ? { wager: context, realShare: realPart, turnover: stake } : {},
-      );
+        balanceAfter: debitedBalance,
+        ...(type === 'bet' ? { wager: context, realShare: realPart, turnover: stake } : {}),
+      });
       if (replayed && providerRef) {
         throw new WalletReplayMismatchError(
           providerRef.providerName,
@@ -271,14 +271,12 @@ export async function debit(
   }
   const { wagered, ledgerRow, debitedBalance } = move;
   if (type === 'bet' || type === 'fee') {
-    await auditSignificantAmount(
-      deps,
-      txn,
-      type === 'bet' ? 'wallet.large_bet.recorded' : 'wallet.large_fee.recorded',
+    await auditSignificantAmount(deps, txn, {
+      action: type === 'bet' ? 'wallet.large_bet.recorded' : 'wallet.large_fee.recorded',
       userId,
       ledgerRow,
-      { before: available, after: debitedBalance },
-    );
+      balance: { before: available, after: debitedBalance },
+    });
   }
 
   if (!wagered) {

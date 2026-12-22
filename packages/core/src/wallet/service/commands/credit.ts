@@ -181,19 +181,16 @@ async function creditIn(
               amount,
               providerRef,
             })
-          : await writeLedgerRow(
-              deps,
-              sp,
-              creditRow,
+          : await writeLedgerRow(deps, sp, {
+              row: creditRow,
               type,
               amount,
-              'credit',
+              direction: 'credit',
               providerRef,
-              undefined,
-              type === 'bet_reversal' || type === 'fee_refund'
+              ...(type === 'bet_reversal' || type === 'fee_refund'
                 ? { reversedTransactionId: reversesTransactionId }
-                : {},
-            );
+                : {}),
+            });
       if (replayed && providerRef) {
         assertReplayMatches(ledgerRow, request, providerRef);
         return { replayedId: ledgerRow.id };
@@ -300,9 +297,11 @@ async function creditIn(
   const balanceBefore = moneySubtract(creditedBalance, realShare);
 
   if (type === 'win') {
-    await auditSignificantAmount(deps, txn, 'wallet.large_win.recorded', userId, ledgerRow, {
-      before: balanceBefore,
-      after: creditedBalance,
+    await auditSignificantAmount(deps, txn, {
+      action: 'wallet.large_win.recorded',
+      userId,
+      ledgerRow,
+      balance: { before: balanceBefore, after: creditedBalance },
     });
   }
   if (type === 'bet_reversal' || type === 'fee_refund') {
@@ -325,7 +324,11 @@ async function creditIn(
     });
   }
 
-  const newBalance = await convertAll(deps, txn, creditRow, completed, creditedBalance);
+  const newBalance = await convertAll(deps, txn, {
+    debitRow: creditRow,
+    completed,
+    balance: creditedBalance,
+  });
   return {
     ok: true,
     moved: true,

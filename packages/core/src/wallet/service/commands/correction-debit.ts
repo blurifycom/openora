@@ -93,17 +93,16 @@ export async function correctionDebit(
     const taken = await collectWalletBalance(sp, row.id, key, amount);
     const collected = taken?.collected ?? '0';
 
-    const { row: ledgerRow, replayed: raced } = await writeLedgerRow(
-      deps,
-      sp,
-      { id: row.id, currency: key },
+    const { row: ledgerRow, replayed: raced } = await writeLedgerRow(deps, sp, {
+      row: { id: row.id, currency: key },
       type,
-      collected,
-      'debit',
+      amount: collected,
+      direction: 'debit',
       providerRef,
-      taken?.balance,
-      { correctionRequestedAmount: amount, realShare: collected },
-    );
+      balanceAfter: taken?.balance,
+      correctionRequestedAmount: amount,
+      realShare: collected,
+    });
     if (raced) {
       throw new WalletCorrectionRefConflictError(
         providerRef.providerName,
@@ -133,7 +132,11 @@ export async function correctionDebit(
   await deps.audit.recordInTransaction(txn, {
     actorType: 'system',
     action: 'wallet.correction.debited',
-    ...(await auditSubject(deps, txn, userId, 'wallet_transaction', ledgerRowId)),
+    ...(await auditSubject(deps, txn, {
+      userId,
+      resourceType: 'wallet_transaction',
+      resourceId: ledgerRowId,
+    })),
     before: { balance: moneyAdd(outcome.newBalance, outcome.collected), currency: key },
     after: {
       transactionId: ledgerRowId,

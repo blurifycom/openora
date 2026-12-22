@@ -31,7 +31,7 @@ export function ledgerWin(
     const playerId = await deps.deps.identityReader.getPlayerIdByUserIdSafe(userId);
     const providerRef = { providerName, providerRefId, externalRoundId };
 
-    return keyed(deps, providerRef, 'win', print, [], async (tx) => {
+    return keyed(deps, { key: providerRef, operation: 'win', print, lockRefs: [] }, async (tx) => {
       const round = await deps.deps.gamingCommands().accumulateExternalRound(tx, {
         gameId,
         userId,
@@ -40,11 +40,16 @@ export function ledgerWin(
         winDelta: args.amount,
         ...(args.isFinal ? { isFinal: true } : {}),
       });
-      await announceRound(deps, tx, round, userId, playerId);
+      await announceRound(deps, tx, { round, userId, playerId });
       const recorded = { userId, amount: args.amount };
       if (!isPositiveMoney(args.amount)) {
         if (args.isFinal) {
-          await closeLedgerBonusRound(deps, tx, userId, currency, externalRoundId, [providerName]);
+          await closeLedgerBonusRound(deps, tx, {
+            userId,
+            currency,
+            externalRoundId,
+            providerNames: [providerName],
+          });
         }
         return {
           ...recorded,
@@ -67,14 +72,16 @@ export function ledgerWin(
         ...(args.isFinal ? { closesRound: true } : {}),
       });
       const moved = assertCredited(credit, round.roundId, currency);
-      await emitMove(deps, tx, userId, playerId, {
+      await emitMove(deps, tx, {
+        userId,
+        playerId,
         amount: args.amount,
         currency,
         transactionId: moved.transactionId,
         type: 'win',
         direction: 'credit',
       });
-      await emitCompleted(deps, tx, userId, currency, moved.completed ?? []);
+      await emitCompleted(deps, tx, { userId, currency, completed: moved.completed ?? [] });
       return {
         ...recorded,
         move: {

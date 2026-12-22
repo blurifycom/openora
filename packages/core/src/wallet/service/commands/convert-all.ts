@@ -10,9 +10,15 @@ import type { WalletCommandsDeps } from './deps.js';
 export async function convertAll(
   deps: WalletCommandsDeps,
   txn: DrizzleDb,
-  debitRow: Wallet & { currency: string },
-  completed: readonly BonusCompletion[],
-  balance: string,
+  {
+    debitRow,
+    completed,
+    balance,
+  }: {
+    debitRow: Wallet & { currency: string };
+    completed: readonly BonusCompletion[];
+    balance: string;
+  },
 ): Promise<string> {
   let newBalance = balance;
   for (const completion of completed) {
@@ -40,16 +46,13 @@ async function convertBonus(
   if (!credited) {
     throw new WalletBonusConversionError(debitRow.id, debitRow.currency);
   }
-  await writeLedgerRow(
-    deps,
-    txn,
-    debitRow,
-    'bonus',
-    convertedAmount,
-    'credit',
-    undefined,
-    credited.amount,
-  );
+  await writeLedgerRow(deps, txn, {
+    row: debitRow,
+    type: 'bonus',
+    amount: convertedAmount,
+    direction: 'credit',
+    balanceAfter: credited.amount,
+  });
   await deps.audit.recordInTransaction(txn, {
     actorType: 'system',
     action: 'promo.bonus.converted',

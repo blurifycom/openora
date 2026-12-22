@@ -35,7 +35,11 @@ export async function placeWithdrawalHold(
   await deps.audit.recordInTransaction(txn, {
     actorType: 'system',
     action: 'wallet.withdrawal_hold.placed',
-    ...(await auditSubject(deps, txn, userId, 'wallet_withdrawal_hold', held.id)),
+    ...(await auditSubject(deps, txn, {
+      userId,
+      resourceType: 'wallet_withdrawal_hold',
+      resourceId: held.id,
+    })),
     before: existing ? { userId, source, reason: existing.reason } : null,
     after: { holdId: held.id, userId, source, reason },
   });
@@ -59,7 +63,11 @@ export async function releaseWithdrawalHold(
   await deps.audit.recordInTransaction(txn, {
     actorType: 'system',
     action: 'wallet.withdrawal_hold.released',
-    ...(await auditSubject(deps, txn, userId, 'wallet_withdrawal_hold', released.id)),
+    ...(await auditSubject(deps, txn, {
+      userId,
+      resourceType: 'wallet_withdrawal_hold',
+      resourceId: released.id,
+    })),
     before: { holdId: released.id, userId, source, reason: released.reason },
     after: null,
   });

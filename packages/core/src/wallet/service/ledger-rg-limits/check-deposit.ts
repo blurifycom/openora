@@ -7,9 +7,7 @@ import type { RgLimitsDeps } from './deps.js';
 export async function checkDeposit(
   deps: RgLimitsDeps,
   tx: unknown,
-  userId: User['id'],
-  amount: string,
-  currency: string,
+  { userId, amount, currency }: { userId: User['id']; amount: string; currency: string },
 ): Promise<RgLimitDecision> {
   const db = tx as DrizzleTx;
   await assertFresh(db, 'rg_limits', deps.freshness, deps.lateAlert);

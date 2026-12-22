@@ -13,9 +13,15 @@ import type { LedgerApiContext } from './deps.js';
 export async function announceRound(
   deps: LedgerApiContext,
   tx: DrizzleTx,
-  round: Pick<GamingAccumulateExternalRoundOutcome, 'roundId' | 'announce'>,
-  userId: Uuid,
-  playerId: string | null,
+  {
+    round,
+    userId,
+    playerId,
+  }: {
+    round: Pick<GamingAccumulateExternalRoundOutcome, 'roundId' | 'announce'>;
+    userId: Uuid;
+    playerId: string | null;
+  },
 ): Promise<void> {
   if (round.announce) {
     await emit(deps, tx, 'gaming.round.ended', { roundId: round.roundId, userId, playerId });
@@ -25,12 +31,21 @@ export async function announceRound(
 export async function emitDebit(
   deps: LedgerApiContext,
   tx: DrizzleTx,
-  userId: Uuid,
-  playerId: string | null,
-  amount: string,
-  debit: Extract<WalletDebitOutcome, { moved: true }>,
+  {
+    userId,
+    playerId,
+    amount,
+    debit,
+  }: {
+    userId: Uuid;
+    playerId: string | null;
+    amount: string;
+    debit: Extract<WalletDebitOutcome, { moved: true }>;
+  },
 ): Promise<void> {
-  await emitMove(deps, tx, userId, playerId, {
+  await emitMove(deps, tx, {
+    userId,
+    playerId,
     amount,
     currency: debit.currency,
     transactionId: debit.transactionId,
@@ -38,7 +53,9 @@ export async function emitDebit(
     direction: 'debit',
   });
   for (const credit of debit.wagerTrackingCredits ?? []) {
-    await emitMove(deps, tx, userId, playerId, {
+    await emitMove(deps, tx, {
+      userId,
+      playerId,
       amount: credit.amount,
       currency: credit.currency,
       transactionId: credit.transactionId,
@@ -51,9 +68,11 @@ export async function emitDebit(
 export async function emitCompleted(
   deps: LedgerApiContext,
   tx: DrizzleTx,
-  userId: Uuid,
-  currency: string,
-  completed: readonly BonusCompletion[],
+  {
+    userId,
+    currency,
+    completed,
+  }: { userId: Uuid; currency: string; completed: readonly BonusCompletion[] },
 ): Promise<void> {
   for (const { grantId, convertedAmount } of completed) {
     await emit(deps, tx, 'promo.bonus.completed', { userId, grantId, currency, convertedAmount });
@@ -63,9 +82,9 @@ export async function emitCompleted(
 export function emitMove(
   deps: LedgerApiContext,
   tx: DrizzleTx,
-  userId: Uuid,
-  playerId: string | null,
   move: {
+    userId: Uuid;
+    playerId: string | null;
     amount: string;
     currency: string;
     transactionId: Uuid;
@@ -73,7 +92,7 @@ export function emitMove(
     direction: 'credit' | 'debit';
   },
 ): Promise<void> {
-  return emit(deps, tx, 'wallet.balance.changed', { userId, playerId, ...move });
+  return emit(deps, tx, 'wallet.balance.changed', move);
 }
 
 async function emit<E extends DomainEventName>(

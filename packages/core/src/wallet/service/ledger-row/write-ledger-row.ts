@@ -17,10 +17,17 @@ import type { TurnoverStakeStamp } from '../turnover/turnover.types.js';
 export async function auditSignificantAmount(
   deps: WalletCommandsDeps,
   txn: DrizzleDb,
-  action: 'wallet.large_bet.recorded' | 'wallet.large_win.recorded' | 'wallet.large_fee.recorded',
-  userId: Uuid,
-  ledgerRow: WalletTransaction,
-  balance: { before: string; after: string },
+  {
+    action,
+    userId,
+    ledgerRow,
+    balance,
+  }: {
+    action: 'wallet.large_bet.recorded' | 'wallet.large_win.recorded' | 'wallet.large_fee.recorded';
+    userId: Uuid;
+    ledgerRow: WalletTransaction;
+    balance: { before: string; after: string };
+  },
 ): Promise<void> {
   const threshold = deps.significantAmountThresholds.get(balanceKey(ledgerRow.currency));
   if (threshold === undefined || moneyCompare(ledgerRow.amount, threshold) < 0) {
@@ -48,25 +55,31 @@ export async function auditSignificantAmount(
 export async function writeLedgerRow(
   deps: WalletCommandsDeps,
   txn: DrizzleDb,
-  row: { id: string; currency: string },
-  type: WalletTransactionType,
-  amount: string,
-  direction: ManualAdjustmentDirection,
-  providerRef?: WalletProviderRef,
-  balanceAfter?: string,
   {
+    row,
+    type,
+    amount,
+    direction,
+    providerRef,
+    balanceAfter,
     correctionRequestedAmount,
     wager,
     realShare,
     reversedTransactionId,
     turnover,
   }: {
+    row: { id: string; currency: string };
+    type: WalletTransactionType;
+    amount: string;
+    direction: ManualAdjustmentDirection;
+    providerRef?: WalletProviderRef;
+    balanceAfter?: string;
     correctionRequestedAmount?: string;
     wager?: WagerContext;
     realShare?: string;
-    reversedTransactionId?: string;
+    reversedTransactionId?: WalletTransaction['id'];
     turnover?: TurnoverStakeStamp | null;
-  } = {},
+  },
 ): Promise<{ row: WalletTransaction; replayed: boolean }> {
   const insertQuery = txn.insert(walletTransaction).values({
     walletId: row.id,

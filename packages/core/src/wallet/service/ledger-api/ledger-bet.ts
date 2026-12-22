@@ -10,7 +10,7 @@ import type { LedgerApiContext } from './deps.js';
 import { announceRound, emitDebit } from './emit-move.js';
 import { isReversed, findRequest, storeRequest } from './find-request.js';
 import { fingerprint, uuid, canonicalDecimal, reverseFingerprint } from './fingerprint.js';
-import { LedgerRefusal, WalletLevelReplay } from './ledger-refusal.js';
+import { LedgerApiRefusal, WalletLevelReplay } from './ledger-api.errors.js';
 import { returnStake } from './ledger-reverse.js';
 
 export function ledgerBet(
@@ -20,7 +20,7 @@ export function ledgerBet(
   return answer(async () => {
     const args = parseArgs(LedgerV1BetArgsSchema, input);
     if (!isPositiveMoney(args.amount)) {
-      throw new LedgerRefusal('invalid_amount');
+      throw new LedgerApiRefusal('invalid_amount');
     }
     const { providerName, providerRefId, userId, gameId, externalRoundId, currency } = args;
     const wager = args.wager;
@@ -42,16 +42,16 @@ export function ledgerBet(
     const providerRef = { providerName, providerRefId, externalRoundId };
     const lockRefs = args.reverseRef === undefined ? [] : [args.reverseRef];
 
-    return keyed(deps, providerRef, 'bet', print, lockRefs, async (tx) => {
+    return keyed(deps, { key: providerRef, operation: 'bet', print, lockRefs }, async (tx) => {
       const reverseKey =
         args.reverseRef === undefined
           ? undefined
           : { providerName, providerRefId: args.reverseRef };
       if (await isReversed(tx, providerName, providerRefId)) {
-        throw new LedgerRefusal('already_reversed');
+        throw new LedgerApiRefusal('already_reversed');
       }
       if (reverseKey && (await findRequest(tx, reverseKey))) {
-        throw new LedgerRefusal('fingerprint_mismatch');
+        throw new LedgerApiRefusal('fingerprint_mismatch');
       }
       const round = await deps.deps.gamingCommands().accumulateExternalRound(tx, {
         gameId,
@@ -62,9 +62,9 @@ export function ledgerBet(
         wager: { product: wager?.product ?? null, rtp: wager?.rtp ?? null },
       });
       if (round.wager.product === null) {
-        throw new LedgerRefusal('unknown_product');
+        throw new LedgerApiRefusal('unknown_product');
       }
-      await announceRound(deps, tx, round, userId, playerId);
+      await announceRound(deps, tx, { round, userId, playerId });
       const debit = await deps.deps.walletCommands.debit(tx, {
         userId,
         amount: args.amount,
@@ -83,7 +83,7 @@ export function ledgerBet(
         providerRef,
       });
       if (!debit.ok) {
-        throw new LedgerRefusal('insufficient_funds', debit.available);
+        throw new LedgerApiRefusal('insufficient_funds', debit.available);
       }
       if (!debit.moved) {
         throw new WalletLevelReplay({
@@ -94,7 +94,7 @@ export function ledgerBet(
           currency: debit.currency,
         });
       }
-      await emitDebit(deps, tx, userId, playerId, args.amount, debit);
+      await emitDebit(deps, tx, { userId, playerId, amount: args.amount, debit });
       const move: LedgerV1Move = {
         transactionId: debit.transactionId,
         reversalTransactionId: null,

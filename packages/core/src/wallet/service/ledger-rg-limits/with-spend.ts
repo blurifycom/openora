@@ -134,11 +134,19 @@ export async function withSpend<W extends SpendWindow>(
 export async function spendFor(
   deps: RgLimitsDeps,
   db: unknown,
-  userId: User['id'],
-  type: LimitType,
-  period: LimitPeriod,
-  from: Date,
-  limitCurrency: string,
+  {
+    userId,
+    type,
+    period,
+    from,
+    limitCurrency,
+  }: {
+    userId: User['id'];
+    type: LimitType;
+    period: LimitPeriod;
+    from: Date;
+    limitCurrency: string;
+  },
 ): Promise<string> {
   const conn = db as RgLimitsDb;
   const [{ spent }] = await withSpend(conn, userId, [{ type, period, from }]);

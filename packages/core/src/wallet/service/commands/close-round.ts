@@ -36,7 +36,11 @@ export async function closeRound(
     : undefined;
   const completed = closed?.completed ?? [];
   const newBalance = closed
-    ? await convertAll(deps, txn, { ...row, currency: key }, completed, realBalance)
+    ? await convertAll(deps, txn, {
+        debitRow: { ...row, currency: key },
+        completed,
+        balance: realBalance,
+      })
     : null;
   if (turnover) {
     await settleRound(turnover, txn, {
