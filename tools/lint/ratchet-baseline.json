@@ -138,12 +138,16 @@
   },
   "packages/core/src/cms/service/cms.service.ts": {
     "max-lines": 1366,
-    "max-lines-per-function:CmsService.getPublicBanner": 87,
     "max-lines-per-function:CmsService.listPlacements": 97,
-    "max-lines-per-function:CmsService.setBannerImage": 121,
-    "max-lines-per-function:CmsService.setBannerImage.this.drizzle.db.transaction()": 86,
     "max-lines-per-function:CmsService.setBannerImage.this.drizzle.db.transaction().withAdvisoryXactLock()": 81,
     "max-params:CmsService.constructor": 5
+  },
+  "packages/core/src/cms/service/configuration/get-public-banner.ts": {
+    "max-lines-per-function:getPublicBanner": 85
+  },
+  "packages/core/src/cms/service/image/set-banner-image.ts": {
+    "max-lines-per-function:setBannerImage": 120,
+    "max-lines-per-function:setBannerImage.deps.drizzle.db.transaction()": 84
   },
   "packages/core/src/compliance/adapters/rg-standing-reader.service.ts": {
     "max-params:readStandingFacts": 5

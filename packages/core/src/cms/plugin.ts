@@ -1,8 +1,13 @@
-import { EVENT_BUS, DRIZZLE, ADMIN_GUARD } from '@openora/core/server';
-import type { CoreTokenCatalog, Plugin } from '@openora/core/server';
+import {
+  EVENT_BUS,
+  DRIZZLE,
+  ADMIN_GUARD,
+  type CoreTokenCatalog,
+  type Plugin,
+} from '@openora/core/server';
 import { CACHE, PLATFORM_CONFIG } from '@openora/core/contracts';
-import { CmsService } from './service/cms.service.js';
-import { CmsBannersService } from './service/cms-banners.service.js';
+import { createCmsDeps } from './service/shared/deps.js';
+import { listCmsBanners } from './service/configuration/list-cms-banners.js';
 import { createCmsRouter } from './router/index.js';
 import { cmsBannersTool } from './contract/index.js';
 
@@ -11,7 +16,7 @@ export default {
   register(ctx) {
     ctx.routers.add('cms', (c) =>
       createCmsRouter(
-        new CmsService(
+        createCmsDeps(
           c.get(DRIZZLE),
           c.get(EVENT_BUS),
           c.get(CACHE),
@@ -22,8 +27,8 @@ export default {
       ),
     );
     ctx.mcp.tool(cmsBannersTool, (c) => {
-      const banners = new CmsBannersService(c.get(DRIZZLE));
-      return (input) => banners.banners(input);
+      const banners = { drizzle: c.get(DRIZZLE) };
+      return (input) => listCmsBanners(banners, input);
     });
   },
 } as const satisfies Plugin<CoreTokenCatalog>;

@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import { TimestampSchema, UuidSchema, defineMcpTool } from '@openora/core/contracts';
-import { BannerLayoutSchema } from './enums.js';
+import { BannerLayoutSchema } from './shared.js';
 
 export const CMS_BANNERS_MAX = 100;
 export const CMS_BANNER_MAX_LOCALES = 50;
