@@ -19,6 +19,7 @@ import {
   type RgFlagsQueueInput,
 } from '../contract/index.js';
 import { kycVerification, rgFlag } from '../schema/index.js';
+import { isStandingKycVerification } from './kyc-submission-claim.service.js';
 
 const RECENT_FLAG_DAYS = 7;
 
@@ -76,12 +77,8 @@ export class ComplianceQueuesService {
     };
   }
 
-  async kycQueue(
-    { tier, status, limit }: KycQueueInput,
-    now: Date = new Date(),
-  ): Promise<KycQueue> {
-    const db = this.drizzle.db;
-    const latest = db
+  private latestKycVerifications() {
+    return this.drizzle.db
       .selectDistinctOn([kycVerification.userId, kycVerification.tier], {
         id: kycVerification.id,
         userId: kycVerification.userId,
@@ -92,8 +89,17 @@ export class ComplianceQueuesService {
         submittedAt: kycVerification.submittedAt,
       })
       .from(kycVerification)
+      .where(isStandingKycVerification)
       .orderBy(kycVerification.userId, kycVerification.tier, desc(kycVerification.createdAt))
       .as('latest');
+  }
+
+  async kycQueue(
+    { tier, status, limit }: KycQueueInput,
+    now: Date = new Date(),
+  ): Promise<KycQueue> {
+    const db = this.drizzle.db;
+    const latest = this.latestKycVerifications();
     const waitHours = sql<
       number | null
     >`avg(extract(epoch from (${now.toISOString()}::timestamptz - ${latest.submittedAt})) / 3600)`.mapWith(

@@ -11,8 +11,10 @@ export const signTestKycWebhook = (rawBody: string) =>
 
 export const kycAdapterState = {
   result: {} as Omit<KycResult, 'referenceId'>,
+  beforeAnswer: async () => {},
   reset() {
     kycAdapterState.result = { status: 'approved' };
+    kycAdapterState.beforeAnswer = async () => {};
   },
 };
 
@@ -23,10 +25,10 @@ export default {
   dependsOn: ['identity'],
   register(ctx) {
     ctx.provide(KYC_ADAPTER, () => ({
-      submit: async (userId, _documents, tier) => ({
-        referenceId: `e2e-${userId}-${tier}`,
-        ...state.result,
-      }),
+      submit: async (userId, _documents, tier) => {
+        await state.beforeAnswer();
+        return { referenceId: `e2e-${userId}-${tier}`, ...state.result };
+      },
       getStatus: async () => state.result.status,
       parseWebhook: (rawBody) => JSON.parse(rawBody) as KycResult,
       resolveDecision: async (referenceId) => ({ referenceId, ...state.result }),

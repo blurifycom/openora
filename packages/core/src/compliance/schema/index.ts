@@ -34,6 +34,8 @@ import { KycRiskSignalsSchema } from '../contract/index.js';
 import { KYC_DOCUMENT_TYPES, KYC_TRIGGERED_BY } from '../contract/enums.js';
 import type { RgFlagDetail } from '../contract/rg.js';
 
+export * from './kyc-submission-claim.js';
+
 export const kycVerificationStatus = pgEnum('kyc_verification_status', KYC_STATUSES);
 export const kycVerificationTier = pgEnum('kyc_verification_tier', KYC_TIERS);
 export const kycTriggeredBy = pgEnum('kyc_triggered_by', KYC_TRIGGERED_BY);

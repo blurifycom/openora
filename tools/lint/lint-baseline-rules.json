@@ -25,7 +25,6 @@
     "packages/core/src/compliance/service/kyc.service.ts:KycReferenceOwnerMismatchError",
     "packages/core/src/compliance/service/kyc.service.ts:KycReferenceTierMismatchError",
     "packages/core/src/compliance/service/kyc.service.ts:KycResubmissionAlreadyRequestedError",
-    "packages/core/src/compliance/service/kyc.service.ts:KycVerificationInProgressError",
     "packages/core/src/compliance/service/kyc.service.ts:KycVerificationNotFoundError",
     "packages/core/src/compliance/service/kyc.service.ts:PlayerNotFoundError",
     "packages/core/src/compliance/service/rg-self-service.service.ts:CooldownNotElapsedError",
@@ -163,9 +162,7 @@
     "packages/core/src/wallet/service/wallet.service.ts:WithdrawalPrecisionError"
   ],
   "file-matches-export": [],
-  "no-adapter-call-in-tx": [
-    "packages/core/src/compliance/service/kyc.service.ts:KycVerificationService.submit:this.kycAdapter.submit"
-  ],
+  "no-adapter-call-in-tx": [],
   "no-bare-emit-of-state-event": [
     "packages/core/src/compliance/service/compliance.service.ts:ComplianceService.addGeoRule:compliance.geo-rule.added",
     "packages/core/src/compliance/service/compliance.service.ts:ComplianceService.bulkWriteGameGeoRules:compliance.game-geo-rules.bulk_updated",

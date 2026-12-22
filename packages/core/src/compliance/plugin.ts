@@ -66,10 +66,10 @@ import { ComplianceQueuesService } from './service/compliance-queues.service.js'
 import { toRgPlayerState } from './service/rg-player-state.service.js';
 import {
   KycResubmissionAlreadyRequestedError,
-  KycVerificationInProgressError,
   KycVerificationService,
   PlayerNotFoundError,
 } from './service/kyc.service.js';
+import { KycVerificationInProgressError } from './service/shared/shared.errors.js';
 import { RgService } from './service/rg.service.js';
 import {
   backfillRgLimits,
