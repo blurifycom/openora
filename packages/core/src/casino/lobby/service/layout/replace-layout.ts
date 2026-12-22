@@ -125,6 +125,21 @@ export async function replaceLayout(
   return after;
 }
 
+async function runValidation(
+  definition: LobbySectionDefinition,
+  type: string,
+  group: PreparedLayoutSection[],
+): Promise<LobbySectionValidationResult | undefined> {
+  try {
+    return await definition.validate?.(
+      group.map((section) => ({ id: section.id, config: section.config })),
+    );
+  } catch (error) {
+    lobbyLogger.error({ err: error, type }, 'Lobby section validation failed');
+    throw error;
+  }
+}
+
 async function validateSections(deps: LobbyDeps, sections: PreparedLayoutSection[]) {
   const groups = groupSections(sections);
 
@@ -133,18 +148,7 @@ async function validateSections(deps: LobbyDeps, sections: PreparedLayoutSection
     SECTION_OPERATION_CONCURRENCY,
     async ([type, group]) => {
       const definition = requireDefinition(deps, type);
-      let validation: LobbySectionValidationResult | undefined;
-
-      try {
-        if (definition.validate) {
-          validation = await definition.validate(
-            group.map((section) => ({ id: section.id, config: section.config })),
-          );
-        }
-      } catch (error) {
-        lobbyLogger.error({ err: error, type }, 'Lobby section validation failed');
-        throw error;
-      }
+      const validation = await runValidation(definition, type, group);
 
       if (validation && !validation.valid) {
         throw new LobbySectionFieldError(

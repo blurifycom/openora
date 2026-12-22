@@ -1,9 +1,9 @@
 import { and, eq, asc } from 'drizzle-orm';
 import {
+  type LobbySectionDefinition,
   type LobbyLayoutKey,
   DEFAULT_LOBBY_LAYOUT_KEY,
   type LobbySectionDefinitionInput,
-  type LobbySectionData,
   LobbySectionDataSchema,
 } from '@openora/core/contracts';
 import { createLogger, cached, mapConcurrent } from '@openora/core/server';
@@ -54,6 +54,19 @@ async function loadLayout(
   });
 }
 
+async function resolveSectionData(
+  definition: LobbySectionDefinition,
+  type: string,
+  sections: LobbySectionDefinitionInput[],
+) {
+  try {
+    return await definition.resolve(sections);
+  } catch (err) {
+    lobbyLogger.warn({ err, type }, 'Skipping lobby sections that failed to resolve');
+    return null;
+  }
+}
+
 async function resolveSectionGroup(
   deps: LobbyDeps,
   type: string,
@@ -69,59 +82,50 @@ async function resolveSectionGroup(
     return new Map<string, LobbyResolvedSection>();
   }
 
-  const validSections: LobbySectionDefinitionInput[] = [];
-
-  for (const section of group) {
+  const validSections = group.flatMap((section): LobbySectionDefinitionInput[] => {
     try {
-      validSections.push({
-        id: section.id,
-        config: definition.parseConfig(section.config),
-      });
+      return [{ id: section.id, config: definition.parseConfig(section.config) }];
     } catch (err) {
       lobbyLogger.warn(
         { err, type, sectionId: section.id },
         'Skipping lobby section with invalid config',
       );
+      return [];
     }
-  }
+  });
 
   if (validSections.length === 0) {
     return new Map<string, LobbyResolvedSection>();
   }
 
-  let data: Map<string, LobbySectionData>;
-  try {
-    data = await definition.resolve(validSections);
-  } catch (err) {
-    lobbyLogger.warn({ err, type }, 'Skipping lobby sections that failed to resolve');
+  const data = await resolveSectionData(definition, type, validSections);
+  if (!data) {
     return new Map<string, LobbyResolvedSection>();
   }
 
-  const resolved = new Map<string, LobbyResolvedSection>();
+  return new Map(
+    group.flatMap((section): [string, LobbyResolvedSection][] => {
+      const sectionData = data.get(section.id);
 
-  for (const section of group) {
-    const sectionData = data.get(section.id);
+      if (sectionData === undefined) {
+        lobbyLogger.warn(
+          { type, sectionId: section.id },
+          'Skipping lobby section that was not resolved',
+        );
+        return [];
+      }
 
-    if (sectionData === undefined) {
-      lobbyLogger.warn(
-        { type, sectionId: section.id },
-        'Skipping lobby section that was not resolved',
-      );
-      continue;
-    }
+      const parsedData = LobbySectionDataSchema.safeParse(sectionData);
 
-    const parsedData = LobbySectionDataSchema.safeParse(sectionData);
+      if (!parsedData.success) {
+        lobbyLogger.warn(
+          { issues: parsedData.error.issues, type, sectionId: section.id },
+          'Skipping lobby section with invalid resolved data',
+        );
+        return [];
+      }
 
-    if (!parsedData.success) {
-      lobbyLogger.warn(
-        { issues: parsedData.error.issues, type, sectionId: section.id },
-        'Skipping lobby section with invalid resolved data',
-      );
-      continue;
-    }
-
-    resolved.set(section.id, { id: section.id, type, data: parsedData.data });
-  }
-
-  return resolved;
+      return [[section.id, { id: section.id, type, data: parsedData.data }]];
+    }),
+  );
 }
