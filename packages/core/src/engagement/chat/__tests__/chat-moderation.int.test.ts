@@ -26,7 +26,8 @@ import {
   recordLapsedRow,
   sweepExpiredModeration,
 } from '../service/moderation/sweep-expired-moderation.js';
-import { ChatModerationService } from '../service/moderation/chat-moderation-service.js';
+import { createChatModeration } from '../wiring/moderation.js';
+import type { ChatModeration } from '@openora/core/contracts';
 
 import { createRoomInviteDeps } from '../service/membership/room-invite-deps.js';
 import {
@@ -39,7 +40,7 @@ import { handleAccountClosed } from '../service/membership/handle-account-closed
 let db: TestDb;
 let redis: TestRedis;
 let harness: ReturnType<typeof engagementFlowHarness>;
-let moderation: ChatModerationService;
+let moderation: ChatModeration;
 let membership: MembershipDeps;
 let router: ReturnType<typeof createChatRouter>;
 
@@ -51,7 +52,12 @@ beforeAll(async () => {
   const { drizzle } = db;
   harness = engagementFlowHarness(db, redis);
   const { accounts, audit, events, identity, realtime } = harness;
-  moderation = new ChatModerationService(drizzle, realtime, audit, events);
+  moderation = createChatModeration({
+    drizzle: drizzle,
+    transport: realtime,
+    audit: audit,
+    events: events,
+  });
   membership = createMembershipDeps(drizzle, events, audit, realtime, accounts);
   const chat = createChatDeps({
     drizzle,
@@ -305,9 +311,7 @@ describe('chat moderation', () => {
     await sweepExpiredModeration(expiry);
     const claimedByOverlappingSweep = await recordLapsedRow(
       expiry,
-      chatMute,
-      'chat.mute.expired',
-      'chat_mute',
+      { table: chatMute, action: 'chat.mute.expired', resourceType: 'chat_mute' },
       row,
     );
     await drainAuditOutbox(db.drizzle.db);

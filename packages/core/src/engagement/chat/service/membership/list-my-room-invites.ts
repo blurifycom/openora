@@ -25,7 +25,7 @@ export async function searchRoomInviteCandidates(
     limit: number;
   } & ClientMeta,
 ): Promise<ChatRoomInviteCandidate[]> {
-  await assertCanInvite(deps, actorId, roomId, 'search', { ip, userAgent });
+  await assertCanInvite(deps, { actorId, roomId, action: 'search' }, { ip, userAgent });
   const found = await deps.accounts.searchPlayers({ query: q, excludeUserId: actorId, limit });
   const statuses = await inviteStatuses(
     deps.drizzle.db,
@@ -55,7 +55,7 @@ export async function getRoomInviteStatuses(
     userIds: Uuid[];
   } & ClientMeta,
 ): Promise<ChatRoomInviteLookup[]> {
-  await assertCanInvite(deps, actorId, roomId, 'lookup', { ip, userAgent });
+  await assertCanInvite(deps, { actorId, roomId, action: 'lookup' }, { ip, userAgent });
   const ids = [...new Set(userIds.map((id) => id.toLowerCase()))];
   const accounts = await deps.accounts.getAccounts(ids);
   const statuses = await inviteStatuses(

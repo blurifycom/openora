@@ -3,7 +3,7 @@ import { makeNotFoundError, createDomainError } from '@openora/core/server';
 
 export const ChatRoomNotFoundError = makeNotFoundError('ChatRoom');
 
-export const ChatMessageNotFoundError = makeNotFoundError('ChatMessage');
+export const ChatMessageNotFoundError = makeNotFoundError('ChatMessage', 'NOT_FOUND');
 
 export const ChatContextRoomNotFoundError = makeNotFoundError('ChatContextRoom');
 
@@ -20,37 +20,32 @@ const MUTE_MESSAGES: Record<ChatMuteReason, (until: string | null) => string> = 
   read_only: () => 'This room is read-only',
 };
 
-export class ChatPlayerMutedError extends Error {
-  readonly data: ChatRestrictionData & { reason: ChatMuteReason; retryAfterMs?: number };
+const isoOf = (until: Date | string | null) =>
+  until instanceof Date ? until.toISOString() : until;
 
-  constructor(
-    until: Date | string | null,
-    reason: ChatMuteReason = 'muted',
-    retryAfterMs?: number,
-  ) {
-    const untilIso = until instanceof Date ? until.toISOString() : until;
-    super(MUTE_MESSAGES[reason](untilIso));
-    this.name = 'ChatPlayerMutedError';
-    this.data =
-      retryAfterMs === undefined
-        ? { until: untilIso, reason }
-        : { until: untilIso, reason, retryAfterMs };
-  }
-}
+export const ChatPlayerMutedError = createDomainError<
+  [until: Date | string | null, reason?: ChatMuteReason, retryAfterMs?: number],
+  ChatRestrictionData & { reason: ChatMuteReason; retryAfterMs?: number }
+>(
+  { name: 'ChatPlayerMutedError', code: 'FORBIDDEN' },
+  (until, reason = 'muted') => MUTE_MESSAGES[reason](isoOf(until)),
+  (until, reason = 'muted', retryAfterMs) =>
+    retryAfterMs === undefined
+      ? { until: isoOf(until), reason }
+      : { until: isoOf(until), reason, retryAfterMs },
+);
 
-export class ChatPlayerBannedError extends Error {
-  readonly data: ChatRestrictionData;
-
-  constructor(until: Date | string | null) {
-    super(
-      until === null
-        ? "You are banned until a chat moderator's decision"
-        : `You are banned until ${until instanceof Date ? until.toISOString() : until}`,
-    );
-    this.name = 'ChatPlayerBannedError';
-    this.data = { until: until instanceof Date ? until.toISOString() : until };
-  }
-}
+export const ChatPlayerBannedError = createDomainError<
+  [until: Date | string | null],
+  ChatRestrictionData
+>(
+  { name: 'ChatPlayerBannedError', code: 'FORBIDDEN' },
+  (until) =>
+    until === null
+      ? "You are banned until a chat moderator's decision"
+      : `You are banned until ${isoOf(until)}`,
+  (until) => ({ until: isoOf(until) }),
+);
 
 export const ChatAdminPrivateRoomModerationError = createDomainError(
   'ChatAdminPrivateRoomModerationError',
@@ -63,32 +58,32 @@ export const ChatRoomNotMemberError = createDomainError(
 );
 
 export const ChatRoomNotModeratorError = createDomainError(
-  'ChatRoomNotModeratorError',
+  { name: 'ChatRoomNotModeratorError', code: 'FORBIDDEN' },
   (roomId: Uuid) => `You are not a moderator of room: ${roomId}`,
 );
 
 export const ChatSystemMessageProtectedError = createDomainError(
-  'ChatSystemMessageProtectedError',
+  { name: 'ChatSystemMessageProtectedError', code: 'FORBIDDEN' },
   () => 'System messages can only be deleted by staff',
 );
 
 export const ChatRoomSelfModerationError = createDomainError(
-  'ChatRoomSelfModerationError',
+  { name: 'ChatRoomSelfModerationError', code: 'BAD_REQUEST' },
   () => 'You cannot kick or ban yourself',
 );
 
 export const ChatRoomLastModeratorError = createDomainError(
-  'ChatRoomLastModeratorError',
+  { name: 'ChatRoomLastModeratorError', code: 'BAD_REQUEST' },
   () => 'Cannot leave: you are the sole moderator of this room',
 );
 
 export const ChatRoomOwnerCannotLeaveError = createDomainError(
-  'ChatRoomOwnerCannotLeaveError',
+  { name: 'ChatRoomOwnerCannotLeaveError', code: 'BAD_REQUEST' },
   () => 'Cannot leave: transfer ownership or delete the room first',
 );
 
 export const ChatRoomJoinCodeNotFoundError = createDomainError(
-  'ChatRoomJoinCodeNotFoundError',
+  { name: 'ChatRoomJoinCodeNotFoundError', code: 'NOT_FOUND' },
   (code: string) => `No room found with join code: ${code}`,
 );
 

@@ -53,7 +53,7 @@ export async function ensureContextRoom(
       const closed = await isContextRoomClosed(t, room.id);
       const addedMemberIds = closed
         ? []
-        : await addContextRoomMembers(deps, t, room.id, memberIds, effects);
+        : await addContextRoomMembers(deps, t, { roomId: room.id, userIds: memberIds, effects });
       return {
         room: toContextRoom(room, ref, closed),
         created: inserted !== undefined,

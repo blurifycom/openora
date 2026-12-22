@@ -24,6 +24,27 @@ async function withAvatars<T extends { userId: string }>(deps: ChatDeps, message
   }));
 }
 
+async function latestMessages(
+  deps: ChatDeps,
+  conditions: ReturnType<typeof eq>[],
+  limit: number,
+  viewerId?: User['id'],
+) {
+  if (viewerId) {
+    const excluded = await excludedSenderIdsFor(deps, viewerId);
+    if (excluded.size > 0) {
+      conditions.push(notInArray(chatMessage.userId, [...excluded]));
+    }
+  }
+  const messages = await deps.drizzle.db
+    .select()
+    .from(chatMessage)
+    .where(and(...conditions))
+    .orderBy(desc(chatMessage.createdAt))
+    .limit(limit);
+  return toPublicMessages(await withAvatars(deps, messages));
+}
+
 export async function getRoomMessages(
   deps: ChatDeps,
   {
@@ -48,28 +69,7 @@ export async function getRoomMessages(
   if (before) {
     conditions.push(lt(chatMessage.createdAt, new Date(before)));
   }
-  await appendExcludedSendersFilter(deps, conditions, viewerId);
-  const messages = await deps.drizzle.db
-    .select()
-    .from(chatMessage)
-    .where(and(...conditions))
-    .orderBy(desc(chatMessage.createdAt))
-    .limit(limit);
-  return toPublicMessages(await withAvatars(deps, messages));
-}
-
-async function appendExcludedSendersFilter(
-  deps: ChatDeps,
-  conditions: ReturnType<typeof eq>[],
-  viewerId?: User['id'],
-) {
-  if (!viewerId) {
-    return;
-  }
-  const excluded = await excludedSenderIdsFor(deps, viewerId);
-  if (excluded.size > 0) {
-    conditions.push(notInArray(chatMessage.userId, [...excluded]));
-  }
+  return latestMessages(deps, conditions, limit, viewerId);
 }
 
 export async function getGlobalMessages(
@@ -83,12 +83,5 @@ export async function getGlobalMessages(
     eq(chatMessage.isDeleted, false),
     isNull(chatMessage.deletedAt),
   ];
-  await appendExcludedSendersFilter(deps, conditions, viewerId);
-  const messages = await deps.drizzle.db
-    .select()
-    .from(chatMessage)
-    .where(and(...conditions))
-    .orderBy(desc(chatMessage.createdAt))
-    .limit(limit);
-  return toPublicMessages(await withAvatars(deps, messages));
+  return latestMessages(deps, conditions, limit, viewerId);
 }

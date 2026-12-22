@@ -3,7 +3,7 @@ import { type Uuid, DAY_MS } from '@openora/core/contracts';
 import { type DrizzleTx, withAdvisoryXactLock } from '@openora/core/server';
 import { OWNERLESS_ROOM_RETENTION_DAYS } from '../../contract/constants.js';
 import { chatRoomMember, chatRoom, chatRoomInvite } from '../../schema/index.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import { expireInvitesSentBy, expirePendingInvites } from './expire-pending-invites.js';
 
 export const MODERATOR_ROLES = ['moderator', 'owner'] as const;
@@ -18,7 +18,7 @@ export type OwnershipHandover =
     };
 
 export function closeAccountInRoom(t: DrizzleTx, roomId: Uuid, userId: Uuid, closedAt: Date) {
-  return withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+  return withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
     const [stamped] = await t
       .update(chatRoomMember)
       .set({ accountClosedAt: closedAt })

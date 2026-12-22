@@ -2,9 +2,6 @@
   "packages/core/src/engagement/chat/contract/constants.ts": {
     "group-in-service": 1
   },
-  "packages/core/src/engagement/chat/service": {
-    "files-in-layer": 27
-  },
   "packages/core/src/wallet/service": {
     "files-in-layer": 17
   }

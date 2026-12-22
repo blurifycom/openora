@@ -1,3 +1,4 @@
+import { type SQL } from 'drizzle-orm';
 import { and, eq, isNull, or, gt, inArray, desc } from 'drizzle-orm';
 import type {
   AuditWritePort,
@@ -16,6 +17,19 @@ export type CooldownDeps = {
   drizzle: DrizzleService;
   audit: AuditWritePort;
 };
+
+function liftCurrentCooldown(t: DrizzleTx, current: SQL | undefined, actorId: Uuid, now: Date) {
+  return t
+    .update(chatPlayerCooldown)
+    .set({ liftedAt: now, liftedBy: actorId })
+    .where(current)
+    .returning({
+      id: chatPlayerCooldown.id,
+      cooldownSeconds: chatPlayerCooldown.cooldownSeconds,
+      reason: chatPlayerCooldown.reason,
+      expiresAt: chatPlayerCooldown.expiresAt,
+    });
+}
 
 export async function setCooldown(
   deps: CooldownDeps,
@@ -51,16 +65,7 @@ export async function setCooldown(
         isNull(chatPlayerCooldown.liftedAt),
       );
       await retireLapsedRows(t, chatPlayerCooldown, targetCooldowns, now);
-      const [previous] = await t
-        .update(chatPlayerCooldown)
-        .set({ liftedAt: now, liftedBy: actorId })
-        .where(targetCooldowns)
-        .returning({
-          id: chatPlayerCooldown.id,
-          cooldownSeconds: chatPlayerCooldown.cooldownSeconds,
-          reason: chatPlayerCooldown.reason,
-          expiresAt: chatPlayerCooldown.expiresAt,
-        });
+      const [previous] = await liftCurrentCooldown(t, targetCooldowns, actorId, now);
       const [created] = await t
         .insert(chatPlayerCooldown)
         .values({

@@ -1,11 +1,5 @@
 {
   "admin-guard-first": [
-    "packages/core/src/engagement/chat/router/index.ts:adminBan",
-    "packages/core/src/engagement/chat/router/index.ts:adminLiftCooldown",
-    "packages/core/src/engagement/chat/router/index.ts:adminMute",
-    "packages/core/src/engagement/chat/router/index.ts:adminSetCooldown",
-    "packages/core/src/engagement/chat/router/index.ts:adminUnban",
-    "packages/core/src/engagement/chat/router/index.ts:adminUnmute",
     "packages/core/src/pam/identity/router/device.router.ts:adminSecurity.revokeTrustedDevice",
     "packages/core/src/pam/identity/router/device.router.ts:adminSecurity.status",
     "packages/core/src/pam/identity/router/device.router.ts:adminSecurity.trustCurrentDevice",
@@ -80,16 +74,6 @@
     "packages/core/src/contracts/adapters/wallet-commands.ts:WalletReplayMismatchError",
     "packages/core/src/contracts/schemas/game.ts:GameBulkTooManyGamesError",
     "packages/core/src/engagement/chat-commands/service/chat-commands.service.ts:CommandDisabledError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatAttachmentRejectedError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatMessageBlockedError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatRoomConfigurationNotFoundError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatRoomLimitReachedError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatRoomOwnershipError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatRoomProtectedError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatRoomRuleNotFoundError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatRoomSlugConflictError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatSelfBlockError",
-    "packages/core/src/engagement/chat/service/chat.service.ts:ChatSelfIgnoreError",
     "packages/core/src/engagement/notifications/service/notifications.service.ts:NotificationInsertFailedError",
     "packages/core/src/engagement/notifications/service/notifications.service.ts:NotificationNotFoundError",
     "packages/core/src/engagement/notifications/service/notifications.service.ts:NotificationOwnershipError",
@@ -178,10 +162,7 @@
     "packages/core/src/wallet/service/wallet.service.ts:WithdrawalPinRequiredError",
     "packages/core/src/wallet/service/wallet.service.ts:WithdrawalPrecisionError"
   ],
-  "file-matches-export": [
-    "packages/core/src/engagement/chat/service/errors/chat-moderation.errors.ts:chat-moderation.errors.ts",
-    "packages/core/src/engagement/chat/service/errors/chat-room-invite.errors.ts:chat-room-invite.errors.ts"
-  ],
+  "file-matches-export": [],
   "no-adapter-call-in-tx": [
     "packages/core/src/compliance/service/kyc.service.ts:KycVerificationService.submit:this.kycAdapter.submit"
   ],
@@ -281,8 +262,6 @@
     "packages/core/src/contracts/adapters/wallet-commands.ts:WalletHoldWithoutWalletError",
     "packages/core/src/contracts/adapters/wallet-commands.ts:WalletReplayMismatchError",
     "packages/core/src/contracts/schemas/game.ts:GameBulkTooManyGamesError",
-    "packages/core/src/engagement/chat/service/shared/shared.errors.ts:ChatPlayerBannedError",
-    "packages/core/src/engagement/chat/service/shared/shared.errors.ts:ChatPlayerMutedError",
     "packages/core/src/iam/service/mcp-token/mcp-token.errors.ts:McpTokenReauthenticationFailedError",
     "packages/core/src/iam/service/mcp-token/mcp-token.errors.ts:McpTokenReauthenticationLockedError",
     "packages/core/src/iam/service/mcp-token/mcp-token.errors.ts:McpTokenReauthenticationRequiredError",

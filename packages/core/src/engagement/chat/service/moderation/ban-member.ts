@@ -12,7 +12,7 @@ import {
   expireInvitesInvolving,
   emitExpiredInvites,
 } from '../membership/expire-pending-invites.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import { revokeRoomChannelBestEffort } from '../stream/revoke-channel-best-effort.js';
 import {
   assertNotSelfModeration,
@@ -50,7 +50,7 @@ export async function banMember(
   assertNotSelfModeration(moderatorId, userId);
   const expiresAt = expiryFrom(durationSeconds);
   const { replaced, expired } = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       await assertRoomModerator(t, roomId, moderatorId, userId);
       const now = new Date();
       const targetBans = and(
@@ -113,7 +113,7 @@ export async function unbanMember(
   } & ClientMeta,
 ) {
   await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       await assertRoomModerator(t, roomId, moderatorId);
       const [lifted] = await t
         .update(chatRoomBan)

@@ -4,7 +4,7 @@ import { withAdvisoryXactLock } from '@openora/core/server';
 import { chatRoom, chatRoomMember, chatRoomRemove } from '../../schema/index.js';
 import { findRoomMember } from '../moderation/assert-room-moderator.js';
 import type { MembershipDeps } from '../shared/deps.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import {
   ChatRoomNotFoundError,
   ChatRoomNotMemberError,
@@ -25,7 +25,7 @@ export async function leaveRoom(
   { userId, roomId, ip, userAgent }: { userId: Uuid; roomId: Uuid } & ClientMeta,
 ) {
   const { removed, isPublic, expired } = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       const [room] = await t
         .select({ id: chatRoom.id, isPublic: chatRoom.isPublic })
         .from(chatRoom)
@@ -99,7 +99,7 @@ export async function removeRoomMember(
     throw new ChatRoomSelfModerationError();
   }
   const { removed, expired } = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       const moderator = await findRoomMember(t, roomId, moderatorId);
       if (!moderator) {
         throw new ChatRoomNotMemberError(roomId);

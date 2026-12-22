@@ -5,7 +5,7 @@ import type { ChatRoomAssignableRole } from '../../contract/index.js';
 import { chatRoom, chatRoomMember } from '../../schema/index.js';
 import { findRoomMember } from '../moderation/assert-room-moderator.js';
 import type { MembershipDeps } from '../shared/deps.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import {
   ChatRoomNotFoundError,
   ChatRoomNotMemberError,
@@ -32,7 +32,7 @@ export async function setMemberRole(
   } & ClientMeta,
 ) {
   const { changed, expired } = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       const [room] = await t
         .select({ id: chatRoom.id })
         .from(chatRoom)

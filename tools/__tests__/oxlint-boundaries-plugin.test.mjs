@@ -70,7 +70,7 @@ test('no-module-contract-to-runtime allows zod + core contracts, and ignores the
 });
 
 test('no-cross-core-domain flags sibling internals, allows /schema + self', () => {
-  const file = `${CORE}/engagement/chat/service/chat.service.ts`;
+  const file = `${CORE}/engagement/chat/service/message/send-room-message.ts`;
   const bad = lint('no-cross-core-domain', file, (v) =>
     v.ImportDeclaration(importNode('@openora/core/wallet/service')),
   );

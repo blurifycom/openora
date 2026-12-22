@@ -73,6 +73,26 @@ export async function listAdminRoomMessages(
   };
 }
 
+function toAdminMessageItem(
+  row: Pick<
+    typeof chatMessage.$inferSelect,
+    'id' | 'createdAt' | 'roomId' | 'userId' | 'content' | 'attachment'
+  > & { roomName: string | null },
+  accounts: Awaited<ReturnType<ChatDeps['accounts']['getAccounts']>>,
+) {
+  const date = row.createdAt.toISOString();
+  return {
+    id: row.id,
+    date,
+    roomId: row.roomId ?? GLOBAL_CHAT_ROOM_ID,
+    playerId: accounts.get(row.userId)?.player?.playerId ?? null,
+    roomName: row.roomName ?? 'Global',
+    content: row.content,
+    attachment: row.attachment,
+    time: date.slice(11, 19),
+  };
+}
+
 export async function listAdminMessages(
   deps: ChatDeps,
   {
@@ -141,19 +161,7 @@ export async function listAdminMessages(
   ]);
   const accounts = await deps.accounts.getAccounts(rows.map((row) => row.userId));
   return {
-    items: rows.map((row) => {
-      const date = row.createdAt.toISOString();
-      return {
-        id: row.id,
-        date,
-        roomId: row.roomId ?? GLOBAL_CHAT_ROOM_ID,
-        playerId: accounts.get(row.userId)?.player?.playerId ?? null,
-        roomName: row.roomName ?? 'Global',
-        content: row.content,
-        attachment: row.attachment,
-        time: date.slice(11, 19),
-      };
-    }),
+    items: rows.map((row) => toAdminMessageItem(row, accounts)),
     total: Number(n),
     page,
     limit,

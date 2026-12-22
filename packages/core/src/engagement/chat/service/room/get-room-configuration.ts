@@ -10,12 +10,12 @@ import { expirePendingInvites, emitExpiredInvites } from '../membership/expire-p
 import { roomRole } from '../membership/list-room-users.js';
 import { assertRoomModerator } from '../moderation/assert-room-moderator.js';
 import type { ChatDeps } from '../shared/deps.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import { ChatRoomNotModeratorError } from '../shared/shared.errors.js';
 import { adminRoomWrite } from './admin-room-write.js';
 import { ChatRoomConfigurationNotFoundError } from './room.errors.js';
 import { toConfiguration } from './room.mappers.js';
-import type { AuditActorType } from './room.types.js';
+import type { ChatAuditActorType } from './room.types.js';
 
 type ChatRoomConfigurationSettings = ReturnType<typeof configurationSettings>;
 
@@ -81,7 +81,7 @@ export async function updateRoomConfiguration(
 ) {
   await assertRoomModerator(deps.drizzle.db, roomId, actorId);
   const updated = await deps.drizzle.db.transaction((tx) =>
-    withAdvisoryXactLock(tx, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(tx, chatLocks.room(roomId), async () => {
       const before = await findRoomConfiguration(tx, roomId);
       const moderatorInviteBefore = before?.moderatorInvite ?? false;
       if (
@@ -178,7 +178,7 @@ async function upsertRoomConfiguration(
   }: {
     roomId: ChatRoom['id'];
     actorId: User['id'];
-    actorType: AuditActorType;
+    actorType: ChatAuditActorType;
     patch: Partial<ChatRoomConfigurationSettings>;
   } & ClientMeta,
 ) {

@@ -25,7 +25,11 @@ export function addContextRoomMember(
 ) {
   return writeContextRoom(deps, tx, (t, effects) =>
     withContextRoom(t, ref, async (room) => {
-      const added = await addContextRoomMembers(deps, t, room.id, [userId], effects);
+      const added = await addContextRoomMembers(deps, t, {
+        roomId: room.id,
+        userIds: [userId],
+        effects,
+      });
       return { added: added.length > 0 };
     }),
   );
@@ -69,9 +73,7 @@ export function removeContextRoomMember(
 export async function addContextRoomMembers(
   deps: ContextRoomDeps,
   t: DrizzleTx,
-  roomId: Uuid,
-  userIds: readonly Uuid[],
-  effects: Effect[],
+  { roomId, userIds, effects }: { roomId: Uuid; userIds: readonly Uuid[]; effects: Effect[] },
 ) {
   const unique = [...new Set(userIds)];
   if (unique.length === 0) {

@@ -6,7 +6,7 @@ import type { ChatRoomScheduledForDeletionSignal } from '../../contract/index.js
 import { chatRoom, chatRoomMember, chatRoomInvite } from '../../schema/index.js';
 import { chatLogger } from '../shared/chat-logger.js';
 import type { MembershipDeps } from '../shared/deps.js';
-import { chatAccountLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import { revokeRoomChannelBestEffort } from '../stream/revoke-channel-best-effort.js';
 import { closeAccountInRoom, type OwnershipHandover } from './close-account-in-room.js';
 import { expirePendingInvites, emitExpiredInvites } from './expire-pending-invites.js';
@@ -42,7 +42,7 @@ export async function handleAccountClosed(
     return { success: true } as const;
   }
   const closed = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatAccountLockKey(userId), async () => {
+    withAdvisoryXactLock(t, chatLocks.account(userId), async () => {
       const rooms = await t
         .select({ id: chatRoom.id })
         .from(chatRoomMember)
@@ -91,7 +91,7 @@ export async function handleAccountReopened(
     return { success: true } as const;
   }
   const restored = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatAccountLockKey(userId), async () => {
+    withAdvisoryXactLock(t, chatLocks.account(userId), async () => {
       const rooms = await t
         .select({ id: chatRoom.id })
         .from(chatRoomMember)

@@ -2,7 +2,7 @@ import { and, eq, isNull, or, gt } from 'drizzle-orm';
 import type { AuditWritePort, Uuid, ClientMeta } from '@openora/core/contracts';
 import { DrizzleService, withAdvisoryXactLock } from '@openora/core/server';
 import { chatRoomMute } from '../../schema/index.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import {
   assertNotSelfModeration,
   expiryFrom,
@@ -36,7 +36,7 @@ export async function muteRoomMember(
   assertNotSelfModeration(moderatorId, userId);
   const expiresAt = expiryFrom(durationSeconds);
   await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       await assertRoomModerator(t, roomId, moderatorId, userId);
       const now = new Date();
       const targetMutes = and(
@@ -95,7 +95,7 @@ export async function unmuteRoomMember(
   } & ClientMeta,
 ) {
   await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       await assertRoomModerator(t, roomId, moderatorId, userId);
       const [lifted] = await t
         .update(chatRoomMute)

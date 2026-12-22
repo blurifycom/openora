@@ -9,7 +9,7 @@ import type { ChatDeps } from '../shared/deps.js';
 import { adminRoomWrite } from './admin-room-write.js';
 import { ChatRoomRuleNotFoundError } from './room.errors.js';
 import { toRule } from './room.mappers.js';
-import type { AuditActorType } from './room.types.js';
+import type { ChatAuditActorType } from './room.types.js';
 
 export async function updateRoomRule(
   deps: ChatDeps,
@@ -69,7 +69,7 @@ async function patchRoomRule(
     userAgent,
   }: UpdateRoomRuleInput & {
     actorId: User['id'];
-    actorType: AuditActorType;
+    actorType: ChatAuditActorType;
   } & ClientMeta,
 ) {
   const patch: Partial<typeof chatRoomRule.$inferInsert> = { updatedAt: new Date() };

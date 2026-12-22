@@ -24,55 +24,18 @@ type ChatServiceDependencies = {
   contextSendPolicy: ChatContextSendPolicy;
 };
 
-export type ChatDeps = {
-  drizzle: DrizzleService;
-  events: EventBus;
-  transport: RealtimeTransport;
-  accounts: AccountReader;
-  audit: AuditWritePort;
-  moderation: ChatModeration;
+export type ChatDeps = ChatServiceDependencies & {
   identityReader: Pick<IdentityReader, 'getPlayerIdByUserIdSafe'>;
-  allowedAttachmentHosts: readonly string[];
-  profanityFilter: boolean;
-  socialCommands?: SocialCommands;
-  contextSendPolicy: ChatContextSendPolicy;
 };
 
-export function createChatDeps({
-  drizzle,
-  events,
-  transport,
-  accounts,
-  audit,
-  moderation,
-  allowedAttachmentHosts,
-  profanityFilter,
-  socialCommands,
-  contextSendPolicy,
-}: ChatServiceDependencies): ChatDeps {
-  return {
-    drizzle,
-    events,
-    transport,
-    accounts,
-    audit,
-    moderation,
-    identityReader: playerIdsOf(accounts, chatLogger),
-    allowedAttachmentHosts,
-    profanityFilter,
-    socialCommands,
-    contextSendPolicy,
-  };
+export function createChatDeps(deps: ChatServiceDependencies): ChatDeps {
+  return { ...deps, identityReader: playerIdsOf(deps.accounts, chatLogger) };
 }
 
-export type MembershipDeps = {
-  drizzle: DrizzleService;
-  events: EventBus;
-  audit: AuditWritePort;
-  transport: RealtimeTransport;
-  accounts: AccountReader;
-  identityReader: Pick<IdentityReader, 'getPlayerIdByUserIdSafe'>;
-};
+export type MembershipDeps = Pick<
+  ChatDeps,
+  'drizzle' | 'events' | 'audit' | 'transport' | 'accounts' | 'identityReader'
+>;
 
 export function createMembershipDeps(
   drizzle: DrizzleService,

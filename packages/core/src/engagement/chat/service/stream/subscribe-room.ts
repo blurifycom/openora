@@ -5,13 +5,13 @@ import type { ChatRoom, ChatMessage, ChatRoomStreamEvent } from '../../contract/
 import { excludedSenderIdsFor } from '../relation/excluded-sender-ids-for.js';
 import type { ChatDeps } from '../shared/deps.js';
 
-export function subscribeMessages(
+function subscribeMessages(
   deps: ChatDeps,
   roomId: ChatRoom['id'] | null,
   listener: (message: ChatMessage) => void,
   viewerId?: User['id'],
-  connectionId: string = randomUUID(),
 ) {
+  const connectionId = randomUUID();
   const channel = chatChannel(roomId);
   const presenceMemberId = viewerId ?? `anonymous:${connectionId}`;
   const presence = deps.transport.presence;

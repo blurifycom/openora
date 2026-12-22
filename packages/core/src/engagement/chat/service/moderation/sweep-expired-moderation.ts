@@ -32,30 +32,36 @@ export type ModerationExpiryDeps = {
 };
 
 export async function sweepExpiredModeration(deps: ModerationExpiryDeps) {
-  const mutes = await recordLapsedRows(deps, chatMute, 'chat.mute.expired', 'chat_mute');
-  const bans = await recordLapsedRows(
-    deps,
-    chatPlatformBan,
-    'chat.platform_ban.expired',
-    'chat_platform_ban',
-  );
+  const mutes = await recordLapsedRows(deps, {
+    table: chatMute,
+    action: 'chat.mute.expired',
+    resourceType: 'chat_mute',
+  });
+  const bans = await recordLapsedRows(deps, {
+    table: chatPlatformBan,
+    action: 'chat.platform_ban.expired',
+    resourceType: 'chat_platform_ban',
+  });
   const cooldowns = await recordLapsedRows(
     deps,
-    chatPlayerCooldown,
-    'chat.cooldown.expired',
-    'chat_player_cooldown',
+    {
+      table: chatPlayerCooldown,
+      action: 'chat.cooldown.expired',
+      resourceType: 'chat_player_cooldown',
+    },
     { cooldownSeconds: chatPlayerCooldown.cooldownSeconds },
   );
   return { mutes, bans, cooldowns } as const;
 }
 
+type ExpiringKind = { table: ExpiringTable; action: AuditAction; resourceType: string };
+
 async function recordLapsedRows(
   deps: ModerationExpiryDeps,
-  table: ExpiringTable,
-  action: AuditAction,
-  resourceType: string,
+  kind: ExpiringKind,
   details: Record<string, AnyPgColumn> = {},
 ) {
+  const { table } = kind;
   const now = new Date();
   const due = await deps.drizzle.db
     .select({
@@ -81,7 +87,7 @@ async function recordLapsedRows(
 
   let recorded = 0;
   for (const row of due) {
-    if (await recordLapsedRow(deps, table, action, resourceType, row)) {
+    if (await recordLapsedRow(deps, kind, row)) {
       recorded += 1;
     }
   }
@@ -90,9 +96,7 @@ async function recordLapsedRows(
 
 export async function recordLapsedRow(
   deps: ModerationExpiryDeps,
-  table: ExpiringTable,
-  action: AuditAction,
-  resourceType: string,
+  { table, action, resourceType }: ExpiringKind,
   {
     id,
     expiresAt,

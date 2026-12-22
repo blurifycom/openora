@@ -80,10 +80,17 @@ export type MessageModerationDeps = {
 
 export async function deleteMessageAsModerator(
   deps: MessageModerationDeps,
-  id: ChatMessage['id'],
-  actorId: Uuid,
-  meta?: ClientMeta,
-  actorType: 'admin' | 'player' = 'admin',
+  {
+    id,
+    actorId,
+    meta,
+    actorType = 'admin',
+  }: {
+    id: ChatMessage['id'];
+    actorId: Uuid;
+    meta?: ClientMeta;
+    actorType?: 'admin' | 'player';
+  },
 ) {
   const deleted = await deps.drizzle.db.transaction(async (tx) => {
     const message = findOneOrThrow(

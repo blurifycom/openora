@@ -3,10 +3,10 @@ import { type Uuid, DAY_MS } from '@openora/core/contracts';
 import { type DrizzleTx, withAdvisoryXactLock } from '@openora/core/server';
 import { OWNERLESS_ROOM_RETENTION_DAYS } from '../../contract/constants.js';
 import { chatRoomMember, chatRoom } from '../../schema/index.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 
 export function reopenAccountInRoom(t: DrizzleTx, roomId: Uuid, userId: Uuid) {
-  return withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+  return withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
     const [member] = await t
       .select({ accountClosedAt: chatRoomMember.accountClosedAt })
       .from(chatRoomMember)

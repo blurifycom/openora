@@ -13,7 +13,7 @@ import {
   chatRoomMember,
 } from '../../schema/index.js';
 import type { ChatDeps } from '../shared/deps.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import { ChatPlayerMutedError, ChatRoomNotMemberError } from '../shared/shared.errors.js';
 import { type SendThrottle, assertSendWindowElapsed } from './send-throttle.js';
 
@@ -49,7 +49,7 @@ export async function insertUserMessage(
 function assertRoomStillAcceptsSender(t: DrizzleTx, room: SendRoom, userId: User['id']) {
   return withAdvisoryXactLocks(
     t,
-    [chatRoomLockKey(room.id)],
+    [chatLocks.room(room.id)],
     async () => {
       const [config] = await t
         .select({ readOnlyMode: chatRoomConfiguration.readOnlyMode })

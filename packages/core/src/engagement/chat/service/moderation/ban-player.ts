@@ -27,7 +27,7 @@ import {
   emitExpiredInvites,
 } from '../membership/expire-pending-invites.js';
 import { chatLogger } from '../shared/chat-logger.js';
-import { chatPlatformBanLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import {
   ROOM_REVOKE_CONCURRENCY,
   revokeChannelBestEffort,
@@ -71,7 +71,7 @@ export async function banPlayer(
   const target = await resolveModerationTarget(deps.drizzle.db, roomId, { validate: true });
   const expiresAt = expiryFrom(durationSeconds);
   const expired = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatPlatformBanLockKey(userId), async () => {
+    withAdvisoryXactLock(t, chatLocks.platformBan(userId), async () => {
       const now = new Date();
       await retireLapsedRows(t, chatPlatformBan, activeBanFilter(userId, target), now);
       const [previous] = await t
@@ -175,7 +175,7 @@ export async function unbanPlayer(
 ) {
   const target = await resolveModerationTarget(deps.drizzle.db, roomId, { validate: false });
   await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatPlatformBanLockKey(userId), async () => {
+    withAdvisoryXactLock(t, chatLocks.platformBan(userId), async () => {
       const liftedAt = new Date();
       const [lifted] = await t
         .update(chatPlatformBan)

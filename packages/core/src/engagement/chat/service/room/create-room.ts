@@ -11,7 +11,7 @@ import {
 } from '../../schema/index.js';
 import { expirePendingInvites, emitExpiredInvites } from '../membership/expire-pending-invites.js';
 import type { ChatDeps } from '../shared/deps.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import { ChatRoomNotFoundError } from '../shared/shared.errors.js';
 import { generateJoinCode } from './generate-join-code.js';
 import { ChatRoomSlugConflictError, ChatRoomProtectedError } from './room.errors.js';
@@ -171,7 +171,7 @@ export async function deleteRoom(
     throw new ChatRoomProtectedError();
   }
   const { deleted, expired } = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(id), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(id), async () => {
       const deleted = findOneOrThrow(
         await t
           .update(chatRoom)

@@ -11,7 +11,7 @@ import {
 import { toRoom } from '../room/room.mappers.js';
 import { chatLogger } from '../shared/chat-logger.js';
 import type { MembershipDeps } from '../shared/deps.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import {
   ChatRoomNotFoundError,
   ChatRoomLockedError,
@@ -20,6 +20,32 @@ import {
   ChatRoomJoinCodeNotFoundError,
 } from '../shared/shared.errors.js';
 import { signalMemberJoined } from './signal-member-joined.js';
+
+async function announceJoin(
+  deps: MembershipDeps,
+  { roomId, userId, isPublic }: { roomId: Uuid; userId: Uuid; isPublic: boolean },
+  meta: ClientMeta & { adminId?: Uuid },
+) {
+  const accounts = await deps.accounts
+    .getAccounts([userId])
+    .catch((err: unknown): Map<string, Account> | null => {
+      chatLogger.warn({ err, roomId, userId }, 'chat room joiner account read failed');
+      return null;
+    });
+  const joiner = accounts?.get(userId);
+  deps.events.emit('chat.room.member.joined', {
+    roomId,
+    userId,
+    playerId: joiner?.player?.playerId ?? null,
+    ...(meta.adminId ? { adminId: meta.adminId } : {}),
+    ip: meta.ip ?? null,
+    userAgent: meta.userAgent ?? null,
+  });
+  const staff = isChatStaffRole(joiner?.role);
+  if (!isPublic && accounts && !staff) {
+    await signalMemberJoined(deps, roomId, userId);
+  }
+}
 
 async function joinUnderRoomLock(
   deps: MembershipDeps,
@@ -38,7 +64,7 @@ async function joinUnderRoomLock(
   },
 ) {
   const { room, inserted } = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       const [room] = await t.select().from(chatRoom).where(predicate).limit(1);
       if (!room) {
         throw new ChatRoomNotFoundError(roomId);
@@ -93,25 +119,7 @@ async function joinUnderRoomLock(
     }),
   );
   if (inserted.length > 0) {
-    const accounts = await deps.accounts
-      .getAccounts([userId])
-      .catch((err: unknown): Map<string, Account> | null => {
-        chatLogger.warn({ err, roomId, userId }, 'chat room joiner account read failed');
-        return null;
-      });
-    const joiner = accounts?.get(userId);
-    deps.events.emit('chat.room.member.joined', {
-      roomId,
-      userId,
-      playerId: joiner?.player?.playerId ?? null,
-      ...(meta.adminId ? { adminId: meta.adminId } : {}),
-      ip: meta.ip ?? null,
-      userAgent: meta.userAgent ?? null,
-    });
-    const staff = isChatStaffRole(joiner?.role);
-    if (!room.isPublic && accounts && !staff) {
-      await signalMemberJoined(deps, roomId, userId);
-    }
+    await announceJoin(deps, { roomId, userId, isPublic: room.isPublic }, meta);
   }
   return toRoom(room);
 }

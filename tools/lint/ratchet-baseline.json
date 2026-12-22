@@ -220,63 +220,56 @@
   "packages/core/src/engagement/chat-commands/service/chat-commands.service.ts": {
     "max-params:ChatCommandsService.constructor": 6
   },
-  "packages/core/src/engagement/chat/contract/index.ts": {
-    "index-is-barrel": 76,
-    "max-lines": 794,
-    "unique-export-name:ChatMessage": 1,
+  "packages/core/src/engagement/chat/contract/membership.ts": {
+    "unique-export-name:ChatRoomInvite": 1,
+    "unique-export-name:ChatRoomMember": 1
+  },
+  "packages/core/src/engagement/chat/contract/moderation.ts": {
     "unique-export-name:ChatModerationRoomId": 1,
-    "unique-export-name:ChatModerationScope": 1,
-    "unique-export-name:ChatRoom": 1,
+    "unique-export-name:ChatModerationScope": 1
+  },
+  "packages/core/src/engagement/chat/contract/room.ts": {
     "unique-export-name:ChatRoomConfiguration": 1,
-    "unique-export-name:ChatRoomInvite": 1,
-    "unique-export-name:ChatRoomMember": 1,
-    "unique-export-name:ChatRoomRule": 1,
-    "unique-export-name:SortOrder": 1
-  },
-  "packages/core/src/engagement/chat/plugin.ts": {
-    "max-lines": 527,
-    "max-lines-per-function:register": 391
-  },
-  "packages/core/src/engagement/chat/router/index.ts": {
-    "index-is-barrel": 9,
-    "max-lines": 811,
-    "max-lines-per-function:createChatRouter": 694
-  },
-  "packages/core/src/engagement/chat/schema/index.ts": {
-    "index-is-barrel": 34,
-    "unique-export-name:ChatMessage": 1,
-    "unique-export-name:ChatPlatformBan": 1,
-    "unique-export-name:ChatRoom": 1,
-    "unique-export-name:ChatRoomConfiguration": 1,
-    "unique-export-name:ChatRoomInvite": 1,
-    "unique-export-name:ChatRoomMember": 1,
     "unique-export-name:ChatRoomRule": 1
   },
-  "packages/core/src/engagement/chat/service/chat-cooldown.service.ts": {
-    "max-lines-per-function:ChatCooldownService.setCooldown": 84
+  "packages/core/src/engagement/chat/contract/shared.ts": {
+    "unique-export-name:ChatMessage": 1,
+    "unique-export-name:ChatRoom": 1,
+    "unique-export-name:SortOrder": 1
   },
-  "packages/core/src/engagement/chat/service/chat-room-ban.service.ts": {
-    "max-params:ChatRoomBanService.constructor": 5
+  "packages/core/src/engagement/chat/schema/member.ts": {
+    "unique-export-name:ChatRoomInvite": 1,
+    "unique-export-name:ChatRoomMember": 1
   },
-  "packages/core/src/engagement/chat/service/chat-room-invite.service.ts": {
-    "max-lines": 640,
-    "max-lines-per-function:ChatRoomInviteService.inviteToRoom": 96,
-    "max-params:ChatRoomInviteService.constructor": 5,
-    "max-params:ChatRoomInviteService.joinByInvite": 5,
-    "max-params:ChatRoomInviteService.refuseInvite": 5
+  "packages/core/src/engagement/chat/schema/message.ts": {
+    "unique-export-name:ChatMessage": 1
   },
-  "packages/core/src/engagement/chat/service/chat-room-membership.service.ts": {
-    "max-lines": 861,
-    "max-lines-per-function:ChatRoomMembershipService.closeAccountInRoom": 110,
-    "max-lines-per-function:ChatRoomMembershipService.closeAccountInRoom.withAdvisoryXactLock()": 108,
-    "max-lines-per-function:ChatRoomMembershipService.join": 92,
-    "max-params:ChatRoomMembershipService.constructor": 5
+  "packages/core/src/engagement/chat/schema/moderation.ts": {
+    "unique-export-name:ChatPlatformBan": 1
   },
-  "packages/core/src/engagement/chat/service/chat.service.ts": {
-    "max-lines": 2720,
-    "max-lines-per-function:ChatService.listAdminMessages": 83,
-    "max-lines-per-function:ChatService.listRooms": 90,
-    "max-lines-per-function:ChatService.updateRoomConfiguration": 81
+  "packages/core/src/engagement/chat/schema/room.ts": {
+    "unique-export-name:ChatRoom": 1,
+    "unique-export-name:ChatRoomConfiguration": 1,
+    "unique-export-name:ChatRoomRule": 1
+  },
+  "packages/core/src/engagement/chat/service/membership/close-account-in-room.ts": {
+    "max-lines-per-function:closeAccountInRoom": 103,
+    "max-lines-per-function:closeAccountInRoom.withAdvisoryXactLock()": 101
+  },
+  "packages/core/src/engagement/chat/service/membership/invite-to-room.ts": {
+    "max-lines-per-function:inviteToRoom": 88
+  },
+  "packages/core/src/engagement/chat/service/membership/room-invite-deps.ts": {
+    "max-params:createRoomInviteDeps": 5
+  },
+  "packages/core/src/engagement/chat/service/room/get-room-configuration.ts": {
+    "max-lines-per-function:updateRoomConfiguration": 81
+  },
+  "packages/core/src/engagement/chat/service/room/list-rooms.ts": {
+    "max-lines-per-function:listRooms": 90
+  },
+  "packages/core/src/engagement/chat/service/shared/deps.ts": {
+    "max-params:createMembershipDeps": 5
   },
   "packages/core/src/engagement/notifications/contract/index.ts": {
     "index-is-barrel": 15,

@@ -1,3 +1,3 @@
 import type { AuditWritePort } from '@openora/core/contracts';
 
-export type AuditActorType = Parameters<AuditWritePort['recordInTransaction']>[1]['actorType'];
+export type ChatAuditActorType = Parameters<AuditWritePort['recordInTransaction']>[1]['actorType'];

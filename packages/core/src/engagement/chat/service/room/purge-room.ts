@@ -7,7 +7,7 @@ import {
   mapConcurrent,
 } from '@openora/core/server';
 import { chatRoom, chatRoomMember, chatMessage, chatMute } from '../../schema/index.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import {
   ROOM_REVOKE_CONCURRENCY,
   revokeChannelBestEffort,
@@ -39,7 +39,7 @@ export async function listDueRooms(deps: RoomPurgeDeps, limit: number): Promise<
 
 export async function purgeRoom(deps: RoomPurgeDeps, roomId: Uuid) {
   const result = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       const [room] = await t
         .select({ id: chatRoom.id })
         .from(chatRoom)

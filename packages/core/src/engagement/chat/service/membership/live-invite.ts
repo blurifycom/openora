@@ -18,14 +18,14 @@ export const INVITE_AUDIT_RESOURCE = 'chat.room_invite';
 
 export type InviteAction = 'create' | 'search' | 'lookup';
 
-export type Db = DrizzleDb | DrizzleTx;
+export type InviteDb = DrizzleDb | DrizzleTx;
 
 export const invitingRole = or(
   eq(chatRoomMember.role, 'owner'),
   and(eq(chatRoomMember.role, 'moderator'), eq(chatRoomConfiguration.moderatorInvite, true)),
 );
 
-export function liveInvite(db: Db, now: Date) {
+export function liveInvite(db: InviteDb, now: Date) {
   return and(
     eq(chatRoomInvite.status, 'pending'),
     gt(chatRoomInvite.createdAt, new Date(now.getTime() - ROOM_INVITE_EXPIRY_DAYS * DAY_MS)),
@@ -63,7 +63,7 @@ export function liveInvite(db: Db, now: Date) {
   );
 }
 
-export function deliverableInvite(db: Db, now: Date) {
+export function deliverableInvite(db: InviteDb, now: Date) {
   return and(liveInvite(db, now), eq(chatRoomInvite.withheld, false));
 }
 
@@ -95,7 +95,7 @@ function activeBlock(blockerId: Uuid, blockedId: Uuid) {
   );
 }
 
-export async function hasActivePlatformBan(db: Db, userId: Uuid, roomId: Uuid, now: Date) {
+export async function hasActivePlatformBan(db: InviteDb, userId: Uuid, roomId: Uuid, now: Date) {
   const [ban] = await db
     .select({ id: chatPlatformBan.id })
     .from(chatPlatformBan)
@@ -104,7 +104,7 @@ export async function hasActivePlatformBan(db: Db, userId: Uuid, roomId: Uuid, n
   return ban !== undefined;
 }
 
-export async function hasActiveBlock(db: Db, blockerId: Uuid, blockedId: Uuid) {
+export async function hasActiveBlock(db: InviteDb, blockerId: Uuid, blockedId: Uuid) {
   const [block] = await db
     .select({ blockerId: chatUserBlock.blockerId })
     .from(chatUserBlock)
@@ -123,7 +123,7 @@ export function aliveInvitableRoom(roomId: Uuid | typeof chatRoomInvite.roomId) 
 }
 
 export async function inviteStatuses(
-  db: Db,
+  db: InviteDb,
   roomId: Uuid,
   userIds: readonly Uuid[],
   now: Date,

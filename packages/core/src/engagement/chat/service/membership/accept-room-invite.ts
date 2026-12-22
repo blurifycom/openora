@@ -4,7 +4,12 @@ import { chatRoomInvite } from '../../schema/index.js';
 import { ChatRoomBannedError } from '../shared/shared.errors.js';
 import { isInviteeExcluded } from './invite-to-room.js';
 import { joinByInvite, findMemberRoom } from './join-room.js';
-import { type Db, deliverableInvite, hasActivePlatformBan, hasActiveBlock } from './live-invite.js';
+import {
+  type InviteDb,
+  deliverableInvite,
+  hasActivePlatformBan,
+  hasActiveBlock,
+} from './live-invite.js';
 import { ChatRoomInviteNotFoundError, ChatRoomInviterBlockedError } from './membership.errors.js';
 import type { RoomInviteDeps } from './room-invite-deps.js';
 
@@ -12,7 +17,7 @@ export async function acceptRoomInvite(
   deps: RoomInviteDeps,
   { userId, inviteId, ip, userAgent }: { userId: Uuid; inviteId: Uuid } & ClientMeta,
 ) {
-  const addressedToCaller = (db: Db, now: Date) =>
+  const addressedToCaller = (db: InviteDb, now: Date) =>
     and(
       eq(chatRoomInvite.id, inviteId),
       eq(chatRoomInvite.inviteeId, userId),
@@ -33,9 +38,12 @@ export async function acceptRoomInvite(
   if (await isInviteeExcluded(deps, userId, { playEligibility: true })) {
     throw new ChatRoomInviteNotFoundError(inviteId);
   }
-  const room = await joinWithInvite(deps, userId, inviteId, invite, addressedToCaller, {
-    ip,
-    userAgent,
+  const room = await joinWithInvite(deps, {
+    userId,
+    inviteId,
+    invite,
+    addressedToCaller,
+    meta: { ip, userAgent },
   });
   if (!room.accepted) {
     return room.room;
@@ -54,11 +62,19 @@ export async function acceptRoomInvite(
 
 async function joinWithInvite(
   deps: RoomInviteDeps,
-  userId: Uuid,
-  inviteId: Uuid,
-  invite: { roomId: Uuid; inviterId: Uuid },
-  addressedToCaller: (db: Db, now: Date) => SQL | undefined,
-  meta: ClientMeta,
+  {
+    userId,
+    inviteId,
+    invite,
+    addressedToCaller,
+    meta,
+  }: {
+    userId: Uuid;
+    inviteId: Uuid;
+    invite: { roomId: Uuid; inviterId: Uuid };
+    addressedToCaller: (db: InviteDb, now: Date) => SQL | undefined;
+    meta: ClientMeta;
+  },
 ) {
   try {
     const room = await joinByInvite(deps.membership, {

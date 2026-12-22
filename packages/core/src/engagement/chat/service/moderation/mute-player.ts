@@ -12,7 +12,7 @@ import { DrizzleService, withAdvisoryXactLock, serializeRow } from '@openora/cor
 import { platformScopesFor, resolveModerationTarget } from '../../moderation/index.js';
 import { chatRoomMute, chatRoom, chatPlatformBan, chatMute } from '../../schema/index.js';
 import { retireLapsedRows } from './sweep-expired-moderation.js';
-import { chatMuteLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import { ChatPlayerMutedError, ChatPlayerBannedError } from '../shared/shared.errors.js';
 import { expiryFrom } from './assert-room-moderator.js';
 
@@ -111,7 +111,7 @@ export async function mutePlayer(
   const target = await resolveModerationTarget(deps.drizzle.db, roomId, { validate: true });
   const expiresAt = expiryFrom(durationSeconds);
   await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatMuteLockKey(userId), async () => {
+    withAdvisoryXactLock(t, chatLocks.mute(userId), async () => {
       const now = new Date();
       const targetMutes = and(
         eq(chatMute.userId, userId),
@@ -178,7 +178,7 @@ export async function unmutePlayer(
     validate: false,
   });
   await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatMuteLockKey(userId), async () => {
+    withAdvisoryXactLock(t, chatLocks.mute(userId), async () => {
       const liftedAt = new Date();
       const rows = await t
         .update(chatMute)

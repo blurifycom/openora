@@ -1,6 +1,6 @@
 import { makeOwnershipError, makeConflictError, createDomainError } from '@openora/core/server';
 
-export const ChatRoomOwnershipError = makeOwnershipError('ChatRoom');
+export const ChatRoomOwnershipError = makeOwnershipError('ChatRoom', 'FORBIDDEN');
 
 export const ChatRoomSlugConflictError = makeConflictError(
   'ChatRoomSlugConflictError',
@@ -8,7 +8,7 @@ export const ChatRoomSlugConflictError = makeConflictError(
 );
 
 export const ChatRoomLimitReachedError = makeConflictError(
-  'ChatRoomLimitReachedError',
+  { name: 'ChatRoomLimitReachedError', code: 'CONFLICT' },
   'Private room limit reached',
 );
 

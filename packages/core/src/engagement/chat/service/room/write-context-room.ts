@@ -18,7 +18,7 @@ import {
 } from '@openora/core/server';
 import { chatRoom } from '../../schema/index.js';
 import { chatLogger } from '../shared/chat-logger.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import { ChatContextRoomNotFoundError } from '../shared/shared.errors.js';
 
 export type Effect = () => Promise<void>;
@@ -84,7 +84,7 @@ export async function withContextRoom<T>(
   if (!room || room.deletedAt) {
     throw new ChatContextRoomNotFoundError(ref);
   }
-  return withAdvisoryXactLock(t, chatRoomLockKey(room.id), () => fn(room));
+  return withAdvisoryXactLock(t, chatLocks.room(room.id), () => fn(room));
 }
 
 export async function signalContextRoom(

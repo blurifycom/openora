@@ -18,7 +18,7 @@ import {
 } from '../../schema/index.js';
 import { expirePendingInvites, emitExpiredInvites } from '../membership/expire-pending-invites.js';
 import type { ChatDeps } from '../shared/deps.js';
-import { chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import { ChatRoomNotFoundError } from '../shared/shared.errors.js';
 import {
   ROOM_REVOKE_CONCURRENCY,
@@ -76,7 +76,7 @@ export async function deletePrivateRoom(
 ) {
   const deletedAt = new Date();
   const deleted = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), async () => {
+    withAdvisoryXactLock(t, chatLocks.room(roomId), async () => {
       const room = findOneOrThrow(
         await t
           .select()

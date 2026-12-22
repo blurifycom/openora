@@ -73,9 +73,7 @@ export async function roomSendSettings(deps: ChatDeps, roomId: Uuid | null) {
 
 async function coveringCooldowns(
   deps: ChatDeps,
-  userId: User['id'],
-  roomId: Uuid | null,
-  reach: ChatRoomReach,
+  { userId, roomId, reach }: { userId: User['id'] } & Pick<SendThrottle, 'roomId' | 'reach'>,
   tx?: DrizzleTx,
 ): Promise<ChatCooldownEntry[]> {
   const coveringScopes = platformScopesFor(reach);
@@ -103,7 +101,7 @@ export async function sendThrottle(
   if (slowMode) {
     return { roomId, reach, slowMode };
   }
-  const cooldowns = await coveringCooldowns(deps, userId, roomId, reach);
+  const cooldowns = await coveringCooldowns(deps, { userId, roomId, reach });
   return cooldowns.length > 0 ? { roomId, reach, slowMode } : null;
 }
 
@@ -114,7 +112,7 @@ export async function assertSendWindowElapsed(
   { roomId, reach, slowMode }: SendThrottle,
 ) {
   const windows: { createdAt: Date; now: Date; seconds: number }[] = [];
-  for (const cooldown of await coveringCooldowns(deps, userId, roomId, reach, t)) {
+  for (const cooldown of await coveringCooldowns(deps, { userId, roomId, reach }, t)) {
     const last = await lastUserMessageWithin(
       t,
       userId,

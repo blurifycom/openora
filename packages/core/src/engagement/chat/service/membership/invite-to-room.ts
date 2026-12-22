@@ -15,7 +15,7 @@ import {
   chatRoomInvite,
 } from '../../schema/index.js';
 import { emitAccessRefused } from '../access/emit-access-refused.js';
-import { chatPlatformBanLockKey, chatRoomLockKey } from '../shared/chat-room-lock-key.js';
+import { chatLocks } from '../shared/chat-locks.js';
 import {
   ChatRoomNotFoundError,
   ChatRoomLockedError,
@@ -23,7 +23,7 @@ import {
 } from '../shared/shared.errors.js';
 import { expirePendingInvites, emitExpiredInvites } from './expire-pending-invites.js';
 import {
-  type Db,
+  type InviteDb,
   invitingRole,
   aliveInvitableRoom,
   type InviteAction,
@@ -49,7 +49,7 @@ async function isInviteePlayRefused(deps: RoomInviteDeps, userId: Uuid) {
   return deps.playEligibility ? isPlayRefused(deps.playEligibility, userId) : false;
 }
 
-async function invitingRoom(db: Db, actorId: Uuid, roomId: Uuid) {
+async function invitingRoom(db: InviteDb, actorId: Uuid, roomId: Uuid) {
   const [room] = await db
     .select({
       name: chatRoom.name,
@@ -69,11 +69,13 @@ async function invitingRoom(db: Db, actorId: Uuid, roomId: Uuid) {
 
 async function refuseInvite(
   deps: RoomInviteDeps,
-  actorId: Uuid,
-  roomId: Uuid,
-  action: InviteAction,
+  {
+    actorId,
+    roomId,
+    action,
+    roomExists,
+  }: { actorId: Uuid; roomId: Uuid; action: InviteAction; roomExists: boolean },
   meta: ClientMeta,
-  roomExists: boolean,
 ): Promise<never> {
   await emitAccessRefused(deps.accounts, deps.events, {
     actorId,
@@ -86,14 +88,12 @@ async function refuseInvite(
 
 export async function assertCanInvite(
   deps: RoomInviteDeps,
-  actorId: Uuid,
-  roomId: Uuid,
-  action: InviteAction,
+  { actorId, roomId, action }: { actorId: Uuid; roomId: Uuid; action: InviteAction },
   meta: ClientMeta,
 ) {
   const room = await invitingRoom(deps.drizzle.db, actorId, roomId);
   if (!room?.canInvite) {
-    return refuseInvite(deps, actorId, roomId, action, meta, room !== null);
+    return refuseInvite(deps, { actorId, roomId, action, roomExists: room !== null }, meta);
   }
 }
 
@@ -106,6 +106,46 @@ export async function isInviteeExcluded(
     isExcluded((await deps.accounts.getAccounts([userId], options)).get(userId)) ||
     (await isInviteePlayRefused(deps, userId))
   );
+}
+
+async function announceInvite(
+  deps: RoomInviteDeps,
+  {
+    invite,
+    withheld,
+    roomName,
+    inviterUsername,
+    lapsed,
+  }: {
+    invite: Omit<typeof chatRoomInvite.$inferSelect, 'withheld'>;
+    withheld: boolean;
+    roomName: string;
+    inviterUsername: string;
+    lapsed: Awaited<ReturnType<typeof expirePendingInvites>>;
+  },
+  { ip, userAgent }: ClientMeta,
+) {
+  const { id: inviteId, roomId, inviterId: actorId, inviteeId: userId } = invite;
+  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(actorId);
+  emitExpiredInvites(deps.events, lapsed, { actorId, actorPlayerId: playerId, ip, userAgent });
+  const recorded = {
+    inviteId,
+    roomId,
+    inviterId: actorId,
+    inviteeId: userId,
+    playerId,
+    ip: ip ?? null,
+    userAgent: userAgent ?? null,
+  };
+  if (withheld) {
+    deps.events.emit('chat.room.invite.withheld', recorded);
+  } else {
+    deps.events.emit('chat.room.invite.sent', {
+      ...recorded,
+      inviterUsername,
+      roomName,
+    });
+  }
 }
 
 export async function inviteToRoom(
@@ -126,9 +166,9 @@ export async function inviteToRoom(
   const accounts = await deps.accounts.getAccounts([actorId, userId], { playEligibility: true });
   const target = accounts.get(userId);
   const playRefused = await isInviteePlayRefused(deps, userId);
-  const banLocks = [chatPlatformBanLockKey(actorId), chatPlatformBanLockKey(userId)];
+  const banLocks = [chatLocks.platformBan(actorId), chatLocks.platformBan(userId)];
   const outcome = await deps.drizzle.db.transaction((t) =>
-    withAdvisoryXactLock(t, chatRoomLockKey(roomId), () =>
+    withAdvisoryXactLock(t, chatLocks.room(roomId), () =>
       withAdvisoryXactLocks(
         t,
         banLocks,
@@ -180,30 +220,19 @@ export async function inviteToRoom(
     ),
   );
   if (outcome.refused) {
-    return refuseInvite(deps, actorId, roomId, 'create', { ip, userAgent }, outcome.roomExists);
+    return refuseInvite(
+      deps,
+      { actorId, roomId, action: 'create', roomExists: outcome.roomExists },
+      { ip, userAgent },
+    );
   }
   const { invite, roomName, lapsed } = outcome;
   const inviterUsername = accounts.get(actorId)?.username ?? UNKNOWN_PLAYER_USERNAME;
-  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(actorId);
-  emitExpiredInvites(deps.events, lapsed, { actorId, actorPlayerId: playerId, ip, userAgent });
   const { withheld, ...sent } = invite;
-  const recorded = {
-    inviteId: invite.id,
-    roomId,
-    inviterId: actorId,
-    inviteeId: userId,
-    playerId,
-    ip: ip ?? null,
-    userAgent: userAgent ?? null,
-  };
-  if (withheld) {
-    deps.events.emit('chat.room.invite.withheld', recorded);
-  } else {
-    deps.events.emit('chat.room.invite.sent', {
-      ...recorded,
-      inviterUsername,
-      roomName,
-    });
-  }
+  await announceInvite(
+    deps,
+    { invite: sent, withheld, roomName, inviterUsername, lapsed },
+    { ip, userAgent },
+  );
   return serializeRow(sent, { dateFields: ['createdAt', 'respondedAt'] });
 }

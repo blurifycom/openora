@@ -15,7 +15,7 @@ import { ChatRoomNotFoundError, ChatRoomNotMemberError } from '../shared/shared.
 import { adminRoomWrite } from './admin-room-write.js';
 import { ChatRoomRuleNotFoundError } from './room.errors.js';
 import { toRule } from './room.mappers.js';
-import type { AuditActorType } from './room.types.js';
+import type { ChatAuditActorType } from './room.types.js';
 
 export async function listRoomRules(
   deps: ChatDeps,
@@ -111,7 +111,7 @@ async function insertRoomRule(
     userAgent,
   }: CreateRoomRuleInput & {
     actorId: User['id'];
-    actorType: AuditActorType;
+    actorType: ChatAuditActorType;
   } & ClientMeta,
 ) {
   let nextOrder = orderNum;
@@ -184,7 +184,7 @@ async function removeRoomRule(
     userAgent,
   }: RoomRuleIdInput & {
     actorId: User['id'];
-    actorType: AuditActorType;
+    actorType: ChatAuditActorType;
   } & ClientMeta,
 ) {
   const deleted = findOneOrThrow(
