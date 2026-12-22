@@ -121,7 +121,7 @@ describe('a KYC submission while the vendor has not answered', () => {
       status: 'rejected',
       verificationUrl: 'https://kyc.test/session',
     });
-    expect(await kyc.playerStatus(userId)).toBe('rejected');
+    expect(await kyc.playerStatus(userId)).toBe('pending');
     expect(await kyc.verifications(userId)).toHaveLength(2);
   });
 

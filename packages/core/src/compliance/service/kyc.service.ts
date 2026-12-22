@@ -66,6 +66,7 @@ import {
 import {
   approvalStands,
   auditDecisionNotApplied,
+  isReverifyCandidate,
   latestVerification,
   lockPlayerRow,
   requirePlayerRowForUpdate,
@@ -314,6 +315,26 @@ export class KycVerificationService {
     });
   }
 
+  private async applyStandingStatus(
+    trx: KycDb,
+    row: KycVerification,
+    change: Parameters<KycStatusWriter['setStatus']>[2],
+  ) {
+    if (row.tier !== 'basic') {
+      return null;
+    }
+    const latest = await latestVerification(trx, row.userId, 'basic');
+    if (latest?.id !== row.id) {
+      await auditDecisionNotApplied(trx, this.audit, {
+        ...row,
+        source: change.source,
+        reason: 'newer_verification_stands',
+      });
+      return null;
+    }
+    return this.statusWriter.setStatus(row.userId, row.status, change, trx);
+  }
+
   async submit(userId: User['id'], input: SubmitKycInput, meta?: ClientMeta) {
     const heldBefore = await underageHolds(this.drizzle.db, [userId]);
     const opened = await this.openSubmission(userId, input.tier);
@@ -394,8 +415,7 @@ export class KycVerificationService {
   ) {
     const { userId, tier, status, referenceId } = row;
     const attribution = { actorId: null, source: 'vendor' as const };
-    const playerTransition =
-      tier === 'basic' ? await this.statusWriter.setStatus(userId, status, attribution, trx) : null;
+    const playerTransition = await this.applyStandingStatus(trx, row, attribution);
     await this.emitUpdated(trx, {
       ...attribution,
       userId,
@@ -514,9 +534,8 @@ export class KycVerificationService {
     { dob, underageLanded, ...decision }: KycReconcileDecision,
   ): Promise<KycReconcileOutcome> {
     const persistedChecks = decision.checks ?? row.checks ?? undefined;
-    const gated = gateVendorDecision(decision.vendorStatus, persistedChecks, dob);
-    const status = gated.status;
-    const reasonFromThisReconcile = gated.reason ?? decision.reason;
+    const { status, reason } = gateVendorDecision(decision.vendorStatus, persistedChecks, dob);
+    const reasonFromThisReconcile = reason ?? decision.reason;
     const decisionReason = reasonFromThisReconcile ?? row.decisionReason;
 
     if (
@@ -547,7 +566,12 @@ export class KycVerificationService {
     }
 
     if (underageLanded && status === 'approved') {
-      await auditDecisionNotApplied(trx, this.audit, { ...row, status, source: 'webhook' });
+      await auditDecisionNotApplied(trx, this.audit, {
+        ...row,
+        status,
+        source: 'webhook',
+        reason: 'underage_decision_landed',
+      });
       return { row, changed: false, repeatsApproval: false };
     }
 
@@ -571,15 +595,11 @@ export class KycVerificationService {
         .returning(),
       new KycVerificationNotFoundError(row.id),
     );
-    const playerTransition =
-      row.tier === 'basic'
-        ? await this.statusWriter.setStatus(
-            row.userId,
-            status,
-            { actorId: null, source: 'webhook', reason: reasonFromThisReconcile },
-            trx,
-          )
-        : null;
+    const playerTransition = await this.applyStandingStatus(trx, updated, {
+      actorId: null,
+      source: 'webhook',
+      reason: reasonFromThisReconcile,
+    });
     await this.emitUpdated(trx, {
       userId: row.userId,
       tier: row.tier,
@@ -753,27 +773,12 @@ export class KycVerificationService {
     return checked.filter((row) => !row.priced).map((row) => row.currency);
   }
 
-  private async isReverifyCandidate(
-    userId: User['id'],
-    current: { kycStatus: KycStatus } | undefined,
-    tx: KycDb,
-  ) {
-    if (!current || normalizeKycStatus(current.kycStatus) !== 'approved') {
-      return false;
-    }
-    const latest = await latestVerification(tx, userId, 'basic');
-    if (latest?.triggeredBy === 'exemption') {
-      return false;
-    }
-    return !(latest?.triggeredBy === 'manual' && latest.status === 'approved');
-  }
-
   async handleDeposit(userId: User['id']) {
     const [standing] = await this.drizzle.db
       .select({ kycStatus: player.kycStatus })
       .from(player)
       .where(eq(player.userId, userId));
-    if (!(await this.isReverifyCandidate(userId, standing, this.drizzle.db))) {
+    if (!(await isReverifyCandidate(this.drizzle.db, userId, standing))) {
       return;
     }
 
@@ -800,7 +805,7 @@ export class KycVerificationService {
     await withKycSubmitLock(this.drizzle.db, userId, 'basic', async (trx) => {
       await refuseLiveKycSubmission(trx, userId, 'basic');
       const current = await lockPlayerRow(trx, userId);
-      if (!current || !(await this.isReverifyCandidate(userId, current, trx))) {
+      if (!current || !(await isReverifyCandidate(trx, userId, current))) {
         return;
       }
 
@@ -828,27 +833,27 @@ export class KycVerificationService {
       }
 
       const reason = `Cumulative deposits ${totalDeposits} ${snapshot.currency} crossed the re-KYC threshold`;
-      await trx.insert(kycVerification).values({
-        userId,
-        provider: this.provider,
-        referenceId: `reverify-${randomUUID()}`,
-        tier: 'basic',
-        status: 'resubmission_requested',
-        documentTypes: [],
-        triggeredBy: 'reverify_threshold',
-        triggerDeposits: totalDeposits,
-        decisionReason: reason,
+      const inserted = await trx
+        .insert(kycVerification)
+        .values({
+          userId,
+          provider: this.provider,
+          referenceId: `reverify-${randomUUID()}`,
+          tier: 'basic',
+          status: 'resubmission_requested',
+          documentTypes: [],
+          triggeredBy: 'reverify_threshold',
+          triggerDeposits: totalDeposits,
+          decisionReason: reason,
+          createdAt: sql`clock_timestamp()`,
+        })
+        .returning();
+      const row = findOneOrThrow(inserted, new KycVerificationNotFoundError(userId));
+      const playerTransition = await this.applyStandingStatus(trx, row, {
+        actorId: null,
+        source: 'reverify',
+        reason,
       });
-      const playerTransition = await this.statusWriter.setStatus(
-        userId,
-        'resubmission_requested',
-        {
-          actorId: null,
-          source: 'reverify',
-          reason,
-        },
-        trx,
-      );
       await this.emitUpdated(trx, {
         userId,
         tier: 'basic',
@@ -893,19 +898,16 @@ export class KycVerificationService {
           triggeredBy: 'manual',
           decisionReason: params.reason,
           decidedAt: params.decidedAt,
+          createdAt: sql`clock_timestamp()`,
         })
         .returning(),
       new KycVerificationNotFoundError(params.userId),
     );
-    const playerTransition =
-      params.tier === 'basic'
-        ? await this.statusWriter.setStatus(
-            params.userId,
-            params.status,
-            { actorId: params.actorId, reason: params.reason, source: 'manual' },
-            trx,
-          )
-        : null;
+    const playerTransition = await this.applyStandingStatus(trx, inserted, {
+      actorId: params.actorId,
+      reason: params.reason,
+      source: 'manual',
+    });
     return { row: toDto(inserted), playerTransition };
   }
 
@@ -1100,6 +1102,7 @@ export class KycVerificationService {
           tier: 'basic',
           status: 'approved',
           source: 'exemption',
+          reason: 'underage_decision_landed',
         });
         return;
       }
@@ -1113,7 +1116,7 @@ export class KycVerificationService {
         params.reason === 'global_disabled'
           ? 'KYC is globally disabled'
           : `Country ${params.countryCode ?? 'unknown'} is exempt from KYC`;
-      findOneOrThrow(
+      const row = findOneOrThrow(
         await trx
           .insert(kycVerification)
           .values({
@@ -1130,12 +1133,10 @@ export class KycVerificationService {
           .returning(),
         new KycVerificationNotFoundError(userId),
       );
-      const playerTransition = await this.statusWriter.setStatus(
-        userId,
-        'approved',
-        { actorId: null, source: 'exemption' },
-        trx,
-      );
+      const playerTransition = await this.applyStandingStatus(trx, row, {
+        actorId: null,
+        source: 'exemption',
+      });
       await this.audit.recordInTransaction(trx, {
         actorType: 'system',
         action: 'compliance.kyc.updated',

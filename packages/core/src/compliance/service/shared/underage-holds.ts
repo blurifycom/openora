@@ -1,6 +1,7 @@
 import {
   normalizeKycStatus,
   type AuditWritePort,
+  type KycStatusWriter,
   type KycTier,
   type User,
 } from '@openora/core/contracts';
@@ -53,6 +54,21 @@ export async function latestVerification(db: KycDb, userId: User['id'], tier: Ky
     .orderBy(desc(kycVerification.createdAt))
     .limit(1);
   return row ?? null;
+}
+
+export async function isReverifyCandidate(
+  db: KycDb,
+  userId: User['id'],
+  current: Pick<LockedPlayer, 'kycStatus'> | undefined,
+) {
+  if (!current || normalizeKycStatus(current.kycStatus) !== 'approved') {
+    return false;
+  }
+  const latest = await latestVerification(db, userId, 'basic');
+  if (latest?.triggeredBy === 'exemption') {
+    return false;
+  }
+  return !(latest?.triggeredBy === 'manual' && latest.status === 'approved');
 }
 
 async function standingVerifications(db: KycDb, userIds: User['id'][]) {
@@ -132,16 +148,20 @@ export async function auditDecisionNotApplied(
     tier,
     status,
     source,
-  }: Pick<KycVerification, 'userId' | 'tier' | 'status'> & { source: 'webhook' | 'exemption' },
+    reason,
+  }: Pick<KycVerification, 'userId' | 'tier' | 'status'> & {
+    source: Parameters<KycStatusWriter['setStatus']>[2]['source'];
+    reason: 'underage_decision_landed' | 'newer_verification_stands';
+  },
 ) {
-  logger.warn({ userId, tier, status, source }, 'KYC decision not applied: underage landed');
+  logger.warn({ userId, tier, status, source, reason }, 'KYC decision not applied to the player');
   const current = await lockPlayerRow(trx, userId);
   await audit.recordInTransaction(trx, {
     actorType: 'system',
     action: 'compliance.kyc.decision_not_applied',
     resourceType: 'player',
     resourceId: current?.id ?? userId,
-    after: { kycStatus: status, tier, source, reason: 'underage_decision_landed' },
+    after: { kycStatus: status, tier, source, reason },
     result: 'failure',
   });
 }

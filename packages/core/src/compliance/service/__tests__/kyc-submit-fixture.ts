@@ -75,11 +75,11 @@ export function kycSubmitFixture(db: TestDb) {
     makeService,
     async submitHeld(userId: User['id'], tier: KycTier = 'basic') {
       const vendor = heldVendor();
-      const { service, events } = makeService(vendor.submit);
+      const { service, events, audit } = makeService(vendor.submit);
       const outcome = service.submit(userId, submission(tier));
       outcome.catch(() => undefined);
       await vendor.called;
-      return { vendor, service, events, outcome };
+      return { vendor, service, events, audit, outcome };
     },
     async seedPlayer(kycStatus: 'not_started' | 'approved' = 'not_started') {
       const seeded = await seedPlayerWithUser(db, { currency: PIVOT, kycStatus });

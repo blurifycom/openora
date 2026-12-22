@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { KycTier, User } from '@openora/core/contracts';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
@@ -6,6 +7,7 @@ import { migrate as migrateIdentity } from '@openora/core/pam/migrate/identity';
 import { migrate as migrateProfile } from '@openora/core/pam/migrate/profile';
 import { createTestDb, waitForAdvisoryLockWaiter, type TestDb } from '@openora/core/testing';
 import { migrate } from '../../migrate.js';
+import { kycVerification } from '../../schema/index.js';
 import { ComplianceQueuesService } from '../compliance-queues.service.js';
 import {
   KYC_SUBMISSION_CLAIM_LIFETIME_SECONDS,
@@ -626,5 +628,80 @@ describe('an underage decision that lands while another decision is in flight', 
 
     expect(await kyc.playerStatus(userId)).toBe('approved');
     expect(await kyc.latest(userId)).toMatchObject({ status: 'approved', triggeredBy: 'manual' });
+  });
+});
+
+describe('a vendor decision on a basic verification older than a staff one', () => {
+  const NOT_APPLIED = expect.objectContaining({
+    action: 'compliance.kyc.decision_not_applied',
+    after: expect.objectContaining({ reason: 'newer_verification_stands' }),
+  });
+
+  it.each([
+    { staff: 'approved', vendorStatus: 'rejected' },
+    { staff: 'approved', vendorStatus: 'pending' },
+    { staff: 'rejected', vendorStatus: 'approved' },
+  ] as const)(
+    'keeps the staff $staff when the held submission answers $vendorStatus',
+    async ({ staff, vendorStatus }) => {
+      const userId = await kyc.seedPlayer();
+      const { vendor, service, audit, outcome } = await kyc.submitHeld(userId);
+      await service.overrideStatus(userId, 'basic', staff, 'documents seen', randomUUID());
+
+      vendor.resolve({ referenceId: 'held-session', status: vendorStatus });
+      await outcome;
+
+      expect(await kyc.playerStatus(userId)).toBe(staff);
+      expect(await kyc.latest(userId)).toMatchObject({ status: staff, triggeredBy: 'manual' });
+      expect(await kyc.verifications(userId)).toHaveLength(2);
+      expect(audit.recordInTransaction).toHaveBeenCalledWith(expect.anything(), NOT_APPLIED);
+    },
+  );
+
+  it.each([
+    { staff: 'approved', vendorStatus: 'rejected' },
+    { staff: 'rejected', vendorStatus: 'approved' },
+  ] as const)(
+    'keeps the staff $staff when a later webhook says $vendorStatus',
+    async ({ staff, vendorStatus }) => {
+      const userId = await kyc.seedPlayer();
+      const { vendor, service, audit, outcome } = await kyc.submitHeld(userId);
+      vendor.resolve({ referenceId: 'open-session', status: 'pending' });
+      await outcome;
+      await service.overrideStatus(userId, 'basic', staff, 'documents seen', randomUUID());
+
+      await service.reconcile('open-session', vendorStatus);
+
+      expect(await kyc.playerStatus(userId)).toBe(staff);
+      expect(await kyc.latest(userId)).toMatchObject({ status: staff, triggeredBy: 'manual' });
+      expect(await kyc.verifications(userId)).toContainEqual(
+        expect.objectContaining({ referenceId: 'open-session', status: vendorStatus }),
+      );
+      expect(audit.recordInTransaction).toHaveBeenCalledWith(expect.anything(), NOT_APPLIED);
+    },
+  );
+
+  it('dates a staff decision by when it was made, not by when it began to wait', async () => {
+    const userId = await kyc.seedPlayer();
+    const { service } = kyc.makeService(heldVendor().submit);
+    const { approval } = await withKycSubmitLock(db.drizzle.db, userId, 'basic', async (trx) => {
+      const approval = service.overrideStatus(userId, 'basic', 'approved', 'seen', randomUUID());
+      await waitForAdvisoryLockWaiter(db);
+      await trx.insert(kycVerification).values({
+        userId,
+        provider: 'mock',
+        referenceId: 'open-session',
+        tier: 'basic',
+        status: 'pending',
+        documentTypes: [],
+        triggeredBy: 'submission',
+        createdAt: sql`clock_timestamp()`,
+      });
+      return { approval };
+    });
+    await approval;
+
+    expect(await kyc.latest(userId)).toMatchObject({ status: 'approved', triggeredBy: 'manual' });
+    expect(await kyc.playerStatus(userId)).toBe('approved');
   });
 });
