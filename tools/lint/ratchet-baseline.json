@@ -414,9 +414,11 @@
   "packages/core/src/pam/identity/admin-user-directory.ts": {
     "max-params:DrizzleAdminUserDirectory.update": 5
   },
-  "packages/core/src/pam/identity/contract/index.ts": {
-    "index-is-barrel": 8,
+  "packages/core/src/pam/identity/contract/device.ts": {
     "unique-export-name:TrustedDeviceItem": 1
+  },
+  "packages/core/src/pam/identity/contract/index.ts": {
+    "index-is-barrel": 8
   },
   "packages/core/src/pam/identity/plugin.ts": {
     "max-lines": 491,
@@ -430,7 +432,9 @@
   },
   "packages/core/src/pam/identity/schema/index.ts": {
     "index-is-barrel": 20,
-    "unique-export-name:Account": 1,
+    "unique-export-name:Account": 1
+  },
+  "packages/core/src/pam/identity/schema/user.ts": {
     "unique-export-name:User": 1
   },
   "packages/core/src/pam/identity/service/admin-security.service.ts": {
