@@ -1,17 +1,11 @@
 import fc from 'fast-check';
 import { ORPCError } from '@orpc/server';
 import { describe, expect, it } from 'vitest';
-import {
-  OtpCancelledError,
-  OtpCooldownError,
-  OtpInvalidError,
-  phoneOtpShadowKey,
-} from '../phone-login.service.js';
-import {
-  phoneVerificationCooldownError,
-  phoneVerificationInvalidError,
-} from '../phone-verification.service.js';
-import { generatedAdminUsername } from '../user-commands.service.js';
+import { OtpCancelledError, OtpCooldownError, OtpInvalidError } from '../phone/phone.errors.js';
+import { phoneOtpShadowKey } from '../phone/phone-otp-shadow-key.js';
+import { phoneVerificationCooldownError } from '../phone/request-phone-verification.js';
+import { phoneVerificationInvalidError } from '../phone/confirm-phone-verification.js';
+import { generatedAdminUsername } from '../registration/drizzle-user-commands.js';
 
 describe('generatedAdminUsername', () => {
   it('is admin_ followed by 12 lowercase hex characters', () => {

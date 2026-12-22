@@ -1,16 +1,17 @@
-import type {
-  AdminUserDirectory,
-  AdminUserListOptions,
-  ClientMeta,
-  KycStatus,
-  MailRecipientDirectory,
-  McpTokenAutomaticRevokeReason,
-  McpTokenRevocation,
-  PlayerIdSearchOptions,
+import {
+  type AdminUserDirectory,
+  type AdminUserListOptions,
+  type ClientMeta,
+  type KycStatus,
+  type MailRecipientDirectory,
+  type McpTokenAutomaticRevokeReason,
+  type McpTokenRevocation,
+  type PlayerIdSearchOptions,
+  KycStatusSchema,
+  normalizeKycStatus,
+  UuidSchema,
 } from '@openora/core/contracts';
-import { KycStatusSchema, normalizeKycStatus, UuidSchema } from '@openora/core/contracts';
-import { DrizzleService, likeContains, pageToOffset } from '@openora/core/server';
-import type { EventBus } from '@openora/core/server';
+import { DrizzleService, likeContains, pageToOffset, type EventBus } from '@openora/core/server';
 import {
   asc,
   count,
@@ -27,8 +28,8 @@ import {
   and,
 } from 'drizzle-orm';
 import { user } from './schema/index.js';
-import type { PlayEligibilityPublisher } from './service/play-eligibility.service.js';
-import { expireActiveSessions } from './service/session.service.js';
+import type { PlayEligibilityPublisher } from './service/eligibility/play-eligibility-publisher.js';
+import { expireActiveSessions } from './service/session/revoke-all-sessions.js';
 import { player } from '@openora/core/pam/schema/profile';
 
 const PLAYER_LOOKUP_COLUMNS = {

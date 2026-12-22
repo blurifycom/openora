@@ -1,8 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { maskPhone } from '../two-factor-delivery.service.js';
-import { isLostBackupCodeRace } from '../two-factor-challenge.service.js';
-import { pendingIdentifier } from '../two-factor-lockout.service.js';
+import { maskPhone } from '../two-factor/two-factor-delivery.service.js';
+import { isLostBackupCodeRace } from '../two-factor/verify-challenge-code.js';
+import { pendingIdentifier } from '../two-factor/resolve-pending-user-id.js';
 
 describe('maskPhone', () => {
   it.each([

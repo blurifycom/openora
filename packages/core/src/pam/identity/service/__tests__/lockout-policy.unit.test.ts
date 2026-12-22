@@ -1,12 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  computeLockoutTier,
-  createAccountLockedError,
-  hasFailedLoginWindowExpired,
-  isActiveLockout,
-  makeLoginSecurityState,
-} from '../lockout-policy.service.js';
+import { computeLockoutTier, hasFailedLoginWindowExpired } from '../login/compute-lockout-tier.js';
+import { createAccountLockedError } from '../login/login.errors.js';
+import { isActiveLockout, makeLoginSecurityState } from '../login/make-login-security-state.js';
 
 const NOW = Date.parse('2026-06-10T12:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;

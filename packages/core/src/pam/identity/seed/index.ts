@@ -1,1 +1,1 @@
-export { backfillPlayEligibility } from '../service/play-eligibility.service.js';
+export { backfillPlayEligibility } from '../service/eligibility/backfill-play-eligibility.js';

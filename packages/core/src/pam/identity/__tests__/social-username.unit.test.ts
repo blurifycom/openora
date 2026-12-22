@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateSocialUsername } from '../service/social-username.service.js';
+import { generateSocialUsername } from '../service/social/generate-social-username.js';
 
 const noneTaken = async () => new Set<string>();
 

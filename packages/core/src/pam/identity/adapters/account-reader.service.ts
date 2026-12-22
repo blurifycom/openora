@@ -24,7 +24,7 @@ import {
 } from 'drizzle-orm';
 import { player } from '@openora/core/pam/schema/profile';
 import { user } from '../schema/index.js';
-import { PlayEligibilityService } from '../service/play-eligibility.service.js';
+import { PlayEligibilityService } from '../service/eligibility/play-eligibility.service.js';
 
 const playableAccount = () =>
   and(

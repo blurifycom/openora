@@ -17,8 +17,8 @@ import {
 } from '../../../testing/real-infra.js';
 import { seedUser, uniqueUsername } from '../../../testing/seed-player.js';
 import { user } from '../schema/index.js';
-import { PlayEligibilityPublisher } from '../service/play-eligibility.service.js';
-import { DrizzleUserCommands } from '../service/user-commands.service.js';
+import { PlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
+import { DrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
 
 let testDb: TestDb;
 let redis: TestRedis;

@@ -10,7 +10,7 @@ import { AuditService } from '../audit/service/audit.service.js';
 import { DrizzleAccountReader } from '../pam/identity/adapters/account-reader.service.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { DrizzleMailRecipientDirectory } from '../pam/identity/admin-user-directory.js';
-import { PlayEligibilityService } from '../pam/identity/service/play-eligibility.service.js';
+import { PlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
 import type { TestDb, TestRedis } from './real-infra.js';
 
 export function engagementFlowHarness({ drizzle }: TestDb, { client }: TestRedis) {

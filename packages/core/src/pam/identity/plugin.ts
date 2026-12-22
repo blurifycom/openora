@@ -49,17 +49,18 @@ import {
   projectionHeartbeatEveryMs,
   parseInternalCallers,
   resolveSocialAuthConfig,
+  type CoreTokenCatalog,
+  type Plugin,
+  type TypedContainer,
 } from '@openora/core/server';
-import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
-import { DrizzleUserCommands } from './service/user-commands.service.js';
+import { DrizzleUserCommands } from './service/registration/drizzle-user-commands.js';
 import { MockKycAdapter } from './adapters/mock/mock-kyc-adapter.js';
 import { MockSmsAdapter } from './adapters/mock/mock-sms-adapter.js';
-import { TwoFactorDeliveryService } from './service/two-factor-delivery.service.js';
-import { PhoneLoginService } from './service/phone-login.service.js';
-import { PhoneVerificationService } from './service/phone-verification.service.js';
-import { WithdrawalPinService } from './service/withdrawal-pin.service.js';
-import { MIN_WITHDRAWAL_PIN_SECRET_LENGTH } from './service/withdrawal-pin-hash.service.js';
+import { TwoFactorDeliveryService } from './service/two-factor/two-factor-delivery.service.js';
+
+import { WithdrawalPinService } from './service/withdrawal-pin/withdrawal-pin.service.js';
+import { MIN_WITHDRAWAL_PIN_SECRET_LENGTH } from './service/withdrawal-pin/hash-withdrawal-pin.js';
 import {
   DrizzleAdminUserDirectory,
   DrizzleMailRecipientDirectory,
@@ -73,24 +74,24 @@ import {
   sessionEventsChannel,
   type SessionEventsPush,
 } from './router/index.js';
-import { IdentityService } from './service/identity.service.js';
-import { SessionService } from './service/session.service.js';
-import { AdminSecurityService } from './service/admin-security.service.js';
-import { TrustedDeviceService } from './service/trusted-device.service.js';
-import { SessionIdleService, stampSessionSeen } from './service/session-idle.service.js';
-import { TwoFactorLockoutService } from './service/two-factor-lockout.service.js';
-import { FreshReauthenticationService } from './service/fresh-reauthentication.service.js';
-import { LoginEnforcementService } from './service/login-enforcement.service.js';
+import { createIdentityDeps } from './service/shared/create-identity-deps.js';
+import { revokeAllSessions } from './service/session/revoke-all-sessions.js';
+import { AdminSecurityService } from './service/device/admin-security.service.js';
+
+import { SessionIdleService, stampSessionSeen } from './service/session/session-idle.service.js';
+
+import { FreshReauthenticationService } from './service/two-factor/fresh-reauthentication.service.js';
+import { LoginEnforcementService } from './service/login/login-enforcement.service.js';
+import { backfillPlayEligibility } from './service/eligibility/backfill-play-eligibility.js';
 import {
-  backfillPlayEligibility,
   playEligibilityOf,
   playEligibilityPage,
-  PlayEligibilityPublisher,
-  PlayEligibilityService,
-  republishPlayEligibility,
-  requestPlayEligibilityRepair,
-} from './service/play-eligibility.service.js';
-import { TwoFactorSetupPolicyService } from './service/two-factor-setup-policy.service.js';
+} from './service/eligibility/play-eligibility-page.js';
+import { PlayEligibilityPublisher } from './service/eligibility/play-eligibility-publisher.js';
+import { PlayEligibilityService } from './service/eligibility/play-eligibility.service.js';
+import { republishPlayEligibility } from './service/eligibility/republish-play-eligibility.js';
+import { requestPlayEligibilityRepair } from './service/eligibility/request-play-eligibility-repair.js';
+import { TwoFactorSetupPolicyService } from './service/two-factor/two-factor-setup-policy.service.js';
 
 type IdentityContainer = TypedContainer<CoreTokenCatalog>;
 
@@ -126,13 +127,13 @@ function sessionLimitClock(c: IdentityContainer) {
 }
 
 function makeSessionService(c: IdentityContainer) {
-  return new SessionService({
+  return {
     drizzle: c.get(DRIZZLE),
     events: c.get(EVENT_BUS),
     identityReader: c.get(IDENTITY_READER),
     mcpTokens: mcpTokenRevocation(c),
     sessionLimitClock: sessionLimitClock(c),
-  });
+  };
 }
 
 function makePlayEligibilityPublisher(c: IdentityContainer) {
@@ -161,21 +162,21 @@ function backfillPlayEligibilityAtBoot(c: IdentityContainer) {
 }
 
 function makeTrustedDevices(c: IdentityContainer) {
-  return new TrustedDeviceService({
+  return {
     drizzle: c.get(DRIZZLE),
     events: c.get(EVENT_BUS),
     identityReader: c.get(IDENTITY_READER),
     trustedDeviceDays: adminSecurityConfig(c).trustedDeviceDays,
-  });
+  };
 }
 
 function makeTwoFactorLockout(c: IdentityContainer) {
-  return new TwoFactorLockoutService({
+  return {
     drizzle: c.get(DRIZZLE),
     events: c.get(EVENT_BUS),
     identityReader: c.get(IDENTITY_READER),
     config: adminSecurityConfig(c).twoFactorLockout,
-  });
+  };
 }
 
 function makeWithdrawalPin(c: IdentityContainer, hmacSecret: string) {
@@ -414,7 +415,7 @@ export default {
     ctx.provide(SESSION_COMMANDS, (c) => {
       const sessionSvc = makeSessionService(c);
       return {
-        revokeAll: (userId, actorId) => sessionSvc.revokeAllSessions(userId, actorId),
+        revokeAll: (userId, actorId) => revokeAllSessions(sessionSvc, userId, actorId),
       };
     });
     ctx.routers.add('identity', (c, options) => {
@@ -455,7 +456,7 @@ export default {
       realtimeTransport = c.get(REALTIME_TRANSPORT);
       const sessions = makeSessionService(c);
       return createIdentityRouter(
-        new IdentityService({
+        createIdentityDeps({
           drizzle: c.get(DRIZZLE),
           events: c.get(EVENT_BUS),
           audit: c.get(AUDIT_WRITER),
@@ -481,7 +482,7 @@ export default {
           social: resolveSocialAuthConfig(),
         }),
         sessions,
-        new PhoneLoginService({
+        {
           drizzle: c.get(DRIZZLE),
           events: c.get(EVENT_BUS),
           sms: c.get(SMS_ADAPTER),
@@ -491,8 +492,8 @@ export default {
           options: c.has(IDENTITY_OPTIONS) ? c.get(IDENTITY_OPTIONS) : undefined,
           playerProvisioning: c.has(PLAYER_PROVISIONING) ? c.get(PLAYER_PROVISIONING) : undefined,
           geoCheck: c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : undefined,
-        }),
-        new PhoneVerificationService({
+        },
+        {
           drizzle: c.get(DRIZZLE),
           events: c.get(EVENT_BUS),
           sms: c.get(SMS_ADAPTER),
@@ -501,7 +502,7 @@ export default {
           identityReader: c.get(IDENTITY_READER),
           twoFactorLockout: makeTwoFactorLockout(c),
           trustedDeviceDays: adminSecurityConfig(c).trustedDeviceDays,
-        }),
+        },
         c.get(ADMIN_GUARD),
         realtimeTransport,
         resolveAdminSecurity(c),

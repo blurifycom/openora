@@ -49,21 +49,31 @@ import {
 import { seedPlayerWithUser, seedUser, uniqueUsername } from '../../../testing/seed-player.js';
 import { IdentityReaderService } from '../adapters/identity-reader.service.js';
 import { createIdentityRouter } from '../router/index.js';
-import { AdminSecurityService } from '../service/admin-security.service.js';
-import { PhoneVerificationService } from '../service/phone-verification.service.js';
-import { TrustedDeviceService } from '../service/trusted-device.service.js';
-import { WithdrawalPinService } from '../service/withdrawal-pin.service.js';
+import { dispatchOtpMail } from '../service/email/dispatch-otp-mail.js';
+import { AdminSecurityService } from '../service/device/admin-security.service.js';
+
+import { WithdrawalPinService } from '../service/withdrawal-pin/withdrawal-pin.service.js';
 import { account, session, smsOtpSession, twoFactor, user, verification } from '../schema/index.js';
-import { DrizzleUserCommands } from '../service/user-commands.service.js';
-import { LoginEnforcementService } from '../service/login-enforcement.service.js';
-import { PhoneLoginService } from '../service/phone-login.service.js';
-import { SessionService } from '../service/session.service.js';
-import { IdentityService } from '../service/identity.service.js';
-import { PlayEligibilityPublisher } from '../service/play-eligibility.service.js';
-import { TwoFactorDeliveryService } from '../service/two-factor-delivery.service.js';
-import { TwoFactorLockoutService } from '../service/two-factor-lockout.service.js';
-import { TwoFactorSetupPolicyService } from '../service/two-factor-setup-policy.service.js';
-import { getSecurityControls } from '../service/security-controls.service.js';
+import { DrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
+import { LoginEnforcementService } from '../service/login/login-enforcement.service.js';
+import { requestPhoneLoginOtp } from '../service/phone/request-phone-login-otp.js';
+import { verifyPhoneLoginOtp } from '../service/phone/verify-phone-login-otp.js';
+
+import { createIdentityDeps } from '../service/shared/create-identity-deps.js';
+import { signIn } from '../service/login/sign-in.js';
+import { enableTwoFactor } from '../service/two-factor/enable-two-factor.js';
+import { verifyTwoFactor } from '../service/two-factor/verify-two-factor.js';
+import { requestPasswordReset } from '../service/password/request-password-reset.js';
+import { resetPassword } from '../service/password/reset-password.js';
+import { registerUser } from '../service/registration/register-user.js';
+import { disableTwoFactor } from '../service/two-factor/disable-two-factor.js';
+import { unlockUser } from '../service/login/unlock-user.js';
+import { requestEmailChange } from '../service/email/request-email-change.js';
+import { PlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
+import { TwoFactorDeliveryService } from '../service/two-factor/two-factor-delivery.service.js';
+
+import { TwoFactorSetupPolicyService } from '../service/two-factor/two-factor-setup-policy.service.js';
+import { getSecurityControls } from '../service/preferences/get-security-controls.js';
 
 const password = 'a-test-passphrase';
 let testDb: TestDb;
@@ -118,7 +128,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
   const limiter = new RedisRateLimiter(redis.client);
   const cache = new RedisCache(redis.client);
   const playEligibility = new PlayEligibilityPublisher(drizzle, events, () => undefined);
-  const sessions = new SessionService({ drizzle, events, identityReader });
+  const sessions = { drizzle, events, identityReader };
   const resolver = new SessionResolver(drizzle, {
     schema: { account, session, twoFactor, user, verification },
   });
@@ -155,19 +165,19 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
   };
   const config = AdminSecurityConfigSchema.parse({});
   const auth = resolver.auth;
-  const twoFactorLockout = new TwoFactorLockoutService({
+  const twoFactorLockout = {
     drizzle,
     events,
     identityReader,
     config: config.twoFactorLockout,
-  });
-  const trustedDevices = new TrustedDeviceService({
+  };
+  const trustedDevices = {
     drizzle,
     events,
     identityReader,
     trustedDeviceDays: config.trustedDeviceDays,
-  });
-  const identity = new IdentityService({
+  };
+  const identity = createIdentityDeps({
     drizzle,
     events,
     audit,
@@ -195,7 +205,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
       sms,
     }),
   });
-  const phoneLogin = new PhoneLoginService({ drizzle, events, limiter, cache, auth, sms });
+  const phoneLogin = { drizzle, events, limiter, cache, auth, sms };
   const serviceDeps = {
     drizzle,
     events,
@@ -227,7 +237,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
         identity,
         sessions,
         phoneLogin,
-        new PhoneVerificationService({ ...serviceDeps, sms }),
+        { ...serviceDeps, sms },
         new AdminGuard(drizzle, undefined),
         realtime,
         new AdminSecurityService({ ...serviceDeps, config, sessions, trustedDevices }),
@@ -247,15 +257,16 @@ async function signInAndEnrolByEmail({
   'identity' | 'mail' | 'player' | 'requestHeaders'
 >) {
   const headers = new Headers();
-  await identity.login({ email: player.email, password }, requestHeaders, headers);
+  await signIn(identity, { email: player.email, password }, requestHeaders, headers);
   const signedIn = { cookie: cookie(headers) };
-  await identity.enableTwoFactor({ password, method: 'email' }, signedIn, new Headers());
+  await enableTwoFactor(identity, { password, method: 'email' }, signedIn, new Headers());
   const enrolment = mail.at(-1);
   if (enrolment?.key !== 'twoFactorOtp') {
     throw new Error('Missing enrolment code');
   }
   const enrolled = new Headers();
-  await identity.verifyTwoFactor(
+  await verifyTwoFactor(
+    identity,
     { code: enrolment.data.otp, method: 'otp', trustDevice: false },
     signedIn,
     enrolled,
@@ -273,9 +284,10 @@ function cookie(headers: Headers) {
 it('spends one backup code across two independent login challenges', async () => {
   const { db, identity, player, mail, requestHeaders } = await credentialWorld();
   const enrolled = new Headers();
-  await identity.login({ email: player.email, password }, requestHeaders, enrolled);
+  await signIn(identity, { email: player.email, password }, requestHeaders, enrolled);
   const signedIn = { cookie: cookie(enrolled) };
-  const { backupCodes } = await identity.enableTwoFactor(
+  const { backupCodes } = await enableTwoFactor(
+    identity,
     { password, method: 'email' },
     signedIn,
     new Headers(),
@@ -284,7 +296,8 @@ it('spends one backup code across two independent login challenges', async () =>
   if (enrolment?.key !== 'twoFactorOtp') {
     throw new Error('Missing enrolment code');
   }
-  await identity.verifyTwoFactor(
+  await verifyTwoFactor(
+    identity,
     { code: enrolment.data.otp, method: 'otp', trustDevice: false },
     signedIn,
     new Headers(),
@@ -293,7 +306,7 @@ it('spends one backup code across two independent login challenges', async () =>
   const challenge = async () => {
     const headers = new Headers();
     await expect(
-      identity.login({ email: player.email, password }, requestHeaders, headers),
+      signIn(identity, { email: player.email, password }, requestHeaders, headers),
     ).resolves.toMatchObject({
       twoFactorRedirect: true,
     });
@@ -306,7 +319,8 @@ it('spends one backup code across two independent login challenges', async () =>
     throw new Error('Missing backup code');
   }
   const useCode = (headers: typeof first) =>
-    identity.verifyTwoFactor(
+    verifyTwoFactor(
+      identity,
       { code, method: 'backup_code', trustDevice: false },
       headers,
       new Headers(),
@@ -325,13 +339,13 @@ it('consumes a password reset code and revokes every existing session', async ()
   const { db, identity, player, mail, requestHeaders } = await credentialWorld();
   const { email, id } = player;
   await Promise.all([
-    identity.login({ email, password }, requestHeaders, new Headers()),
-    identity.login({ email, password }, requestHeaders, new Headers()),
+    signIn(identity, { email, password }, requestHeaders, new Headers()),
+    signIn(identity, { email, password }, requestHeaders, new Headers()),
   ]);
   const sessions = () => db.select().from(session).where(eq(session.userId, id));
   expect(await sessions()).toHaveLength(2);
 
-  await expect(identity.requestPasswordReset({ email })).resolves.toEqual({ success: true });
+  await expect(requestPasswordReset(identity, { email })).resolves.toEqual({ success: true });
   const reset = mail.at(-1);
   if (reset?.key !== 'resetPasswordOtp') {
     throw new Error('Missing password reset code');
@@ -345,13 +359,13 @@ it('consumes a password reset code and revokes every existing session', async ()
     -3,
   );
   const input = { email, otp: reset.data.otp, newPassword: 'a-different-passphrase' };
-  await expect(identity.resetPassword(input)).resolves.toEqual({ success: true });
+  await expect(resetPassword(identity, input)).resolves.toEqual({ success: true });
   expect(await sessions()).toEqual([]);
-  await expect(identity.resetPassword(input)).rejects.toMatchObject({
+  await expect(resetPassword(identity, input)).rejects.toMatchObject({
     message: 'Invalid or expired verification code',
   });
   await expect(
-    identity.login({ email, password: input.newPassword }, requestHeaders, new Headers()),
+    signIn(identity, { email, password: input.newPassword }, requestHeaders, new Headers()),
   ).resolves.toMatchObject({
     user: { id },
   });
@@ -377,7 +391,7 @@ it.each([60_000, 300_000, 900_000])(
         .where(eq(user.id, player.id));
     }
     const wrong = () =>
-      identity.login({ email, password: 'wrong-passphrase' }, requestHeaders, new Headers());
+      signIn(identity, { email, password: 'wrong-passphrase' }, requestHeaders, new Headers());
     for (let attempt = 0; attempt < 4; attempt++) {
       await expect(wrong()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
     }
@@ -389,7 +403,7 @@ it.each([60_000, 300_000, 900_000])(
       duration,
     );
     await expect(
-      identity.login({ email, password }, { 'x-real-ip': uniqueIp() }, new Headers()),
+      signIn(identity, { email, password }, { 'x-real-ip': uniqueIp() }, new Headers()),
     ).rejects.toMatchObject({
       data: { code: 'ACCOUNT_LOCKED' },
     });
@@ -405,7 +419,7 @@ it('replaces a five-minute phone login code and spends the replacement once', as
     .set({ phoneNumber: phone, phoneVerified: true })
     .where(eq(user.id, player.id));
 
-  await phoneLogin.requestOtp(request);
+  await requestPhoneLoginOtp(phoneLogin, request);
   const readOtp = () => db.select().from(smsOtpSession).where(eq(smsOtpSession.userId, player.id));
   const [first] = await readOtp();
   expect((first?.expiresAt.getTime() ?? 0) - (first?.createdAt.getTime() ?? 0)).toBeCloseTo(
@@ -416,14 +430,15 @@ it('replaces a five-minute phone login code and spends the replacement once', as
     .update(smsOtpSession)
     .set({ createdAt: new Date(Date.now() - 60_000) })
     .where(eq(smsOtpSession.userId, player.id));
-  await phoneLogin.requestOtp(request);
+  await requestPhoneLoginOtp(phoneLogin, request);
   const [previousCode, currentCode] = smsCodes;
   if (!previousCode || !currentCode) {
     throw new Error('Missing phone login codes');
   }
   const [replacement] = await readOtp();
   expect(replacement?.createdAt.getTime()).toBeGreaterThan(first?.createdAt.getTime() ?? 0);
-  const verify = (code: string) => phoneLogin.verifyOtp({ ...request, code }, new Headers());
+  const verify = (code: string) =>
+    verifyPhoneLoginOtp(phoneLogin, { ...request, code }, new Headers());
   expect(replacement?.failedAttempts).toBe(0);
   if (previousCode !== currentCode) {
     await expect(verify(previousCode)).rejects.toMatchObject({ data: { reason: 'wrong_code' } });
@@ -447,8 +462,8 @@ it('returns the same neutral response to simultaneous registrations of one email
   const { db, identity, requestHeaders } = await credentialWorld(true);
   const input = registrationInput();
   const results = await Promise.all([
-    identity.register(input, requestHeaders),
-    identity.register({ ...input, username: uniqueUsername() }, requestHeaders),
+    registerUser(identity, input, requestHeaders),
+    registerUser(identity, { ...input, username: uniqueUsername() }, requestHeaders),
   ]);
   expect(results).toEqual([{ status: 'check-email' }, { status: 'check-email' }]);
   const rows = await db.select().from(user).where(eq(user.email, input.email));
@@ -466,7 +481,7 @@ async function requestPhoneCode(phone: string) {
   const { db, identity, player, requestHeaders, smsCodes, makeRouter } = await credentialWorld();
   const { phoneVerification } = makeRouter();
   const signedIn = new Headers();
-  await identity.login({ email: player.email, password }, requestHeaders, signedIn);
+  await signIn(identity, { email: player.email, password }, requestHeaders, signedIn);
   const [{ id: sessionId }] = await db
     .select({ id: session.id })
     .from(session)
@@ -523,14 +538,16 @@ it('allows only one registration for a username and refuses registration from a 
     expect(result.response?.status).toBe(400);
   }
   expect(await db.select().from(user).where(eq(user.email, ageUnconfirmed.email))).toEqual([]);
-  await expect(identity.register(blocked, { 'x-real-ip': registrationIp })).rejects.toMatchObject({
+  await expect(
+    registerUser(identity, blocked, { 'x-real-ip': registrationIp }),
+  ).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
   expect(await db.select().from(user).where(eq(user.email, blocked.email))).toEqual([]);
 
   const results = await Promise.allSettled([
-    identity.register(first, requestHeaders),
-    identity.register(second, requestHeaders),
+    registerUser(identity, first, requestHeaders),
+    registerUser(identity, second, requestHeaders),
   ]);
   expect(results).toContainEqual({ status: 'fulfilled', value: { status: 'check-email' } });
   expect(results).toContainEqual({
@@ -545,7 +562,7 @@ it('commits an RG login block with session revocation and rolls back both with t
     await credentialWorld();
   const input = { email: player.email, password };
   const headers = new Headers();
-  await identity.login(input, requestHeaders, headers);
+  await signIn(identity, input, requestHeaders, headers);
   const signedIn = new Headers({ cookie: cookie(headers) });
   const resolve = () => resolver.resolveUserId(signedIn);
   await expect(resolve()).resolves.toBe(player.id);
@@ -564,7 +581,7 @@ it('commits an RG login block with session revocation and rolls back both with t
 
   await block();
   await expect(resolve()).resolves.toBeUndefined();
-  await expect(identity.login(input, requestHeaders, new Headers())).rejects.toMatchObject({
+  await expect(signIn(identity, input, requestHeaders, new Headers())).rejects.toMatchObject({
     data: { code: 'RG_BLOCKED' },
   });
 });
@@ -647,9 +664,10 @@ it('asks a player to set up 2FA again after a staff reset, without requiring it 
   });
 
   const headers = new Headers();
-  await world.identity.login({ email: player.email, password }, world.requestHeaders, headers);
+  await signIn(world.identity, { email: player.email, password }, world.requestHeaders, headers);
   const signedIn = { cookie: cookie(headers) };
-  const { backupCodes } = await world.identity.enableTwoFactor(
+  const { backupCodes } = await enableTwoFactor(
+    world.identity,
     { password, method: 'email' },
     signedIn,
     new Headers(),
@@ -659,7 +677,8 @@ it('asks a player to set up 2FA again after a staff reset, without requiring it 
     throw new Error('Missing backup code');
   }
   const emit = vi.spyOn(world.events, 'emit');
-  await world.identity.verifyTwoFactor(
+  await verifyTwoFactor(
+    world.identity,
     { code, method: 'backup_code', trustDevice: false },
     signedIn,
     new Headers(),
@@ -672,7 +691,8 @@ it('asks a player to set up 2FA again after a staff reset, without requiring it 
     throw new Error('Missing second backup code');
   }
   await expect(
-    world.identity.disableTwoFactor(
+    disableTwoFactor(
+      world.identity,
       { password, method: 'backup_code', code: secondCode },
       signedIn,
       new Headers(),
@@ -684,7 +704,8 @@ it('asks a player to set up 2FA again after a staff reset, without requiring it 
   if (enrolment?.key !== 'twoFactorOtp') {
     throw new Error('Missing enrolment code');
   }
-  await world.identity.verifyTwoFactor(
+  await verifyTwoFactor(
+    world.identity,
     { code: enrolment.data.otp, method: 'otp', trustDevice: false },
     signedIn,
     new Headers(),
@@ -707,7 +728,7 @@ it('asks a player to set up 2FA again after a staff reset, without requiring it 
 it('returns the same error for bad credentials and keeps IP throttling separate from account strikes', async () => {
   const { db, identity, player, requestHeaders } = await credentialWorld(false, 2);
   const login = (email: string, headers = requestHeaders) =>
-    identity.login({ email, password: 'wrong-passphrase' }, headers, new Headers());
+    signIn(identity, { email, password: 'wrong-passphrase' }, headers, new Headers());
   const unknownEmail = `${randomUUID()}@test.dev`;
 
   const results = await Promise.allSettled([login(player.email), login(unknownEmail)]);
@@ -730,7 +751,8 @@ it('returns the same error for bad credentials and keeps IP throttling separate 
 it('signs in by username in any case and locks only username sign-in after repeated failures', async () => {
   const { db, identity, player, requestHeaders } = await credentialWorld();
   const byUsername = (username: string, attempt: string) =>
-    identity.login(
+    signIn(
+      identity,
       LoginInputSchema.parse({ username, password: attempt }),
       requestHeaders,
       new Headers(),
@@ -753,14 +775,15 @@ it('signs in by username in any case and locks only username sign-in after repea
   const [row] = await db.select().from(user).where(eq(user.id, player.id));
   expect(row).toMatchObject({ failedLoginAttempts: 0, lockoutUntil: null });
   await expect(
-    identity.login({ email: player.email, password }, requestHeaders, new Headers()),
+    signIn(identity, { email: player.email, password }, requestHeaders, new Headers()),
   ).resolves.toMatchObject({ user: { id: player.id } });
 });
 
 it('refuses username sign-in while email sign-in failures hold the account locked, without naming the lock', async () => {
   const { identity, player, requestHeaders } = await credentialWorld();
   const byEmail = () =>
-    identity.login(
+    signIn(
+      identity,
       { email: player.email, password: 'wrong-passphrase' },
       requestHeaders,
       new Headers(),
@@ -770,9 +793,12 @@ it('refuses username sign-in while email sign-in failures hold the account locke
   }
   await expect(byEmail()).rejects.toMatchObject({ data: { code: 'ACCOUNT_LOCKED' } });
   const byUsername = (username: string, attempt: string) =>
-    identity
-      .login(LoginInputSchema.parse({ username, password: attempt }), requestHeaders, new Headers())
-      .catch((error: unknown) => error);
+    signIn(
+      identity,
+      LoginInputSchema.parse({ username, password: attempt }),
+      requestHeaders,
+      new Headers(),
+    ).catch((error: unknown) => error);
 
   const [locked, unknown] = await Promise.all([
     byUsername(player.username, password),
@@ -786,7 +812,8 @@ it('records a username lockout against the account and lets staff unlock it', as
   const { events, identity, player, requestHeaders } = await credentialWorld();
   const emit = vi.spyOn(events, 'emit');
   const byUsername = (attempt: string) =>
-    identity.login(
+    signIn(
+      identity,
       LoginInputSchema.parse({ username: player.username, password: attempt }),
       requestHeaders,
       new Headers(),
@@ -800,7 +827,7 @@ it('records a username lockout against the account and lets staff unlock it', as
     expect.objectContaining({ userId: player.id, email: player.email }),
   );
 
-  await identity.unlockUser(player.id, player.id);
+  await unlockUser(identity, player.id, player.id);
 
   await expect(byUsername(password)).resolves.toMatchObject({ user: { id: player.id } });
 });
@@ -808,13 +835,12 @@ it('records a username lockout against the account and lets staff unlock it', as
 it('answers a wrong password for a known username like one for an unknown username', async () => {
   const { identity, player, requestHeaders } = await credentialWorld();
   const failure = (input: { username: string } | { email: string }) =>
-    identity
-      .login(
-        LoginInputSchema.parse({ ...input, password: 'wrong-passphrase' }),
-        requestHeaders,
-        new Headers(),
-      )
-      .catch((error: unknown) => error);
+    signIn(
+      identity,
+      LoginInputSchema.parse({ ...input, password: 'wrong-passphrase' }),
+      requestHeaders,
+      new Headers(),
+    ).catch((error: unknown) => error);
 
   const [known, unknownUsername, unknownEmail] = await Promise.all([
     failure({ username: player.username }),
@@ -839,12 +865,14 @@ describe('the change-email code mail', () => {
     newEmail: string,
   ) => {
     const headers = new Headers();
-    await world.identity.login(
+    await signIn(
+      world.identity,
       { email: world.player.email, password },
       world.requestHeaders,
       headers,
     );
-    await world.identity.requestEmailChange(
+    await requestEmailChange(
+      world.identity,
       { newEmail, currentPassword: password },
       { ...world.requestHeaders, cookie: cookie(headers) },
       new Headers(),
@@ -893,7 +921,7 @@ describe('the change-email code mail', () => {
       data: { otp: '123456', oldEmail: 'a***@test.dev', newEmail: other.email },
     };
 
-    await identity['dispatchOtpMail'](world.mailDispatch, {
+    await dispatchOtpMail(identity, world.mailDispatch, {
       to: other.email,
       template,
       ownerUserId: requester.id,
@@ -916,7 +944,7 @@ describe('the change-email code mail', () => {
       data: { otp: '123456', oldEmail: 'a***@test.dev', newEmail: other.email },
     };
 
-    await world.identity['dispatchOtpMail'](world.mailDispatch, {
+    await dispatchOtpMail(world.identity, world.mailDispatch, {
       to: other.email,
       template,
       ownerUserId: randomUUID(),

@@ -1,0 +1,92 @@
+import { ORPCError } from '@orpc/server';
+import { hashPassword } from 'better-auth/crypto';
+import { eq } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import type { UserCommands, User } from '@openora/core/contracts';
+import {
+  type DrizzleService,
+  type DrizzleTx,
+  isUniqueConstraintViolation,
+  findOneOrThrow,
+} from '@openora/core/server';
+import { isSameUsername, assertUsernameAllowed } from '../../../shared/username.js';
+import { user, account, CREDENTIAL_PROVIDER_ID } from '../../schema/index.js';
+import type { PlayEligibilityPublisher } from '../eligibility/play-eligibility-publisher.js';
+
+export const generatedAdminUsername = () => `admin_${randomBytes(6).toString('hex')}`;
+
+export class DrizzleUserCommands implements UserCommands {
+  constructor(
+    private readonly drizzle: DrizzleService,
+    private readonly playEligibility: PlayEligibilityPublisher,
+    private readonly reservedUsernames?: readonly string[],
+  ) {}
+
+  publishPlayEligibility(userId: User['id'], tx: unknown) {
+    return this.playEligibility.publish(tx as DrizzleTx, userId);
+  }
+
+  async setUsername(
+    userId: User['id'],
+    username: string,
+    tx?: unknown,
+  ): Promise<{ success: boolean }> {
+    if (tx === undefined) {
+      return this.drizzle.db.transaction((trx) => this.setUsername(userId, username, trx));
+    }
+    const db = tx as DrizzleTx;
+    const [current] = await db
+      .select({ username: user.username })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for('no key update');
+    if (!current || !isSameUsername(current.username, username)) {
+      assertUsernameAllowed(username, this.reservedUsernames);
+    }
+    try {
+      await db.update(user).set({ username, name: username }).where(eq(user.id, userId));
+    } catch (error) {
+      if (isUniqueConstraintViolation(error, 'user_username_unique')) {
+        throw new ORPCError('CONFLICT', { message: 'Username is already in use' });
+      }
+      throw error;
+    }
+    return { success: true };
+  }
+
+  async createAdmin(input: { email: string; name: string; password: string }, tx?: unknown) {
+    const db = tx === undefined ? this.drizzle.db : (tx as DrizzleTx);
+    const passwordHash = await hashPassword(input.password);
+    try {
+      const created = findOneOrThrow(
+        await db
+          .insert(user)
+          .values({
+            email: input.email.toLowerCase(),
+            name: input.name,
+            username: generatedAdminUsername(),
+            role: 'admin',
+            emailVerified: true,
+            passwordMeetsPolicy: true,
+          })
+          .returning({ id: user.id }),
+        new Error('admin user insert returned no row'),
+      );
+      await db.insert(account).values({
+        userId: created.id,
+        accountId: created.id,
+        providerId: CREDENTIAL_PROVIDER_ID,
+        password: passwordHash,
+      });
+      return created;
+    } catch (error) {
+      if (isUniqueConstraintViolation(error, 'user_email_unique')) {
+        throw new ORPCError('CONFLICT', {
+          message: 'Email is already in use',
+          data: { reason: 'email_taken' },
+        });
+      }
+      throw error;
+    }
+  }
+}

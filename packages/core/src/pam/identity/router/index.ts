@@ -16,27 +16,66 @@ import {
 } from '@openora/core/contracts';
 import { identityContract } from '../contract/index.js';
 import type { User, Session } from '../schema/index.js';
-import { PhoneLoginService } from '../service/phone-login.service.js';
-import { PhoneVerificationService } from '../service/phone-verification.service.js';
+import { requestPhoneLoginOtp } from '../service/phone/request-phone-login-otp.js';
+import { verifyPhoneLoginOtp } from '../service/phone/verify-phone-login-otp.js';
+import { type PhoneLoginDeps, type PhoneVerificationDeps } from '../service/phone/phone.types.js';
+import { requestPhoneVerification } from '../service/phone/request-phone-verification.js';
+import { confirmPhoneVerification } from '../service/phone/confirm-phone-verification.js';
 import { OtpDeliveryFailedError } from '../../shared/otp.js';
-import type { WithdrawalPinService } from '../service/withdrawal-pin.service.js';
+import type { WithdrawalPinService } from '../service/withdrawal-pin/withdrawal-pin.service.js';
+import { AvatarHostNotAllowedError } from '../service/profile/profile.errors.js';
+import { UsernameConflictError } from '../service/registration/registration.errors.js';
+import { UserNotFoundError } from '../service/shared/shared.errors.js';
+import { findAccountRole } from '../service/login/account-role.js';
+import { registerUser } from '../service/registration/register-user.js';
+import { listSocialProviders } from '../service/social/list-social-providers.js';
+import { beginSocialSignIn } from '../service/social/begin-social-sign-in.js';
+import { socialCallback } from '../service/social/social-callback.js';
+import { isUsernameAvailable } from '../service/registration/is-username-available.js';
+import { getRegistrationPolicy } from '../service/registration/get-registration-policy.js';
+import { signIn } from '../service/login/sign-in.js';
+import { signOut } from '../service/session/sign-out.js';
+import { getMe } from '../service/profile/get-me.js';
+import { readSecurityControls } from '../service/preferences/read-security-controls.js';
+import { setLoginWithdrawalAlerts } from '../service/preferences/set-login-withdrawal-alerts.js';
+import { setAutoLogoutDuration } from '../service/preferences/set-auto-logout-duration.js';
+import { setRequireTwoFactorOnLogin } from '../service/preferences/set-require-two-factor-on-login.js';
+import { setAntiPhishingCode } from '../service/preferences/set-anti-phishing-code.js';
+import { enableTwoFactor } from '../service/two-factor/enable-two-factor.js';
+import { verifyTwoFactor } from '../service/two-factor/verify-two-factor.js';
+import { disableTwoFactor } from '../service/two-factor/disable-two-factor.js';
+import { sendTwoFactorOtp } from '../service/two-factor/send-two-factor-otp.js';
+import { getTwoFactorStatus } from '../service/two-factor/get-two-factor-status.js';
+import { regenerateBackupCodes } from '../service/two-factor/regenerate-backup-codes.js';
+import { requestPasswordReset } from '../service/password/request-password-reset.js';
+import { verifyPasswordResetOtp } from '../service/password/verify-password-reset-otp.js';
+import { resetPassword } from '../service/password/reset-password.js';
+import { changePassword } from '../service/password/change-password.js';
+import { sendEmailVerification } from '../service/email/send-email-verification.js';
+import { verifyEmail } from '../service/email/verify-email.js';
+import { requestEmailChange } from '../service/email/request-email-change.js';
+import { confirmEmailChange } from '../service/email/confirm-email-change.js';
+import { updateProfile } from '../service/profile/update-profile.js';
+import { unlockUser } from '../service/login/unlock-user.js';
+import { adminRequestPasswordReset } from '../service/password/admin-request-password-reset.js';
+import { trustCurrentDevice } from '../service/device/trust-current-device.js';
+import { type IdentityDeps } from '../service/shared/deps.js';
 import {
-  AvatarHostNotAllowedError,
-  IdentityService,
-  UsernameConflictError,
-  UserNotFoundError,
-} from '../service/identity.service.js';
-import {
-  SessionService,
   SessionNotFoundError,
   CurrentSessionRevokeError,
-} from '../service/session.service.js';
-import { TrustedDeviceNotFoundError } from '../service/trusted-device.service.js';
+} from '../service/session/session.errors.js';
+import { listSessions } from '../service/session/list-sessions.js';
+import { revokeSession } from '../service/session/revoke-session.js';
+import { revokeAllSessions } from '../service/session/revoke-all-sessions.js';
+import { revokeOwnSession } from '../service/session/revoke-own-session.js';
+import { listAllActiveSessions } from '../service/session/list-all-active-sessions.js';
+import { type SessionDeps } from '../service/session/session.types.js';
 import {
-  type AdminSecurityService,
+  TrustedDeviceNotFoundError,
   SelfTwoFactorResetError,
   TwoFactorNotEnabledError,
-} from '../service/admin-security.service.js';
+} from '../service/device/device.errors.js';
+import { type AdminSecurityService } from '../service/device/admin-security.service.js';
 import { UnsupportedLanguageError } from '../../shared/language.js';
 import { UsernameBlockedError } from '../../shared/username.js';
 
@@ -85,17 +124,17 @@ export type SessionEventsPush =
   | { type: 'unlocked' };
 
 export function createIdentityRouter(
-  identity: IdentityService,
-  sessionSvc: SessionService,
-  phoneLogin: PhoneLoginService,
-  phoneVerification: PhoneVerificationService,
+  identity: IdentityDeps,
+  sessionSvc: SessionDeps,
+  phoneLogin: PhoneLoginDeps,
+  phoneVerification: PhoneVerificationDeps,
   adminGuard: AdminGuard,
   realtime: RealtimeTransport,
   adminSecurity: AdminSecurityService,
   withdrawalPin: WithdrawalPinService,
 ) {
   const assertMayActOnAccount = async (context: OssContext, userId: User['id']) => {
-    const role = await identity.findAccountRole(userId);
+    const role = await findAccountRole(identity, userId);
     if (role !== null && role !== 'player') {
       await adminGuard.assertSuperAdmin(context);
     }
@@ -120,14 +159,15 @@ export function createIdentityRouter(
   return os.router({
     register: os.register.handler(({ input, context }) =>
       mapErrors({ CONFLICT: UsernameConflictError, BAD_REQUEST: UsernameBlockedError }, () =>
-        identity.register(input, context.request.headers),
+        registerUser(identity, input, context.request.headers),
       ),
     ),
 
-    socialProviders: os.socialProviders.handler(() => identity.socialProviders()),
+    socialProviders: os.socialProviders.handler(() => listSocialProviders(identity)),
 
     startSocialSignIn: os.startSocialSignIn.handler(({ input, context }) =>
-      identity.startSocialSignIn(
+      beginSocialSignIn(
+        identity,
         input,
         context.request.headers,
         context.resHeaders ?? new Headers(),
@@ -135,34 +175,35 @@ export function createIdentityRouter(
     ),
 
     socialCallback: os.socialCallback.handler(({ input, context }) =>
-      identity.socialCallback(input, context.request.headers, context.resHeaders ?? new Headers()),
+      socialCallback(identity, input, context.request.headers, context.resHeaders ?? new Headers()),
     ),
 
     usernameAvailable: os.usernameAvailable.handler(({ input, context }) =>
-      identity.usernameAvailable(input.username, context.request.headers),
+      isUsernameAvailable(identity, input.username, context.request.headers),
     ),
 
-    registrationPolicy: os.registrationPolicy.handler(() => identity.registrationPolicy()),
+    registrationPolicy: os.registrationPolicy.handler(() => getRegistrationPolicy(identity)),
 
     login: os.login.handler(({ input, context }) =>
-      identity.login(input, context.request.headers, context.resHeaders ?? new Headers()),
+      signIn(identity, input, context.request.headers, context.resHeaders ?? new Headers()),
     ),
 
     phoneLoginRequest: os.phoneLoginRequest.handler(({ input, context }) =>
       mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
-        phoneLogin.requestOtp({ ...input, ...context.clientMeta }),
+        requestPhoneLoginOtp(phoneLogin, { ...input, ...context.clientMeta }),
       ),
     ),
 
     phoneLoginVerify: os.phoneLoginVerify.handler(({ input, context }) => {
-      return phoneLogin.verifyOtp(
+      return verifyPhoneLoginOtp(
+        phoneLogin,
         { ...input, ...context.clientMeta },
         context.resHeaders ?? new Headers(),
       );
     }),
 
     logout: os.logout.handler(({ context }) =>
-      identity.logout(context.request.headers, context.resHeaders ?? new Headers()),
+      signOut(identity, context.request.headers, context.resHeaders ?? new Headers()),
     ),
 
     me: os.me.handler(({ input, context }) => {
@@ -171,24 +212,24 @@ export function createIdentityRouter(
         context.resHeaders.set('Pragma', 'no-cache');
         context.resHeaders.set('Expires', '0');
       }
-      return identity.me(context.request.headers, input?.audience ?? 'player');
+      return getMe(identity, context.request.headers, input?.audience ?? 'player');
     }),
 
     security: {
       me: os.security.me.handler(({ context }) =>
-        identity.getSecurityControls(context.request.headers),
+        readSecurityControls(identity, context.request.headers),
       ),
 
       loginWithdrawalAlerts: os.security.loginWithdrawalAlerts.handler(({ input, context }) =>
-        identity.setLoginWithdrawalAlerts(input, context.request.headers),
+        setLoginWithdrawalAlerts(identity, input, context.request.headers),
       ),
 
       autoLogout: os.security.autoLogout.handler(({ input, context }) =>
-        identity.setAutoLogoutDuration(input, context.request.headers),
+        setAutoLogoutDuration(identity, input, context.request.headers),
       ),
 
       requireTwoFactorOnLogin: os.security.requireTwoFactorOnLogin.handler(({ input, context }) =>
-        identity.setRequireTwoFactorOnLogin(input, context.request.headers),
+        setRequireTwoFactorOnLogin(identity, input, context.request.headers),
       ),
 
       setWithdrawalPin: os.security.setWithdrawalPin.handler(({ input, context }) =>
@@ -205,14 +246,14 @@ export function createIdentityRouter(
       ),
 
       setAntiPhishingCode: os.security.setAntiPhishingCode.handler(({ input, context }) =>
-        identity.setAntiPhishingCode(input, context.request.headers),
+        setAntiPhishingCode(identity, input, context.request.headers),
       ),
     },
 
     phoneVerification: {
       request: os.phoneVerification.request.handler(({ input, context }) =>
         mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
-          phoneVerification.request({
+          requestPhoneVerification(phoneVerification, {
             userId: getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
             sessionId: requireSessionId(context),
             input,
@@ -223,7 +264,7 @@ export function createIdentityRouter(
       ),
 
       confirm: os.phoneVerification.confirm.handler(({ input, context }) =>
-        phoneVerification.confirm({
+        confirmPhoneVerification(phoneVerification, {
           userId: getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
           sessionId: requireSessionId(context),
           input,
@@ -259,7 +300,8 @@ export function createIdentityRouter(
 
     enable2fa: os.enable2fa.handler(({ input, context }) =>
       mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
-        identity.enableTwoFactor(
+        enableTwoFactor(
+          identity,
           input,
           context.request.headers,
           context.resHeaders ?? new Headers(),
@@ -268,11 +310,17 @@ export function createIdentityRouter(
     ),
 
     verify2fa: os.verify2fa.handler(({ input, context }) =>
-      identity.verifyTwoFactor(input, context.request.headers, context.resHeaders ?? new Headers()),
+      verifyTwoFactor(
+        identity,
+        input,
+        context.request.headers,
+        context.resHeaders ?? new Headers(),
+      ),
     ),
 
     disable2fa: os.disable2fa.handler(({ input, context }) =>
-      identity.disableTwoFactor(
+      disableTwoFactor(
+        identity,
         input,
         context.request.headers,
         context.resHeaders ?? new Headers(),
@@ -281,16 +329,17 @@ export function createIdentityRouter(
 
     sendTwoFactorOtp: os.sendTwoFactorOtp.handler(({ context }) =>
       mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
-        identity.sendTwoFactorOtp(context.request.headers, context.resHeaders ?? new Headers()),
+        sendTwoFactorOtp(identity, context.request.headers, context.resHeaders ?? new Headers()),
       ),
     ),
 
     twoFactorStatus: os.twoFactorStatus.handler(({ context }) =>
-      identity.twoFactorStatus(context.request.headers),
+      getTwoFactorStatus(identity, context.request.headers),
     ),
 
     regenerateBackupCodes: os.regenerateBackupCodes.handler(({ input, context }) =>
-      identity.regenerateBackupCodes(
+      regenerateBackupCodes(
+        identity,
         input,
         context.request.headers,
         context.resHeaders ?? new Headers(),
@@ -298,32 +347,39 @@ export function createIdentityRouter(
     ),
 
     requestPasswordReset: os.requestPasswordReset.handler(({ input }) =>
-      identity.requestPasswordReset(input),
+      requestPasswordReset(identity, input),
     ),
 
     verifyPasswordResetOtp: os.verifyPasswordResetOtp.handler(({ input }) =>
-      identity.verifyPasswordResetOtp(input),
+      verifyPasswordResetOtp(identity, input),
     ),
 
-    resetPassword: os.resetPassword.handler(({ input }) => identity.resetPassword(input)),
+    resetPassword: os.resetPassword.handler(({ input }) => resetPassword(identity, input)),
 
     changePassword: os.changePassword.handler(({ input, context }) =>
-      identity.changePassword(input, context.request.headers, context.resHeaders ?? new Headers(), {
-        userId: getUserId(context, STAFF_ALLOWED),
-        sessionId: requireSessionId(context),
-      }),
+      changePassword(
+        identity,
+        input,
+        context.request.headers,
+        context.resHeaders ?? new Headers(),
+        {
+          userId: getUserId(context, STAFF_ALLOWED),
+          sessionId: requireSessionId(context),
+        },
+      ),
     ),
 
     sendEmailVerification: os.sendEmailVerification.handler(({ input, context }) =>
-      identity.sendEmailVerification(input, context.request.headers),
+      sendEmailVerification(identity, input, context.request.headers),
     ),
 
     verifyEmail: os.verifyEmail.handler(({ input, context }) =>
-      identity.verifyEmail(input, context.request.headers, context.resHeaders ?? new Headers()),
+      verifyEmail(identity, input, context.request.headers, context.resHeaders ?? new Headers()),
     ),
 
     requestEmailChange: os.requestEmailChange.handler(({ input, context }) =>
-      identity.requestEmailChange(
+      requestEmailChange(
+        identity,
         input,
         context.request.headers,
         context.resHeaders ?? new Headers(),
@@ -331,7 +387,8 @@ export function createIdentityRouter(
     ),
 
     confirmEmailChange: os.confirmEmailChange.handler(({ input, context }) =>
-      identity.confirmEmailChange(
+      confirmEmailChange(
+        identity,
         input,
         context.request.headers,
         context.resHeaders ?? new Headers(),
@@ -341,7 +398,7 @@ export function createIdentityRouter(
     updateProfile: os.updateProfile.handler(({ input, context }) =>
       mapErrors(
         { BAD_REQUEST: [UnsupportedLanguageError, AvatarHostNotAllowedError, AvatarRefusedError] },
-        () => identity.updateProfile(input, context.request.headers),
+        () => updateProfile(identity, input, context.request.headers),
       ),
     ),
 
@@ -349,7 +406,7 @@ export function createIdentityRouter(
       const caller = await adminGuard.assert(context, 'player', 'update');
       await assertMayActOnAccount(context, input.userId);
       return mapErrors({ NOT_FOUND: UserNotFoundError }, () =>
-        identity.unlockUser(input.userId, caller.userId, {
+        unlockUser(identity, input.userId, caller.userId, {
           ip: caller.ip,
           userAgent: caller.userAgent,
         }),
@@ -360,7 +417,7 @@ export function createIdentityRouter(
       const caller = await adminGuard.assert(context, 'player', 'update');
       await assertMayActOnAccount(context, input.userId);
       return mapErrors({ NOT_FOUND: UserNotFoundError }, () =>
-        identity.adminRequestPasswordReset(input.userId, caller.userId, {
+        adminRequestPasswordReset(identity, input.userId, caller.userId, {
           ip: caller.ip,
           userAgent: caller.userAgent,
         }),
@@ -370,7 +427,7 @@ export function createIdentityRouter(
     sessions: {
       list: os.sessions.list.handler(async ({ input, context }) => {
         await adminGuard.assert(context, 'sessions', 'view');
-        return sessionSvc.listSessions({
+        return listSessions(sessionSvc, {
           userId: input.userId,
           currentSessionId: getSessionId(context, STAFF_ALLOWED),
           page: input.page,
@@ -382,7 +439,7 @@ export function createIdentityRouter(
       revoke: os.sessions.revoke.handler(async ({ input, context }) => {
         const caller = await adminGuard.assert(context, 'sessions', 'revoke');
         return mapErrors({ NOT_FOUND: SessionNotFoundError }, () =>
-          sessionSvc.revokeSession(input.userId, input.id, caller.userId, {
+          revokeSession(sessionSvc, input.userId, input.id, caller.userId, {
             ip: caller.ip,
             userAgent: caller.userAgent,
           }),
@@ -390,14 +447,14 @@ export function createIdentityRouter(
       }),
       revokeAll: os.sessions.revokeAll.handler(async ({ input, context }) => {
         const caller = await adminGuard.assert(context, 'sessions', 'revoke');
-        return sessionSvc.revokeAllSessions(input.userId, caller.userId, {
+        return revokeAllSessions(sessionSvc, input.userId, caller.userId, {
           ip: caller.ip,
           userAgent: caller.userAgent,
         });
       }),
 
       listMine: os.sessions.listMine.handler(({ input, context }) =>
-        sessionSvc.listSessions({
+        listSessions(sessionSvc, {
           userId: getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
           currentSessionId: getSessionId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
           activeOnly: true,
@@ -413,7 +470,8 @@ export function createIdentityRouter(
         return mapErrors(
           { NOT_FOUND: SessionNotFoundError, CONFLICT: CurrentSessionRevokeError },
           () =>
-            sessionSvc.revokeOwnSession(
+            revokeOwnSession(
+              sessionSvc,
               userId,
               input.id,
               getSessionId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
@@ -425,7 +483,7 @@ export function createIdentityRouter(
       listAll: os.sessions.listAll.handler(async ({ input, context }) => {
         await adminGuard.assert(context, 'sessions', 'view');
         await adminGuard.assert(context, 'player', 'view');
-        return sessionSvc.listAllActiveSessions({
+        return listAllActiveSessions(sessionSvc, {
           role: input.role,
           query: input.query,
           currentSessionId: getSessionId(context, STAFF_ALLOWED),
@@ -450,7 +508,8 @@ export function createIdentityRouter(
       ),
 
       trustCurrentDevice: os.adminSecurity.trustCurrentDevice.handler(({ input, context }) =>
-        identity.trustCurrentDevice(
+        trustCurrentDevice(
+          identity,
           input,
           context.request.headers,
           context.resHeaders ?? new Headers(),

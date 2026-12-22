@@ -434,32 +434,42 @@
     "unique-export-name:User": 1
   },
   "packages/core/src/pam/identity/service/admin-security.service.ts": {
-    "max-params:AdminSecurityService.clearTwoFactor": 5,
-    "max-params:AdminSecurityService.endSessionsOnDevice": 5,
     "max-params:AdminSecurityService.revokeTrustedDevice": 5
   },
+  "packages/core/src/pam/identity/service/device/admin-security.service.ts": {
+    "max-params:AdminSecurityService.clearTwoFactor": 5,
+    "max-params:AdminSecurityService.endSessionsOnDevice": 5
+  },
+  "packages/core/src/pam/identity/service/device/device.types.ts": {
+    "unique-export-name:TrustedDeviceItem": 1
+  },
+  "packages/core/src/pam/identity/service/email/confirm-email-change.ts": {
+    "max-lines-per-function:confirmEmailChange": 137
+  },
   "packages/core/src/pam/identity/service/identity.service.ts": {
-    "max-depth:IdentityService.login": 5,
     "max-lines": 2990,
     "max-lines-per-function:IdentityService.changePassword": 86,
-    "max-lines-per-function:IdentityService.confirmEmailChange": 139,
     "max-lines-per-function:IdentityService.constructor": 100,
-    "max-lines-per-function:IdentityService.login": 375,
     "max-lines-per-function:IdentityService.register": 100,
     "max-lines-per-function:IdentityService.reviewSocialSession": 100,
     "max-lines-per-function:IdentityService.verifyTwoFactor": 96,
-    "max-params:IdentityService.recordRegistrationConsent": 7,
-    "unique-export-name:UserNotFoundError": 1
+    "max-params:IdentityService.recordRegistrationConsent": 7
+  },
+  "packages/core/src/pam/identity/service/login/sign-in.ts": {
+    "max-depth:signIn": 5,
+    "max-lines-per-function:signIn": 374
   },
   "packages/core/src/pam/identity/service/phone-login.service.ts": {
     "max-lines-per-function:PhoneLoginService.verifyOtp": 210
   },
-  "packages/core/src/pam/identity/service/phone-verification.service.ts": {
-    "max-lines-per-function:PhoneVerificationService.confirm": 94,
-    "max-lines-per-function:PhoneVerificationService.request": 98
+  "packages/core/src/pam/identity/service/phone/confirm-phone-verification.ts": {
+    "max-lines-per-function:confirmPhoneVerification": 94
   },
-  "packages/core/src/pam/identity/service/trusted-device.service.ts": {
-    "unique-export-name:TrustedDeviceItem": 1
+  "packages/core/src/pam/identity/service/phone/request-phone-verification.ts": {
+    "max-lines-per-function:requestPhoneVerification": 98
+  },
+  "packages/core/src/pam/identity/service/shared/shared.errors.ts": {
+    "unique-export-name:UserNotFoundError": 1
   },
   "packages/core/src/pam/player-management/contract/index.ts": {
     "index-is-barrel": 8

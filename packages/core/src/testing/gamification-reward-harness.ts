@@ -1,7 +1,7 @@
 import { createLogger } from '@openora/core/server';
 import { usdPivotRates } from './exchange-rates.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
-import { PlayEligibilityService } from '../pam/identity/service/play-eligibility.service.js';
+import { PlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
 import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
 import { LedgerPlayEligibilityService } from '../wallet/service/ledger-play-eligibility.service.js';
 import { createCasinoLedger } from './casino-ledger-harness.js';
