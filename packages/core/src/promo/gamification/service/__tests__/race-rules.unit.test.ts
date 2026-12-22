@@ -1,8 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { assertPositionsAffordable, RacePositionsInvalidError } from '../race-admin.service.js';
+import { assertPositionsAffordable } from '../race/assert-positions-affordable.js';
+import { RacePositionsInvalidError } from '../race/race.errors.js';
 import { moneyAdd, moneyCompare } from '@openora/core/server';
-import { amountToNextPaidPosition, maskUsername } from '../race.service.js';
+import { amountToNextPaidPosition } from '../race/amount-to-next-paid-position.js';
+import { maskUsername } from '../race/mask-username.js';
 
 describe('maskUsername', () => {
   it.each([

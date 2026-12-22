@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyAdd, moneyCompare, moneyMultiplyDivide } from '@openora/core/server';
-import { upliftWithinEdge } from '../rakeback.service.js';
+import { upliftWithinEdge } from '../rakeback/uplift-within-edge.js';
 
 const tier = (over: {
   rakebackPercent?: string;

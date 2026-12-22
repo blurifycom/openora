@@ -41,27 +41,40 @@ import {
   type Plugin,
   type TypedContainer,
 } from '@openora/core/server';
-import { RakebackService } from './service/rakeback.service.js';
-import { PlayerRankReaderService } from './service/player-rank-reader.service.js';
 import {
-  RakebackClaimConflictError,
-  RakebackClaimService,
-} from './service/rakeback-claim.service.js';
-import { RakebackAdminService } from './service/rakeback-admin.service.js';
-import { RakebackLiabilityService } from './service/rakeback-liability.service.js';
-import { RankAdminService } from './service/rank-admin.service.js';
-import { RankRewardClaimService } from './service/rank-reward-claim.service.js';
-import { RankPayoutService } from './service/rank-payout.service.js';
-import { RankService } from './service/rank.service.js';
-import { StreakAdminService } from './service/streak-admin.service.js';
-import { StreakPayoutService } from './service/streak-payout.service.js';
-import { StreakService } from './service/streak.service.js';
-import { RaceAdminService } from './service/race-admin.service.js';
-import { RacePayoutService } from './service/race-payout.service.js';
-import { RaceService } from './service/race.service.js';
-import { RankChallengeService } from './service/rank-challenge.service.js';
-import { RankChallengeAdminService } from './service/rank-challenge-admin.service.js';
-import { RankChallengePayoutService } from './service/rank-challenge-payout.service.js';
+  createRakebackDeps,
+  type RakebackClaimDeps,
+  createRankAdminDeps,
+  type RankRewardClaimDeps,
+  createRankPayoutDeps,
+  type RankPayoutDeps,
+  createRankDeps,
+  type StreakPayoutDeps,
+  type StreakServiceDeps,
+} from './service/shared/deps.js';
+
+import { RakebackClaimConflictError } from './service/rakeback/rakeback.errors.js';
+import { autoPayRakeback } from './service/rakeback/auto-pay-rakeback.js';
+import { findRakebackDueForAutoPayout } from './service/rakeback/find-rakeback-due-for-auto-payout.js';
+import { notifyClaimableRakeback } from './service/rakeback/notify-claimable-rakeback.js';
+
+import { reportRakebackLiability } from './service/rakeback/report-rakeback-liability.js';
+import { autoPayRankRewards } from './service/rank/auto-pay-rank-rewards.js';
+import { findRankRewardsDueForAutoPayout } from './service/rank/find-rank-rewards-due-for-auto-payout.js';
+import { settleLevelUps } from './service/rank/settle-level-ups.js';
+import { payPeriodicRankRewards } from './service/rank/pay-periodic-rank-rewards.js';
+import { announceRankChanges } from './service/rank/announce-rank-changes.js';
+import { pruneSettledPeriodWagers } from './service/rank/prune-settled-period-wagers.js';
+import { pruneRoundWagers } from './service/rank/prune-round-wagers.js';
+
+import { announceReachedMilestones } from './service/streak/announce-reached-milestones.js';
+import { forfeitUnclaimedStreakGrants } from './service/streak/forfeit-unclaimed-streak-grants.js';
+import { expireDueStreakGrants } from './service/streak/expire-due-streak-grants.js';
+import { closeStreakDay } from './service/streak/close-streak-day.js';
+
+import { RacePayoutService } from './service/race/race-payout.service.js';
+
+import { RankChallengePayoutService } from './service/rank-challenge/rank-challenge-payout.service.js';
 import { createGamificationRouter } from './router/index.js';
 import {
   RankPayoutKindSchema,
@@ -69,6 +82,11 @@ import {
   type StreakForfeitReason,
   rakebackLiabilityTool,
 } from './contract/index.js';
+import { raceWagerPort } from './wiring/race.js';
+import { rakebackWagerPort } from './wiring/rakeback.js';
+import { rankChallengeWagerPort } from './wiring/rank-challenge.js';
+import { createPlayerRankReader, rankWagerPort } from './wiring/rank.js';
+import { streakWagerPort } from './wiring/streak.js';
 
 const logger = createLogger('promo-gamification');
 
@@ -104,6 +122,7 @@ const StreakForfeitJobSchema = z.object({
   actorId: UuidSchema.nullable(),
   actorIsAdmin: z.boolean(),
 });
+
 const FORFEIT_JOB_RETRY = { attempts: 5, backoff: { type: 'exponential', delayMs: 1000 } } as const;
 
 const AutoPayoutJobSchema = z.object({ userId: UuidSchema });
@@ -169,7 +188,7 @@ const playEligibilityOf = (c: TypedContainer<CoreTokenCatalog>) => {
 };
 
 const rankService = (c: TypedContainer<CoreTokenCatalog>) =>
-  new RankService(
+  createRankDeps(
     c.get(DRIZZLE),
     c.get(EXCHANGE_RATE_READER),
     c.get(AUDIT_WRITER),
@@ -178,23 +197,30 @@ const rankService = (c: TypedContainer<CoreTokenCatalog>) =>
     promoConfig(c).ranks.progressBasis,
   );
 
-const streakService = (c: TypedContainer<CoreTokenCatalog>) =>
-  new StreakService({
+const streakService = (c: TypedContainer<CoreTokenCatalog>) => {
+  return {
     drizzle: c.get(DRIZZLE),
     rates: c.get(EXCHANGE_RATE_READER),
     logger,
     audit: c.get(AUDIT_WRITER),
     identity: c.get(IDENTITY_READER),
-  });
+  };
+};
 
-const raceService = (c: TypedContainer<CoreTokenCatalog>) =>
-  new RaceService(c.get(DRIZZLE), c.get(EXCHANGE_RATE_READER), logger, c.get(IDENTITY_READER));
+const raceService = (c: TypedContainer<CoreTokenCatalog>) => {
+  return {
+    drizzle: c.get(DRIZZLE),
+    rates: c.get(EXCHANGE_RATE_READER),
+    logger,
+    identity: c.get(IDENTITY_READER),
+  };
+};
 
 const promoConfig = (c: TypedContainer<CoreTokenCatalog>) =>
   resolvePromoConfig(optionalPort(c, PLATFORM_CONFIG));
 
 const rakebackService = (c: TypedContainer<CoreTokenCatalog>) =>
-  new RakebackService(
+  createRakebackDeps(
     () => optionalPort(c, WALLET_COMMANDS),
     logger,
     c.get(AUDIT_WRITER),
@@ -202,13 +228,14 @@ const rakebackService = (c: TypedContainer<CoreTokenCatalog>) =>
     promoConfig(c).rankPeriodic.basis,
   );
 
-const rankChallengeService = (c: TypedContainer<CoreTokenCatalog>) =>
-  new RankChallengeService(
-    c.get(DRIZZLE),
-    c.get(EXCHANGE_RATE_READER),
+const rankChallengeService = (c: TypedContainer<CoreTokenCatalog>) => {
+  return {
+    drizzle: c.get(DRIZZLE),
+    rates: c.get(EXCHANGE_RATE_READER),
     logger,
-    c.get(IDENTITY_READER),
-  );
+    identity: c.get(IDENTITY_READER),
+  };
+};
 
 export default {
   id: 'gamification',
@@ -216,31 +243,31 @@ export default {
   requiresPorts: [IDENTITY_READER],
   register(ctx) {
     ctx.mcp.tool(rakebackLiabilityTool, (c) => {
-      const liability = new RakebackLiabilityService(c.get(DRIZZLE));
-      return (input) => liability.report(input);
+      const liability = { drizzle: c.get(DRIZZLE) };
+      return (input) => reportRakebackLiability(liability, input);
     });
 
-    ctx.provide(PLAYER_RANK_READER, (c) => new PlayerRankReaderService(c.get(DRIZZLE)));
+    ctx.provide(PLAYER_RANK_READER, (c) => createPlayerRankReader(c.get(DRIZZLE)));
 
     ctx.provide(
       WAGER_TRACKING,
       (c) =>
         new CompositeWagerTracking([
-          rankService(c),
-          rakebackService(c),
-          streakService(c),
-          raceService(c),
-          rankChallengeService(c),
+          rankWagerPort(rankService(c)),
+          rakebackWagerPort(rakebackService(c)),
+          streakWagerPort(streakService(c)),
+          raceWagerPort(raceService(c)),
+          rankChallengeWagerPort(rankChallengeService(c)),
         ]),
     );
 
-    let rankPayouts: RankPayoutService | null = null;
-    let streakPayouts: StreakPayoutService | null = null;
+    let rankPayouts: RankPayoutDeps | null = null;
+    let streakPayouts: StreakPayoutDeps | null = null;
     let racePayouts: RacePayoutService | null = null;
     let rankChallengePayouts: RankChallengePayoutService | null = null;
-    let rakebackClaims: RakebackClaimService | null = null;
-    let rankRewardClaims: RankRewardClaimService | null = null;
-    let streaks: StreakService | null = null;
+    let rakebackClaims: RakebackClaimDeps | null = null;
+    let rankRewardClaims: RankRewardClaimDeps | null = null;
+    let streaks: StreakServiceDeps | null = null;
     let events: EventBus | null = null;
     let jobs: JobQueueAdapter | null = null;
 
@@ -251,7 +278,7 @@ export default {
         if (!rakebackClaims) {
           throw new Error('promo-rakeback-auto-payout: service not constructed');
         }
-        await rakebackClaims.autoPay(payload.userId);
+        await autoPayRakeback(rakebackClaims, payload.userId);
       },
     });
 
@@ -262,7 +289,7 @@ export default {
         if (!rankRewardClaims) {
           throw new Error('promo-rank-reward-auto-payout: service not constructed');
         }
-        await rankRewardClaims.autoPay(payload.userId);
+        await autoPayRankRewards(rankRewardClaims, payload.userId);
       },
     });
 
@@ -275,8 +302,8 @@ export default {
           return;
         }
         const failures: unknown[] = [];
-        for (const userId of await rakebackClaims.dueForAutoPayout()) {
-          await rakebackClaims.autoPay(userId).catch((err: unknown) => {
+        for (const userId of await findRakebackDueForAutoPayout(rakebackClaims)) {
+          await autoPayRakeback(rakebackClaims, userId).catch((err: unknown) => {
             if (err instanceof RakebackClaimConflictError) {
               logger.info({ userId }, 'rakeback sweep payout raced another payout');
               return;
@@ -286,8 +313,8 @@ export default {
           });
         }
         try {
-          for (const userId of await rankRewardClaims.dueForAutoPayout()) {
-            await rankRewardClaims.autoPay(userId).catch((err: unknown) => {
+          for (const userId of await findRankRewardsDueForAutoPayout(rankRewardClaims)) {
+            await autoPayRankRewards(rankRewardClaims, userId).catch((err: unknown) => {
               logger.error({ err, userId }, 'rank reward sweep payout failed');
               failures.push(err);
             });
@@ -310,7 +337,7 @@ export default {
           logger.warn({}, 'rakeback reminder skipped - service not constructed');
           return;
         }
-        await rakebackClaims.notifyClaimable((claimable) =>
+        await notifyClaimableRakeback(rakebackClaims, (claimable) =>
           events?.emit('promo.rakeback.claimable', claimable),
         );
       },
@@ -346,9 +373,9 @@ export default {
           return;
         }
         if (payload.kind === 'levelUp') {
-          await rankPayouts.settleLevelUps();
+          await settleLevelUps(rankPayouts);
         } else {
-          await rankPayouts.payPeriodic(payload.kind, new Date());
+          await payPeriodicRankRewards(rankPayouts, payload.kind, new Date());
         }
       },
     });
@@ -361,7 +388,7 @@ export default {
           logger.warn({}, 'rank announcement skipped - service not constructed');
           return;
         }
-        for (const change of await rankPayouts.announceRankChanges()) {
+        for (const change of await announceRankChanges(rankPayouts)) {
           events?.emit('promo.rank.changed', change);
         }
       },
@@ -375,8 +402,8 @@ export default {
           logger.warn({}, 'rank period prune skipped - service not constructed');
           return;
         }
-        const count = await rankPayouts.pruneSettledPeriodWagers();
-        const rounds = await rankPayouts.pruneRoundWagers(new Date());
+        const count = await pruneSettledPeriodWagers(rankPayouts);
+        const rounds = await pruneRoundWagers(rankPayouts, new Date());
         logger.info({ count, rounds }, 'rank period counters and round wagers pruned');
       },
     });
@@ -389,7 +416,7 @@ export default {
           logger.warn({}, 'streak announcement skipped - service not constructed');
           return;
         }
-        await streakPayouts.announceReached((reached) =>
+        await announceReachedMilestones(streakPayouts, (reached) =>
           events?.emit('promo.streak.milestone.reached', reached),
         );
       },
@@ -402,7 +429,7 @@ export default {
         if (!streakPayouts) {
           throw new Error('promo-streak-forfeit: service not constructed');
         }
-        const forfeited = await streakPayouts.forfeitUnclaimed({
+        const forfeited = await forfeitUnclaimedStreakGrants(streakPayouts, {
           userId: payload.userId,
           reason: payload.reason,
           actor:
@@ -472,7 +499,7 @@ export default {
           logger.warn({}, 'streak close skipped - service not constructed');
           return;
         }
-        const reset = await streaks.closeDay(new Date());
+        const reset = await closeStreakDay(streaks, new Date());
         if (reset > 0) {
           logger.warn({ reset }, 'streak close reset players who missed their qualifying day');
         }
@@ -487,7 +514,7 @@ export default {
           logger.warn({}, 'streak expiry skipped - service not constructed');
           return;
         }
-        const expired = await streakPayouts.expireDue(new Date());
+        const expired = await expireDueStreakGrants(streakPayouts, new Date());
         if (expired > 0) {
           logger.info({ expired }, 'unclaimed streak rewards expired');
         }
@@ -520,7 +547,7 @@ export default {
 
     ctx.routers.add('promo-gamification', (c, options) => {
       const payoutCurrency = resolveWalletDefaultCurrency(optionalPort(c, PLATFORM_CONFIG)?.wallet);
-      rankPayouts = new RankPayoutService(
+      rankPayouts = createRankPayoutDeps(
         c.get(DRIZZLE),
         optionalPort(c, BONUS_GRANTS),
         optionalPort(c, LEDGER_PLAY_ELIGIBILITY),
@@ -530,7 +557,7 @@ export default {
         logger,
         promoConfig(c).rankPeriodic.basis,
       );
-      streakPayouts = new StreakPayoutService({
+      streakPayouts = {
         drizzle: c.get(DRIZZLE),
         grants: optionalPort(c, BONUS_GRANTS),
         eligibility: playEligibilityOf(c),
@@ -539,7 +566,7 @@ export default {
         audit: c.get(AUDIT_WRITER),
         events: c.get(EVENT_BUS),
         logger,
-      });
+      };
       racePayouts = new RacePayoutService({
         drizzle: c.get(DRIZZLE),
         eligibility: playEligibilityOf(c),
@@ -568,7 +595,7 @@ export default {
       const referenceCurrency = resolveWalletReferenceCurrency(
         optionalPort(c, PLATFORM_CONFIG)?.wallet,
       );
-      rakebackClaims = new RakebackClaimService({
+      rakebackClaims = {
         drizzle: c.get(DRIZZLE),
         wallet: optionalPort(c, WALLET_COMMANDS),
         eligibility: optionalPort(c, LEDGER_PLAY_ELIGIBILITY),
@@ -580,8 +607,8 @@ export default {
         events: c.get(EVENT_BUS),
         logger,
         identity: c.get(IDENTITY_READER),
-      });
-      rankRewardClaims = new RankRewardClaimService({
+      };
+      rankRewardClaims = {
         drizzle: c.get(DRIZZLE),
         wallet: optionalPort(c, WALLET_COMMANDS),
         eligibility: optionalPort(c, LEDGER_PLAY_ELIGIBILITY),
@@ -590,7 +617,7 @@ export default {
         events: c.get(EVENT_BUS),
         logger,
         identity: c.get(IDENTITY_READER),
-      });
+      };
       const jobQueue = c.get(JOB_QUEUE);
       jobs = jobQueue;
       if (options?.mounted !== false) {
@@ -678,29 +705,29 @@ export default {
 
       return createGamificationRouter({
         ranks: rankService(c),
-        admin: new RankAdminService(
+        admin: createRankAdminDeps(
           c.get(DRIZZLE),
           c.get(AUDIT_WRITER),
           promoConfig(c).rankPeriodic.basis,
         ),
         streaks,
         streakPayouts,
-        streakAdmin: new StreakAdminService(c.get(DRIZZLE), c.get(AUDIT_WRITER)),
+        streakAdmin: { drizzle: c.get(DRIZZLE), audit: c.get(AUDIT_WRITER) },
         races: raceService(c),
-        raceAdmin: new RaceAdminService(c.get(DRIZZLE), c.get(AUDIT_WRITER)),
+        raceAdmin: { drizzle: c.get(DRIZZLE), audit: c.get(AUDIT_WRITER) },
         rankChallenge: rankChallengeService(c),
-        rankChallengeAdmin: new RankChallengeAdminService(
-          c.get(DRIZZLE),
-          c.get(AUDIT_WRITER),
-          c.get(IDENTITY_READER),
-        ),
+        rankChallengeAdmin: {
+          drizzle: c.get(DRIZZLE),
+          audit: c.get(AUDIT_WRITER),
+          identity: c.get(IDENTITY_READER),
+        },
         rakebackClaims,
-        rakebackAdmin: new RakebackAdminService({
+        rakebackAdmin: {
           drizzle: c.get(DRIZZLE),
           rates: c.get(EXCHANGE_RATE_READER),
           audit: c.get(AUDIT_WRITER),
           referenceCurrency,
-        }),
+        },
         rankRewards: rankRewardClaims,
         rateLimiter: optionalPort(c, RATE_LIMITER),
         adminGuard: c.get(ADMIN_GUARD),

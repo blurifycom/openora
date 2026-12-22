@@ -1,0 +1,14 @@
+import { desc } from 'drizzle-orm';
+import type { RankChallengeClaim } from '../../contract/index.js';
+import { promoRankChallengeClaim } from '../../schema/index.js';
+import { withUsernames } from '../shared/with-usernames.js';
+import type { RankChallengeAdminDeps } from '../shared/deps.js';
+import { claimsQuery } from './claims-query.js';
+import { toClaim } from './rank-challenge.mappers.js';
+
+export async function listRankChallengeClaims(
+  deps: RankChallengeAdminDeps,
+): Promise<RankChallengeClaim[]> {
+  const rows = await claimsQuery(deps.drizzle.db).orderBy(desc(promoRankChallengeClaim.claimedAt));
+  return (await withUsernames(deps.identity, rows)).map(toClaim);
+}

@@ -1,6 +1,7 @@
-export { RankService, RankLadderNotConfiguredError } from './service/rank.service.js';
+export { createRankDeps, type RankDeps } from './service/shared/deps.js';
+export { RankLadderNotConfiguredError } from './service/rank/rank.errors.js';
+export { createRankAdminDeps, type RankAdminDeps } from './service/shared/deps.js';
 export {
-  RankAdminService,
   RankConfigInvalidError,
   RankConfigNotSetError,
   RankLadderCurrencyHeldError,
@@ -8,50 +9,45 @@ export {
   RankLadderMismatchError,
   RankTierHeldError,
   RankTierKeyTakenError,
-} from './service/rank-admin.service.js';
-export { RaceService, RaceNotFoundError } from './service/race.service.js';
+} from './service/rank/rank.errors.js';
+export { type RaceDeps } from './service/shared/deps.js';
+export { RaceNotFoundError } from './service/race/race.errors.js';
+export { type RaceAdminDeps } from './service/shared/deps.js';
+export { RaceClosedError, RacePositionsInvalidError } from './service/race/race.errors.js';
+export { RacePayoutService } from './service/race/race-payout.service.js';
+export { type RaceWon } from './service/race/race.types.js';
+export { type RankChallengeDeps } from './service/shared/deps.js';
+export { type RankChallengeAdminDeps } from './service/shared/deps.js';
 export {
-  RaceAdminService,
-  RaceClosedError,
-  RacePositionsInvalidError,
-} from './service/race-admin.service.js';
-export { RacePayoutService, type RaceWon } from './service/race-payout.service.js';
-export { RankChallengeService } from './service/rank-challenge.service.js';
-export {
-  RankChallengeAdminService,
   RankChallengeLadderCurrencyHeldError,
   RankChallengeLadderTierClaimedError,
   RankChallengeLadderVersionConflictError,
-} from './service/rank-challenge-admin.service.js';
-export {
-  RankChallengePayoutService,
-  type RankChallengeWon,
-} from './service/rank-challenge-payout.service.js';
+} from './service/rank-challenge/rank-challenge.errors.js';
+export { RankChallengePayoutService } from './service/rank-challenge/rank-challenge-payout.service.js';
+export { type RankChallengeWon } from './service/rank-challenge/rank-challenge.types.js';
 export { createGamificationRouter } from './router/index.js';
-export {
-  RakebackService,
-  rakebackBase,
-  type RakebackSettings,
-} from './service/rakeback.service.js';
+export { createRakebackDeps, type RakebackDeps } from './service/shared/deps.js';
+export { rakebackBase } from './service/rakeback/rakeback-base.js';
+export { type RakebackSettings } from './service/rakeback/rakeback.types.js';
 export {
   RakebackAccountBlockedError,
   RakebackBelowMinimumError,
   RakebackClaimConflictError,
   RakebackClaimRestrictedError,
-  RakebackClaimService,
   RakebackNothingToClaimError,
-  type RakebackClaimed,
-} from './service/rakeback-claim.service.js';
+} from './service/rakeback/rakeback.errors.js';
+export { type RakebackClaimDeps } from './service/shared/deps.js';
+export { type RakebackClaimed } from './service/rakeback/rakeback.types.js';
 export {
   RankRewardAccountBlockedError,
   RankRewardAlreadyClaimedError,
   RankRewardClaimRestrictedError,
-  RankRewardClaimService,
   RankRewardIdempotencyKeyReusedError,
   RankRewardNotFoundError,
-} from './service/rank-reward-claim.service.js';
+} from './service/rank/rank.errors.js';
+export { type RankRewardClaimDeps } from './service/shared/deps.js';
 export {
   RakebackAccrualNotFoundError,
   RakebackAccrualNotVoidableError,
-  RakebackAdminService,
-} from './service/rakeback-admin.service.js';
+} from './service/rakeback/rakeback.errors.js';
+export { type RakebackAdminDeps } from './service/shared/deps.js';

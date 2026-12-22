@@ -1,7 +1,9 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyCompare, moneyEquals } from '@openora/core/server';
-import { activeRakebackRate, isStreakLive, yesterdayOf } from '../streak-day.js';
+import { activeRakebackRate } from '../../service/shared/active-rakeback-rate.js';
+import { isStreakLive } from '../../service/shared/is-streak-live.js';
+import { yesterdayOf } from '../../service/shared/yesterday-of.js';
 
 const d = (iso: string) => new Date(iso);
 
