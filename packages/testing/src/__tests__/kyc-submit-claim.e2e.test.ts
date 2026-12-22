@@ -72,6 +72,14 @@ it('rejects a submission without a session', async () => {
   expect(res.status).toBe(401);
 });
 
+it('answers 404 to a submission of an account without a player', async () => {
+  const account = await newPlayer();
+  await db().delete(player).where(eq(player.userId, account.userId));
+  const res = await account.client.post('/compliance/kyc', SUBMISSION);
+  expect(res.status).toBe(404);
+  expect(await res.json()).toMatchObject({ code: 'NOT_FOUND' });
+});
+
 it('calls the vendor once for a double submit and does not block another player', async () => {
   const first = await newPlayer();
   const other = await newPlayer();

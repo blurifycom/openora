@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
-import { implement, ORPCError } from '@orpc/server';
+import { ORPCError } from '@orpc/server';
 import {
   AdminGuard,
   assertRateLimit,
   createEventStreamGenerator,
   getUserId,
+  implementContract,
   mapErrors,
-  type OssContext,
 } from '@openora/core/server';
 import {
   MINUTE_MS,
@@ -116,7 +116,7 @@ export function createComplianceRouter({
   limiter: RateLimiterAdapter<RateLimitKey>;
   realtime: RealtimeTransport;
 }) {
-  const os = implement(complianceContract).$context<OssContext>();
+  const os = implementContract(complianceContract);
 
   return os.router({
     getLimits: os.getLimits.handler(({ context }) =>
