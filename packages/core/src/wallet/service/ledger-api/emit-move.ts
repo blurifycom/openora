@@ -1,0 +1,86 @@
+import type {
+  GamingAccumulateExternalRoundOutcome,
+  Uuid,
+  WalletDebitOutcome,
+  BonusCompletion,
+  WalletTransactionType,
+  DomainEventName,
+  DomainEventPayload,
+} from '@openora/core/contracts';
+import type { DrizzleTx } from '@openora/core/server';
+import type { LedgerDeps } from './deps.js';
+
+export async function announceRound(
+  deps: LedgerDeps,
+  tx: DrizzleTx,
+  round: Pick<GamingAccumulateExternalRoundOutcome, 'roundId' | 'announce'>,
+  userId: Uuid,
+  playerId: string | null,
+): Promise<void> {
+  if (round.announce) {
+    await emit(deps, tx, 'gaming.round.ended', { roundId: round.roundId, userId, playerId });
+  }
+}
+
+export async function emitDebit(
+  deps: LedgerDeps,
+  tx: DrizzleTx,
+  userId: Uuid,
+  playerId: string | null,
+  amount: string,
+  debit: Extract<WalletDebitOutcome, { moved: true }>,
+): Promise<void> {
+  await emitMove(deps, tx, userId, playerId, {
+    amount,
+    currency: debit.currency,
+    transactionId: debit.transactionId,
+    type: 'bet',
+    direction: 'debit',
+  });
+  for (const credit of debit.wagerTrackingCredits ?? []) {
+    await emitMove(deps, tx, userId, playerId, {
+      amount: credit.amount,
+      currency: credit.currency,
+      transactionId: credit.transactionId,
+      type: 'cashback',
+      direction: 'credit',
+    });
+  }
+}
+
+export async function emitCompleted(
+  deps: LedgerDeps,
+  tx: DrizzleTx,
+  userId: Uuid,
+  currency: string,
+  completed: readonly BonusCompletion[],
+): Promise<void> {
+  for (const { grantId, convertedAmount } of completed) {
+    await emit(deps, tx, 'promo.bonus.completed', { userId, grantId, currency, convertedAmount });
+  }
+}
+
+export function emitMove(
+  deps: LedgerDeps,
+  tx: DrizzleTx,
+  userId: Uuid,
+  playerId: string | null,
+  move: {
+    amount: string;
+    currency: string;
+    transactionId: Uuid;
+    type: WalletTransactionType;
+    direction: 'credit' | 'debit';
+  },
+): Promise<void> {
+  return emit(deps, tx, 'wallet.balance.changed', { userId, playerId, ...move });
+}
+
+async function emit<E extends DomainEventName>(
+  deps: LedgerDeps,
+  tx: DrizzleTx,
+  event: E,
+  payload: DomainEventPayload<E>,
+): Promise<void> {
+  await deps.deps.events.emitInTransaction(tx, event, payload);
+}

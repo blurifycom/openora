@@ -13,11 +13,11 @@ import type {
   SportsbookReserveArgs,
 } from '@openora/core/contracts';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
-import { WalletCommandsService } from '../wallet/service/wallet-commands.service.js';
-import { LedgerPlayEligibilityService } from '../wallet/service/ledger-play-eligibility.service.js';
-import { LedgerRgLimitsService } from '../wallet/service/ledger-rg-limits.service.js';
+import { createWalletCommands } from '../wallet/service/commands/create-wallet-commands.js';
+import { createLedgerPlayEligibility } from '../wallet/service/ledger-play-eligibility/create-ledger-play-eligibility.js';
+import { createLedgerRgLimits } from '../wallet/service/ledger-rg-limits/create-ledger-rg-limits.js';
 import { usdPivotRates } from './exchange-rates.js';
-import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
+import { createWalletReader } from '../wallet/service/reader/create-wallet-reader.js';
 import { ledgerPlayEligibility, walletBalance, walletTransaction } from '../wallet/schema/index.js';
 import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
 import { bonusGrantPort } from '../promo/bonus/wiring/grant.js';
@@ -48,12 +48,12 @@ export async function bootLedger() {
   });
   const identity = new IdentityReaderService(drizzle);
   const audit = auditOutboxWriter(drizzle);
-  const playEligibility = new LedgerPlayEligibilityService(drizzle);
-  const walletReader = new WalletReaderService({ drizzle, pivotCurrency: 'USD' });
+  const playEligibility = createLedgerPlayEligibility(drizzle);
+  const walletReader = createWalletReader({ drizzle, pivotCurrency: 'USD' });
   const rates = usdPivotRates(drizzle);
-  const rgLimits = new LedgerRgLimitsService(drizzle, rates);
+  const rgLimits = createLedgerRgLimits(drizzle, rates);
   const grants = bonusGrantPort({ audit, concurrency: 'multiple' });
-  const walletCommands = new WalletCommandsService(playEligibility, audit, {
+  const walletCommands = createWalletCommands(playEligibility, audit, {
     identityReader: identity,
     rgLimits,
     bonusWagering: bonusWageringPort({ audit }),

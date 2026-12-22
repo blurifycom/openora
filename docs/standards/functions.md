@@ -26,7 +26,7 @@ Detail for the "functional and declarative" line in `conventions`. Read this whe
 
   Routers, service methods, contracts, schemas, and plugins stay inferred: a seam re-checks them (oRPC validates handler output against the contract) or the type is an unspellable oRPC/Drizzle structure. Argument types always explicit.
 
-- **More than 3 parameters -> a single named-object param.** Four or more positionals are unreadable at the call site (with seven positionals, which of three strings is which?) and silently break when two share a type. Pass one object and destructure; a leading handle like a `tx`/`trx` may stay positional. Applies to functions, service methods, and constructors alike. `insertIdempotentTransaction` in `packages/core/src/wallet/service/wallet.service.ts` takes the handle plus one named object.
+- **More than 3 parameters -> a single named-object param.** Four or more positionals are unreadable at the call site (with seven positionals, which of three strings is which?) and silently break when two share a type. Pass one object and destructure; a leading handle like a `tx`/`trx` may stay positional. Applies to functions, service methods, and constructors alike. `insertIdempotentTransaction` in `packages/core/src/wallet/service/shared/insert-idempotent-transaction.ts` takes the handle plus one named object.
 
 - **Named exports only - no default exports.** Two sanctioned exceptions: `plugin.ts` (the loader reads `mod.default`, `load-plugins.ts:85`) and `drizzle.config.ts` (drizzle-kit requires it).
 

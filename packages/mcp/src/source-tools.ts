@@ -116,9 +116,9 @@ function registerGetSymbol(server: McpServer) {
     'get-symbol',
     {
       description:
-        'Print the source of platform declarations: a function, const, schema, type, interface, class or one method with `Owner.method` (e.g. "WalletService.withdraw", "WithdrawInputSchema"). A body over maxLines comes back as a numbered outline (members, or statements and their if/throw/await lines). Pass every name you need in one call. Use it instead of grepping for the definition and reading the file around it.',
+        'Print the source of platform declarations: a function, const, schema, type, interface, class or one method with `Owner.method` (e.g. "withdraw", "WithdrawInputSchema"). A body over maxLines comes back as a numbered outline (members, or statements and their if/throw/await lines). Pass every name you need in one call. Use it instead of grepping for the definition and reading the file around it.',
       inputSchema: {
-        names: namesInput('["WalletService.withdraw", "WithdrawInputSchema"]'),
+        names: namesInput('["withdraw", "WithdrawInputSchema"]'),
         file: z
           .string()
           .optional()

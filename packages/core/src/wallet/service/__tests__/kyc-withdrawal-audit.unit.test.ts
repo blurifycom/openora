@@ -1,11 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { KycRequiredError, WalletService } from '../wallet.service.js';
-
-type Gate = (
-  userId: string,
-  tx: { amount: string; currency: string },
-  meta: { ip?: string; userAgent?: string },
-) => Promise<void>;
+import { mock } from '@openora/core/testing';
+import type { WalletDeps } from '../shared/deps.js';
+import { assertKycForWithdrawal } from '../withdrawal/kyc-blocks-withdrawal.js';
+import { KycRequiredError } from '../withdrawal/withdrawal.errors.js';
 
 function gate(opts: {
   blocks: boolean;
@@ -13,13 +10,16 @@ function gate(opts: {
   record?: ReturnType<typeof vi.fn>;
 }) {
   const record = opts.record ?? vi.fn().mockResolvedValue(undefined);
-  const service = Object.create(WalletService.prototype) as Record<string, unknown>;
-  service['kycBlocksWithdrawal'] = vi.fn().mockResolvedValue(opts.blocks);
-  service['identityReader'] = {
-    getPlayerIdByUserIdSafe: vi.fn().mockResolvedValue(opts.playerId ?? null),
-  };
-  service['audit'] = { record };
-  const run = (service['assertKycForWithdrawal'] as Gate).bind(service);
+  const deps = mock<WalletDeps>({
+    platformConfig: { kyc: { gateWithdrawals: opts.blocks } },
+    kycPolicy: { requiresKycForWithdrawal: vi.fn().mockResolvedValue(true) },
+    identityReader: {
+      getPlayerIdByUserIdSafe: vi.fn().mockResolvedValue(opts.playerId ?? null),
+    },
+    audit: { record },
+    directory: undefined,
+  });
+  const run = () => assertKycForWithdrawal(deps, 'user-1', tx, meta);
   return { run, record };
 }
 
@@ -30,7 +30,7 @@ describe('assertKycForWithdrawal audit', () => {
   it('audits the refusal under the user, filed on the player, before throwing', async () => {
     const { run, record } = gate({ blocks: true, playerId: 'player-1' });
 
-    await expect(run('user-1', tx, meta)).rejects.toBeInstanceOf(KycRequiredError);
+    await expect(run()).rejects.toBeInstanceOf(KycRequiredError);
 
     expect(record).toHaveBeenCalledTimes(1);
     expect(record).toHaveBeenCalledWith({
@@ -48,7 +48,7 @@ describe('assertKycForWithdrawal audit', () => {
   it('files the row on the user when there is no player', async () => {
     const { run, record } = gate({ blocks: true, playerId: null });
 
-    await expect(run('user-1', tx, meta)).rejects.toBeInstanceOf(KycRequiredError);
+    await expect(run()).rejects.toBeInstanceOf(KycRequiredError);
 
     expect(record).toHaveBeenCalledWith(
       expect.objectContaining({ resourceType: 'user', resourceId: 'user-1' }),
@@ -59,13 +59,13 @@ describe('assertKycForWithdrawal audit', () => {
     const record = vi.fn().mockRejectedValue(new Error('audit down'));
     const { run } = gate({ blocks: true, playerId: 'player-1', record });
 
-    await expect(run('user-1', tx, meta)).rejects.toBeInstanceOf(KycRequiredError);
+    await expect(run()).rejects.toBeInstanceOf(KycRequiredError);
   });
 
   it('writes nothing when KYC does not block the withdrawal', async () => {
     const { run, record } = gate({ blocks: false });
 
-    await expect(run('user-1', tx, meta)).resolves.toBeUndefined();
+    await expect(run()).resolves.toBeUndefined();
 
     expect(record).not.toHaveBeenCalled();
   });

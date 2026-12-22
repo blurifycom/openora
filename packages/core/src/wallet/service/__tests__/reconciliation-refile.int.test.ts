@@ -24,9 +24,10 @@ import {
   type WalletReconciliationFinding,
   type WalletTransaction,
 } from '../../schema/index.js';
-import { recordReconciliationFinding } from '../reconciliation-finding.service.js';
-import { ReconciliationService } from '../reconciliation.service.js';
-import { WalletService } from '../wallet.service.js';
+import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
+import { createReconciliationDeps, type ReconciliationDeps } from '../reconciliation/deps.js';
+import { runReconciliationCycle } from '../reconciliation/run-reconciliation-cycle.js';
+import { type WalletDeps } from '../shared/deps.js';
 
 const RECONCILIATION_CONFIG: NonNullable<PlatformConfig['wallet']>['reconciliation'] = {
   cron: '0 * * * *',
@@ -59,7 +60,7 @@ function makeServices() {
   const platformConfig = mock<PlatformConfig>({
     wallet: { reconciliation: RECONCILIATION_CONFIG },
   });
-  const walletService = new WalletService({
+  const walletService = {
     ...makeWithdrawalPorts(),
     drizzle: db.drizzle,
     events: makeEventBus(),
@@ -68,8 +69,8 @@ function makeServices() {
     audit,
     identityReader: makeIdentityReader(),
     platformConfig,
-  });
-  const reconciliation = new ReconciliationService({
+  } satisfies WalletDeps;
+  const reconciliation = createReconciliationDeps({
     drizzle: db.drizzle,
     events: makeEventBus(),
     wallet: walletService,
@@ -161,8 +162,8 @@ async function closeAsMovedOn(findingId: WalletReconciliationFinding['id']) {
     .where(eq(walletReconciliationFinding.id, findingId));
 }
 
-async function runCycle(reconciliation: ReconciliationService) {
-  const run = await reconciliation.runCycle();
+async function runCycle(reconciliation: ReconciliationDeps) {
+  const run = await runReconciliationCycle(reconciliation);
   if (!run) {
     throw new Error('runCycle: the cycle did not claim its run');
   }

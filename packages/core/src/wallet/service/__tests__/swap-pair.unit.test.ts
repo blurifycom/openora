@@ -1,7 +1,10 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import type { AuditWritePort, SwapAdapter, SwapQuote } from '@openora/core/contracts';
 import { DrizzleService, type EventBus } from '@openora/core/server';
-import { SwapPairUnsupportedError, SwapService } from '../swap.service.js';
+import { SwapPairUnsupportedError } from '../swap/swap.errors.js';
+import { createSwapDeps } from '../swap/deps.js';
+import { quoteSwap } from '../swap/quote-swap.js';
+import { swapCurrency } from '../swap/swap-currency.js';
 
 const drizzle = new DrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
 afterAll(() => drizzle.dispose());
@@ -45,7 +48,7 @@ const desk = (over: Partial<SwapAdapter> = {}) => {
     },
     ...over,
   };
-  return { service: new SwapService({ drizzle, events: idle, adapter, audit }), quoted };
+  return { service: createSwapDeps({ drizzle, events: idle, adapter, audit }), quoted };
 };
 
 const userId = '00000000-0000-4000-8000-000000000001';
@@ -58,7 +61,7 @@ describe('SwapService pair check', () => {
   ])('refuses %s -> %s as the same balance before asking the desk', async (from, to) => {
     const { service, quoted } = desk();
     await expect(
-      service.quote({ userId, fromCurrency: from, toCurrency: to, fromAmount: '1' }),
+      quoteSwap(service, { userId, fromCurrency: from, toCurrency: to, fromAmount: '1' }),
     ).rejects.toBeInstanceOf(SwapPairUnsupportedError);
     expect(quoted).toEqual([]);
   });
@@ -66,7 +69,7 @@ describe('SwapService pair check', () => {
   it('refuses a same-balance swap before touching the database', async () => {
     const { service } = desk();
     await expect(
-      service.swap({
+      swapCurrency(service, {
         userId,
         fromCurrency: 'eth',
         toCurrency: 'ETH',
@@ -85,7 +88,7 @@ describe('SwapService pair check', () => {
       },
     });
     await expect(
-      service.quote({ userId, fromCurrency: 'BTC', toCurrency: 'USDT', fromAmount: '1' }),
+      quoteSwap(service, { userId, fromCurrency: 'BTC', toCurrency: 'USDT', fromAmount: '1' }),
     ).rejects.toBeInstanceOf(SwapPairUnsupportedError);
     expect(asked).toEqual([['BTC', 'USDT']]);
     expect(quoted).toEqual([]);
@@ -94,21 +97,21 @@ describe('SwapService pair check', () => {
   it('quotes a supported pair of different balances', async () => {
     const { service, quoted } = desk({ supportsPair: () => true });
     await expect(
-      service.quote({ userId, fromCurrency: 'BTC', toCurrency: 'USDT', fromAmount: '1' }),
+      quoteSwap(service, { userId, fromCurrency: 'BTC', toCurrency: 'USDT', fromAmount: '1' }),
     ).resolves.toMatchObject({ fromCurrency: 'BTC', toCurrency: 'USDT' });
     expect(quoted).toEqual([['BTC', 'USDT']]);
   });
 
   it('quotes any pair of different balances when the desk has no pair list', async () => {
     const { service, quoted } = desk();
-    await service.quote({ userId, fromCurrency: 'USDC', toCurrency: 'USDT', fromAmount: '1' });
+    await quoteSwap(service, { userId, fromCurrency: 'USDC', toCurrency: 'USDT', fromAmount: '1' });
     expect(quoted).toEqual([['USDC', 'USDT']]);
   });
 
   it('refuses when the desk will not quote the pair', async () => {
     const { service } = desk({ getQuote: async () => null });
     await expect(
-      service.quote({ userId, fromCurrency: 'BTC', toCurrency: 'USDT', fromAmount: '1' }),
+      quoteSwap(service, { userId, fromCurrency: 'BTC', toCurrency: 'USDT', fromAmount: '1' }),
     ).rejects.toBeInstanceOf(SwapPairUnsupportedError);
   });
 });

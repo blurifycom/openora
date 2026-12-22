@@ -1,0 +1,110 @@
+import type * as z from 'zod';
+import {
+  type LedgerV1Refused,
+  type LedgerV1KeyedOperation,
+  type LedgerV1Move,
+  type Uuid,
+  type LedgerV1MoveOutcome,
+  LedgerV1RefusedSchema,
+  LedgerV1MoveSchema,
+} from '@openora/core/contracts';
+import { type DrizzleTx, withAdvisoryXactLocks } from '@openora/core/server';
+import { log, type LedgerDeps } from './deps.js';
+import { type LedgerKey, lockKey, findRequest, storeRequest } from './find-request.js';
+import { LedgerRefusal, refusalOf, STORES_REFUSAL, WalletLevelReplay } from './ledger-refusal.js';
+
+export function parseArgs<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
+  const parsed = schema.safeParse(input);
+  if (parsed.success) {
+    return parsed.data;
+  }
+  if (parsed.error.issues.every((issue) => issue.path[0] === 'amount')) {
+    throw new LedgerRefusal('invalid_amount');
+  }
+  throw parsed.error;
+}
+
+export async function answer<T>(run: () => Promise<T>): Promise<T | LedgerV1Refused> {
+  try {
+    return await run();
+  } catch (err) {
+    const refusal = refusalOf(err);
+    if (!refusal) {
+      throw err;
+    }
+    if (!(err instanceof LedgerRefusal) && refusal.reason === 'fingerprint_mismatch') {
+      log.warn({ err }, 'ledger api: a key was reused by a different request');
+    }
+    if (!(err instanceof LedgerRefusal) && refusal.reason === 'round_mismatch') {
+      log.warn({ err }, 'ledger api: a move was refused on a round it does not match');
+    }
+    return refusal.toAnswer();
+  }
+}
+
+export function keyed(
+  deps: LedgerDeps,
+  key: LedgerKey,
+  operation: LedgerV1KeyedOperation,
+  print: string,
+  lockRefs: readonly string[],
+  move: (tx: DrizzleTx) => Promise<{
+    move: LedgerV1Move;
+    targetRefId?: string;
+    userId: Uuid;
+    amount: string;
+  }>,
+): Promise<LedgerV1MoveOutcome> {
+  const keys = [key.providerRefId, ...lockRefs].map((ref) => lockKey(key.providerName, ref));
+  return deps.deps.drizzle.db
+    .transaction((tx) =>
+      withAdvisoryXactLocks(tx, keys, async (): Promise<LedgerV1MoveOutcome> => {
+        const stored = await findRequest(tx, key);
+        if (stored) {
+          if (stored.fingerprint !== print) {
+            log.warn({ ...key, operation }, 'ledger api: a key was reused by a different request');
+            throw new LedgerRefusal('fingerprint_mismatch');
+          }
+          const refused = LedgerV1RefusedSchema.safeParse(stored.response);
+          return refused.success
+            ? refused.data
+            : { status: 'replayed', ...LedgerV1MoveSchema.parse(stored.response) };
+        }
+        let applied: Awaited<ReturnType<typeof move>>;
+        try {
+          applied = await tx.transaction((savepoint) => move(savepoint));
+        } catch (err) {
+          const refusal = refusalOf(err);
+          if (!refusal || refusal.reason === 'fingerprint_mismatch') {
+            throw err;
+          }
+          const refused = refusal.toAnswer();
+          if (!STORES_REFUSAL[refusal.reason]) {
+            return refused;
+          }
+          await storeRequest(tx, key, {
+            operation,
+            fingerprint: print,
+            targetRefId: refusal.tombstoneRef ?? null,
+            response: refused,
+          });
+          return refused;
+        }
+        await storeRequest(tx, key, {
+          operation,
+          fingerprint: print,
+          targetRefId: applied.targetRefId ?? null,
+          response: applied.move,
+          userId: applied.userId,
+          amount: applied.amount,
+        });
+        return { status: 'applied', ...applied.move };
+      }),
+    )
+    .catch((err: unknown): LedgerV1MoveOutcome => {
+      if (err instanceof WalletLevelReplay) {
+        return { status: 'replayed', ...err.move };
+      }
+      throw err;
+    });
+}

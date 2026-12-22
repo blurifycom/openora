@@ -4,9 +4,9 @@ import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { DrizzleService } from '@openora/core/server';
 import { DEFAULT_PAYMENT_PROVIDER } from '@openora/core/contracts';
+import { SWAP_DESK_PROVIDER_LABEL } from '../ledger-invariant/ledger-after.js';
+import { checkLedgerPage } from '../ledger-invariant/check-ledger-page.js';
 import {
-  SWAP_DESK_PROVIDER_LABEL,
-  checkLedgerPage,
   ledgerBreachKey,
   ledgerPairKey,
   ledgerUncheckedKey,
@@ -16,10 +16,11 @@ import {
   parseLedgerBreachKey,
   parseLedgerPairKey,
   parseLedgerUncheckedKey,
-} from '../ledger-invariant.service.js';
+} from '../ledger-invariant/ledger-pair-key.js';
 
 const currency = fc.stringMatching(/^[A-Z0-9_]{1,12}$/);
 const baselineId = fc.option(fc.uuid(), { nil: null });
+
 const drift = fc
   .tuple(
     fc.boolean(),

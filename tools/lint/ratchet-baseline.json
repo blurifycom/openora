@@ -459,25 +459,38 @@
     "unique-export-name:WalletAutoWithdrawalConfig": 1,
     "unique-export-name:WalletReconciliationFinding": 1
   },
+  "packages/core/src/wallet/service/adjustment/manual-adjust.ts": {
+    "max-lines-per-function:manualAdjust.deps.drizzle.db.transaction()": 114
+  },
   "packages/core/src/wallet/service/custody-sweep.service.ts": {
     "max-lines-per-function:CustodySweepService.processBalance": 116,
     "max-params:CustodySweepService.finishRun": 5
   },
+  "packages/core/src/wallet/service/deposit/deposit.ts": {
+    "max-lines-per-function:deposit": 109
+  },
   "packages/core/src/wallet/service/ledger-api.service.ts": {
     "max-lines": 799,
-    "max-lines-per-function:LedgerApiService.bet": 122,
-    "max-lines-per-function:LedgerApiService.bet.this.answer()": 120,
-    "max-lines-per-function:LedgerApiService.bet.this.answer().this.keyed()": 95,
     "max-params:LedgerApiService.closeBonusRound": 5,
     "max-params:LedgerApiService.emitDebit": 5,
     "max-params:LedgerApiService.keyed": 5
   },
-  "packages/core/src/wallet/service/ledger-invariant.service.ts": {
-    "max-params:backfillBaselinePage": 5,
+  "packages/core/src/wallet/service/ledger-api/ledger-bet.ts": {
+    "max-lines-per-function:ledgerBet": 122,
+    "max-lines-per-function:ledgerBet.answer()": 120,
+    "max-lines-per-function:ledgerBet.answer().keyed()": 95
+  },
+  "packages/core/src/wallet/service/ledger-invariant/backfill-baseline-page.ts": {
+    "max-params:backfillBaselinePage": 5
+  },
+  "packages/core/src/wallet/service/ledger-invariant/check-ledger-page.ts": {
     "max-params:checkLedgerPage": 5
   },
   "packages/core/src/wallet/service/ledger-rg-limits.service.ts": {
     "max-params:LedgerRgLimitsService.spendFor": 6
+  },
+  "packages/core/src/wallet/service/ledger-row/assert-corrects.ts": {
+    "max-params:roundCorrectable": 5
   },
   "packages/core/src/wallet/service/money-reporting.service.ts": {
     "max-lines-per-function:MoneyReportingService.products": 97
@@ -485,16 +498,14 @@
   "packages/core/src/wallet/service/on-ramp.service.ts": {
     "max-lines": 674
   },
+  "packages/core/src/wallet/service/reconciliation-checks/reconcile-projection.ts": {
+    "max-depth:reconcileProjection": 4
+  },
   "packages/core/src/wallet/service/reconciliation.service.ts": {
-    "max-depth:ReconciliationService.reconcileProjection": 4,
-    "max-depth:ReconciliationService.resolveFinding.this.drizzle.db.transaction()": 4,
-    "max-depth:ReconciliationService.runCycle": 4,
     "max-lines": 2556,
     "max-lines-per-function:ReconciliationService.reconcileLedgerRequests": 92,
     "max-lines-per-function:ReconciliationService.reconcileProjection": 106,
     "max-lines-per-function:ReconciliationService.reconcileStuckWithdrawal": 83,
-    "max-lines-per-function:ReconciliationService.resolveFinding": 266,
-    "max-lines-per-function:ReconciliationService.resolveFinding.this.drizzle.db.transaction()": 255,
     "max-lines-per-function:ReconciliationService.runCycle": 139,
     "max-lines-per-function:ReconciliationService.runLedgerInvariant": 81,
     "max-params:ReconciliationService.alertIfDue": 5,
@@ -502,6 +513,24 @@
     "max-params:ReconciliationService.reconcileLedgerRequests": 5,
     "max-params:ReconciliationService.reconcileProvider": 5,
     "max-params:ReconciliationService.reportUnrequestedLedgerMoves": 5
+  },
+  "packages/core/src/wallet/service/reconciliation/resolve-finding.ts": {
+    "max-depth:resolveFinding.deps.drizzle.db.transaction()": 4,
+    "max-lines-per-function:resolveFinding": 260,
+    "max-lines-per-function:resolveFinding.deps.drizzle.db.transaction()": 248
+  },
+  "packages/core/src/wallet/service/reconciliation/run-reconciliation-cycle.ts": {
+    "max-depth:runReconciliationCycle": 4
+  },
+  "packages/core/src/wallet/service/shared/credit-wallet-balance.ts": {
+    "max-params:creditAndStampBalance": 5
+  },
+  "packages/core/src/wallet/service/shared/payment-adapter-for.ts": {
+    "unique-export-name:railFor": 1
+  },
+  "packages/core/src/wallet/service/shared/shared.errors.ts": {
+    "unique-export-name:InsufficientBalanceError": 1,
+    "unique-export-name:PlayerNotFoundError": 1
   },
   "packages/core/src/wallet/service/swap.service.ts": {
     "max-lines-per-function:SwapService.swap": 97
@@ -517,7 +546,6 @@
     "max-lines-per-function:WalletCommandsService.debit": 238,
     "max-lines-per-function:WalletCommandsService.debit.txn.transaction()": 89,
     "max-params:WalletCommandsService.auditSignificantAmount": 5,
-    "max-params:WalletCommandsService.roundCorrectable": 5,
     "max-params:WalletCommandsService.writeLedgerRow": 8
   },
   "packages/core/src/wallet/service/wallet.service.ts": {
@@ -525,22 +553,16 @@
     "max-lines-per-function:WalletService.approveManualAdjustment": 89,
     "max-lines-per-function:WalletService.creditDepositByAddress": 224,
     "max-lines-per-function:WalletService.creditDepositByAddress.this.drizzle.db.transaction()": 111,
-    "max-lines-per-function:WalletService.deposit": 109,
     "max-lines-per-function:WalletService.getTransactions": 133,
     "max-lines-per-function:WalletService.manualAdjust": 138,
-    "max-lines-per-function:WalletService.manualAdjust.this.drizzle.db.transaction()": 114,
     "max-lines-per-function:WalletService.maybeAutoApprove": 117,
     "max-lines-per-function:WalletService.settleApproved": 115,
     "max-lines-per-function:WalletService.withdraw": 160,
     "max-lines-per-function:WalletService.withdraw.this.drizzle.db.transaction()": 88,
-    "max-params:creditAndStampBalance": 5,
     "max-params:WalletService.assertDestinationAddressMatured": 5,
     "max-params:WalletService.findSavedWithdrawalAddress": 5,
     "max-params:WalletService.requireWhitelistedWalletId": 5,
-    "max-params:WalletService.whitelistedWalletId": 5,
-    "unique-export-name:InsufficientBalanceError": 1,
-    "unique-export-name:PlayerNotFoundError": 1,
-    "unique-export-name:railFor": 1
+    "max-params:WalletService.whitelistedWalletId": 5
   },
   "packages/mcp/src/playbook.ts": {
     "max-lines-per-function:buildConsumerPlaybook": 87

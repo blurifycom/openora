@@ -6,7 +6,7 @@ import {
 import { moneyEquals } from '@openora/core/server';
 import type { ManualAdjustmentDirection } from '../../contract/index.js';
 import type { Wallet, WalletTransaction } from '../../schema/index.js';
-import { balanceKey } from '../wallet.service.js';
+import { balanceKey } from '../shared/balance-key.js';
 
 export type LedgerRequest = {
   walletId: Wallet['id'];

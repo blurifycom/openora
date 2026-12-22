@@ -1,0 +1,95 @@
+import { type SQL, sql, and, gte, lte, inArray, eq, count } from 'drizzle-orm';
+import {
+  type IdentityReader,
+  dayRangeInstants,
+  userIdOfPlayer,
+  withPlayerIds,
+} from '@openora/core/contracts';
+import type { DrizzleService } from '@openora/core/server';
+import {
+  type TransactionsFindSortBy,
+  type TransactionsFindInput,
+  type TransactionsFind,
+  resolveTransactionsFindRange,
+} from '../../contract/index.js';
+import { walletTransaction, wallet } from '../../schema/index.js';
+
+const tx = walletTransaction;
+
+const SORT_COLUMNS: Record<TransactionsFindSortBy, SQL> = {
+  createdAt: sql`${tx.createdAt}`,
+  amount: sql`${tx.amount}`,
+};
+
+export type TransactionsFindDeps = {
+  drizzle: DrizzleService;
+  identity: IdentityReader;
+};
+
+export async function findTransactions(
+  deps: TransactionsFindDeps,
+  {
+    type,
+    status,
+    playerId,
+    currency,
+    minAmount,
+    sortBy,
+    sortDir,
+    limit,
+    ...days
+  }: TransactionsFindInput,
+  now = new Date(),
+): Promise<TransactionsFind> {
+  const range = resolveTransactionsFindRange(days, now);
+  const { from, to } = dayRangeInstants(range);
+  const db = deps.drizzle.db;
+  const playerUserId = playerId ? await userIdOfPlayer(deps.identity, playerId) : null;
+  const where = and(
+    gte(tx.createdAt, from),
+    lte(tx.createdAt, to),
+    type?.length ? inArray(tx.type, type) : undefined,
+    status?.length ? inArray(tx.status, status) : undefined,
+    playerId
+      ? inArray(
+          tx.walletId,
+          db
+            .select({ walletId: wallet.id })
+            .from(wallet)
+            .where(playerUserId === null ? sql`false` : eq(wallet.userId, playerUserId)),
+        )
+      : undefined,
+    currency ? eq(tx.currency, currency.toUpperCase()) : undefined,
+    minAmount ? gte(tx.amount, minAmount) : undefined,
+  );
+  const direction = sql.raw(sortDir);
+  const [rows, totals] = await Promise.all([
+    db
+      .select({
+        transactionId: tx.id,
+        userId: wallet.userId,
+        type: tx.type,
+        status: tx.status,
+        amount: tx.amount,
+        currency: tx.currency,
+        rail: tx.rail,
+        createdAt: tx.createdAt,
+      })
+      .from(tx)
+      .innerJoin(wallet, eq(wallet.id, tx.walletId))
+      .where(where)
+      .orderBy(sql`${SORT_COLUMNS[sortBy]} ${direction}`, sql`${tx.id} ${direction}`)
+      .limit(limit + 1),
+    db.select({ total: count() }).from(tx).where(where),
+  ]);
+  return {
+    from: range.dateFrom,
+    to: range.dateTo,
+    total: totals[0]?.total ?? 0,
+    truncated: rows.length > limit,
+    transactions: (await withPlayerIds(deps.identity, rows.slice(0, limit))).map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+}

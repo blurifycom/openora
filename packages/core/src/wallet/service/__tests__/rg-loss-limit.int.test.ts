@@ -24,7 +24,7 @@ import {
   type LedgerHarness,
 } from '../../../testing/sportsbook-ledger-harness.js';
 import { ledgerUserLimit, walletTransaction } from '../../schema/index.js';
-import { LedgerRgLimitsService } from '../ledger-rg-limits.service.js';
+import { createLedgerRgLimits } from '../ledger-rg-limits/create-ledger-rg-limits.js';
 
 const CASINO = 'casino-int';
 
@@ -751,7 +751,7 @@ describe('the wager and loss spend of one stake check', () => {
     const priced = await player({ type: 'wager', period: 'daily', amount: '100' });
     await play(priced.walletId, [{ type: 'bet', amount: '90', ago: '1 hour', currency: 'EUR' }]);
     const converted = async (rate: string | null) => {
-      const limits = new LedgerRgLimitsService(h.testDb.drizzle, {
+      const limits = createLedgerRgLimits(h.testDb.drizzle, {
         getRate: async () => ({ rate: '1.1', asOf: new Date().toISOString() }),
         convert: async (amount) => (rate === null ? null : moneyScaleBy(amount, rate)),
       });

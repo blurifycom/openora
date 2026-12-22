@@ -15,11 +15,12 @@ route with `oc.route` from `@orpc/contract`, giving each route a method and path
 
 ## Services
 
-A service holds the business logic. It takes its dependencies as constructor arguments (no
-container access) and isolates side effects - DB writes, events, adapter calls - at the edges.
+A service is a set of functions that hold the business logic. Each one takes its dependencies as a
+`deps` object in the first argument (no container access) and isolates side effects - DB writes,
+events, adapter calls - at the edges.
 
-`WalletService` in `packages/core/src/wallet/service/wallet.service.ts` is the model. Its
-constructor takes `DrizzleService`, `EventBus` and a `PaymentAdapter`. `deposit` calls the payment
+`packages/core/src/wallet/service/deposit/deposit.ts` is the model. Its `WalletDeps` hold
+`DrizzleService`, `EventBus` and a `PaymentAdapter`. `deposit` calls the payment
 adapter's `processDeposit`, then in one database transaction persists the ledger row and balance and
 writes `wallet.deposit.completed` with `emitInTransaction`, so the money event commits with the
 money.
@@ -39,7 +40,7 @@ a model may make and the changes it may only propose, served only through the MC
 `packages/core/src/wallet/plugin.ts` is the model. The plugin has an `id` and an optional `dependsOn`
 list of load-order hints. In `register` it provides `PAYMENT_ADAPTER` with `MockPaymentAdapter`, and
 adds the `wallet` router through `ctx.routers.add`, whose factory resolves `DRIZZLE`, `EVENT_BUS` and
-`PAYMENT_ADAPTER` from the container, builds `WalletService`, and hands it to `createWalletRouter`.
+`PAYMENT_ADAPTER` from the container, builds the `WalletDeps`, and hands them to `createWalletRouter`.
 The export is typed `satisfies Plugin<CoreTokenCatalog>`.
 
 ## Ports & adapters
@@ -62,7 +63,7 @@ after commit via `emit`; money, compliance and RG events are written in the tran
 
 A money event is emitted from a service inside its transaction with `emitInTransaction`, passing the
 transaction handle, the topic and the payload - `wallet.deposit.completed` in
-`packages/core/src/wallet/service/wallet.service.ts` is the model. An informational event such as
+`packages/core/src/wallet/service/deposit/deposit.ts` is the model. An informational event such as
 `promo.rank.changed` is emitted with `emit` after commit. A plugin subscribes with `ctx.events.on`
 and the topic, receiving the payload - for example to credit a first-deposit bonus on
 `wallet.deposit.completed`.

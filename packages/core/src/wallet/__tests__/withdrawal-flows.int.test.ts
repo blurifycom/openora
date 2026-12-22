@@ -1,3 +1,4 @@
+import { autoApproveScreenedWithdrawal } from '../service/auto-approval/auto-approve-screened-withdrawal.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
@@ -291,7 +292,7 @@ it('routes screened withdrawals by their USD value and leaves review-required re
       .client(account.userId)
       .withdraw({ ...request(amount), currency: 'EUR' });
     expect(queued.status).toBe('pending');
-    await world.service.autoApproveScreenedWithdrawal({
+    await autoApproveScreenedWithdrawal(world.service, {
       userId: account.userId,
       transactionId: queued.transactionId,
       reviewRequired,

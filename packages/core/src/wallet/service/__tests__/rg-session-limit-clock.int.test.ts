@@ -7,7 +7,7 @@ import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import { migrate } from '../../migrate.js';
 import { ledgerSessionLimit } from '../../schema/index.js';
-import { LedgerRgLimitsService } from '../ledger-rg-limits.service.js';
+import { createLedgerRgLimits } from '../ledger-rg-limits/create-ledger-rg-limits.js';
 
 let db: TestDb;
 let concurrentPool: Pool;
@@ -82,14 +82,14 @@ async function releaseSessionSlot(holder: PoolClient, userId: User['id']) {
   holder.release();
 }
 
-const checkStake = (service: LedgerRgLimitsService, userId: User['id']) =>
+const checkStake = (service: ReturnType<typeof createLedgerRgLimits>, userId: User['id']) =>
   db.drizzle.db.transaction((tx) => service.checkWager(tx, userId, '1', 'USD'));
 
 describe('session limit read against the clock after the slot lock', () => {
   it('refuses a stake that waited on the slot until the limit ran out', async () => {
     const userId: User['id'] = randomUUID();
     await seedOneMinuteLimit(userId, { startedMsAgo: 57_000 });
-    const service = new LedgerRgLimitsService(db.drizzle, undefined);
+    const service = createLedgerRgLimits(db.drizzle, undefined);
     const holder = await holdSessionSlot(userId);
 
     const decision = checkStake(service, userId);
@@ -111,7 +111,7 @@ describe('session limit read against the clock after the slot lock', () => {
   it('refuses once the last sign-in has expired, with time left on the limit', async () => {
     const userId: User['id'] = randomUUID();
     await seedOneMinuteLimit(userId, { startedMsAgo: 1_000, endsInMs: -1 });
-    const service = new LedgerRgLimitsService(db.drizzle, undefined);
+    const service = createLedgerRgLimits(db.drizzle, undefined);
 
     expect(await checkStake(service, userId)).toMatchObject({
       allowed: false,
@@ -122,7 +122,7 @@ describe('session limit read against the clock after the slot lock', () => {
   it('accepts while the sign-in is active and the limit has time left', async () => {
     const userId: User['id'] = randomUUID();
     await seedOneMinuteLimit(userId, { startedMsAgo: 1_000, endsInMs: 60_000 });
-    const service = new LedgerRgLimitsService(db.drizzle, undefined);
+    const service = createLedgerRgLimits(db.drizzle, undefined);
 
     expect(await checkStake(service, userId)).toEqual({ allowed: true });
   });

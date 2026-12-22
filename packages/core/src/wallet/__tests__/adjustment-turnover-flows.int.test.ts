@@ -1,3 +1,4 @@
+import { creditDepositByAddress } from '../service/deposit-address/credit-deposit-by-address.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
@@ -133,7 +134,7 @@ it('checks bonus before deposit turnover and reverses a qualifying stake once', 
     providerName: DEFAULT_PAYMENT_PROVIDER,
   });
   const deposit = () =>
-    service.creditDepositByAddress({
+    creditDepositByAddress(service, {
       kind: 'deposit',
       address,
       amount: '3',
@@ -296,7 +297,7 @@ it('serializes a qualifying stake and withdrawal against the same balance', asyn
     currency: 'USD',
     providerName: DEFAULT_PAYMENT_PROVIDER,
   });
-  await world.service.creditDepositByAddress({
+  await creditDepositByAddress(world.service, {
     kind: 'deposit',
     address,
     amount: '6',
@@ -350,7 +351,7 @@ async function depositUsd(world: World, userId: string, amount: string) {
     currency: 'USD',
     providerName: DEFAULT_PAYMENT_PROVIDER,
   });
-  await world.service.creditDepositByAddress({
+  await creditDepositByAddress(world.service, {
     kind: 'deposit',
     address,
     amount,

@@ -2,30 +2,32 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { WalletDepositStatusEventStatus } from '@openora/core/contracts';
 import { moneyAdd, moneyCompare, moneyEquals, moneySubtract } from '@openora/core/server';
+import { AmbiguousNetworkError, UnsupportedNetworkError } from '../shared/shared.errors.js';
+import { BelowMinimumDepositError, DepositDisabledError } from '../deposit/deposit.errors.js';
 import {
-  AmbiguousNetworkError,
-  BelowMinimumDepositError,
   BelowMinimumWithdrawalError,
-  DepositDisabledError,
-  UnsupportedNetworkError,
   WithdrawalAmountNotAboveFeeError,
   WithdrawalDisabledError,
   WithdrawalPrecisionError,
+} from '../withdrawal/withdrawal.errors.js';
+import {
   assertAboveMinimumDeposit,
-  assertAboveMinimumWithdrawal,
   assertDepositAllowed,
-  assertPayablePrecision,
-  balanceKey,
   depositFloor,
-  depositStatusIsNoOp,
-  isAddressCurrencyMismatch,
-  isRecordableDeposit,
-  namespacedIdempotencyKey,
-  payoutAmount,
-  resolveWithdrawalNetwork,
-  soleNetworkForCurrency,
+} from '../deposit/assert-depositable.js';
+import {
+  assertAboveMinimumWithdrawal,
+  assertPayablePrecision,
   withdrawalFeeFor,
-} from '../wallet.service.js';
+} from '../withdrawal/withdrawal-fee-for.js';
+import { balanceKey } from '../shared/balance-key.js';
+import { depositStatusIsNoOp } from '../deposit-address/record-deposit-status.js';
+import { isAddressCurrencyMismatch } from '../deposit-address/is-address-currency-mismatch.js';
+import { isRecordableDeposit } from '../deposit-address/assert-recordable-deposit.js';
+import { namespacedIdempotencyKey } from '../shared/insert-idempotent-transaction.js';
+import { payoutAmount } from '../withdrawal-approval/settle-approved.js';
+import { resolveWithdrawalNetwork } from '../withdrawal/resolve-withdrawal-network.js';
+import { soleNetworkForCurrency } from '../deposit-address/reported-network.js';
 
 const UNIT = '0.000000000000000001';
 

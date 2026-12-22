@@ -51,7 +51,7 @@ import {
   type WithdrawalPinServiceDeps,
 } from '../pam/identity/service/security/withdrawal-pin.service.js';
 import { bonusFundLockPort } from '../promo/bonus/wiring/funds.js';
-import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
+import { createWalletReader } from '../wallet/service/reader/create-wallet-reader.js';
 import { createWalletRouter } from '../wallet/router/index.js';
 import {
   ledgerPlayEligibility,
@@ -59,11 +59,11 @@ import {
   walletBalance,
   walletTransaction,
 } from '../wallet/schema/index.js';
-import { LedgerPlayEligibilityService } from '../wallet/service/ledger-play-eligibility.service.js';
-import { ReconciliationService } from '../wallet/service/reconciliation.service.js';
-import { TurnoverService } from '../wallet/service/turnover.service.js';
-import { WalletCommandsService } from '../wallet/service/wallet-commands.service.js';
-import { WalletService, type WalletServiceDeps } from '../wallet/service/wallet.service.js';
+import { createLedgerPlayEligibility } from '../wallet/service/ledger-play-eligibility/create-ledger-play-eligibility.js';
+import { createReconciliationDeps } from '../wallet/service/reconciliation/deps.js';
+import { createTurnoverDeps } from '../wallet/service/turnover/deps.js';
+import { createWalletCommands } from '../wallet/service/commands/create-wallet-commands.js';
+import { type WalletServiceDeps, type WalletDeps } from '../wallet/service/shared/deps.js';
 
 const clientMeta = { ip: null, userAgent: null };
 const pinSecret = 'wallet-integration-withdrawal-pin';
@@ -117,7 +117,7 @@ export function walletWorld(
   });
   const identityReader = new IdentityReaderService(drizzle);
   const audit = { ...auditOutboxWriter(drizzle), auditedTopics: new Set<string>() };
-  const playEligibility = new LedgerPlayEligibilityService(drizzle);
+  const playEligibility = createLedgerPlayEligibility(drizzle);
   const limiter = new RedisRateLimiter(redis.client);
   const withdrawalSecurity = withdrawalPinService({ drizzle, events, limiter, identityReader });
   const payment: PaymentAdapter = {
@@ -145,7 +145,7 @@ export function walletWorld(
       significantAmountThresholds: options.significantAmountThresholds,
     },
   });
-  const turnover = new TurnoverService({
+  const turnover = createTurnoverDeps({
     drizzle,
     events,
     audit,
@@ -153,14 +153,14 @@ export function walletWorld(
     pivotCurrency: 'USD',
     rates,
   });
-  const walletReader = new WalletReaderService({ drizzle, pivotCurrency: 'USD' });
+  const walletReader = createWalletReader({ drizzle, pivotCurrency: 'USD' });
   const bonusFundLocks = options.blockBonusWithdrawals
     ? bonusFundLockPort({
         lifecycle: { drizzle, audit, events, playEligibility, concurrency: 'multiple' },
         settings: { ...resolvePromoConfig(undefined).bonus, withdrawalWhileActive: 'block' },
       })
     : undefined;
-  const service = new WalletService({
+  const service = {
     drizzle,
     events,
     audit,
@@ -176,8 +176,8 @@ export function walletWorld(
     rates,
     depositHold: options.depositHold,
     bonusFundLocks,
-  });
-  const reconciliation = new ReconciliationService({
+  } satisfies WalletDeps;
+  const reconciliation = createReconciliationDeps({
     drizzle,
     events,
     wallet: service,
@@ -186,7 +186,7 @@ export function walletWorld(
     identityReader,
     platformConfig,
   });
-  const commands = new WalletCommandsService(playEligibility, audit, {
+  const commands = createWalletCommands(playEligibility, audit, {
     platformConfig,
     turnover: () => turnover,
   });

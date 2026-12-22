@@ -82,12 +82,12 @@ export const AUDIT_COVERAGE_GAPS = {
   },
   'wallet.swap.completed': {
     kind: 'atSource',
-    writer: 'SwapService via recordInTransaction',
+    writer: 'settleSwap via recordInTransaction',
     reason: 'joins the ledger rows of both legs',
   },
   'wallet.turnover.cleared': {
     kind: 'atSource',
-    writer: 'TurnoverService.clear via recordInTransaction',
+    writer: 'clearTurnover via recordInTransaction',
     reason:
       'joins the clear, with the staff actor, reason, cleared entries and the requirement before and after',
   },
@@ -108,7 +108,7 @@ export const AUDIT_COVERAGE_GAPS = {
   },
   'promo.bonus.completed': {
     kind: 'atSource',
-    writer: 'WalletCommandsService.convertBonus via recordInTransaction (promo.bonus.converted)',
+    writer: 'convertBonus via recordInTransaction (promo.bonus.converted)',
     reason: 'the conversion that moves the money is audited with the balance before and after',
   },
   'promo.bonus.forfeited': {

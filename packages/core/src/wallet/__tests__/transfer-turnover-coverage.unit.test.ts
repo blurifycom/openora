@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { definePlatformConfig } from '@openora/core/contracts';
-import { cashTransferKindsWithoutTurnover } from '../service/wallet-commands.service.js';
+import { cashTransferKindsWithoutTurnover } from '../service/ledger-row/write-transfer-credit-row.js';
 
 const walletConfig = (wallet: Parameters<typeof definePlatformConfig>[0]['wallet']) =>
   definePlatformConfig({ wallet }).wallet;

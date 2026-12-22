@@ -2,8 +2,8 @@ import { createLogger } from '@openora/core/server';
 import { usdPivotRates } from './exchange-rates.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { PlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
-import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
-import { LedgerPlayEligibilityService } from '../wallet/service/ledger-play-eligibility.service.js';
+import { createWalletReader } from '../wallet/service/reader/create-wallet-reader.js';
+import { createLedgerPlayEligibility } from '../wallet/service/ledger-play-eligibility/create-ledger-play-eligibility.js';
 import { createCasinoLedger } from './casino-ledger-harness.js';
 import type { TestDb } from './real-infra.js';
 
@@ -19,7 +19,7 @@ export function rewardDependencies(testDb: TestDb) {
     rates: usdPivotRates(drizzle),
     identity: new IdentityReaderService(drizzle),
     eligibility: new PlayEligibilityService(drizzle),
-    ledgerEligibility: new LedgerPlayEligibilityService(drizzle),
-    walletReader: new WalletReaderService({ drizzle, pivotCurrency: 'USD' }),
+    ledgerEligibility: createLedgerPlayEligibility(drizzle),
+    walletReader: createWalletReader({ drizzle, pivotCurrency: 'USD' }),
   };
 }

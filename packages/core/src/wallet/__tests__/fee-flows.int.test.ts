@@ -1,3 +1,5 @@
+import { creditDepositByAddress } from '../service/deposit-address/credit-deposit-by-address.js';
+import { getTransactions } from '../service/history/get-transactions.js';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -356,7 +358,7 @@ it('charges a fee while deposit turnover is unmet and adds no turnover progress'
     currency: 'USD',
     providerName: DEFAULT_PAYMENT_PROVIDER,
   });
-  await service.creditDepositByAddress({
+  await creditDepositByAddress(service, {
     kind: 'deposit',
     address,
     amount: '3',
@@ -385,7 +387,7 @@ it('charges a fee while deposit turnover is unmet and adds no turnover progress'
   expect(moneyCompare(turnover.progress, '0')).toBe(0);
   expect(moneyCompare(await balanceOf(db, walletId), '11')).toBe(0);
 
-  const fees = await service.getTransactions({
+  const fees = await getTransactions(service, {
     userId,
     page: 1,
     limit: 10,

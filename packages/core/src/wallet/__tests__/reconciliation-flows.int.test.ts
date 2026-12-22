@@ -1,3 +1,5 @@
+import { runReconciliationCycle } from '../service/reconciliation/run-reconciliation-cycle.js';
+import { runLedgerInvariantCheck } from '../service/ledger-invariant/run-ledger-invariant-check.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
@@ -75,8 +77,8 @@ it('claims one concurrent reconciliation run, settles a stuck withdrawal and rep
   });
   const runId = randomUUID();
   const results = await Promise.all([
-    world.reconciliation.runCycle(runId),
-    world.reconciliation.runCycle(runId),
+    runReconciliationCycle(world.reconciliation, runId),
+    runReconciliationCycle(world.reconciliation, runId),
   ]);
   expect(results.filter(Boolean)).toEqual([{ runId }]);
   expect(
@@ -101,7 +103,9 @@ it('claims one concurrent reconciliation run, settles a stuck withdrawal and rep
 
   const cleanRunId = randomUUID();
   const clean = walletWorld(db, redis, { payment: { listTransactions: async () => [] } });
-  await expect(clean.reconciliation.runCycle(cleanRunId)).resolves.toEqual({ runId: cleanRunId });
+  await expect(runReconciliationCycle(clean.reconciliation, cleanRunId)).resolves.toEqual({
+    runId: cleanRunId,
+  });
   expect(
     await db.drizzle.db.select().from(walletJobRun).where(eq(walletJobRun.runId, cleanRunId)),
   ).toMatchObject([
@@ -145,7 +149,7 @@ const stuckSwapFindings = (transactionId: string) =>
 it('reports a stuck swap without refunding it and closes the finding after settlement', async () => {
   const { walletId, transactionId } = await seedStuckSwap();
   const world = walletWorld(db, redis, { payment: { listTransactions: async () => [] } });
-  await world.reconciliation.runCycle(randomUUID());
+  await runReconciliationCycle(world.reconciliation, randomUUID());
   expect(await stuckSwapFindings(transactionId)).toMatchObject([
     { kind: 'stuck_swap', status: 'open' },
   ]);
@@ -158,7 +162,7 @@ it('reports a stuck swap without refunding it and closes the finding after settl
     .update(walletTransaction)
     .set({ status: 'completed' })
     .where(eq(walletTransaction.id, transactionId));
-  await world.reconciliation.runCycle(randomUUID());
+  await runReconciliationCycle(world.reconciliation, randomUUID());
   expect(await stuckSwapFindings(transactionId)).toMatchObject([
     { kind: 'stuck_swap', status: 'resolved' },
   ]);
@@ -171,7 +175,7 @@ it('keeps the ledger invariant clean when a matching manual credit resolves a st
     seedWalletAdmin(db, true),
   ]);
   const world = walletWorld(db, redis, { payment: { listTransactions: async () => [] } });
-  await world.reconciliation.runCycle(randomUUID());
+  await runReconciliationCycle(world.reconciliation, randomUUID());
   const [finding] = await stuckSwapFindings(transactionId);
   expect(finding).toMatchObject({ kind: 'stuck_swap', status: 'open', transactionId });
 
@@ -210,7 +214,9 @@ it('keeps the ledger invariant clean when a matching manual credit resolves a st
   expect(moneyCompare(await balanceOf(db, walletId), '10')).toBe(0);
 
   const scanId = randomUUID();
-  await expect(world.reconciliation.runLedgerInvariant(scanId)).resolves.toEqual({ runId: scanId });
+  await expect(runLedgerInvariantCheck(world.reconciliation, scanId)).resolves.toEqual({
+    runId: scanId,
+  });
   expect(
     await db.drizzle.db.select().from(walletJobRun).where(eq(walletJobRun.runId, scanId)),
   ).toMatchObject([

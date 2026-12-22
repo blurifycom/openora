@@ -39,14 +39,22 @@ import {
   LedgerProjectionStaleError,
 } from '@openora/core/contracts';
 import { walletContract, type WalletBalanceUpdate } from '../contract/index.js';
-import { CUSTODY_SWEEP_QUEUE } from '../service/custody-sweep.service.js';
+import { CUSTODY_SWEEP_QUEUE } from '../service/custody-sweep/custody-sweep-queue.js';
 import {
-  WalletService,
   WalletNotFoundError,
   AddressBlockedError,
+  InsufficientBalanceError,
+  IdempotencyKeyReuseError,
+  WalletAssetUnknownProviderError,
+  AmbiguousNetworkError,
+  UnsupportedNetworkError,
+  PlayerNotFoundError,
+  WalletReferenceRateUnavailableError,
+  UnsupportedAmountCurrencyError,
+} from '../service/shared/shared.errors.js';
+import {
   WithdrawalNotFoundError,
   WithdrawalNotPendingError,
-  InsufficientBalanceError,
   KycRequiredError,
   WithdrawalLockedError,
   WithdrawalHeldError,
@@ -54,53 +62,89 @@ import {
   WithdrawalPinIncorrectError,
   WithdrawalPinLockedError,
   DestinationAddressCoolingDownError,
-  IdempotencyKeyReuseError,
-  DepositAddressUnsupportedError,
   DestinationAddressRequiredError,
-  DestinationAddressNotWhitelistedError,
-  AutoWithdrawalConfigNotFoundError,
-  WalletAssetNotFoundError,
-  WalletAssetAlreadyExistsError,
-  WalletAssetUnsupportedError,
-  WalletAssetUnknownProviderError,
-  WalletAssetInUseError,
-  WalletAssetHasIssuedAddressesError,
-  WalletAssetHasInFlightTransactionsError,
-  AmbiguousNetworkError,
-  UnsupportedNetworkError,
   WithdrawalDisabledError,
   BelowMinimumWithdrawalError,
   WithdrawalAmountNotAboveFeeError,
   WithdrawalPrecisionError,
+} from '../service/withdrawal/withdrawal.errors.js';
+import {
+  DepositAddressUnsupportedError,
   DepositDisabledError,
   BelowMinimumDepositError,
-  PlayerNotFoundError,
-  WithdrawalAddressAlreadyExistsError,
-  WithdrawalAddressLimitReachedError,
-  WalletReferenceRateUnavailableError,
-  UnsupportedAmountCurrencyError,
   HeldDepositNotFoundError,
   DepositStillHeldError,
   DepositAlreadyOnLedgerError,
+} from '../service/deposit/deposit.errors.js';
+import {
+  DestinationAddressNotWhitelistedError,
+  WithdrawalAddressAlreadyExistsError,
+  WithdrawalAddressLimitReachedError,
+} from '../service/address-book/address-book.errors.js';
+import { AutoWithdrawalConfigNotFoundError } from '../service/auto-approval/auto-approval.errors.js';
+import {
+  WalletAssetNotFoundError,
+  WalletAssetAlreadyExistsError,
+  WalletAssetUnsupportedError,
+  WalletAssetInUseError,
+  WalletAssetHasIssuedAddressesError,
+  WalletAssetHasInFlightTransactionsError,
+} from '../service/asset/asset.errors.js';
+import {
   ManualAdjustmentNotFoundError,
   ManualAdjustmentNotPendingError,
   ManualAdjustmentRequesterMissingError,
   ManualAdjustmentSelfApprovalError,
-} from '../service/wallet.service.js';
+} from '../service/adjustment/adjustment.errors.js';
+import { creditDepositByAddress } from '../service/deposit-address/credit-deposit-by-address.js';
+import { recordDepositStatus } from '../service/deposit-address/record-deposit-status.js';
+import { reconcileWithdrawalStatus } from '../service/withdrawal-approval/reconcile-withdrawal-status.js';
+import { getBalance, getBalances } from '../service/balance/get-balance.js';
+import { getWithdrawalAvailability } from '../service/withdrawal/get-withdrawal-availability.js';
+import { setActiveCurrency } from '../service/balance/set-active-currency.js';
+import { deposit } from '../service/deposit/deposit.js';
+import { withdraw } from '../service/withdrawal/withdraw.js';
+import { manualAdjust } from '../service/adjustment/manual-adjust.js';
+import { listPendingManualAdjustments } from '../service/adjustment/list-pending-manual-adjustments.js';
+import { approveManualAdjustment } from '../service/adjustment/approve-manual-adjustment.js';
+import { rejectManualAdjustment } from '../service/adjustment/reject-manual-adjustment.js';
+import { getTransactions } from '../service/history/get-transactions.js';
+import { listWithdrawals } from '../service/withdrawal-queue/list-withdrawals.js';
+import { summarizeWithdrawals } from '../service/withdrawal-queue/summarize-withdrawals.js';
+import { approveWithdrawal } from '../service/withdrawal-approval/approve-withdrawal.js';
+import { rejectWithdrawal } from '../service/withdrawal-approval/reject-withdrawal.js';
+import { getAutoWithdrawalRule } from '../service/auto-approval/get-auto-withdrawal-rule.js';
+import { setAutoWithdrawalRule } from '../service/auto-approval/set-auto-withdrawal-rule.js';
+import { deleteAutoWithdrawalRule } from '../service/auto-approval/delete-auto-withdrawal-rule.js';
+import { setAutoWithdrawalConfig } from '../service/auto-approval/set-auto-withdrawal-config.js';
+import { getAutoWithdrawalConfig } from '../service/auto-approval/get-auto-withdrawal-config.js';
+import { listEnabledWalletAssets, listWalletAssets } from '../service/asset/list-wallet-assets.js';
+import { createWalletAsset } from '../service/asset/create-wallet-asset.js';
+import { updateWalletAsset } from '../service/asset/update-wallet-asset.js';
+import { deleteWalletAsset } from '../service/asset/delete-wallet-asset.js';
+import { listWithdrawalAddresses } from '../service/address-book/list-withdrawal-addresses.js';
+import { createWithdrawalAddress } from '../service/address-book/create-withdrawal-address.js';
+import { deleteWithdrawalAddress } from '../service/address-book/delete-withdrawal-address.js';
+import { getOrCreateDepositAddress } from '../service/deposit-address/get-or-create-deposit-address.js';
+import { type WalletDeps } from '../service/shared/deps.js';
+import { SwapPairUnsupportedError, SwapUnavailableError } from '../service/swap/swap.errors.js';
+import { quoteSwap } from '../service/swap/quote-swap.js';
+import { swapCurrency } from '../service/swap/swap-currency.js';
+import { reconcileSwapStatus } from '../service/swap/reconcile-swap-status.js';
+import { type SwapDeps } from '../service/swap/deps.js';
 import {
-  SwapService,
-  SwapPairUnsupportedError,
-  SwapUnavailableError,
-} from '../service/swap.service.js';
-import {
-  type OnRampService,
   OnRampGeoBlockedError,
   OnRampOrderNotFoundError,
   OnRampRestrictedError,
   OnRampUnavailableError,
-} from '../service/on-ramp.service.js';
+} from '../service/on-ramp/on-ramp.errors.js';
+import { getOnRampOptions } from '../service/on-ramp/get-on-ramp-options.js';
+import { quoteOnRamp } from '../service/on-ramp/quote-on-ramp.js';
+import { checkoutOnRamp } from '../service/on-ramp/checkout-on-ramp.js';
+import { getOnRampOrder } from '../service/on-ramp/get-on-ramp-order.js';
+import { recordOnRampWebhook } from '../service/on-ramp/record-on-ramp-webhook.js';
+import { type OnRampDeps } from '../service/on-ramp/deps.js';
 import {
-  ReconciliationService,
   ReconciliationFindingNotFoundError,
   ReconciliationCreditTransactionNotFoundError,
   ReconciliationCreditMismatchError,
@@ -108,14 +152,28 @@ import {
   ReconciliationRefundAmountError,
   ReconciliationAttributionError,
   DepositAlreadyRefundedError,
-  LEDGER_INVARIANT_QUEUE,
-} from '../service/reconciliation.service.js';
-import type { TurnoverService } from '../service/turnover.service.js';
+} from '../service/reconciliation/reconciliation.errors.js';
+import { LEDGER_INVARIANT_QUEUE } from '../service/ledger-invariant/run-ledger-invariant-check.js';
+import { listFindings } from '../service/reconciliation/list-findings.js';
+import { isLedgerFinding } from '../service/reconciliation/assert-outcome-allowed.js';
+import { resolveFinding } from '../service/reconciliation/resolve-finding.js';
+import { type ReconciliationDeps } from '../service/reconciliation/deps.js';
+import { turnoverSummary, turnoverSummaryForAdmin } from '../service/turnover/turnover-summary.js';
+import {
+  listTurnoverEntries,
+  listTurnoverEntriesForAdmin,
+} from '../service/turnover/list-turnover-entries.js';
+import { clearTurnover } from '../service/turnover/clear-turnover.js';
+import {
+  getTurnoverConfig,
+  updateTurnoverConfig,
+} from '../service/turnover/get-turnover-config.js';
+import { type TurnoverDeps } from '../service/turnover/deps.js';
 
 const WALLET_WEBHOOK_RATE_LIMIT = { limit: 120, windowMs: MINUTE_MS };
 
 async function dispatchWebhook(
-  wallet: WalletService,
+  wallet: WalletDeps,
   paymentProviders: PaymentProviderRegistry,
   providerName: string,
   rawBody: string | undefined,
@@ -135,11 +193,11 @@ async function dispatchWebhook(
   );
   if (event) {
     if (event.kind === 'deposit') {
-      await wallet.creditDepositByAddress(event, providerName);
+      await creditDepositByAddress(wallet, event, providerName);
     } else if (event.kind === 'deposit_status') {
-      await wallet.recordDepositStatus(event);
+      await recordDepositStatus(wallet, event);
     } else {
-      await wallet.reconcileWithdrawalStatus(event, providerName);
+      await reconcileWithdrawalStatus(wallet, event, providerName);
     }
   }
   return { ok: true as const };
@@ -163,20 +221,20 @@ function createWalletBalanceStream(
 const logger = createLogger('wallet-router');
 
 export type WalletRouterDeps = {
-  wallet: WalletService;
+  wallet: WalletDeps;
   adminGuard: AdminGuard;
   audit: AuditWritePort;
   withdrawalSecurity: WithdrawalSecurity;
   paymentProviders: PaymentProviderRegistry;
-  reconciliation: ReconciliationService;
+  reconciliation: ReconciliationDeps;
   jobQueue: JobQueueAdapter;
   reconciliationQueue: QueueName;
   realtime: RealtimeTransport;
-  turnover: TurnoverService;
+  turnover: TurnoverDeps;
   limiter?: RateLimiterAdapter<RateLimitKey>;
-  swap?: SwapService;
+  swap?: SwapDeps;
   swapWebhook?: SwapWebhookPort;
-  onRamp?: OnRampService;
+  onRamp?: OnRampDeps;
   onRampWebhook?: OnRampWebhookPort;
 };
 
@@ -228,14 +286,14 @@ export function createWalletRouter({
       WALLET_WEBHOOK_RATE_LIMIT,
     );
 
-  const requireSwap = (): SwapService => {
+  const requireSwap = (): SwapDeps => {
     if (!swap) {
       throw new SwapUnavailableError();
     }
     return swap;
   };
 
-  const requireOnRamp = (): OnRampService => {
+  const requireOnRamp = (): OnRampDeps => {
     if (!onRamp) {
       throw new OnRampUnavailableError();
     }
@@ -261,12 +319,12 @@ export function createWalletRouter({
   };
 
   return os.router({
-    getBalance: os.getBalance.handler(({ context }) => wallet.getBalance(getUserId(context))),
+    getBalance: os.getBalance.handler(({ context }) => getBalance(wallet, getUserId(context))),
 
-    getBalances: os.getBalances.handler(({ context }) => wallet.getBalances(getUserId(context))),
+    getBalances: os.getBalances.handler(({ context }) => getBalances(wallet, getUserId(context))),
 
     getWithdrawalAvailability: os.getWithdrawalAvailability.handler(({ context }) =>
-      wallet.getWithdrawalAvailability(getUserId(context)),
+      getWithdrawalAvailability(wallet, getUserId(context)),
     ),
 
     streamBalance: os.streamBalance.handler(({ signal, context }) => {
@@ -275,7 +333,7 @@ export function createWalletRouter({
 
     setActiveCurrency: os.setActiveCurrency.handler(({ input, context }) =>
       mapErrors({ NOT_FOUND: WalletNotFoundError }, () =>
-        wallet.setActiveCurrency(getUserId(context), input.currency),
+        setActiveCurrency(wallet, getUserId(context), input.currency),
       ),
     ),
 
@@ -288,7 +346,7 @@ export function createWalletRouter({
           SERVICE_UNAVAILABLE: [WalletReferenceRateUnavailableError, LedgerProjectionStaleError],
         },
         () =>
-          wallet.deposit({
+          deposit(wallet, {
             userId: getUserId(context),
             amount: input.amount,
             currency: input.currency,
@@ -330,7 +388,7 @@ export function createWalletRouter({
           SERVICE_UNAVAILABLE: WalletReferenceRateUnavailableError,
         },
         () =>
-          wallet.withdraw({
+          withdraw(wallet, {
             userId: getUserId(context),
             amount: input.amount,
             currency: input.currency,
@@ -361,7 +419,7 @@ export function createWalletRouter({
           CONFLICT: IdempotencyKeyReuseError,
           SERVICE_UNAVAILABLE: WalletReferenceRateUnavailableError,
         },
-        () => wallet.manualAdjust({ ...input, adminId, ip, userAgent }),
+        () => manualAdjust(wallet, { ...input, adminId, ip, userAgent }),
       );
     }),
 
@@ -371,7 +429,7 @@ export function createWalletRouter({
           resource: 'wallet',
           action: 'listManualAdjustments',
         });
-        return wallet.listPendingManualAdjustments(input);
+        return listPendingManualAdjustments(wallet, input);
       }),
 
       approve: os.manualAdjustments.approve.handler(async ({ input, context }) => {
@@ -394,7 +452,7 @@ export function createWalletRouter({
             ],
           },
           () =>
-            wallet.approveManualAdjustment({
+            approveManualAdjustment(wallet, {
               adminId,
               transactionId: input.transactionId,
               ip,
@@ -418,7 +476,7 @@ export function createWalletRouter({
             CONFLICT: [ManualAdjustmentNotPendingError, ManualAdjustmentRequesterMissingError],
           },
           () =>
-            wallet.rejectManualAdjustment({
+            rejectManualAdjustment(wallet, {
               adminId,
               transactionId: input.transactionId,
               reason: input.reason,
@@ -431,26 +489,26 @@ export function createWalletRouter({
 
     listTransactions: os.listTransactions.handler(({ context, input }) =>
       mapErrors({ BAD_REQUEST: UnsupportedAmountCurrencyError }, () =>
-        wallet.getTransactions({ ...input, userId: getUserId(context), includeGrants: true }),
+        getTransactions(wallet, { ...input, userId: getUserId(context), includeGrants: true }),
       ),
     ),
 
     listPlayerTransactions: os.listPlayerTransactions.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'transaction', 'view');
       return mapErrors({ BAD_REQUEST: UnsupportedAmountCurrencyError }, () =>
-        wallet.getTransactions({ ...input, includeInternal: true }),
+        getTransactions(wallet, { ...input, includeInternal: true }),
       );
     }),
 
     withdrawals: {
       list: os.withdrawals.list.handler(async ({ input, context }) => {
         await adminGuard.assert(context, 'withdrawal', 'view');
-        return wallet.listWithdrawals(input);
+        return listWithdrawals(wallet, input);
       }),
 
       summary: os.withdrawals.summary.handler(async ({ input, context }) => {
         await adminGuard.assert(context, 'withdrawal', 'view');
-        return wallet.summarizeWithdrawals(input);
+        return summarizeWithdrawals(wallet, input);
       }),
 
       approve: os.withdrawals.approve.handler(async ({ input, context }) => {
@@ -471,7 +529,7 @@ export function createWalletRouter({
               PaymentRejectedError,
             ],
           },
-          () => wallet.approveWithdrawal(adminId, input.withdrawalId, { ip, userAgent }),
+          () => approveWithdrawal(wallet, adminId, input.withdrawalId, { ip, userAgent }),
         );
       }),
 
@@ -484,7 +542,7 @@ export function createWalletRouter({
         return mapErrors(
           { NOT_FOUND: WithdrawalNotFoundError, CONFLICT: WithdrawalNotPendingError },
           () =>
-            wallet.rejectWithdrawal(adminId, input.withdrawalId, input.reason, { ip, userAgent }),
+            rejectWithdrawal(wallet, adminId, input.withdrawalId, input.reason, { ip, userAgent }),
         );
       }),
     },
@@ -496,8 +554,8 @@ export function createWalletRouter({
           ip,
           userAgent,
         } = await adminGuard.assert(context, 'withdrawal', 'auto-rule');
-        const before = await wallet.getAutoWithdrawalRule(input.userId);
-        const rule = await wallet.setAutoWithdrawalRule({
+        const before = await getAutoWithdrawalRule(wallet, input.userId);
+        const rule = await setAutoWithdrawalRule(wallet, {
           userId: input.userId,
           threshold: input.threshold,
           reason: input.reason,
@@ -519,7 +577,7 @@ export function createWalletRouter({
 
       get: os.autoWithdrawalRules.get.handler(async ({ input, context }) => {
         await adminGuard.assert(context, 'withdrawal', 'auto-rule');
-        return wallet.getAutoWithdrawalRule(input.userId);
+        return getAutoWithdrawalRule(wallet, input.userId);
       }),
 
       delete: os.autoWithdrawalRules.delete.handler(async ({ input, context }) => {
@@ -528,8 +586,8 @@ export function createWalletRouter({
           ip,
           userAgent,
         } = await adminGuard.assert(context, 'withdrawal', 'auto-rule');
-        const before = await wallet.getAutoWithdrawalRule(input.userId);
-        const deleted = await wallet.deleteAutoWithdrawalRule(input.userId);
+        const before = await getAutoWithdrawalRule(wallet, input.userId);
+        const deleted = await deleteAutoWithdrawalRule(wallet, input.userId);
         if (deleted) {
           await audit.record({
             actorId: adminId,
@@ -554,22 +612,22 @@ export function createWalletRouter({
           ip,
           userAgent,
         } = await adminGuard.assert(context, 'auto-withdrawal-config', 'update');
-        return wallet.setAutoWithdrawalConfig(adminId, input, { ip, userAgent });
+        return setAutoWithdrawalConfig(wallet, adminId, input, { ip, userAgent });
       }),
 
       get: os.autoWithdrawalConfig.get.handler(async ({ context }) => {
         await adminGuard.assert(context, 'auto-withdrawal-config', 'view');
         return mapErrors({ NOT_FOUND: AutoWithdrawalConfigNotFoundError }, () =>
-          wallet.getAutoWithdrawalConfig(),
+          getAutoWithdrawalConfig(wallet),
         );
       }),
     },
 
     turnover: {
-      get: os.turnover.get.handler(({ context }) => turnover.summary(getUserId(context))),
+      get: os.turnover.get.handler(({ context }) => turnoverSummary(turnover, getUserId(context))),
 
       entries: os.turnover.entries.handler(({ input, context }) =>
-        turnover.entries(getUserId(context), input),
+        listTurnoverEntries(turnover, getUserId(context), input),
       ),
     },
 
@@ -577,13 +635,13 @@ export function createWalletRouter({
       turnover: {
         get: os.admin.turnover.get.handler(async ({ input, context }) => {
           await adminGuard.assert(context, 'turnover', 'view');
-          return turnover.adminSummary(input.userId);
+          return turnoverSummaryForAdmin(turnover, input.userId);
         }),
 
         entries: os.admin.turnover.entries.handler(async ({ input, context }) => {
           await adminGuard.assert(context, 'turnover', 'view');
           const { userId, ...page } = input;
-          return turnover.adminEntries(userId, page);
+          return listTurnoverEntriesForAdmin(turnover, userId, page);
         }),
 
         clear: os.admin.turnover.clear.handler(async ({ input, context }) => {
@@ -592,14 +650,14 @@ export function createWalletRouter({
             ip,
             userAgent,
           } = await adminGuard.assert(context, 'turnover', 'clear');
-          return turnover.clear(adminId, input, { ip, userAgent });
+          return clearTurnover(turnover, adminId, input, { ip, userAgent });
         }),
       },
 
       turnoverConfig: {
         get: os.admin.turnoverConfig.get.handler(async ({ context }) => {
           await adminGuard.assert(context, 'turnover-config', 'view');
-          return turnover.getConfig();
+          return getTurnoverConfig(turnover);
         }),
 
         update: os.admin.turnoverConfig.update.handler(async ({ input, context }) => {
@@ -608,17 +666,17 @@ export function createWalletRouter({
             ip,
             userAgent,
           } = await adminGuard.assert(context, 'turnover-config', 'update');
-          return turnover.updateConfig(adminId, input, { ip, userAgent });
+          return updateTurnoverConfig(turnover, adminId, input, { ip, userAgent });
         }),
       },
     },
 
-    listAssets: os.listAssets.handler(() => wallet.listEnabledWalletAssets()),
+    listAssets: os.listAssets.handler(() => listEnabledWalletAssets(wallet)),
 
     assets: {
       list: os.assets.list.handler(async ({ context }) => {
         await adminGuard.assert(context, 'wallet-asset', 'view');
-        return wallet.listWalletAssets();
+        return listWalletAssets(wallet);
       }),
 
       create: os.assets.create.handler(async ({ input, context }) => {
@@ -635,7 +693,7 @@ export function createWalletRouter({
               WalletAssetUnknownProviderError,
             ],
           },
-          () => wallet.createWalletAsset(adminId, input, { ip, userAgent }),
+          () => createWalletAsset(wallet, adminId, input, { ip, userAgent }),
         );
       }),
 
@@ -650,7 +708,7 @@ export function createWalletRouter({
             NOT_FOUND: WalletAssetNotFoundError,
             CONFLICT: WalletAssetUnsupportedError,
           },
-          () => wallet.updateWalletAsset(adminId, input, { ip, userAgent }),
+          () => updateWalletAsset(wallet, adminId, input, { ip, userAgent }),
         );
       }),
 
@@ -668,14 +726,15 @@ export function createWalletRouter({
               WalletAssetHasInFlightTransactionsError,
             ],
           },
-          () => wallet.deleteWalletAsset(adminId, input.currency, input.network, { ip, userAgent }),
+          () =>
+            deleteWalletAsset(wallet, adminId, input.currency, input.network, { ip, userAgent }),
         );
       }),
     },
 
     withdrawalAddresses: {
       list: os.withdrawalAddresses.list.handler(({ input, context }) =>
-        wallet.listWithdrawalAddresses(getUserId(context), input.currency),
+        listWithdrawalAddresses(wallet, getUserId(context), input.currency),
       ),
 
       create: os.withdrawalAddresses.create.handler(async ({ input, context }) => {
@@ -692,12 +751,12 @@ export function createWalletRouter({
           {
             CONFLICT: [WithdrawalAddressAlreadyExistsError, WithdrawalAddressLimitReachedError],
           },
-          () => wallet.createWithdrawalAddress(userId, address, context.clientMeta),
+          () => createWithdrawalAddress(wallet, userId, address, context.clientMeta),
         );
       }),
 
       delete: os.withdrawalAddresses.delete.handler(({ input, context }) =>
-        wallet.deleteWithdrawalAddress(getUserId(context), input.id, context.clientMeta),
+        deleteWithdrawalAddress(wallet, getUserId(context), input.id, context.clientMeta),
       ),
     },
 
@@ -710,7 +769,8 @@ export function createWalletRouter({
             FORBIDDEN: [DepositRefusedError, AddressBlockedError],
           },
           () =>
-            wallet.getOrCreateDepositAddress(
+            getOrCreateDepositAddress(
+              wallet,
               getUserId(context),
               input.currency,
               input.network,
@@ -727,7 +787,7 @@ export function createWalletRouter({
             CONFLICT: [SwapUnavailableError, SwapPairUnsupportedError, SwapRefusedError],
             BAD_REQUEST: SwapLimitExceededError,
           },
-          () => requireSwap().quote({ userId: getUserId(context), ...input }),
+          () => quoteSwap(requireSwap(), { userId: getUserId(context), ...input }),
         ),
       ),
 
@@ -744,7 +804,7 @@ export function createWalletRouter({
             ],
             BAD_REQUEST: [InsufficientBalanceError, SwapLimitExceededError],
           },
-          () => requireSwap().swap({ userId: getUserId(context), ...input }),
+          () => swapCurrency(requireSwap(), { userId: getUserId(context), ...input }),
         ),
       ),
 
@@ -761,7 +821,7 @@ export function createWalletRouter({
         }
         const event = swapWebhook.parse(rawBody, context.request.headers);
         if (event) {
-          await swap.reconcileSwapStatus(event);
+          await reconcileSwapStatus(swap, event);
         }
         return { ok: true as const };
       }),
@@ -770,19 +830,23 @@ export function createWalletRouter({
     onRamp: {
       options: os.onRamp.options.handler(({ context }) =>
         mapErrors(onRampRefusals, () =>
-          requireOnRamp().options(getUserId(context), context.clientMeta),
+          getOnRampOptions(requireOnRamp(), getUserId(context), context.clientMeta),
         ),
       ),
 
       quote: os.onRamp.quote.handler(({ input, context }) =>
         mapErrors(onRampRefusals, () =>
-          requireOnRamp().quote({ userId: getUserId(context), meta: context.clientMeta, ...input }),
+          quoteOnRamp(requireOnRamp(), {
+            userId: getUserId(context),
+            meta: context.clientMeta,
+            ...input,
+          }),
         ),
       ),
 
       checkout: os.onRamp.checkout.handler(({ input, context }) =>
         mapErrors(onRampRefusals, () =>
-          requireOnRamp().checkout({
+          checkoutOnRamp(requireOnRamp(), {
             userId: getUserId(context),
             meta: context.clientMeta,
             fiatCurrency: input.fiatCurrency,
@@ -796,7 +860,7 @@ export function createWalletRouter({
 
       order: os.onRamp.order.handler(({ input, context }) =>
         mapErrors({ NOT_FOUND: OnRampOrderNotFoundError, CONFLICT: OnRampUnavailableError }, () =>
-          requireOnRamp().getOrder(getUserId(context), input.purchaseId),
+          getOnRampOrder(requireOnRamp(), getUserId(context), input.purchaseId),
         ),
       ),
 
@@ -817,7 +881,7 @@ export function createWalletRouter({
         }
         const event = onRampWebhook.parse(rawBody, context.request.headers);
         if (event) {
-          await onRamp.recordWebhook(event);
+          await recordOnRampWebhook(onRamp, event);
         }
         return { ok: true as const };
       }),
@@ -859,7 +923,7 @@ export function createWalletRouter({
     reconciliation: {
       list: os.reconciliation.list.handler(async ({ input, context }) => {
         await adminGuard.assert(context, 'wallet-reconciliation', 'view');
-        return reconciliation.listFindings(input);
+        return listFindings(reconciliation, input);
       }),
 
       resolve: os.reconciliation.resolve.handler(async ({ input, context }) => {
@@ -873,7 +937,7 @@ export function createWalletRouter({
           outcome === 'credited' ||
           outcome === 'released' ||
           outcome === 'rebaselined' ||
-          (outcome === 'dismissed' && (await reconciliation.isLedgerFinding(input.id)))
+          (outcome === 'dismissed' && (await isLedgerFinding(reconciliation, input.id)))
         ) {
           await adminGuard.assertSuperAdmin(context);
         }
@@ -896,7 +960,7 @@ export function createWalletRouter({
             ],
           },
           () =>
-            reconciliation.resolveFinding(adminId, input.id, input.resolution, { ip, userAgent }),
+            resolveFinding(reconciliation, adminId, input.id, input.resolution, { ip, userAgent }),
         );
       }),
 

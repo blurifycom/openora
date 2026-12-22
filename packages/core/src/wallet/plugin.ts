@@ -5,8 +5,10 @@ import {
   createLogger,
   envMs,
   parseInternalCallers,
+  type CoreTokenCatalog,
+  type Plugin,
+  type TypedContainer,
 } from '@openora/core/server';
-import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
 import {
   MINUTE_MS,
@@ -76,26 +78,37 @@ import {
   type WalletBalanceChangeReason,
 } from './contract/index.js';
 import {
-  WalletService,
   WithdrawalNotFoundError,
   WithdrawalNotPendingError,
-  requireBonusFundLocks,
-} from './service/wallet.service.js';
+} from './service/withdrawal/withdrawal.errors.js';
+import { requireBonusFundLocks } from './service/deposit/require-bonus-fund-locks.js';
+import { autoApproveScreenedWithdrawal } from './service/auto-approval/auto-approve-screened-withdrawal.js';
+import { getActivity } from './service/balance/get-activity.js';
+import { withdrawalQueueOverview } from './service/withdrawal-queue/withdrawal-queue-overview.js';
+import { getPlayerWithdrawalStatus } from './service/withdrawal/get-player-withdrawal-status.js';
+import { holdWithdrawal } from './service/withdrawal-approval/hold-withdrawal.js';
+import { type WalletDeps } from './service/shared/deps.js';
+import { cashTransferKindsWithoutTurnover } from './service/ledger-row/write-transfer-credit-row.js';
+import { createWalletCommands } from './service/commands/create-wallet-commands.js';
+import { createLedgerApi } from './service/ledger-api/create-ledger-api.js';
+import { createLedgerRgLimits } from './service/ledger-rg-limits/create-ledger-rg-limits.js';
+import { createLedgerPlayEligibility } from './service/ledger-play-eligibility/create-ledger-play-eligibility.js';
 import {
-  WalletCommandsService,
-  cashTransferKindsWithoutTurnover,
-} from './service/wallet-commands.service.js';
-import { LedgerApiService } from './service/ledger-api.service.js';
-import { LedgerRgLimitsService } from './service/ledger-rg-limits.service.js';
-import { LedgerPlayEligibilityService } from './service/ledger-play-eligibility.service.js';
-import { DepositCompareService, SegmentTooLargeError } from './service/deposit-compare.service.js';
-import { TransactionsFindService } from './service/transactions-find.service.js';
+  SegmentTooLargeError,
+  compareDeposits,
+  type DepositComparisonDeps,
+} from './service/reporting/compare-deposits.js';
 import {
-  CustodySweepService,
+  findTransactions,
+  type TransactionsFindDeps,
+} from './service/history/find-transactions.js';
+import {
   CUSTODY_SWEEP_QUEUE,
   CustodySweepJobPayloadSchema,
-} from './service/custody-sweep.service.js';
-import { WalletReaderService } from './adapters/wallet-reader.service.js';
+} from './service/custody-sweep/custody-sweep-queue.js';
+import { runCustodySweep } from './service/custody-sweep/run-custody-sweep.js';
+import { type CustodySweepDeps } from './service/custody-sweep/deps.js';
+import { createWalletReader } from './service/reader/create-wallet-reader.js';
 import { WalletAssetCatalogService } from './adapters/wallet-asset-catalog.service.js';
 import { DrizzleAdminWalletReporting } from './admin-reporting.js';
 import { MoneyReportingService } from './service/money-reporting.service.js';
@@ -106,16 +119,22 @@ import { HmacPaymentWebhookVerifier } from './adapters/hmac-payment-webhook-veri
 import {
   LEDGER_INVARIANT_QUEUE,
   LedgerInvariantJobSchema,
-  ReconciliationService,
-  projectionDriftCheck,
-} from './service/reconciliation.service.js';
-import { SwapService } from './service/swap.service.js';
+  runLedgerInvariantCheck,
+} from './service/ledger-invariant/run-ledger-invariant-check.js';
+import { projectionDriftCheck } from './service/reconciliation/projection-drift-check.js';
+import { runReconciliationCycle } from './service/reconciliation/run-reconciliation-cycle.js';
+import {
+  createReconciliationDeps,
+  type ReconciliationDeps,
+} from './service/reconciliation/deps.js';
+import { createSwapDeps } from './service/swap/deps.js';
 import {
   TURNOVER_PRICING_QUEUE,
   TurnoverPricingJobSchema,
-  TurnoverService,
-} from './service/turnover.service.js';
-import { OnRampService } from './service/on-ramp.service.js';
+  priceAllPending,
+} from './service/turnover/price-pending.js';
+import { createTurnoverDeps, turnoverOn, type TurnoverDeps } from './service/turnover/deps.js';
+import { createOnRampDeps } from './service/on-ramp/deps.js';
 
 const logger = createLogger('wallet');
 
@@ -166,10 +185,10 @@ export default {
     },
   ],
   register(ctx) {
-    let reconciliationRef: ReconciliationService | null = null;
+    let reconciliationRef: ReconciliationDeps | null = null;
 
     let realtimeTransport: RealtimeTransport | null = null;
-    let playEligibility: LedgerPlayEligibilityService | null = null;
+    let playEligibility: ReturnType<typeof createLedgerPlayEligibility> | null = null;
     const moneyPortsCallers = parseInternalCallers(process.env['MONEY_PORTS_CALLERS']);
     const remoteWriter = () => moneyPortsCallers.size > 0;
     const staleMs = envMs('LEDGER_PROJECTION_STALE_MS', MINUTE_MS);
@@ -180,14 +199,14 @@ export default {
       );
     }
     const sharedPlayEligibility = (c: TypedContainer<CoreTokenCatalog>) =>
-      (playEligibility ??= new LedgerPlayEligibilityService(c.get(DRIZZLE), {
+      (playEligibility ??= createLedgerPlayEligibility(c.get(DRIZZLE), {
         remoteWriter,
         staleMs,
         alertMs,
       }));
-    let rgLimitsRef: LedgerRgLimitsService | null = null;
+    let rgLimitsRef: ReturnType<typeof createLedgerRgLimits> | null = null;
     const sharedRgLimits = (c: TypedContainer<CoreTokenCatalog>) =>
-      (rgLimitsRef ??= new LedgerRgLimitsService(
+      (rgLimitsRef ??= createLedgerRgLimits(
         c.get(DRIZZLE),
         c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
         { remoteWriter, staleMs, alertMs },
@@ -242,7 +261,7 @@ export default {
       if (!walletSvc) {
         throw new Error('wallet service not constructed');
       }
-      await walletSvc.autoApproveScreenedWithdrawal(parsed.data);
+      await autoApproveScreenedWithdrawal(walletSvc, parsed.data);
     });
     ctx.events.on('wallet.withdrawal.failed', (payload, envelope) => {
       const parsed = domainEventSchemas['wallet.withdrawal.failed'].safeParse(payload);
@@ -326,14 +345,14 @@ export default {
       );
     });
 
-    let sweepSvc: CustodySweepService | null = null;
+    let sweepSvc: CustodySweepDeps | null = null;
     const custodySweepService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (sweepSvc ??= new CustodySweepService({
+      (sweepSvc ??= {
         drizzle: c.get(DRIZZLE),
         paymentProviders: c.get(PAYMENT_PROVIDERS),
         audit: c.get(AUDIT_WRITER),
         platformConfig: c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined,
-      }));
+      });
 
     const bonusFundLocks = (c: TypedContainer<CoreTokenCatalog>) =>
       requireBonusFundLocks(
@@ -341,10 +360,10 @@ export default {
         c.has(BONUS_FUND_LOCKS) ? c.get(BONUS_FUND_LOCKS) : undefined,
       );
 
-    let turnoverSvc: TurnoverService | null = null;
+    let turnoverSvc: TurnoverDeps | null = null;
     const turnoverService = (c: TypedContainer<CoreTokenCatalog>) => {
       const platformConfig = c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined;
-      return (turnoverSvc ??= new TurnoverService({
+      return (turnoverSvc ??= createTurnoverDeps({
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         audit: c.get(AUDIT_WRITER),
@@ -354,9 +373,9 @@ export default {
       }));
     };
 
-    let walletSvc: WalletService | null = null;
+    let walletSvc: WalletDeps | null = null;
     const walletService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (walletSvc ??= new WalletService({
+      (walletSvc ??= {
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         payment: c.get(PAYMENT_ADAPTER),
@@ -383,7 +402,7 @@ export default {
         bonusLifecycle: c.has(BONUS_LIFECYCLE) ? c.get(BONUS_LIFECYCLE) : undefined,
         depositBonus: c.has(BONUS_DEPOSITS) ? c.get(BONUS_DEPOSITS) : undefined,
         turnover: turnoverService(c),
-      }));
+      });
 
     ctx.mcp.tool(walletActivityTool, (c) => {
       const identity = c.get(IDENTITY_READER);
@@ -398,18 +417,21 @@ export default {
         if (!userId) {
           throw new McpToolError('player_not_found');
         }
-        return { playerId, ...(await wallet.getActivity({ userId, windowDays })) };
+        return { playerId, ...(await getActivity(wallet, { userId, windowDays })) };
       };
     });
 
     ctx.mcp.tool(withdrawalsQueueTool, (c) => {
       const wallet = walletService(c);
-      return (input) => wallet.withdrawalQueueOverview(input);
+      return (input) => withdrawalQueueOverview(wallet, input);
     });
 
     ctx.mcp.tool(transactionsFindTool, (c) => {
-      const transactions = new TransactionsFindService(c.get(DRIZZLE), c.get(IDENTITY_READER));
-      return (input) => transactions.find(input);
+      const transactions = {
+        drizzle: c.get(DRIZZLE),
+        identity: c.get(IDENTITY_READER),
+      } satisfies TransactionsFindDeps;
+      return (input) => findTransactions(transactions, input);
     });
 
     ctx.mcp.tool(playersDepositCompareTool, (c) => {
@@ -427,16 +449,18 @@ export default {
           throw new Error('players.deposit_compare needs a bound PLAYER_SEGMENT_READER');
         };
       }
-      const deposits = new DepositCompareService({
-        drizzle: c.get(DRIZZLE),
-        segments: c.get(PLAYER_SEGMENT_READER),
-        identity,
-        rates: c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
-        pivotCurrency: resolveExchangeRatePivot(
-          c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).exchangeRate : undefined,
-        ),
-      });
-      return (input) => deposits.compare(input).catch(depositCompareRefusal);
+      const deposits = {
+        deps: {
+          drizzle: c.get(DRIZZLE),
+          segments: c.get(PLAYER_SEGMENT_READER),
+          identity,
+          rates: c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
+          pivotCurrency: resolveExchangeRatePivot(
+            c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).exchangeRate : undefined,
+          ),
+        },
+      } satisfies DepositComparisonDeps;
+      return (input) => compareDeposits(deposits, input).catch(depositCompareRefusal);
     });
 
     ctx.actions.register(holdWithdrawalAction, (c) => {
@@ -448,7 +472,7 @@ export default {
           if (!userId) {
             return { ok: false, code: 'player_not_found' };
           }
-          const status = await wallet.getPlayerWithdrawalStatus({ userId, withdrawalId });
+          const status = await getPlayerWithdrawalStatus(wallet, { userId, withdrawalId });
           if (status === null) {
             return { ok: false, code: 'withdrawal_not_found' };
           }
@@ -462,17 +486,15 @@ export default {
           if (!userId) {
             throw new McpToolError('player_not_found');
           }
-          const { changed } = await wallet
-            .holdWithdrawal({
-              adminId: runActorAdminId(actor),
-              userId,
-              withdrawalId,
-              reason,
-              proposalId,
-            })
-            .catch((err: unknown) => {
-              throw new McpToolError(holdRefusalCode(err));
-            });
+          const { changed } = await holdWithdrawal(wallet, {
+            adminId: runActorAdminId(actor),
+            userId,
+            withdrawalId,
+            reason,
+            proposalId,
+          }).catch((err: unknown) => {
+            throw new McpToolError(holdRefusalCode(err));
+          });
           return { outcome: changed ? 'applied' : 'already_applied' };
         },
       };
@@ -485,7 +507,7 @@ export default {
         if (!sweepSvc) {
           throw new Error('wallet custody sweep: service not constructed yet');
         }
-        await sweepSvc.runCycle(payload.runId);
+        await runCustodySweep(sweepSvc, payload.runId);
       },
     });
 
@@ -496,7 +518,7 @@ export default {
         if (!reconciliationRef) {
           throw new Error('wallet reconciliation: service not constructed yet');
         }
-        await reconciliationRef.runCycle(payload.runId);
+        await runReconciliationCycle(reconciliationRef, payload.runId);
       },
     });
 
@@ -507,7 +529,7 @@ export default {
         if (!reconciliationRef) {
           throw new Error('wallet ledger invariant: service not constructed yet');
         }
-        await reconciliationRef.runLedgerInvariant(payload.runId, {
+        await runLedgerInvariantCheck(reconciliationRef, payload.runId, {
           backfillBaselines: payload.backfillBaselines,
         });
       },
@@ -520,7 +542,7 @@ export default {
         if (!turnoverSvc) {
           throw new Error('wallet turnover pricing: service not constructed yet');
         }
-        await turnoverSvc.priceAllPending();
+        await priceAllPending(turnoverSvc);
       },
     });
 
@@ -544,45 +566,39 @@ export default {
     ctx.provideSealed(PLAY_ELIGIBILITY_PROJECTION, sharedPlayEligibility);
     ctx.provideSealed(RG_LIMITS, sharedRgLimits);
     ctx.provideSealed(RG_LIMIT_LEDGER, sharedRgLimits);
-    ctx.provide(
-      WALLET_COMMANDS,
-      (c) =>
-        new WalletCommandsService(c.get(LEDGER_PLAY_ELIGIBILITY), c.get(AUDIT_WRITER), {
-          platformConfig: c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined,
-          rgLimits: c.get(RG_LIMITS),
-          bonusWagering: c.has(BONUS_WAGERING) ? c.get(BONUS_WAGERING) : undefined,
-          bonusGrants: c.has(BONUS_GRANTS) ? c.get(BONUS_GRANTS) : undefined,
-          bonusFundLocks: bonusFundLocks(c),
-          identityReader: c.get(IDENTITY_READER),
-          turnover: () => turnoverService(c),
-        }),
+    ctx.provide(WALLET_COMMANDS, (c) =>
+      createWalletCommands(c.get(LEDGER_PLAY_ELIGIBILITY), c.get(AUDIT_WRITER), {
+        platformConfig: c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined,
+        rgLimits: c.get(RG_LIMITS),
+        bonusWagering: c.has(BONUS_WAGERING) ? c.get(BONUS_WAGERING) : undefined,
+        bonusGrants: c.has(BONUS_GRANTS) ? c.get(BONUS_GRANTS) : undefined,
+        bonusFundLocks: bonusFundLocks(c),
+        identityReader: c.get(IDENTITY_READER),
+        turnover: () => turnoverService(c),
+      }),
     );
-    ctx.provide(
-      LEDGER_API_V1,
-      (c) =>
-        new LedgerApiService({
-          drizzle: c.get(DRIZZLE),
-          events: c.get(EVENT_BUS),
-          walletCommands: c.get(WALLET_COMMANDS),
-          identityReader: c.get(IDENTITY_READER),
-          gamingCommands: () => c.get(GAMING_COMMANDS),
-          sportsbookLedger: () => c.get(SPORTSBOOK_LEDGER),
-        }),
+    ctx.provide(LEDGER_API_V1, (c) =>
+      createLedgerApi({
+        drizzle: c.get(DRIZZLE),
+        events: c.get(EVENT_BUS),
+        walletCommands: c.get(WALLET_COMMANDS),
+        identityReader: c.get(IDENTITY_READER),
+        gamingCommands: () => c.get(GAMING_COMMANDS),
+        sportsbookLedger: () => c.get(SPORTSBOOK_LEDGER),
+      }),
     );
-    ctx.provide(
-      WALLET_READER,
-      (c) =>
-        new WalletReaderService({
-          drizzle: c.get(DRIZZLE),
-          defaultCurrency: c.has(PLATFORM_CONFIG)
-            ? c.get(PLATFORM_CONFIG).wallet?.defaultCurrency
-            : undefined,
-          exchangeRateReader: c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
-          pivotCurrency: resolveExchangeRatePivot(
-            c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).exchangeRate : undefined,
-          ),
-          turnover: () => turnoverService(c),
-        }),
+    ctx.provide(WALLET_READER, (c) =>
+      createWalletReader({
+        drizzle: c.get(DRIZZLE),
+        defaultCurrency: c.has(PLATFORM_CONFIG)
+          ? c.get(PLATFORM_CONFIG).wallet?.defaultCurrency
+          : undefined,
+        exchangeRateReader: c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
+        pivotCurrency: resolveExchangeRatePivot(
+          c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).exchangeRate : undefined,
+        ),
+        turnover: () => turnoverService(c),
+      }),
     );
     ctx.provide(ADMIN_WALLET_REPORTING, (c) => new DrizzleAdminWalletReporting(c.get(DRIZZLE)));
     ctx.provide(MONEY_REPORTING, (c) => new MoneyReportingService(c.get(DRIZZLE)));
@@ -619,7 +635,7 @@ export default {
           'the bound IDENTITY_READER has no getPlayerIdsByUserIds - wallet.reconciliation.list will answer internal_error',
         );
       }
-      const reconciliation = new ReconciliationService({
+      const reconciliation = createReconciliationDeps({
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         wallet,
@@ -678,7 +694,7 @@ export default {
           .catch((err) => logger.error({ err }, 'wallet-ledger-invariant schedule failed'));
       }
 
-      if (turnoverService(c).enabled) {
+      if (turnoverOn(turnoverService(c))) {
         void jobQueue
           .schedule(
             TURNOVER_PRICING_QUEUE,
@@ -692,7 +708,7 @@ export default {
       const swapAdapter = c.has(SWAP_ADAPTER) ? c.get(SWAP_ADAPTER) : undefined;
       const swapVerifier = c.has(SWAP_WEBHOOK_VERIFIER) ? c.get(SWAP_WEBHOOK_VERIFIER) : undefined;
       const swap = swapAdapter
-        ? new SwapService({
+        ? createSwapDeps({
             drizzle: c.get(DRIZZLE),
             events: c.get(EVENT_BUS),
             adapter: swapAdapter,
@@ -721,7 +737,7 @@ export default {
       }
       const onRamp =
         onRampAdapter && geoCheck
-          ? new OnRampService({
+          ? createOnRampDeps({
               drizzle: c.get(DRIZZLE),
               wallet,
               adapter: onRampAdapter,

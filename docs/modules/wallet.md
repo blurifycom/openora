@@ -62,7 +62,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   in one transaction. A refusal undoes its moves but is stored as the key's answer, so a retry
   gets the same refusal even after a deposit. A refusal about the request itself, or one the ledger
   could not decide because a projection heartbeat is stale (ADR-0066), stores nothing, so a retry of
-  the same key is decided again (`STORES_REFUSAL` in `ledger-api.service.ts`). A blocked player is
+  the same key is decided again (`STORES_REFUSAL` in `ledger-api/ledger-refusal.ts`). A blocked player is
   refused as blocked and stored even while the heartbeat is stale.
 - **The key is (`providerName`, `providerRefId`) plus a fingerprint.** The fingerprint is a hash of
   the whole request with amounts canonicalised, so `10` and `10.00` are one request. The same key
@@ -312,7 +312,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   `reconciliation.list` carries `playerId`: the player who owns the wallet of the finding's
   transaction; otherwise the single owner of the issued deposit address matching the finding's
   address, tag and network, by the same rule deposit crediting uses
-  (`WalletService.depositAddressOwners`); otherwise `null`. A `ledger_request_mismatch` names the
+  (`depositAddressOwners`); otherwise `null`. A `ledger_request_mismatch` names the
   owner of the transaction the ledger answered with, which can differ from the player the request
   was for, and names no one when the ledger does not hold that transaction. The list needs the
   bound `IDENTITY_READER` to implement its optional `getPlayerIdsByUserIds`: without it, a page
@@ -351,7 +351,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   is what stalled.
 - **The ledger invariant baselines only rows nothing can still change.** Each run checks every
   wallet balance against its latest baseline plus the ledger rows after it, and moves a clean
-  pair's baseline to a cut: the grace back, an hour unless `ReconciliationService` is built with
+  pair's baseline to a cut: the grace back, an hour unless `createReconciliationDeps` is called with
   another `ledgerBaselineGraceSeconds` (a finite number of seconds, zero or more, refused at
   construction otherwise), before the pair's oldest row still in a non-terminal status, and before
   the start of the oldest transaction open on the database, read in a statement of its own just

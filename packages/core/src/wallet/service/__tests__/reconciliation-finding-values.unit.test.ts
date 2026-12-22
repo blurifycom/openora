@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findingValues } from '../reconciliation-finding.service.js';
+import { findingValues } from '../reconciliation-finding/finding-values.js';
 
 const OPTIONAL_COLUMNS = [
   'currency',
