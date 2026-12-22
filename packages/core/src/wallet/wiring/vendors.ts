@@ -13,7 +13,8 @@ import {
 import { createOnRampDeps } from '../service/on-ramp/deps.js';
 import { type WalletDeps } from '../service/shared/deps.js';
 import { createSwapDeps } from '../service/swap/deps.js';
-import { bonusFundLocksOf, walletLogger, type WalletContainer } from './shared.js';
+import { bonusFundLocksOf, type WalletContainer } from './shared.js';
+import { walletLogger } from '../service/shared/deps.js';
 import { type WalletServices } from './services.js';
 
 type VendorSources = {

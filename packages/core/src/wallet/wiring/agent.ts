@@ -33,7 +33,8 @@ import {
 import { getPlayerWithdrawalStatus } from '../service/withdrawal/get-player-withdrawal-status.js';
 import { holdWithdrawal } from '../service/withdrawal-approval/hold-withdrawal.js';
 import { withdrawalQueueOverview } from '../service/withdrawal-queue/withdrawal-queue-overview.js';
-import { walletLogger, type WalletPluginContext } from './shared.js';
+import { type WalletPluginContext } from './shared.js';
+import { walletLogger } from '../service/shared/deps.js';
 import { type WalletServices } from './services.js';
 
 function depositCompareRefusal(err: unknown): never {
@@ -52,7 +53,7 @@ function holdRefusalCode(err: unknown) {
   }
   throw err;
 }
-export function wireAgentTools(ctx: WalletPluginContext, services: WalletServices) {
+export function wireWalletAgentTools(ctx: WalletPluginContext, services: WalletServices) {
   wireWalletTools(ctx, services);
   wireDepositCompareTool(ctx);
   wireHoldWithdrawalAction(ctx, services);

@@ -6,7 +6,7 @@ import {
   TimestampSchema,
   TagKeySchema,
 } from '@openora/core/contracts';
-import { PositiveMoneyAmountSchema } from './shared.js';
+import { PositiveWalletAmountSchema } from './shared.js';
 
 export const AutoWithdrawalRuleSchema = z.object({
   id: UuidSchema,
@@ -22,7 +22,7 @@ export type AutoWithdrawalRule = z.infer<typeof AutoWithdrawalRuleSchema>;
 
 export const SetAutoWithdrawalRuleInputSchema = z.object({
   userId: UuidSchema,
-  threshold: PositiveMoneyAmountSchema,
+  threshold: PositiveWalletAmountSchema,
   reason: z.string().min(1),
 });
 

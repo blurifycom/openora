@@ -3,7 +3,7 @@ import * as z from 'zod';
 import { UuidSchema, WithdrawalPinSchema } from '@openora/core/contracts';
 import { isWalletAddressValidForNetwork } from '../address-book/address-validation.js';
 import {
-  PositiveMoneyAmountSchema,
+  PositiveWalletAmountSchema,
   WalletCurrencyInputSchema,
   WalletNetworkInputSchema,
   WalletAddressInputSchema,
@@ -23,7 +23,7 @@ const MAX_ACKNOWLEDGED_BONUS_GRANTS = 500;
 
 export const WithdrawInputSchema = z
   .object({
-    amount: PositiveMoneyAmountSchema,
+    amount: PositiveWalletAmountSchema,
     currency: WalletCurrencyInputSchema,
     network: WalletNetworkInputSchema.optional(),
     provider: z.string().optional(),

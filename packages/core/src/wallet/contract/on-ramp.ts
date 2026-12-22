@@ -11,7 +11,7 @@ import {
   OnRampQuoteSchema,
 } from '@openora/core/contracts';
 import {
-  PositiveMoneyAmountSchema,
+  PositiveWalletAmountSchema,
   WalletCurrencyInputSchema,
   WalletNetworkInputSchema,
   WalletCurrencyCodeSchema,
@@ -21,7 +21,7 @@ import {
 
 export const OnRampQuoteInputSchema = z.object({
   fiatCurrency: CurrencyTickerInputSchema,
-  fiatAmount: PositiveMoneyAmountSchema,
+  fiatAmount: PositiveWalletAmountSchema,
   currency: WalletCurrencyInputSchema,
   network: WalletNetworkInputSchema,
 });

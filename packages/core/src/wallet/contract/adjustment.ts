@@ -4,7 +4,7 @@ import { UuidSchema, MoneyAmountSchema, TimestampSchema } from '@openora/core/co
 import {
   ManualAdjustmentDirectionSchema,
   WalletCurrencyInputSchema,
-  PositiveMoneyAmountSchema,
+  PositiveWalletAmountSchema,
   WalletCurrencyCodeSchema,
   TransactionResultSchema,
 } from './shared.js';
@@ -14,7 +14,7 @@ export const ManualWalletAdjustmentInputSchema = z.object({
   userId: UuidSchema,
   direction: ManualAdjustmentDirectionSchema,
   currency: WalletCurrencyInputSchema,
-  amount: PositiveMoneyAmountSchema,
+  amount: PositiveWalletAmountSchema,
   reason: z.string().trim().min(1),
   idempotencyKey: UuidSchema,
 });

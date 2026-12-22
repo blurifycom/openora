@@ -23,9 +23,9 @@ import {
 import {
   WALLET_RECONCILIATION_QUEUE,
   WalletReconciliationJobSchema,
-  walletLogger,
   type WalletPluginContext,
 } from './shared.js';
+import { walletLogger } from '../service/shared/deps.js';
 import { type WalletServices } from './services.js';
 
 const DEFAULT_SWEEP_CRON = '*/15 * * * *';

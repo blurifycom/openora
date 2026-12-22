@@ -8,7 +8,7 @@ import {
 } from '@openora/core/contracts';
 import {
   WalletCurrencyInputSchema,
-  PositiveMoneyAmountSchema,
+  PositiveWalletAmountSchema,
   WalletCurrencyCodeSchema,
   PaymentWebhookInputSchema,
   PaymentWebhookOutputSchema,
@@ -19,7 +19,7 @@ const SwapQuoteIdSchema = z.string().trim().min(1).max(128);
 export const SwapQuoteInputSchema = z.object({
   fromCurrency: WalletCurrencyInputSchema,
   toCurrency: WalletCurrencyInputSchema,
-  fromAmount: PositiveMoneyAmountSchema,
+  fromAmount: PositiveWalletAmountSchema,
 });
 
 export const SwapQuoteSchema = z.object({

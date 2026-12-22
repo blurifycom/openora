@@ -1,5 +1,5 @@
 import { walletImplementer, type WalletRouterDeps } from './shared.js';
-import { balanceRouter } from './balance.router.js';
+import { walletBalanceRouter } from './balance.router.js';
 import { withdrawalRouter } from './withdrawal/withdrawal.router.js';
 import { depositRouter } from './deposit.router.js';
 import { adjustmentRouter } from './adjustment.router.js';
@@ -21,7 +21,7 @@ export function createWalletRouter({ adminGuard, ...deps }: WalletRouterDeps) {
   const os = walletImplementer();
 
   return os.router({
-    ...balanceRouter(os, deps),
+    ...walletBalanceRouter(os, deps),
     ...withdrawalRouter(os, deps),
     ...depositRouter(os, deps),
     ...adjustmentRouter(os, deps, adminGuard),

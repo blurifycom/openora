@@ -1,5 +1,4 @@
 import {
-  createLogger,
   optionalPort,
   type CoreTokenCatalog,
   type Plugin,
@@ -17,8 +16,6 @@ import { requireBonusFundLocks } from '../service/deposit/require-bonus-fund-loc
 
 export type WalletContainer = TypedContainer<CoreTokenCatalog>;
 export type WalletPluginContext = Parameters<Plugin<CoreTokenCatalog>['register']>[0];
-
-export const walletLogger = createLogger('wallet');
 
 export const WALLET_RECONCILIATION_QUEUE = queue('wallet-reconciliation');
 export const WalletReconciliationJobSchema = z.object({ runId: UuidSchema.optional() });

@@ -38,7 +38,7 @@ export const SetActiveCurrencyInputSchema = z.object({ currency: WalletCurrencyC
 
 export const ActiveCurrencySchema = z.object({ activeCurrency: WalletCurrencyCodeSchema });
 
-export const balanceContract = {
+export const walletBalanceContract = {
   getBalance: oc.route({ method: 'GET', path: '/wallet/balance' }).output(WalletBalanceSchema),
 
   getBalances: oc.route({ method: 'GET', path: '/wallet/balances' }).output(WalletBalancesSchema),

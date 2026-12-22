@@ -3,7 +3,8 @@ import { domainEventSchemas, type DomainEventPayload } from '@openora/core/contr
 import { type WalletBalanceChangeReason } from '../contract/index.js';
 import { walletBalanceChannel } from '../router/index.js';
 import { autoApproveScreenedWithdrawal } from '../service/auto-approval/auto-approve-screened-withdrawal.js';
-import { walletLogger, type WalletPluginContext } from './shared.js';
+import { type WalletPluginContext } from './shared.js';
+import { walletLogger } from '../service/shared/deps.js';
 import { type WalletServices } from './services.js';
 
 type BalanceTopic =

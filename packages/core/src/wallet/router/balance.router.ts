@@ -21,7 +21,7 @@ function createWalletBalanceStream(
   );
 }
 
-export function balanceRouter(os: WalletOs, { wallet, realtime }: WalletGroupDeps) {
+export function walletBalanceRouter(os: WalletOs, { wallet, realtime }: WalletGroupDeps) {
   return {
     getBalance: os.getBalance.handler(({ context }) => getBalance(wallet, getUserId(context))),
 

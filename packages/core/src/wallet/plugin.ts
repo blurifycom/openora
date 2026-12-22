@@ -9,7 +9,7 @@ import {
   WITHDRAWAL_SECURITY,
 } from '@openora/core/contracts';
 import { createInternalMoneyPortsRouter } from './router/internal-money-ports.router.js';
-import { wireAgentTools } from './wiring/agent.js';
+import { wireWalletAgentTools } from './wiring/agent.js';
 import { wireWalletEvents } from './wiring/events.js';
 import { wireJobs } from './wiring/jobs.js';
 import { provideLedgerPorts, providePaymentPorts } from './wiring/ports.js';
@@ -43,7 +43,7 @@ export default {
     const { moneyPortsCallers, projection } = readLedgerConfig();
     const services = createWalletServices(projection);
     wireWalletEvents(ctx, services);
-    wireAgentTools(ctx, services);
+    wireWalletAgentTools(ctx, services);
     wireJobs(ctx, services);
     providePaymentPorts(ctx);
     provideLedgerPorts(ctx, services);

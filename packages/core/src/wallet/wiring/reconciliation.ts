@@ -11,7 +11,8 @@ import {
 import { createReconciliationDeps } from '../service/reconciliation/deps.js';
 import { projectionDriftCheck } from '../service/reconciliation/projection-drift-check.js';
 import { type WalletDeps } from '../service/shared/deps.js';
-import { walletLogger, type WalletContainer } from './shared.js';
+import { type WalletContainer } from './shared.js';
+import { walletLogger } from '../service/shared/deps.js';
 import { type WalletServices } from './services.js';
 
 type ReconciliationSources = {

@@ -14,7 +14,8 @@ import { cashTransferKindsWithoutTurnover } from '../service/ledger-row/write-tr
 import { scheduleCronJobs, scheduleTurnoverPricing } from './jobs.js';
 import { reconciliationDepsOf } from './reconciliation.js';
 import { onRampPortsOf, swapPortsOf } from './vendors.js';
-import { WALLET_RECONCILIATION_QUEUE, walletLogger, type WalletContainer } from './shared.js';
+import { WALLET_RECONCILIATION_QUEUE, type WalletContainer } from './shared.js';
+import { walletLogger } from '../service/shared/deps.js';
 import { type WalletServices } from './services.js';
 
 type MountOptions = { mounted?: boolean };

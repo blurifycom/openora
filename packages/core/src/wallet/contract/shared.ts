@@ -11,7 +11,7 @@ import {
   WagerProductSchema,
 } from '@openora/core/contracts';
 
-export const PositiveMoneyAmountSchema = MoneyAmountSchema.refine((v) => Number(v) > 0, {
+export const PositiveWalletAmountSchema = MoneyAmountSchema.refine((v) => Number(v) > 0, {
   message: 'must be greater than zero',
 });
 

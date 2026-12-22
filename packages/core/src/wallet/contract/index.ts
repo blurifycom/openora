@@ -1,4 +1,4 @@
-import { balanceContract } from './balance.js';
+import { walletBalanceContract } from './balance.js';
 import { withdrawalContract } from './withdrawal/withdrawal.js';
 import { depositContract } from './deposit.js';
 import { adjustmentContract } from './adjustment.js';
@@ -77,7 +77,7 @@ export * from './address-book/address-book.js';
 export * from './custody-sweep.js';
 
 export const walletContract = {
-  ...balanceContract,
+  ...walletBalanceContract,
   ...withdrawalContract,
   ...depositContract,
   ...adjustmentContract,

@@ -2,7 +2,7 @@ import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import { UuidSchema, WalletNetworkSchema } from '@openora/core/contracts';
 import {
-  PositiveMoneyAmountSchema,
+  PositiveWalletAmountSchema,
   WalletCurrencyInputSchema,
   WalletNetworkInputSchema,
   WalletCurrencyCodeSchema,
@@ -13,7 +13,7 @@ import {
 } from './shared.js';
 
 export const DepositInputSchema = z.object({
-  amount: PositiveMoneyAmountSchema,
+  amount: PositiveWalletAmountSchema,
   currency: WalletCurrencyInputSchema,
   provider: z.string().optional(),
   idempotencyKey: UuidSchema,

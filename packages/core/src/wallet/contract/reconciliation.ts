@@ -11,7 +11,7 @@ import {
 import { PageQuerySchema, paginated } from '@openora/core/contracts/kit';
 import {
   WalletCurrencyCodeSchema,
-  PositiveMoneyAmountSchema,
+  PositiveWalletAmountSchema,
   JobRunResultSchema,
 } from './shared.js';
 
@@ -64,7 +64,7 @@ export const ReconciliationResolutionSchema = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('released') }),
   z.object({
     outcome: z.literal('refunded'),
-    amount: PositiveMoneyAmountSchema,
+    amount: PositiveWalletAmountSchema,
     txHash: z.string().trim().min(1).max(200),
     destinationAddress: z.string().trim().min(1).max(200),
     note: z.string().trim().min(1).optional(),
