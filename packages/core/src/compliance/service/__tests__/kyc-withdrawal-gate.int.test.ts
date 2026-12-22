@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
 import { seedCompletedDeposit } from '../../../testing/seed-wallet.js';
 import { WalletReaderService } from '@openora/core/wallet/seed';
-import { KycWithdrawalGate } from '../../adapters/kyc-withdrawal-gate.js';
+import { createKycWithdrawalGate } from '../../adapters/create-kyc-withdrawal-gate.js';
 import { globalKycConfig } from '../../schema/index.js';
 
 let testDb: TestDb;
@@ -16,7 +16,11 @@ afterAll(() => testDb?.drop());
 
 function gate() {
   const reader = new WalletReaderService({ drizzle: testDb.drizzle, pivotCurrency: 'USD' });
-  return new KycWithdrawalGate(testDb.drizzle, undefined, reader);
+  return createKycWithdrawalGate({
+    drizzle: testDb.drizzle,
+    rates: undefined,
+    walletReader: reader,
+  });
 }
 
 describe('withdrawal policy evaluation', () => {
@@ -62,7 +66,11 @@ describe('withdrawal policy evaluation', () => {
       const userId = randomUUID();
       await isolatedDb.drizzle.db.insert(globalKycConfig).values({ withdrawalThreshold: '200' });
       const reader = new WalletReaderService({ drizzle: isolatedDb.drizzle, pivotCurrency: 'USD' });
-      const policy = new KycWithdrawalGate(isolatedDb.drizzle, undefined, reader);
+      const policy = createKycWithdrawalGate({
+        drizzle: isolatedDb.drizzle,
+        rates: undefined,
+        walletReader: reader,
+      });
 
       await expect(
         policy.requiresKycForWithdrawal({ userId, pivotAmount: '200', pivotCurrency: 'USD' }),

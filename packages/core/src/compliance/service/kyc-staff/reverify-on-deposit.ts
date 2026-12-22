@@ -8,7 +8,7 @@ import { applyStandingStatus } from '../kyc-decision/apply-standing-status.js';
 import { emitKycUpdated } from '../kyc-decision/emit-kyc-updated.js';
 import { withKycSubmitLock } from '../kyc-submission/with-kyc-submit-lock.js';
 import { refuseLiveKycSubmission } from '../kyc-submission/has-live-kyc-submission.js';
-import { type KycDeps, logger } from '../kyc/deps.js';
+import { type KycDeps, kycLogger } from '../kyc/deps.js';
 import { kycProvider } from '../kyc/kyc-provider.js';
 import { KycVerificationNotFoundError } from '../kyc/kyc.errors.js';
 import { isReverifyCandidate, lockPlayerRow } from '../shared/underage-holds.js';
@@ -49,7 +49,7 @@ export async function reverifyOnDeposit(deps: KycDeps, userId: User['id']) {
     const err = new Error(
       `handleDeposit: no rate for ${unpriced.join(', ')} into ${pivotCurrency}`,
     );
-    logger.error(
+    kycLogger.error(
       { err, userId, unpriced, pivotCurrency },
       'handleDeposit: could not price a deposit currency, skipping re-KYC evaluation',
     );

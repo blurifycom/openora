@@ -31,16 +31,13 @@ const blocklistOf = (...blocked: string[]): AddressBlocklist => ({
 
 const serviceWith = (options: { geoIp?: GeoIpAdapter | null; blocklist?: AddressBlocklist }) => {
   const events = makeEventBus();
-  const service = createGeoDeps(
-    db.drizzle,
+  const service = createGeoDeps({
+    drizzle: db.drizzle,
     events,
-    options.geoIp === undefined ? geoIp : options.geoIp,
-    makeAuditWriter(),
-    null,
-    null,
-    null,
-    options.blocklist ?? null,
-  );
+    geoIp: options.geoIp === undefined ? geoIp : options.geoIp,
+    audit: makeAuditWriter(),
+    addressBlocklist: options.blocklist,
+  });
   return { service, events };
 };
 

@@ -3,7 +3,7 @@ import type { User, RgLimitLedgerPort } from '@openora/core/contracts';
 import type { EventBus, DrizzleDb } from '@openora/core/server';
 import { userLimit, rgLimitVersion } from '../../schema/index.js';
 import { createRgLimitsPublisher } from './create-rg-limits-publisher.js';
-import { log } from './deps.js';
+import { rgProjectionLogger } from './deps.js';
 import { readSnapshots } from './read-snapshots.js';
 import { republishCounted } from './republish-rg-limits.js';
 import { republishStaleSessionStarts } from './republish-stale-session-starts.js';
@@ -59,7 +59,7 @@ export async function backfillRgLimits(
       .from(userLimit)
       .where(and(isNull(userLimit.currency), isNotNull(userLimit.amount)));
     if (unpinned && unpinned.rows > 0) {
-      log.warn(
+      rgProjectionLogger.warn(
         { rows: unpinned.rows },
         'money limits without a currency refuse every move until an admin override sets one',
       );
@@ -74,7 +74,7 @@ export async function backfillRgLimits(
       signal,
     });
   } catch (err) {
-    log.error({ err }, 'compliance: re-publishing stale session starts failed');
+    rgProjectionLogger.error({ err }, 'compliance: re-publishing stale session starts failed');
   }
   for await (const userIds of userBatches(db, batchSize, changedSince)) {
     signal?.throwIfAborted();

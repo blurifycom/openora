@@ -8,7 +8,7 @@ import { createTestDb, type TestDb } from '@openora/core/testing';
 import { LimitThresholdDetailSchema } from '../../contract/index.js';
 import { migrate } from '../../migrate.js';
 import { rgFlag, userLimit } from '../../schema/index.js';
-import { createRgMonitorDeps } from '../rg-monitoring/deps.js';
+import type { RgMonitorDeps } from '../rg-monitoring/deps.js';
 import { evaluateUser } from '../rg-monitoring/evaluate-user.js';
 
 let db: TestDb;
@@ -24,17 +24,19 @@ afterEach(async () => {
 const MONEY_LIMIT_TYPES = ['deposit', 'loss', 'wager'] as const;
 
 function monitorWithSpend(spend: string) {
-  return createRgMonitorDeps({
+  return {
     drizzle: db.drizzle,
     ledger: { spendFor: async () => spend },
-  });
+    directory: null,
+  };
 }
 
-function monitorWithSpendByType(spends: Partial<Record<string, string>>) {
-  return createRgMonitorDeps({
+function monitorWithSpendByType(spends: Partial<Record<string, string>>): RgMonitorDeps {
+  return {
     drizzle: db.drizzle,
     ledger: { spendFor: async (_tx, _userId, type) => spends[type] ?? '0' },
-  });
+    directory: null,
+  };
 }
 
 async function insertLimit(

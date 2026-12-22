@@ -6,10 +6,17 @@ import type { RgMonitorDeps } from './deps.js';
 
 export async function raiseRgFlag(
   deps: RgMonitorDeps,
-  userId: User['id'],
-  flagType: (typeof rgFlag.$inferSelect)['flagType'],
-  limitType: string | null,
-  detail: RgFlagDetail,
+  {
+    userId,
+    flagType,
+    limitType,
+    detail,
+  }: {
+    userId: User['id'];
+    flagType: (typeof rgFlag.$inferSelect)['flagType'];
+    limitType: string | null;
+    detail: RgFlagDetail;
+  },
 ): Promise<void> {
   await deps.drizzle.db.execute(sql`
       insert into ${rgFlag} (user_id, flag_type, limit_type, detail)

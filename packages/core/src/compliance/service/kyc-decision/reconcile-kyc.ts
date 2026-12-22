@@ -4,7 +4,7 @@ import { kycVerification } from '../../schema/index.js';
 import { withKycReferenceLock } from '../kyc-submission/with-kyc-submit-lock.js';
 import type { KycDeps } from '../kyc/deps.js';
 import { KycReferenceOwnerMismatchError } from '../kyc/kyc.errors.js';
-import { toDto } from '../kyc/to-dto.js';
+import { toKycDto } from '../kyc/to-kyc-dto.js';
 import {
   type UnderageHolds,
   underageHoldsOfReference,
@@ -103,5 +103,5 @@ export async function reconcileKyc(
   }
 
   const primary = outcomes.find((outcome) => outcome.changed) ?? outcomes[0];
-  return primary ? toDto(primary.row) : null;
+  return primary ? toKycDto(primary.row) : null;
 }

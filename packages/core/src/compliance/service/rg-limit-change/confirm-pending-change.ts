@@ -6,7 +6,7 @@ import { userLimit } from '../../schema/index.js';
 import { pendingChangeStatus } from './pending-change-status.js';
 import { requireLimitCurrency } from '../rg-limit/require-limit-currency.js';
 import { UnpriceableLimitCurrencyError } from '../rg-limit/rg-limit.errors.js';
-import type { LimitRow } from '../rg-limit/rg-limit.types.js';
+import type { UserLimit } from '../../schema/index.js';
 import { isLimitCurrencyPriceable, notifyLimitUpdated } from '../rg-limit/set-player-limit.js';
 import { toWireCurrency } from '../rg-limit/to-limit-dto.js';
 import { NO_PENDING_CHANGE } from '../rg-limit/write-limit-row.js';
@@ -24,7 +24,7 @@ import {
 
 export async function confirmPendingChange(
   deps: RgSelfDeps,
-  limitId: LimitRow['id'],
+  limitId: UserLimit['id'],
   userId: User['id'],
   meta?: ClientMeta,
 ): Promise<LimitView | null> {

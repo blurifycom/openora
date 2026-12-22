@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { findOneOrThrow } from '@openora/core/server';
 import {
   type KycSubmissionClaim,
-  type KycVerification,
+  type KycVerificationRow,
   kycVerification,
 } from '../../schema/index.js';
 import { SUPERSEDED_REASON } from './is-standing-kyc-verification.js';
@@ -13,7 +13,7 @@ export async function insertKycSubmission(
   { userId, tier, claimedAt }: KycSubmissionClaim,
   { referenceId, ...outcome }: KycSubmissionOutcome,
   { asLatest }: { asLatest: boolean },
-): Promise<KycVerification> {
+): Promise<KycVerificationRow> {
   const decision = {
     ...outcome,
     triggeredBy: 'submission' as const,
@@ -39,7 +39,7 @@ export async function closeSupersededKycSubmission(
   trx: KycDb,
   { userId, tier, claimedAt }: KycSubmissionClaim,
   { referenceId, ...outcome }: KycSubmissionOutcome,
-): Promise<KycVerification> {
+): Promise<KycVerificationRow> {
   const submittedAt = new Date(claimedAt);
   const rows = await trx
     .insert(kycVerification)

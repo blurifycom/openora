@@ -4,7 +4,7 @@ import type { PlayerKycView } from '../../contract/index.js';
 import { kycVerification } from '../../schema/index.js';
 import { isSupersededKycSubmission } from '../kyc-submission/is-standing-kyc-verification.js';
 import type { KycDeps } from './deps.js';
-import { toDto } from './to-dto.js';
+import { toKycDto } from './to-kyc-dto.js';
 import { toStandingVerification } from './to-standing-verification.js';
 
 export async function getKycForPlayer(deps: KycDeps, userId: User['id']): Promise<PlayerKycView> {
@@ -16,7 +16,7 @@ export async function getKycForPlayer(deps: KycDeps, userId: User['id']): Promis
   const viewOf = (tier: KycTier) => {
     const history = rows.filter((row) => row.tier === tier);
     const current = history.find((row) => !isSupersededKycSubmission(row));
-    return { current: current ? toDto(current) : null, history: history.map(toDto) };
+    return { current: current ? toKycDto(current) : null, history: history.map(toKycDto) };
   };
   return { basic: viewOf('basic'), advanced: viewOf('advanced') };
 }

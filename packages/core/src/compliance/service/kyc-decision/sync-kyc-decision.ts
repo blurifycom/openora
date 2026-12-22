@@ -6,10 +6,12 @@ import { reconcileKyc } from './reconcile-kyc.js';
 
 export async function syncKycDecision(
   deps: KycDeps,
-  referenceId: string,
-  status: KycVendorStatus,
-  receivedAt?: Date,
-  webhookTier?: KycTier,
+  {
+    referenceId,
+    status,
+    receivedAt,
+    webhookTier,
+  }: { referenceId: string; status: KycVendorStatus; receivedAt?: Date; webhookTier?: KycTier },
 ) {
   const heldBefore = await underageHoldsOfReference(deps.drizzle.db, referenceId);
   const riskSignals = deps.kycAdapter.resolveRiskSignals

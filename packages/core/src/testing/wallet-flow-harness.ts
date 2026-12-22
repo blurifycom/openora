@@ -39,7 +39,7 @@ import {
 } from './index.js';
 import { auditOutboxWriter } from '@openora/core/audit/server';
 import { usdPivotRates } from './exchange-rates.js';
-import { KycWithdrawalGate } from '../compliance/adapters/kyc-withdrawal-gate.js';
+import { createKycWithdrawalGate } from '../compliance/adapters/create-kyc-withdrawal-gate.js';
 import { adminRole, adminRoleAssignment, adminRolePermission } from '../iam/schema/index.js';
 import { DbAdminPermissionResolver } from '../iam/service/permission/db-admin-permission-resolver.js';
 import { playerTagsPort } from '../pam/tag/wiring/assignment.js';
@@ -169,7 +169,7 @@ export function walletWorld(
     identityReader,
     withdrawalSecurity,
     riskTags: playerTagsPort({ drizzle, event: events, playEligibility, audit }),
-    kycPolicy: new KycWithdrawalGate(drizzle, rates, walletReader),
+    kycPolicy: createKycWithdrawalGate({ drizzle, rates, walletReader }),
     platformConfig,
     turnover,
     playEligibility,

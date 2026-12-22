@@ -25,3 +25,10 @@ export const CountryRuleConfirmationRequiredError = makeConflictError(
   'Confirmation is required to change a country rule.',
   { reason: 'confirmation_required' },
 );
+
+export const COUNTRY_RULE_CONFLICTS = [
+  CountryRuleConfirmationRequiredError,
+  CountryRuleVersionConflictError,
+  LicensedJurisdictionBlacklistError,
+  MirrorTargetNotApprovedError,
+];

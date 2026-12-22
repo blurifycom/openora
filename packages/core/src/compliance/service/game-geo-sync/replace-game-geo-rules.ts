@@ -21,7 +21,7 @@ export async function replaceGameGeoRules(
   for (const batch of chunk(rules, GEO_RULE_SYNC_GAMES_PER_TX)) {
     const outcome = await deps.drizzle.db.transaction((tx) =>
       withAdvisoryXactLock(tx, gameGeoRuleSourceLockKey(source), () =>
-        replaceGameGeoRuleBatch(deps, tx, source, batch, reason),
+        replaceGameGeoRuleBatch(deps, { tx, source, batch, reason }),
       ),
     );
     for (const row of outcome.inserted) {

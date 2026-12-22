@@ -1,7 +1,7 @@
 import { serializeRow } from '@openora/core/server';
-import type { KycVerification } from '../../schema/index.js';
+import type { KycVerificationRow } from '../../schema/index.js';
 
-export function toDto(row: KycVerification) {
+export function toKycDto(row: KycVerificationRow) {
   return serializeRow(row, {
     dateFields: ['submittedAt', 'decidedAt', 'createdAt', 'updatedAt'],
   });

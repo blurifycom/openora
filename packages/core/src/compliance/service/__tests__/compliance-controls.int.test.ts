@@ -32,10 +32,9 @@ import { upsertCountryRule } from '../country-rule/upsert-country-rule.js';
 import { listGloballyBlockedCountries } from '../country-rule/list-globally-blocked-countries.js';
 import { resolveKycRequirement } from '../kyc-config/resolve-kyc-requirement.js';
 import { readExclusionFacts } from '../rg-standing/read-exclusion-facts.js';
-import { createRgMonitorDeps } from '../rg-monitoring/deps.js';
 import { evaluateUser } from '../rg-monitoring/evaluate-user.js';
 import { CooldownNotElapsedError } from '../rg-limit-change/rg-limit-change.errors.js';
-import { createRgSelfDeps } from '../rg-self-service/deps.js';
+import type { RgSelfDeps } from '../rg-self-service/deps.js';
 import { upsertMyLimit } from '../rg-limit-change/upsert-my-limit.js';
 import { confirmPendingChange } from '../rg-limit-change/confirm-pending-change.js';
 import { requestLimitRemoval } from '../rg-limit-change/request-limit-removal.js';
@@ -86,8 +85,8 @@ function rgServices(
   const ledger = spendByPeriodCurrency
     ? makeRgSpendLedger(spendByPeriodCurrency)
     : container.get(RG_LIMIT_LEDGER);
-  const monitoring = createRgMonitorDeps({ drizzle, ledger });
-  const selfService = createRgSelfDeps({
+  const monitoring = { drizzle, ledger, directory: null };
+  const selfService: RgSelfDeps = {
     drizzle,
     events,
     rg,
@@ -95,7 +94,7 @@ function rgServices(
     identityReader: container.get(IDENTITY_READER),
     config: PlatformConfigSchema.parse({}).responsibleGambling,
     rates: container.get(EXCHANGE_RATE_READER),
-  });
+  };
   return { rg, selfService, monitoring, eligibility: container.get(LEDGER_PLAY_ELIGIBILITY) };
 }
 
@@ -112,17 +111,16 @@ it('cooling off revokes all sessions and blocks play until its recorded expiry',
     { userId, expiresAt, token: randomUUID() },
   ]);
 
-  const exclusion = await activateCoolingOff(
-    rg,
+  const exclusion = await activateCoolingOff(rg, {
     userId,
-    {
+    input: {
       userId,
       durationHours: 24,
       reason: 'Take a break from play',
     },
-    userId,
-    'player',
-  );
+    actorId: userId,
+    initiatedBy: 'player',
+  });
   const [stored] = await db.select().from(rgExclusion).where(eq(rgExclusion.id, exclusion.id));
   if (!stored?.expiresAt) {
     throw new Error('Expected a persisted cooling-off expiry');
@@ -212,10 +210,9 @@ it('an admin can lower a wager limit but cannot raise it again', async () => {
   const userId = randomUUID();
   const actorId = randomUUID();
   const writeLimit = (amount: string) =>
-    setPlayerLimit(
-      rg,
+    setPlayerLimit(rg, {
       userId,
-      {
+      input: {
         userId,
         confirm: true,
         type: 'wager',
@@ -226,8 +223,8 @@ it('an admin can lower a wager limit but cannot raise it again', async () => {
         reason: 'Review of play limits',
       },
       actorId,
-      'admin',
-    );
+      initiatedBy: 'admin',
+    });
 
   await writeLimit('10');
   await writeLimit('8');
@@ -252,13 +249,12 @@ it('self-exclusion persists, revokes sessions and blocks play', async () => {
     .insert(session)
     .values({ userId, expiresAt: new Date(Date.now() + 60_000), token: randomUUID() });
 
-  const exclusion = await activateSelfExclusion(
-    rg,
+  const exclusion = await activateSelfExclusion(rg, {
     userId,
-    { userId, isPermanent: false, durationMonths: 6, reason: 'Stop playing', confirm: true },
-    userId,
-    'player',
-  );
+    input: { userId, isPermanent: false, durationMonths: 6, reason: 'Stop playing', confirm: true },
+    actorId: userId,
+    initiatedBy: 'player',
+  });
   const [stored] = await db.select().from(rgExclusion).where(eq(rgExclusion.id, exclusion.id));
   expect(stored).toMatchObject({
     userId,
@@ -281,7 +277,7 @@ it('a country blacklist and KYC exemption require confirmation and queue audit r
   const { drizzle } = testDb;
   const { db } = drizzle;
   const { events, container } = complianceServices(testDb, redis, [identityPlugin, auditPlugin]);
-  const compliance = createGeoDeps(drizzle, events, null, container.get(AUDIT_WRITER));
+  const compliance = createGeoDeps({ drizzle, events, audit: container.get(AUDIT_WRITER) });
   const actorId = randomUUID();
   const countryCode = 'NZ';
   const changes = {

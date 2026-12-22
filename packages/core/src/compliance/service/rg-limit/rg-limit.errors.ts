@@ -2,7 +2,7 @@ import type { RgLimitErrorReason, LimitType, User } from '@openora/core/contract
 import { createDomainError } from '@openora/core/server';
 import type { SetPlayerLimitInput } from '../../contract/index.js';
 import type { OrderingPeriod } from './limit-ordering-periods.js';
-import type { LimitRow } from './rg-limit.types.js';
+import type { UserLimit } from '../../schema/index.js';
 
 export const UnpriceableLimitCurrencyError = createDomainError<[currency: string | null]>(
   'UnpriceableLimitCurrencyError',
@@ -12,8 +12,8 @@ export const UnpriceableLimitCurrencyError = createDomainError<[currency: string
 );
 
 export type LimitRaiseNotAllowedData = {
-  type: LimitRow['type'];
-  period: LimitRow['period'];
+  type: UserLimit['type'];
+  period: UserLimit['period'];
   previousAmount: string | null;
   previousMinutes: number | null;
   requestedAmount: string | null;
@@ -23,7 +23,7 @@ export type LimitRaiseNotAllowedData = {
 export class LimitRaiseNotAllowedError extends Error {
   readonly data: LimitRaiseNotAllowedData;
 
-  constructor(row: LimitRow, input: Pick<SetPlayerLimitInput, 'amount' | 'minutes'>) {
+  constructor(row: UserLimit, input: Pick<SetPlayerLimitInput, 'amount' | 'minutes'>) {
     super(
       'An admin override may only create or lower a player limit; raising one the player controls is not permitted',
     );

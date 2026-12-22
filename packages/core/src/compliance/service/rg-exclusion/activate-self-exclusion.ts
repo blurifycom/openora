@@ -13,11 +13,19 @@ import { toExclusionDto } from './to-exclusion-dto.js';
 
 export async function activateSelfExclusion(
   deps: RgDeps,
-  userId: User['id'],
-  input: ActivateSelfExclusionInput,
-  actorId: User['id'],
-  initiatedBy: RgInitiator,
-  meta?: ClientMeta,
+  {
+    userId,
+    input,
+    actorId,
+    initiatedBy,
+    meta,
+  }: {
+    userId: User['id'];
+    input: ActivateSelfExclusionInput;
+    actorId: User['id'];
+    initiatedBy: RgInitiator;
+    meta?: ClientMeta;
+  },
 ): Promise<RgExclusion> {
   const now = new Date();
   const expiresAt =

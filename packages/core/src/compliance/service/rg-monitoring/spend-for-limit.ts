@@ -11,12 +11,21 @@ export function isMoneyLimit(limit: UserLimit): limit is MoneyLimit {
 
 export function spendForLimit(
   deps: RgMonitorDeps,
-  db: DrizzleDb | DrizzleTx,
-  userId: User['id'],
-  type: LimitType,
-  period: LimitPeriod,
-  from: Date,
-  limitCurrency: string,
+  {
+    db,
+    userId,
+    type,
+    period,
+    from,
+    limitCurrency,
+  }: {
+    db: DrizzleDb | DrizzleTx;
+    userId: User['id'];
+    type: LimitType;
+    period: LimitPeriod;
+    from: Date;
+    limitCurrency: string;
+  },
 ): Promise<string> {
   return deps.ledger.spendFor(db, userId, type, period, from, limitCurrency);
 }

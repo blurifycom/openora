@@ -15,13 +15,12 @@ export async function bulkUnrestrictGameGeoRules(
   actorId: User['id'],
   meta: ClientMeta,
 ): Promise<BulkUnrestrictGameGeoRulesOutput> {
-  const outcome = await bulkWriteGameGeoRules(
-    deps,
-    'unrestrict',
+  const outcome = await bulkWriteGameGeoRules(deps, {
+    operation: 'unrestrict',
     input,
     actorId,
     meta,
-    async (tx, games) => {
+    write: async (tx, games) => {
       if (games.length === 0) {
         return { rules: [], stillBlockedByProvider: 0 };
       }
@@ -55,7 +54,7 @@ export async function bulkUnrestrictGameGeoRules(
           .length,
       };
     },
-  );
+  });
 
   const globallyBlocked = (await listGloballyBlockedCountries(deps)).includes(input.countryCode);
 

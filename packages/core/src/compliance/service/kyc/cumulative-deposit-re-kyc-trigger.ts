@@ -16,13 +16,20 @@ export type ReKycTrigger = {
   ): boolean;
 };
 
-export class CumulativeDepositReKycTrigger implements ReKycTrigger {
-  requiresReverify(player: ReKycPlayerSnapshot, thresholds: Record<string, string> | undefined) {
+const depositBand = (amount: string, threshold: string) =>
+  moneyFloorToScale(moneyDivide(amount, threshold), 0);
+
+export const cumulativeDepositReKycTrigger: ReKycTrigger = {
+  requiresReverify(player, thresholds) {
     const threshold = thresholds?.[player.currency];
     if (threshold === undefined || moneyCompare(threshold, '0') <= 0) {
       return false;
     }
-    const band = (amount: string) => moneyFloorToScale(moneyDivide(amount, threshold), 0);
-    return moneyCompare(band(player.totalDeposits), band(player.lastTriggeredDeposits)) > 0;
-  }
-}
+    return (
+      moneyCompare(
+        depositBand(player.totalDeposits, threshold),
+        depositBand(player.lastTriggeredDeposits, threshold),
+      ) > 0
+    );
+  },
+};

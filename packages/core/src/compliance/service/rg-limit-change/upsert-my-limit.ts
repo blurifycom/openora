@@ -38,8 +38,18 @@ export async function upsertMyLimit(
       }
       if (existing && weakens) {
         await assertMyLimitOrdering(deps, tx, userId, input);
-        const parked = await parkLimitChange(deps, tx, existing, 'increase', input);
-        await emitLimitChangeRequested(deps, tx, userId, playerId, existing, parked, meta);
+        const parked = await parkLimitChange(deps, tx, {
+          existing,
+          kind: 'increase',
+          target: input,
+        });
+        await emitLimitChangeRequested(deps, tx, {
+          userId,
+          playerId,
+          previous: existing,
+          row: parked,
+          meta,
+        });
         await publishMyLimits(deps, tx, userId);
         return { applied: false as const, row: parked };
       }

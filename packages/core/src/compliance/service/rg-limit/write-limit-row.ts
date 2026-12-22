@@ -4,7 +4,8 @@ import { findOneOrThrow } from '@openora/core/server';
 import type { UpsertLimitInput } from '../../contract/index.js';
 import { userLimit } from '../../schema/index.js';
 import { LimitNotFoundError } from '../shared/shared.errors.js';
-import type { Tx, LimitRow } from './rg-limit.types.js';
+import type { DrizzleTx } from '@openora/core/server';
+import type { UserLimit } from '../../schema/index.js';
 import { toDbCurrency } from './to-limit-dto.js';
 
 export const NO_PENDING_CHANGE = {
@@ -18,11 +19,11 @@ export const NO_PENDING_CHANGE = {
 } as const;
 
 export async function writeLimitRow(
-  tx: Tx,
+  tx: DrizzleTx,
   userId: User['id'],
-  existing: LimitRow | undefined,
+  existing: UserLimit | undefined,
   input: Pick<UpsertLimitInput, 'type' | 'amount' | 'minutes' | 'currency' | 'period'>,
-): Promise<LimitRow> {
+): Promise<UserLimit> {
   const currency = toDbCurrency(input.type, input.currency);
   if (existing) {
     return findOneOrThrow(

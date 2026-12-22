@@ -19,17 +19,17 @@ import { pendingChangeStatus } from '../rg-limit-change/pending-change-status.js
 import { thresholdPct } from '../rg-monitoring/limit-type-verdict.js';
 import { requireLimitCurrency } from '../rg-limit/require-limit-currency.js';
 import { RgLimitCurrencyUnresolvedError } from '../rg-limit/rg-limit.errors.js';
-import type { LimitRow } from '../rg-limit/rg-limit.types.js';
+import type { UserLimit } from '../../schema/index.js';
 import { toWireCurrency } from '../rg-limit/to-limit-dto.js';
 import { spendForLimit } from '../rg-monitoring/spend-for-limit.js';
-import { type RgSelfDeps, logger } from './deps.js';
+import { type RgSelfDeps, rgSelfServiceLogger } from './deps.js';
 
 const RG_LIMIT_MONEY_SCALE = MONEY_SCALE;
 
 export async function toLimitViews(
   deps: RgSelfDeps,
   userId: User['id'],
-  rows: LimitRow[],
+  rows: UserLimit[],
 ): Promise<LimitView[]> {
   const views: LimitView[] = [];
   for (const row of rows) {
@@ -41,7 +41,7 @@ export async function toLimitViews(
 export async function toLimitView(
   deps: RgSelfDeps,
   userId: User['id'],
-  row: LimitRow,
+  row: UserLimit,
 ): Promise<LimitView> {
   const now = new Date();
   const status = pendingChangeStatus(row, now);
@@ -55,15 +55,14 @@ export async function toLimitView(
     try {
       const resolved = requireLimitCurrency(row);
       resolvedCurrency = resolved.currency;
-      used = await spendForLimit(
-        deps.monitoring,
-        deps.drizzle.db,
+      used = await spendForLimit(deps.monitoring, {
+        db: deps.drizzle.db,
         userId,
-        row.type as LimitType,
-        row.period as LimitPeriod,
-        periodWindow(row.period as LimitPeriod, now).from,
-        resolved.currency,
-      );
+        type: row.type as LimitType,
+        period: row.period as LimitPeriod,
+        from: periodWindow(row.period as LimitPeriod, now).from,
+        limitCurrency: resolved.currency,
+      });
     } catch (err) {
       if (
         !(err instanceof RgRateUnavailableError) &&
@@ -71,7 +70,7 @@ export async function toLimitView(
       ) {
         throw err;
       }
-      logger.warn(
+      rgSelfServiceLogger.warn(
         { err, userId, limitId: row.id },
         'RG limit usage unavailable: rate or currency missing',
       );

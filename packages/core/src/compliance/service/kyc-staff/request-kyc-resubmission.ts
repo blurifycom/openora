@@ -5,17 +5,19 @@ import { refuseLiveKycSubmission } from '../kyc-submission/has-live-kyc-submissi
 import { KYC_IN_PROGRESS_STATUSES } from '../kyc-submission/is-standing-kyc-verification.js';
 import type { KycDeps } from '../kyc/deps.js';
 import { KycVerificationNotFoundError } from '../kyc/kyc.errors.js';
-import { toDto } from '../kyc/to-dto.js';
+import { toKycDto } from '../kyc/to-kyc-dto.js';
 import { KycVerificationInProgressError } from '../shared/shared.errors.js';
 import { withStaffDecisionLock, latestVerification } from '../shared/underage-holds.js';
 import { applyManualDecision } from './apply-manual-decision.js';
 
 export async function requestKycResubmission(
   deps: KycDeps,
-  userId: User['id'],
-  tier: KycTier,
-  reason: string,
-  actorId: User['id'],
+  {
+    userId,
+    tier,
+    reason,
+    actorId,
+  }: { userId: User['id']; tier: KycTier; reason: string; actorId: User['id'] },
 ) {
   const outcome = await lockedResubmissionRequest(deps, { userId, tier, reason, actorId });
   if (!outcome.row) {
@@ -58,7 +60,7 @@ async function applyResubmissionRequest(
   const latest = await latestVerification(trx, userId, tier);
   const currentStatus = tier === 'basic' ? current.kycStatus : latest?.status;
   if (currentStatus === 'resubmission_requested') {
-    return { row: latest ? toDto(latest) : null, changed: false };
+    return { row: latest ? toKycDto(latest) : null, changed: false };
   }
   if (latest && KYC_IN_PROGRESS_STATUSES.has(latest.status)) {
     throw new KycVerificationInProgressError();

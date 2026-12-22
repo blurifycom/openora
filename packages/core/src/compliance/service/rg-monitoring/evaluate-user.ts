@@ -6,7 +6,7 @@ import { type LimitReading, limitTypeVerdict, thresholdPct } from './limit-type-
 import { requireLimitCurrency } from '../rg-limit/require-limit-currency.js';
 import { RgLimitCurrencyUnresolvedError } from '../rg-limit/rg-limit.errors.js';
 import { clearRgFlag } from './clear-rg-flag.js';
-import { type RgMonitorDeps, logger } from './deps.js';
+import { type RgMonitorDeps, rgMonitoringLogger } from './deps.js';
 import { raiseRgFlag } from './raise-rg-flag.js';
 import type { RgEvalTrigger } from './rg-eval-triggers.js';
 import { isMoneyLimit, type MoneyLimit, spendForLimit } from './spend-for-limit.js';
@@ -31,7 +31,12 @@ export async function evaluateUser(
     const kind = active.some((e) => e.kind === 'self_exclusion')
       ? 'self_exclusion'
       : (active[0]?.kind ?? null);
-    await raiseRgFlag(deps, userId, 'self_excluded_login', null, { trigger, kind });
+    await raiseRgFlag(deps, {
+      userId,
+      flagType: 'self_excluded_login',
+      limitType: null,
+      detail: { trigger, kind },
+    });
     return;
   }
   const [limits, flagged] = await Promise.all([
@@ -63,7 +68,12 @@ export async function evaluateUser(
   for (const [limitType, readings] of readingsByType) {
     const verdict = limitTypeVerdict(readings);
     if (verdict.kind === 'raise') {
-      await raiseRgFlag(deps, userId, 'limit_threshold', limitType, verdict.detail);
+      await raiseRgFlag(deps, {
+        userId,
+        flagType: 'limit_threshold',
+        limitType,
+        detail: verdict.detail,
+      });
     } else if (verdict.kind === 'clear') {
       await clearRgFlag(deps, userId, 'limit_threshold', limitType);
     }
@@ -85,15 +95,14 @@ async function readLimitUsage(
   const { from } = periodWindow(limit.period, now);
   try {
     const currency = requireLimitCurrency(limit).currency;
-    const actual = await spendForLimit(
-      deps,
-      deps.drizzle.db,
+    const actual = await spendForLimit(deps, {
+      db: deps.drizzle.db,
       userId,
-      limit.type,
-      limit.period,
+      type: limit.type,
+      period: limit.period,
       from,
-      currency,
-    );
+      limitCurrency: currency,
+    });
     return {
       kind: 'read',
       detail: {
@@ -111,7 +120,7 @@ async function readLimitUsage(
     ) {
       throw err;
     }
-    logger.warn(
+    rgMonitoringLogger.warn(
       { err, userId, limitType: limit.type },
       'RG flag evaluation skipped: rate or currency missing',
     );

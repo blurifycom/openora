@@ -4,7 +4,7 @@ import type { DrizzleTx } from '@openora/core/server';
 import { userLimit, type UserLimit } from '../../schema/index.js';
 import { pendingChangeStatus } from '../rg-limit-change/pending-change-status.js';
 
-export async function readLimits(
+export async function readStandingLimits(
   tx: DrizzleTx,
   userId: User['id'],
   playerCurrency: string,

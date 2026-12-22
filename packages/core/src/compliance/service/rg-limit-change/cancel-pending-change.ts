@@ -3,7 +3,7 @@ import type { User, ClientMeta } from '@openora/core/contracts';
 import { withAdvisoryXactLock } from '@openora/core/server';
 import type { LimitView } from '../../contract/index.js';
 import { userLimit } from '../../schema/index.js';
-import type { LimitRow } from '../rg-limit/rg-limit.types.js';
+import type { UserLimit } from '../../schema/index.js';
 import { NO_PENDING_CHANGE } from '../rg-limit/write-limit-row.js';
 import type { RgSelfDeps } from '../rg-self-service/deps.js';
 import { ownedLimit, rereadLimit, pinnedToLimit } from '../rg-self-service/owned-limit.js';
@@ -13,7 +13,7 @@ import { publishMyLimits } from './publish-my-limits.js';
 
 export async function cancelPendingChange(
   deps: RgSelfDeps,
-  limitId: LimitRow['id'],
+  limitId: UserLimit['id'],
   userId: User['id'],
   meta?: ClientMeta,
 ): Promise<LimitView> {

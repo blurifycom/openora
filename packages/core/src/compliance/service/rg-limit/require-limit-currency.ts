@@ -1,7 +1,8 @@
 import { RgLimitCurrencyUnresolvedError } from './rg-limit.errors.js';
-import type { LimitRow, ResolvedLimitRow } from './rg-limit.types.js';
+import type { UserLimit } from '../../schema/index.js';
+import type { ResolvedLimitRow } from './rg-limit.types.js';
 
-export function requireLimitCurrency(row: LimitRow): ResolvedLimitRow {
+export function requireLimitCurrency(row: UserLimit): ResolvedLimitRow {
   if (row.currency === null) {
     throw new RgLimitCurrencyUnresolvedError(row.userId);
   }

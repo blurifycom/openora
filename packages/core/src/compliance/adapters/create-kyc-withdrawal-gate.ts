@@ -11,23 +11,19 @@ import {
   GLOBAL_KYC_ENABLED_DEFAULT,
 } from '../schema/index.js';
 
-export class KycWithdrawalGate implements KycWithdrawalPolicy {
-  constructor(
-    private readonly drizzle: DrizzleService,
-    private readonly rates: ExchangeRateReader | undefined,
-    private readonly walletReader: WalletReader,
-  ) {}
+export type KycWithdrawalGateDeps = {
+  drizzle: DrizzleService;
+  rates: ExchangeRateReader | undefined;
+  walletReader: WalletReader;
+};
 
-  async requiresKycForWithdrawal({
-    userId,
-    pivotAmount,
-    pivotCurrency,
-  }: {
-    userId: string;
-    pivotAmount: string | null;
-    pivotCurrency: string;
-  }): Promise<boolean> {
-    const [config] = await this.drizzle.db
+export const createKycWithdrawalGate = ({
+  drizzle,
+  rates,
+  walletReader,
+}: KycWithdrawalGateDeps): KycWithdrawalPolicy => ({
+  async requiresKycForWithdrawal({ userId, pivotAmount, pivotCurrency }) {
+    const [config] = await drizzle.db
       .select()
       .from(globalKycConfig)
       .where(eq(globalKycConfig.singletonKey, 'global'));
@@ -41,7 +37,11 @@ export class KycWithdrawalGate implements KycWithdrawalPolicy {
     if (withdrawalThreshold !== null && moneyCompare(pivotAmount, withdrawalThreshold) > 0) {
       return true;
     }
-    const cumulativeDeposits = await this.completedDepositsInPivot(userId, pivotCurrency);
+    const cumulativeDeposits = await sumInPivot(
+      await walletReader.getDepositsByCurrency(userId),
+      pivotCurrency,
+      rates,
+    );
     return (
       cumulativeDeposits === null ||
       moneyCompare(
@@ -49,13 +49,5 @@ export class KycWithdrawalGate implements KycWithdrawalPolicy {
         config?.cumulativeDepositThreshold ?? GLOBAL_KYC_CUMULATIVE_DEPOSIT_THRESHOLD_DEFAULT,
       ) > 0
     );
-  }
-
-  private async completedDepositsInPivot(userId: string, pivotCurrency: string) {
-    return sumInPivot(
-      await this.walletReader.getDepositsByCurrency(userId),
-      pivotCurrency,
-      this.rates,
-    );
-  }
-}
+  },
+});

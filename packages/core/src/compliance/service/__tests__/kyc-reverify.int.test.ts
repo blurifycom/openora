@@ -186,7 +186,13 @@ describe('deposit re-KYC trigger', () => {
     const { service, setDeposits } = makeHarness();
     const userId = await seedPlayer();
     await applyKycExemption(service, userId, { countryCode: 'MT', reason: 'country_exempt' });
-    await overrideKycStatus(service, userId, 'basic', 'rejected', 'documents required', ADMIN_ID);
+    await overrideKycStatus(service, {
+      userId,
+      tier: 'basic',
+      status: 'rejected',
+      reason: 'documents required',
+      actorId: ADMIN_ID,
+    });
     await seedVendorApproval(userId);
     setDeposits(crossing);
 
@@ -205,7 +211,12 @@ describe('deposit re-KYC trigger', () => {
     const { service, setDeposits } = makeHarness();
     const userId = await seedPlayer();
     await applyKycExemption(service, userId, { countryCode: null, reason: 'global_disabled' });
-    await requestKycResubmission(service, userId, 'basic', 'policy changed', ADMIN_ID);
+    await requestKycResubmission(service, {
+      userId,
+      tier: 'basic',
+      reason: 'policy changed',
+      actorId: ADMIN_ID,
+    });
     await seedVendorApproval(userId);
     setDeposits(crossing);
 
@@ -219,14 +230,13 @@ describe('deposit re-KYC trigger', () => {
     const { service, setDeposits } = makeHarness();
     const userId = await seedPlayer();
     await applyKycExemption(service, userId, { countryCode: 'MT', reason: 'country_exempt' });
-    await overrideKycStatus(
-      service,
+    await overrideKycStatus(service, {
       userId,
-      'advanced',
-      'approved',
-      'source of funds ok',
-      ADMIN_ID,
-    );
+      tier: 'advanced',
+      status: 'approved',
+      reason: 'source of funds ok',
+      actorId: ADMIN_ID,
+    });
     setDeposits(crossing);
 
     await reverifyOnDeposit(service, userId);
@@ -280,14 +290,13 @@ describe('deposit re-KYC trigger', () => {
 
     const releaseLock = await holdReverifyLock(userId);
 
-    const rejection = overrideKycStatus(
-      service,
+    const rejection = overrideKycStatus(service, {
       userId,
-      'basic',
-      'rejected',
-      'fraud review',
-      ADMIN_ID,
-    );
+      tier: 'basic',
+      status: 'rejected',
+      reason: 'fraud review',
+      actorId: ADMIN_ID,
+    });
     await waitForAdvisoryLockWaiter(db);
     const deposit = reverifyOnDeposit(service, userId);
     try {
@@ -307,7 +316,13 @@ describe('deposit re-KYC trigger', () => {
     const { service } = makeHarness();
     const userId = await seedPlayer();
 
-    await overrideKycStatus(service, userId, 'basic', 'approved', 'documents checked', ADMIN_ID);
+    await overrideKycStatus(service, {
+      userId,
+      tier: 'basic',
+      status: 'approved',
+      reason: 'documents checked',
+      actorId: ADMIN_ID,
+    });
 
     expect(await playerStatus(userId)).toBe('approved');
     expect(await basicRows(userId)).toEqual([{ status: 'approved', triggeredBy: 'manual' }]);
@@ -316,7 +331,13 @@ describe('deposit re-KYC trigger', () => {
   it('leaves a manually approved player approved when deposits cross the threshold', async () => {
     const { service, emitInTransaction, setDeposits } = makeHarness();
     const userId = await seedPlayer();
-    await overrideKycStatus(service, userId, 'basic', 'approved', 'documents checked', ADMIN_ID);
+    await overrideKycStatus(service, {
+      userId,
+      tier: 'basic',
+      status: 'approved',
+      reason: 'documents checked',
+      actorId: ADMIN_ID,
+    });
     setDeposits(crossing);
 
     await reverifyOnDeposit(service, userId);
@@ -334,23 +355,21 @@ describe('deposit re-KYC trigger', () => {
 
     const releaseLock = await holdReverifyLock(userId);
 
-    const rejection = overrideKycStatus(
-      service,
+    const rejection = overrideKycStatus(service, {
       userId,
-      'basic',
-      'rejected',
-      'fraud review',
-      ADMIN_ID,
-    );
+      tier: 'basic',
+      status: 'rejected',
+      reason: 'fraud review',
+      actorId: ADMIN_ID,
+    });
     await waitForAdvisoryLockWaiter(db);
-    const approval = overrideKycStatus(
-      service,
+    const approval = overrideKycStatus(service, {
       userId,
-      'basic',
-      'approved',
-      'manual review passed',
-      ADMIN_ID,
-    );
+      tier: 'basic',
+      status: 'approved',
+      reason: 'manual review passed',
+      actorId: ADMIN_ID,
+    });
     await waitForAdvisoryLockWaiter(db, { waiters: 2 });
     const deposit = reverifyOnDeposit(service, userId);
     try {
@@ -379,7 +398,13 @@ describe('deposit re-KYC trigger', () => {
       .set({ kycStatus: 'approved' })
       .where(eq(player.userId, userId));
 
-    const row = await overrideKycStatus(service, userId, 'basic', 'approved', 'backfill', ADMIN_ID);
+    const row = await overrideKycStatus(service, {
+      userId,
+      tier: 'basic',
+      status: 'approved',
+      reason: 'backfill',
+      actorId: ADMIN_ID,
+    });
 
     expect(row.status).toBe('approved');
     expect(await basicRows(userId)).toEqual([{ status: 'approved', triggeredBy: 'manual' }]);
@@ -389,9 +414,21 @@ describe('deposit re-KYC trigger', () => {
   it('treats a repeat override to the current status as a no-op', async () => {
     const { service, emitInTransaction } = makeHarness();
     const userId = await seedPlayer();
-    await overrideKycStatus(service, userId, 'basic', 'approved', 'documents checked', ADMIN_ID);
+    await overrideKycStatus(service, {
+      userId,
+      tier: 'basic',
+      status: 'approved',
+      reason: 'documents checked',
+      actorId: ADMIN_ID,
+    });
 
-    const row = await overrideKycStatus(service, userId, 'basic', 'approved', 'again', ADMIN_ID);
+    const row = await overrideKycStatus(service, {
+      userId,
+      tier: 'basic',
+      status: 'approved',
+      reason: 'again',
+      actorId: ADMIN_ID,
+    });
 
     expect(row.status).toBe('approved');
     expect(await basicRows(userId)).toHaveLength(1);

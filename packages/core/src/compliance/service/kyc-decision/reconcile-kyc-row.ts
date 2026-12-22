@@ -6,14 +6,14 @@ import type {
   KycVendorStatus,
 } from '@openora/core/contracts';
 import { findOneOrThrow } from '@openora/core/server';
-import { type KycVerification, kycVerification } from '../../schema/index.js';
+import { type KycVerificationRow, kycVerification } from '../../schema/index.js';
 import { type KycDb } from '../kyc-submission/kyc-submission.types.js';
 import {
   isHeldUnderage,
   isSupersededKycSubmission,
   UNDERAGE_REASON,
 } from '../kyc-submission/is-standing-kyc-verification.js';
-import { type KycDeps, logger } from '../kyc/deps.js';
+import { type KycDeps, kycLogger } from '../kyc/deps.js';
 import { KycVerificationNotFoundError } from '../kyc/kyc.errors.js';
 import { auditDecisionNotApplied, latestVerification } from '../shared/underage-holds.js';
 import { applyStandingStatus } from './apply-standing-status.js';
@@ -37,7 +37,7 @@ type KycReconcileDecision = KycVendorDecisionDetails & {
 };
 
 export type KycReconcileOutcome = {
-  row: KycVerification;
+  row: KycVerificationRow;
   changed: boolean;
   repeatsApproval: boolean;
 };
@@ -45,7 +45,7 @@ export type KycReconcileOutcome = {
 export async function reconcileKycRow(
   deps: KycDeps,
   trx: KycDb,
-  row: KycVerification,
+  row: KycVerificationRow,
   { dob, underageLanded, ...decision }: KycReconcileDecision,
 ): Promise<KycReconcileOutcome> {
   const persistedChecks = decision.checks ?? row.checks ?? undefined;
@@ -69,7 +69,7 @@ export async function reconcileKycRow(
     !!row.decisionReceivedAt &&
     decision.receivedAt < row.decisionReceivedAt;
   if (isStale && !dob.underage) {
-    logger.warn(
+    kycLogger.warn(
       {
         referenceId: row.referenceId,
         incoming: decision.receivedAt,

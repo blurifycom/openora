@@ -3,7 +3,7 @@ import type { KycOverrideStatus } from '../../contract/index.js';
 import { emitKycUpdated } from '../kyc-decision/emit-kyc-updated.js';
 import { isDecided } from '../kyc-decision/is-decided.js';
 import type { KycDeps } from '../kyc/deps.js';
-import { toDto } from '../kyc/to-dto.js';
+import { toKycDto } from '../kyc/to-kyc-dto.js';
 import {
   type UnderageHolds,
   withStaffDecisionLock,
@@ -13,11 +13,19 @@ import { applyManualDecision } from './apply-manual-decision.js';
 
 export async function overrideKycStatus(
   deps: KycDeps,
-  userId: User['id'],
-  tier: KycTier,
-  status: KycOverrideStatus,
-  reason: string,
-  actorId: User['id'],
+  {
+    userId,
+    tier,
+    status,
+    reason,
+    actorId,
+  }: {
+    userId: User['id'];
+    tier: KycTier;
+    status: KycOverrideStatus;
+    reason: string;
+    actorId: User['id'];
+  },
 ) {
   return decideOverride(deps, { userId, tier, status, reason, actorId });
 }
@@ -42,7 +50,7 @@ export async function decideOverride(
       currentStatus &&
       normalizeKycStatus(currentStatus) === normalizeKycStatus(status)
     ) {
-      return toDto(latest);
+      return toKycDto(latest);
     }
     const applied = await applyManualDecision(deps, trx, {
       userId,

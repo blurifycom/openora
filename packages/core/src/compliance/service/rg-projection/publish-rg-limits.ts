@@ -4,7 +4,7 @@ import { type DrizzleTx, withAdvisoryXactLock } from '@openora/core/server';
 import { rgLimitVersion } from '../../schema/index.js';
 import type { RgLimitsPublishDeps } from './deps.js';
 import { activeSignInOf, activeUntilOf, readSessionClocks } from './read-session-clocks.js';
-import { snapshotOf, readLimits } from './snapshot-of.js';
+import { rgLimitsSnapshotOf, readProjectedLimits } from './rg-limits-snapshot-of.js';
 
 export const versionLockKey = (userId: User['id']) => `rg-limit-version:${userId}`;
 
@@ -41,10 +41,10 @@ async function publishRgLimitsLocked(
     throw new Error(`rg_limit_version upsert returned no row for ${userId}`);
   }
   const [sessionRow] = await readSessionClocks(tx, [userId]);
-  const snapshot = snapshotOf({
+  const snapshot = rgLimitsSnapshotOf({
     userId,
     version: bumped.version,
-    rows: await readLimits(tx, [userId]),
+    rows: await readProjectedLimits(tx, [userId]),
     sessionRow,
   });
   if (!loosening || !deps.ledger.remote) {

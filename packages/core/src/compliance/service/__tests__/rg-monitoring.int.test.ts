@@ -7,7 +7,6 @@ import { createTestDb, makeRgSpendLedger, type TestDb } from '@openora/core/test
 import { LimitThresholdDetailSchema } from '../../contract/index.js';
 import { migrate } from '../../migrate.js';
 import { rgFlag, userLimit } from '../../schema/index.js';
-import { createRgMonitorDeps } from '../rg-monitoring/deps.js';
 import { evaluateUser } from '../rg-monitoring/evaluate-user.js';
 
 let db: TestDb;
@@ -21,10 +20,11 @@ afterEach(async () => {
 });
 
 function monitorWithSpend(spendByPeriodCurrency: Record<string, string>) {
-  return createRgMonitorDeps({
+  return {
     drizzle: db.drizzle,
     ledger: makeRgSpendLedger(spendByPeriodCurrency),
-  });
+    directory: null,
+  };
 }
 
 async function flagsOf(userId: User['id']) {

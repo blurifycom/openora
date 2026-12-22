@@ -3,7 +3,11 @@ import type { User, RgLimitsSnapshot } from '@openora/core/contracts';
 import type { DrizzleDb } from '@openora/core/server';
 import { rgLimitVersion } from '../../schema/index.js';
 import { readSessionClocks } from './read-session-clocks.js';
-import { readLimits, type LimitRow, snapshotOf } from './snapshot-of.js';
+import {
+  readProjectedLimits,
+  type ProjectedLimitRow,
+  rgLimitsSnapshotOf,
+} from './rg-limits-snapshot-of.js';
 
 export async function readSnapshots(
   db: DrizzleDb,
@@ -15,19 +19,19 @@ export async function readSnapshots(
         .select()
         .from(rgLimitVersion)
         .where(inArray(rgLimitVersion.userId, [...userIds])),
-      rows: await readLimits(tx, userIds),
+      rows: await readProjectedLimits(tx, userIds),
       sessions: await readSessionClocks(tx, userIds),
     }),
     { isolationLevel: 'repeatable read', accessMode: 'read only' },
   );
   const versionOf = new Map(versions.map((row) => [row.userId, row.version]));
-  const rowsOf = new Map<User['id'], LimitRow[]>();
+  const rowsOf = new Map<User['id'], ProjectedLimitRow[]>();
   for (const row of rows) {
     rowsOf.set(row.userId, [...(rowsOf.get(row.userId) ?? []), row]);
   }
   const sessionOf = new Map(sessions.map((row) => [row.userId, row]));
   return userIds.map((userId) =>
-    snapshotOf({
+    rgLimitsSnapshotOf({
       userId,
       version: versionOf.get(userId) ?? 0,
       rows: rowsOf.get(userId) ?? [],

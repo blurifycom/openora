@@ -16,14 +16,13 @@ export function requestCoolingOff(
   input: RequestCoolingOffInput,
   meta?: ClientMeta,
 ): Promise<RgExclusion> {
-  return activateCoolingOff(
-    deps.rg,
+  return activateCoolingOff(deps.rg, {
     userId,
-    { userId, durationHours: input.durationHours, reason: SELF_SERVICE_REASON },
-    userId,
-    'player',
+    input: { userId, durationHours: input.durationHours, reason: SELF_SERVICE_REASON },
+    actorId: userId,
+    initiatedBy: 'player',
     meta,
-  );
+  });
 }
 
 export function requestSelfExclusion(
@@ -32,18 +31,17 @@ export function requestSelfExclusion(
   input: RequestSelfExclusionInput,
   meta?: ClientMeta,
 ): Promise<RgExclusion> {
-  return activateSelfExclusion(
-    deps.rg,
+  return activateSelfExclusion(deps.rg, {
     userId,
-    {
+    input: {
       userId,
       isPermanent: input.isPermanent,
       ...(input.durationMonths === undefined ? {} : { durationMonths: input.durationMonths }),
       reason: SELF_SERVICE_REASON,
       confirm: true,
     },
-    userId,
-    'player',
+    actorId: userId,
+    initiatedBy: 'player',
     meta,
-  );
+  });
 }

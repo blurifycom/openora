@@ -5,13 +5,14 @@ import { userLimit } from '../../schema/index.js';
 import { LIMIT_ORDERING_PERIODS, type OrderingPeriod } from './limit-ordering-periods.js';
 import { requireLimitCurrency } from './require-limit-currency.js';
 import { LimitOrderingViolationError } from './rg-limit.errors.js';
-import type { Tx, LimitRow } from './rg-limit.types.js';
+import type { DrizzleTx } from '@openora/core/server';
+import type { UserLimit } from '../../schema/index.js';
 
 export async function assertLimitOrdering(
-  tx: Tx,
+  tx: DrizzleTx,
   userId: User['id'],
   type: LimitType,
-  changedPeriod: LimitRow['period'],
+  changedPeriod: UserLimit['period'],
   changedValue: { amount: string; currency: string },
   rates: ExchangeRateReader,
 ): Promise<void> {
@@ -84,6 +85,6 @@ export async function assertLimitOrdering(
   }
 }
 
-function isOrderingPeriod(period: LimitRow['period']): period is OrderingPeriod {
+function isOrderingPeriod(period: UserLimit['period']): period is OrderingPeriod {
   return (LIMIT_ORDERING_PERIODS as readonly string[]).includes(period);
 }

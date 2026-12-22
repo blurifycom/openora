@@ -2,7 +2,7 @@ import { sql, and, gt, asc, eq, inArray, type SQLWrapper } from 'drizzle-orm';
 import type { RgLimitsSnapshot, User } from '@openora/core/contracts';
 import { session } from '@openora/core/pam/schema/identity';
 import { userLimit, rgLimitVersion } from '../../schema/index.js';
-import type { Db, Page } from './rg-projection.types.js';
+import type { RgProjectionDb, RgLimitsPageRequest } from './rg-projection.types.js';
 
 export type ProjectedSession = NonNullable<RgLimitsSnapshot['session']>;
 
@@ -11,7 +11,7 @@ export type SessionRow = ProjectedSession & { userId: User['id'] };
 export const sessionLimitRow = sql`${userLimit.type} = 'session' and ${userLimit.period} = 'session'
   and ${userLimit.minutes} is not null`;
 
-export function sessionLimitHolders(db: Db, { after, limit }: Page) {
+export function sessionLimitHolders(db: RgProjectionDb, { after, limit }: RgLimitsPageRequest) {
   return db
     .selectDistinct({ userId: userLimit.userId })
     .from(userLimit)
@@ -21,7 +21,7 @@ export function sessionLimitHolders(db: Db, { after, limit }: Page) {
 }
 
 export async function readSessionClocks(
-  db: Db,
+  db: RgProjectionDb,
   userIds: readonly User['id'][],
 ): Promise<SessionRow[]> {
   if (userIds.length === 0) {

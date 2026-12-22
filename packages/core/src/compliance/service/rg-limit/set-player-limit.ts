@@ -12,7 +12,7 @@ import type { RgDeps } from './deps.js';
 import { isWeakening } from './is-weakening.js';
 import { readLimitSlot, assertNoTwinIn, comparableLimit } from './read-limit-slot.js';
 import { UnpriceableLimitCurrencyError, LimitRaiseNotAllowedError } from './rg-limit.errors.js';
-import type { LimitRow } from './rg-limit.types.js';
+import type { UserLimit } from '../../schema/index.js';
 import { toDbCurrency, limitChangeCurrencies, toWireCurrency, toLimitDto } from './to-limit-dto.js';
 import { writeLimitRow } from './write-limit-row.js';
 
@@ -28,11 +28,19 @@ export async function isLimitCurrencyPriceable(
 
 export async function setPlayerLimit(
   deps: RgDeps,
-  userId: User['id'],
-  input: SetPlayerLimitInput,
-  actorId: User['id'],
-  initiatedBy: RgInitiator,
-  meta?: ClientMeta,
+  {
+    userId,
+    input,
+    actorId,
+    initiatedBy,
+    meta,
+  }: {
+    userId: User['id'];
+    input: SetPlayerLimitInput;
+    actorId: User['id'];
+    initiatedBy: RgInitiator;
+    meta?: ClientMeta;
+  },
 ): Promise<Limit> {
   const isPriceable = await isLimitCurrencyPriceable(deps, input.currency);
   const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
@@ -112,7 +120,7 @@ export async function setPlayerLimit(
 export async function notifyLimitUpdated(
   deps: RgDeps,
   userId: User['id'],
-  row: LimitRow,
+  row: UserLimit,
   initiatedBy: RgInitiator,
 ): Promise<void> {
   await notifyRgPlayer(

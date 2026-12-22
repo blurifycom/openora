@@ -24,10 +24,12 @@ export function byGameAndCountry(a: GameCountry, b: GameCountry) {
 
 export async function replaceGameGeoRuleBatch(
   deps: GeoDeps,
-  tx: DrizzleTx,
-  source: string,
-  batch: ReplaceGameGeoRulesBatch,
-  reason: string,
+  {
+    tx,
+    source,
+    batch,
+    reason,
+  }: { tx: DrizzleTx; source: string; batch: ReplaceGameGeoRulesBatch; reason: string },
 ) {
   const foundGameIds = new Set(
     (

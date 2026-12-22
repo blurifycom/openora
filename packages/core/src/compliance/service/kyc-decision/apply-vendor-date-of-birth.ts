@@ -1,5 +1,5 @@
 import type { User, KycTier } from '@openora/core/contracts';
-import type { KycVerification } from '../../schema/index.js';
+import type { KycVerificationRow } from '../../schema/index.js';
 import type { KycDb } from '../kyc-submission/kyc-submission.types.js';
 import type { KycDeps } from '../kyc/deps.js';
 import { approvalStands } from '../shared/underage-holds.js';
@@ -15,7 +15,7 @@ export async function applyVendorDateOfBirth(
   }: {
     dob: VendorDateOfBirth;
     signal: { userId: User['id']; playerId: string | null; referenceId: string; tier: KycTier };
-    approvals: KycVerification[];
+    approvals: KycVerificationRow[];
   },
 ) {
   if (dob.underage) {
@@ -46,7 +46,7 @@ async function fillDeclaredDateOfBirth(
   }: {
     dateOfBirth: string;
     signal: { userId: User['id']; referenceId: string };
-    approvals: KycVerification[];
+    approvals: KycVerificationRow[];
   },
 ): Promise<boolean> {
   if (!(await approvalStands(trx, signal.userId, approvals))) {

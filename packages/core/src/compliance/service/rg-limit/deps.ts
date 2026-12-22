@@ -10,22 +10,7 @@ import {
 import { createLogger, DrizzleService, type EventBus } from '@openora/core/server';
 import { createRgLimitsPublisher } from '../rg-projection/create-rg-limits-publisher.js';
 
-export const logger = createLogger('compliance-rg');
-
-export type RgServiceDeps = {
-  drizzle: DrizzleService;
-  events: EventBus;
-  loginEnforcement: LoginEnforcementPort;
-  identityReader: IdentityReader;
-  mailDispatch?: MailDispatchPort | null;
-  audit?: AuditWritePort | null;
-  rates: ExchangeRateReader;
-  pivotCurrency: string;
-  walletCurrencies: readonly string[];
-  limitsLedger: Pick<RgLimitLedgerPort, 'write' | 'remote'>;
-  staffCanLiftCoolingOff?: boolean;
-  selfExclusionReactivationDelayHours?: number;
-};
+export const rgLogger = createLogger('compliance-rg');
 
 export type RgDeps = {
   drizzle: DrizzleService;
@@ -42,21 +27,32 @@ export type RgDeps = {
   limitsPublisher: ReturnType<typeof createRgLimitsPublisher>;
 };
 
-export function createRgDeps(deps: RgServiceDeps): RgDeps {
-  return {
-    drizzle: deps.drizzle,
-    events: deps.events,
-    loginEnforcement: deps.loginEnforcement,
-    identityReader: deps.identityReader,
-    mailDispatch: deps.mailDispatch ?? null,
-    audit: deps.audit ?? null,
-    rates: deps.rates,
-    pivotCurrency: deps.pivotCurrency,
-    walletCurrencies: new Set(deps.walletCurrencies),
-    staffCanLiftCoolingOff: deps.staffCanLiftCoolingOff ?? true,
-    selfExclusionReactivationDelayHours:
-      deps.selfExclusionReactivationDelayHours ??
-      defaultResponsibleGamingConfig.selfExclusionReactivationDelayHours,
-    limitsPublisher: createRgLimitsPublisher(deps.limitsLedger, deps.events),
+type RgDepsInput = Omit<RgDeps, 'walletCurrencies' | 'limitsPublisher' | RgDefaultedDep> &
+  Partial<Pick<RgDeps, RgDefaultedDep>> & {
+    walletCurrencies: readonly string[];
+    limitsLedger: Pick<RgLimitLedgerPort, 'write' | 'remote'>;
   };
-}
+
+type RgDefaultedDep =
+  | 'mailDispatch'
+  | 'audit'
+  | 'staffCanLiftCoolingOff'
+  | 'selfExclusionReactivationDelayHours';
+
+export const createRgDeps = ({
+  mailDispatch = null,
+  audit = null,
+  staffCanLiftCoolingOff = true,
+  selfExclusionReactivationDelayHours = defaultResponsibleGamingConfig.selfExclusionReactivationDelayHours,
+  walletCurrencies,
+  limitsLedger,
+  ...deps
+}: RgDepsInput): RgDeps => ({
+  ...deps,
+  mailDispatch,
+  audit,
+  staffCanLiftCoolingOff,
+  selfExclusionReactivationDelayHours,
+  walletCurrencies: new Set(walletCurrencies),
+  limitsPublisher: createRgLimitsPublisher(limitsLedger, deps.events),
+});

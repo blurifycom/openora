@@ -4,7 +4,7 @@ import { withAdvisoryXactLock, findOneOrThrow } from '@openora/core/server';
 import type { ActivateCoolingOffInput, RgExclusion } from '../../contract/index.js';
 import { rgExclusion } from '../../schema/index.js';
 import type { RgDeps } from '../rg-limit/deps.js';
-import type { Tx } from '../rg-limit/rg-limit.types.js';
+import type { DrizzleTx } from '@openora/core/server';
 import { notifyRgPlayer } from '../shared/notify-rg-player.js';
 import { assertNoActiveExclusion } from './assert-no-active-exclusion.js';
 import { exclusionLockKey } from './exclusion-lock-key.js';
@@ -14,11 +14,19 @@ import { toExclusionDto } from './to-exclusion-dto.js';
 
 export async function activateCoolingOff(
   deps: RgDeps,
-  userId: User['id'],
-  input: ActivateCoolingOffInput,
-  actorId: User['id'],
-  initiatedBy: RgInitiator,
-  meta?: ClientMeta,
+  {
+    userId,
+    input,
+    actorId,
+    initiatedBy,
+    meta,
+  }: {
+    userId: User['id'];
+    input: ActivateCoolingOffInput;
+    actorId: User['id'];
+    initiatedBy: RgInitiator;
+    meta?: ClientMeta;
+  },
 ): Promise<RgExclusion> {
   const now = new Date();
   const expiresAt = new Date(now.getTime() + input.durationHours * HOUR_MS);
@@ -78,7 +86,7 @@ export async function activateCoolingOff(
   return toExclusionDto(row, deps.selfExclusionReactivationDelayHours);
 }
 
-function expireLapsedCoolingOff(userId: User['id'], tx: Tx, now: Date) {
+function expireLapsedCoolingOff(userId: User['id'], tx: DrizzleTx, now: Date) {
   return tx
     .update(rgExclusion)
     .set({ status: 'expired' })

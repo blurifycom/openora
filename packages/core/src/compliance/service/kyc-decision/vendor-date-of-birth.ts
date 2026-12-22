@@ -1,6 +1,6 @@
 import * as z from 'zod';
 import { isAdultDateOfBirth, resolveMinPlayerAge } from '@openora/core/contracts';
-import { type KycDeps, logger } from '../kyc/deps.js';
+import { type KycDeps, kycLogger } from '../kyc/deps.js';
 
 const VendorDateOfBirthSchema = z
   .union([z.iso.date(), z.iso.datetime({ offset: true })])
@@ -18,7 +18,7 @@ export function readVendorDateOfBirth(
   }
   const parsed = VendorDateOfBirthSchema.safeParse(raw);
   if (!parsed.success) {
-    logger.warn({ referenceId }, 'KYC vendor date of birth is not an ISO date');
+    kycLogger.warn({ referenceId }, 'KYC vendor date of birth is not an ISO date');
     return { underage: false, unreadable: true };
   }
   return {

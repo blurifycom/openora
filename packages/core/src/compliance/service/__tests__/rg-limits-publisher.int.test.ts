@@ -36,7 +36,6 @@ import {
   stopSessionLimitClock,
 } from '../rg-projection/republish-rg-limits.js';
 import { createRgLimitsPublisher } from '../rg-projection/create-rg-limits-publisher.js';
-import { createRgMonitorDeps } from '../rg-monitoring/deps.js';
 import { sweepRgFlags } from '../rg-monitoring/sweep-rg-flags.js';
 import { complianceServices, userEvents } from './compliance-fixture.js';
 
@@ -707,7 +706,7 @@ describe('session-limit projection', () => {
 
   it('flags session time from the same sign-in the gate counts from', async () => {
     const { db, ledger, userId } = await sessionPlayer(60, [120, 10]);
-    const monitoring = createRgMonitorDeps({ drizzle: testDb.drizzle, ledger });
+    const monitoring = { drizzle: testDb.drizzle, ledger, directory: null };
 
     await sweepRgFlags(monitoring);
 

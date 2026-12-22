@@ -19,9 +19,9 @@ import {
 } from './kyc-submission.types.js';
 import { supersedesKycSubmission } from './supersedes-kyc-submission.js';
 import { closeSupersededKycSubmission, insertKycSubmission } from './insert-kyc-submission.js';
-import { type KycDeps, logger } from '../kyc/deps.js';
+import { type KycDeps, kycLogger } from '../kyc/deps.js';
 import { kycProvider } from '../kyc/kyc-provider.js';
-import { toDto } from '../kyc/to-dto.js';
+import { toKycDto } from '../kyc/to-kyc-dto.js';
 import {
   underageHolds,
   latestVerification,
@@ -39,7 +39,7 @@ export async function submitKycVerification(
   const heldBefore = await underageHolds(deps.drizzle.db, [userId]);
   const opened = await openSubmission(deps, userId, input.tier);
   if (!opened.claim) {
-    return { ...toDto(opened.previous), verificationUrl: undefined };
+    return { ...toKycDto(opened.previous), verificationUrl: undefined };
   }
   const { claim } = opened;
   try {
@@ -51,7 +51,7 @@ export async function submitKycVerification(
     return await recordSubmission(deps, { claim, input, meta, result }, heldBefore);
   } catch (err) {
     await endKycSubmissionClaim(deps.drizzle.db, claim).catch((releaseErr: unknown) =>
-      logger.error({ err: releaseErr, userId, tier: input.tier }, 'kyc claim release failed'),
+      kycLogger.error({ err: releaseErr, userId, tier: input.tier }, 'kyc claim release failed'),
     );
     throw err;
   }
@@ -61,7 +61,7 @@ function openSubmission(deps: KycDeps, userId: User['id'], tier: KycTier) {
   return withKycSubmitLock(deps.drizzle.db, userId, tier, async (trx) => {
     const previous = await latestVerification(trx, userId, tier);
     if (previous && KYC_IN_PROGRESS_STATUSES.has(previous.status)) {
-      logger.info(
+      kycLogger.info(
         { userId, tier, existingId: previous.id },
         'kyc submit collapsed onto an in-flight session',
       );
@@ -96,16 +96,16 @@ function recordSubmission(
       decidedAt: isDecided(status) ? new Date() : null,
     };
     if (superseded && !dob.underage) {
-      logger.warn(
+      kycLogger.warn(
         { userId, tier, referenceId: result.referenceId, latestReferenceId: latest?.referenceId },
         'kyc submission result closed: a later verification or an underage decision stands',
       );
       const closed = await closeSupersededKycSubmission(trx, claim, outcome);
-      return { ...toDto(latest ?? closed), verificationUrl: undefined };
+      return { ...toKycDto(latest ?? closed), verificationUrl: undefined };
     }
     const row = await insertKycSubmission(trx, claim, outcome, { asLatest: dob.underage });
     await announceSubmission(deps, trx, { previous: latest, row, meta }, dob);
-    return { ...toDto(row), verificationUrl: result.verificationUrl };
+    return { ...toKycDto(row), verificationUrl: result.verificationUrl };
   });
 }
 

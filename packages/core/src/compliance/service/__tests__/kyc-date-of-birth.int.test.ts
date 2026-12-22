@@ -22,7 +22,7 @@ import {
   type TestDb,
 } from '@openora/core/testing';
 import { migrate } from '../../migrate.js';
-import { kycVerification, type KycVerification } from '../../schema/index.js';
+import { kycVerification, type KycVerificationRow } from '../../schema/index.js';
 import { createKycDeps } from '../kyc/deps.js';
 import { submitKycVerification } from '../kyc-submission/submit-kyc-verification.js';
 import { reconcileKyc } from '../kyc-decision/reconcile-kyc.js';
@@ -223,8 +223,8 @@ describe('a verified date of birth on a reconciled vendor decision', () => {
     });
 
     const basicCheck = (
-      status: KycVerification['status'],
-      triggeredBy: KycVerification['triggeredBy'] = 'submission',
+      status: KycVerificationRow['status'],
+      triggeredBy: KycVerificationRow['triggeredBy'] = 'submission',
     ) => ({
       tier: 'basic' as const,
       referenceId: 'basic-check-1',

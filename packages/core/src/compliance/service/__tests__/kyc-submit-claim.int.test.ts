@@ -86,7 +86,12 @@ describe('a KYC submission while the vendor has not answered', () => {
     const userId = await kyc.seedPlayer();
     const { service: staff } = kyc.makeService(heldVendor().submit);
     const requestResubmission = () =>
-      requestKycResubmission(staff, userId, 'basic', 'blurred document', randomUUID());
+      requestKycResubmission(staff, {
+        userId,
+        tier: 'basic',
+        reason: 'blurred document',
+        actorId: randomUUID(),
+      });
     await requestResubmission();
     const { vendor, outcome } = await kyc.submitHeld(userId);
 
@@ -99,7 +104,13 @@ describe('a KYC submission while the vendor has not answered', () => {
   it('keeps a staff rejection of the advanced tier above the submission', async () => {
     const userId = await kyc.seedPlayer('approved');
     const { vendor, service, outcome } = await kyc.submitHeld(userId, 'advanced');
-    await overrideKycStatus(service, userId, 'advanced', 'rejected', 'fraud', randomUUID());
+    await overrideKycStatus(service, {
+      userId,
+      tier: 'advanced',
+      status: 'rejected',
+      reason: 'fraud',
+      actorId: randomUUID(),
+    });
 
     vendor.resolve({ referenceId: 'held-session', status: 'pending' });
     await outcome;
@@ -114,7 +125,13 @@ describe('a KYC submission while the vendor has not answered', () => {
   it('records the vendor result also when staff reopened the tier meanwhile', async () => {
     const userId = await kyc.seedPlayer();
     const { vendor, service, outcome } = await kyc.submitHeld(userId);
-    await overrideKycStatus(service, userId, 'basic', 'pending', 'case', randomUUID());
+    await overrideKycStatus(service, {
+      userId,
+      tier: 'basic',
+      status: 'pending',
+      reason: 'case',
+      actorId: randomUUID(),
+    });
 
     vendor.resolve({
       referenceId: 'held-session',
@@ -134,14 +151,13 @@ describe('a KYC submission while the vendor has not answered', () => {
   it('names the status staff set meanwhile as the previous one', async () => {
     const userId = await kyc.seedPlayer('approved');
     const { vendor, service, events, outcome } = await kyc.submitHeld(userId, 'advanced');
-    await overrideKycStatus(
-      service,
+    await overrideKycStatus(service, {
       userId,
-      'advanced',
-      'approved',
-      'documents seen',
-      randomUUID(),
-    );
+      tier: 'advanced',
+      status: 'approved',
+      reason: 'documents seen',
+      actorId: randomUUID(),
+    });
 
     vendor.resolve({ referenceId: 'held-session', status: 'rejected' });
     await outcome;

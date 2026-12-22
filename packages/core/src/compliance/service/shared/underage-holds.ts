@@ -8,7 +8,7 @@ import {
 import { player } from '@openora/core/pam/schema/profile';
 import { createLogger, type DrizzleService } from '@openora/core/server';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { kycVerification, type KycVerification } from '../../schema/index.js';
+import { kycVerification, type KycVerificationRow } from '../../schema/index.js';
 import {
   isHeldUnderage,
   isStandingKycVerification,
@@ -19,7 +19,7 @@ import { KycUnderageDecisionLandedError, PlayerNotFoundError } from './shared.er
 
 const logger = createLogger('compliance-kyc');
 
-export type UnderageHolds = ReadonlySet<KycVerification['id']>;
+export type UnderageHolds = ReadonlySet<KycVerificationRow['id']>;
 
 type LockedPlayer = NonNullable<Awaited<ReturnType<typeof lockPlayerRow>>>;
 
@@ -122,7 +122,7 @@ export async function withStaffDecisionLock<T>(
 export async function approvalStands(
   trx: KycDb,
   userId: User['id'],
-  approvals: KycVerification[],
+  approvals: KycVerificationRow[],
 ): Promise<boolean> {
   if (approvals.length === 0 || !(await lockPlayerRow(trx, userId))) {
     return false;
@@ -149,7 +149,7 @@ export async function auditDecisionNotApplied(
     status,
     source,
     reason,
-  }: Pick<KycVerification, 'userId' | 'tier' | 'status'> & {
+  }: Pick<KycVerificationRow, 'userId' | 'tier' | 'status'> & {
     source: Parameters<KycStatusWriter['setStatus']>[2]['source'];
     reason: 'underage_decision_landed' | 'newer_verification_stands';
   },

@@ -16,10 +16,12 @@ import { reactivatableAt, toExclusionDto } from './to-exclusion-dto.js';
 
 export async function liftSelfExclusion(
   deps: RgDeps,
-  userId: User['id'],
-  input: LiftSelfExclusionInput,
-  actorId: User['id'],
-  meta?: ClientMeta,
+  {
+    userId,
+    input,
+    actorId,
+    meta,
+  }: { userId: User['id']; input: LiftSelfExclusionInput; actorId: User['id']; meta?: ClientMeta },
 ): Promise<RgExclusion> {
   const now = new Date();
   const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);

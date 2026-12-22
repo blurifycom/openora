@@ -11,9 +11,9 @@ import {
   activeUntilOf,
 } from './read-session-clocks.js';
 import { republishCounted } from './republish-rg-limits.js';
-import type { Page } from './rg-projection.types.js';
+import type { RgLimitsPageRequest } from './rg-projection.types.js';
 
-function recordedStarts(db: DrizzleDb, { after, limit }: Page) {
+function recordedStarts(db: DrizzleDb, { after, limit }: RgLimitsPageRequest) {
   return db
     .select({ userId: rgLimitVersion.userId })
     .from(rgLimitVersion)
@@ -27,7 +27,7 @@ function recordedStarts(db: DrizzleDb, { after, limit }: Page) {
     .limit(limit);
 }
 
-function unstartedSignedIn(db: DrizzleDb, { after, limit }: Page) {
+function unstartedSignedIn(db: DrizzleDb, { after, limit }: RgLimitsPageRequest) {
   return db
     .selectDistinct({ userId: userLimit.userId })
     .from(userLimit)
@@ -54,7 +54,7 @@ const endMovedSql = (recorded: SQLWrapper, active: SQLWrapper) => sql`(
 function staleSessionStarts(
   db: DrizzleDb,
   candidatePage: typeof sessionLimitHolders | typeof recordedStarts | typeof unstartedSignedIn,
-  page: Page,
+  page: RgLimitsPageRequest,
 ) {
   const candidates = candidatePage(db, page).as('candidates');
   return db

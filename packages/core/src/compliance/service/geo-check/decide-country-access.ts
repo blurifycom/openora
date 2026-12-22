@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { ADDRESS_BLOCKED_REASON, normalizeCountryCode } from '@openora/core/contracts';
 import { countryRule } from '../../schema/index.js';
 import { deniesAccess, mirrorTargetOf } from '../country-rule/denies-access.js';
-import { type GeoDeps, logger } from '../shared/geo-deps.js';
+import { type GeoDeps, geoLogger } from '../shared/geo-deps.js';
 
 export async function decideCountryAccess(
   deps: GeoDeps,
@@ -110,7 +110,7 @@ async function resolveCountryForBlockedAddress(deps: GeoDeps, ipAddress: string)
   try {
     return normalizeCountryCode((await deps.geoIp.lookup(ipAddress)).countryCode);
   } catch (err) {
-    logger.warn({ err }, 'compliance: country lookup failed for a blocked address');
+    geoLogger.warn({ err }, 'compliance: country lookup failed for a blocked address');
     return null;
   }
 }

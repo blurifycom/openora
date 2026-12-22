@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  isConsistentLimit,
-  isConsistentLimitAmount,
-  isConsistentLimitCurrency,
-} from '../limits.js';
+import { isConsistentLimit, isConsistentLimitAmount, isConsistentLimitCurrency } from '../index.js';
 
 const MONEY_TYPES = ['deposit', 'wager', 'loss'] as const;
 const MONEY_PERIODS = ['daily', 'weekly', 'monthly'] as const;

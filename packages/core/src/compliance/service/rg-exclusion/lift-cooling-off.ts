@@ -12,10 +12,12 @@ import { toExclusionDto } from './to-exclusion-dto.js';
 
 export async function liftCoolingOff(
   deps: RgDeps,
-  userId: User['id'],
-  input: LiftCoolingOffInput,
-  actorId: User['id'],
-  meta?: ClientMeta,
+  {
+    userId,
+    input,
+    actorId,
+    meta,
+  }: { userId: User['id']; input: LiftCoolingOffInput; actorId: User['id']; meta?: ClientMeta },
 ): Promise<RgExclusion> {
   if (!deps.staffCanLiftCoolingOff) {
     throw new CoolingOffLiftDisabledError();

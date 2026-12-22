@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectedLimit } from '../rg-projection/snapshot-of.js';
+import { projectedLimit } from '../rg-projection/rg-limits-snapshot-of.js';
 
 type LimitRow = Parameters<typeof projectedLimit>[0];
 

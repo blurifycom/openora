@@ -1,8 +1,8 @@
 import type { User, ClientMeta } from '@openora/core/contracts';
-import type { LimitRow } from '../rg-limit/rg-limit.types.js';
+import type { UserLimit } from '../../schema/index.js';
 import { limitChangeCurrencies } from '../rg-limit/to-limit-dto.js';
 
-function endedPayload(userId: User['id'], playerId: string | null, row: LimitRow) {
+function endedPayload(userId: User['id'], playerId: string | null, row: UserLimit) {
   return {
     userId,
     playerId,
@@ -21,7 +21,7 @@ function endedPayload(userId: User['id'], playerId: string | null, row: LimitRow
 export function actedPayload(
   userId: User['id'],
   playerId: string | null,
-  row: LimitRow,
+  row: UserLimit,
   meta?: ClientMeta,
 ) {
   return {
@@ -33,7 +33,7 @@ export function actedPayload(
   };
 }
 
-export function lapsedPayload(userId: User['id'], playerId: string | null, row: LimitRow) {
+export function lapsedPayload(userId: User['id'], playerId: string | null, row: UserLimit) {
   return {
     ...endedPayload(userId, playerId, row),
     expiresAt: (row.pendingExpiresAt ?? new Date()).toISOString(),

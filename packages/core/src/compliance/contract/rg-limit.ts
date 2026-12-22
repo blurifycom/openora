@@ -1,14 +1,15 @@
 import * as z from 'zod';
 import {
   UuidSchema,
-  TimestampSchema,
   LimitTypeSchema,
-  LimitPeriodSchema,
-  LimitChangeKindSchema,
   MoneyAmountSchema,
   CurrencyTickerSchema,
+  LimitPeriodSchema,
+  TimestampSchema,
+  LimitChangeKindSchema,
   CurrencyTickerInputSchema,
 } from '@openora/core/contracts';
+import { oc } from '@orpc/contract';
 
 export const LimitSchema = z.object({
   id: UuidSchema,
@@ -20,6 +21,7 @@ export const LimitSchema = z.object({
   period: LimitPeriodSchema,
   createdAt: TimestampSchema,
 });
+
 export type Limit = z.infer<typeof LimitSchema>;
 
 export const isConsistentLimit = (v: { type: string; period: string }) =>
@@ -62,17 +64,6 @@ export const withLimitConsistencyRefinements = <T extends z.ZodType<LimitConsist
       path: ['currency'],
     });
 
-export const UpsertLimitInputSchema = withLimitConsistencyRefinements(
-  LimitSchema.pick({
-    type: true,
-    amount: true,
-    minutes: true,
-    currency: true,
-    period: true,
-  }).extend({ currency: CurrencyTickerInputSchema.nullable() }),
-);
-export type UpsertLimitInput = z.infer<typeof UpsertLimitInputSchema>;
-
 export const LimitViewSchema = LimitSchema.extend({
   used: MoneyAmountSchema.nullable(),
   remaining: MoneyAmountSchema.nullable(),
@@ -85,4 +76,27 @@ export const LimitViewSchema = LimitSchema.extend({
   pendingEffectiveAt: TimestampSchema.nullable(),
   pendingExpiresAt: TimestampSchema.nullable(),
 });
+
 export type LimitView = z.infer<typeof LimitViewSchema>;
+
+export const SetPlayerLimitInputSchema = withLimitConsistencyRefinements(
+  z.object({
+    userId: UuidSchema,
+    type: LimitTypeSchema,
+    amount: MoneyAmountSchema.nullable(),
+    minutes: z.number().int().positive().nullable(),
+    currency: CurrencyTickerInputSchema.nullable(),
+    period: LimitPeriodSchema,
+    reason: z.string().trim().min(1),
+    confirm: z.literal(true),
+  }),
+);
+
+export type SetPlayerLimitInput = z.infer<typeof SetPlayerLimitInputSchema>;
+
+export const rgLimitContract = {
+  setPlayerLimit: oc
+    .route({ method: 'PUT', path: '/compliance/players/{userId}/limits' })
+    .input(SetPlayerLimitInputSchema)
+    .output(LimitSchema),
+};

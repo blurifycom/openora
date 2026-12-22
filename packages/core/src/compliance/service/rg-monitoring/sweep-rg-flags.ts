@@ -26,10 +26,15 @@ export async function sweepRgFlags(deps: RgMonitorDeps) {
       const elapsedMinutes = startedAt ? (now.getTime() - Date.parse(startedAt)) / 60000 : 0;
 
       if (startedAt && isAtThreshold(elapsedMinutes, minutes)) {
-        return raiseRgFlag(deps, userId, 'session_time', null, {
-          sessionMinutes: elapsedMinutes,
-          limitMinutes: minutes,
-          pct: thresholdPct(elapsedMinutes, minutes),
+        return raiseRgFlag(deps, {
+          userId,
+          flagType: 'session_time',
+          limitType: null,
+          detail: {
+            sessionMinutes: elapsedMinutes,
+            limitMinutes: minutes,
+            pct: thresholdPct(elapsedMinutes, minutes),
+          },
         });
       }
       return clearRgFlag(deps, userId, 'session_time', null);

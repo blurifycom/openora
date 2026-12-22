@@ -1,7 +1,7 @@
 import { eq, asc } from 'drizzle-orm';
 import type { RgStanding, User } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
-import { type RgExclusion, rgExclusion } from '../../schema/index.js';
+import { type RgExclusionRow, rgExclusion } from '../../schema/index.js';
 
 type ExclusionFacts = Pick<
   RgStanding,
@@ -12,7 +12,7 @@ type ExclusionFacts = Pick<
 >;
 
 type ExclusionRow = Pick<
-  RgExclusion,
+  RgExclusionRow,
   'kind' | 'status' | 'isPermanent' | 'startsAt' | 'expiresAt' | 'liftedAt'
 >;
 

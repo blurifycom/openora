@@ -7,7 +7,7 @@ import { applyStandingStatus } from '../kyc-decision/apply-standing-status.js';
 import type { KycDb } from '../kyc-submission/kyc-submission.types.js';
 import type { KycDeps } from '../kyc/deps.js';
 import { KycVerificationNotFoundError } from '../kyc/kyc.errors.js';
-import { toDto } from '../kyc/to-dto.js';
+import { toKycDto } from '../kyc/to-kyc-dto.js';
 
 const MANUAL_PROVIDER = 'manual';
 
@@ -47,5 +47,5 @@ export async function applyManualDecision(
     reason: params.reason,
     source: 'manual',
   });
-  return { row: toDto(inserted), playerTransition };
+  return { row: toKycDto(inserted), playerTransition };
 }

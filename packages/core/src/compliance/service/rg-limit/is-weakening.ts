@@ -1,14 +1,14 @@
 import type { ExchangeRateReader, LimitType } from '@openora/core/contracts';
-import { moneyCompare } from '@openora/core/server';
+import { moneyCompare, type DrizzleDb, type DrizzleTx } from '@openora/core/server';
 import type { UpsertLimitInput } from '../../contract/index.js';
-import type { ResolvedLimitRow, Db, Tx } from './rg-limit.types.js';
+import type { ResolvedLimitRow } from './rg-limit.types.js';
 import { toDbCurrency } from './to-limit-dto.js';
 
 export async function isWeakening(
   row: ResolvedLimitRow,
   next: Pick<UpsertLimitInput, 'amount' | 'minutes' | 'currency'>,
   rates: ExchangeRateReader,
-  db: Db | Tx,
+  db: DrizzleDb | DrizzleTx,
 ): Promise<boolean> {
   if (next.amount !== null && row.amount !== null) {
     const nextCurrency = toDbCurrency(row.type as LimitType, next.currency);

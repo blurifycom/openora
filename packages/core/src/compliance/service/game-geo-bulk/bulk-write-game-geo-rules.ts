@@ -19,11 +19,19 @@ export async function bulkWriteGameGeoRules<
   },
 >(
   deps: GeoDeps,
-  operation: 'restrict' | 'unrestrict',
-  input: BulkGameGeoRuleInput,
-  actorId: User['id'],
-  meta: ClientMeta,
-  write: (tx: DrizzleTx, games: { id: string; providerId: string }[]) => Promise<T>,
+  {
+    operation,
+    input,
+    actorId,
+    meta,
+    write,
+  }: {
+    operation: 'restrict' | 'unrestrict';
+    input: BulkGameGeoRuleInput;
+    actorId: User['id'];
+    meta: ClientMeta;
+    write: (tx: DrizzleTx, games: { id: string; providerId: string }[]) => Promise<T>;
+  },
 ) {
   const gameIds = [...new Set(input.gameIds ?? [])].sort();
   const providerIds = [...new Set(input.providerIds ?? [])].sort();

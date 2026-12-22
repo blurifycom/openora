@@ -16,6 +16,7 @@ export type {
   TypedContainer,
   ServiceView,
 } from './define-plugin.js';
+export { onValidEvent } from './on-valid-event.js';
 export { optionalPort } from './optional-port.js';
 export { ModuleRegistryImpl } from './module-registry.js';
 export { loadPlugins, topoSort } from './load-plugins.js';

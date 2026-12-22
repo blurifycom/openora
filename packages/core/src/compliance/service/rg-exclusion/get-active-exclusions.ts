@@ -3,7 +3,7 @@ import type { User } from '@openora/core/contracts';
 import type { RgExclusion } from '../../contract/index.js';
 import { rgExclusion } from '../../schema/index.js';
 import type { RgDeps } from '../rg-limit/deps.js';
-import type { Tx } from '../rg-limit/rg-limit.types.js';
+import type { DrizzleTx } from '@openora/core/server';
 import { toExclusionDto } from './to-exclusion-dto.js';
 
 export async function getActiveExclusions(
@@ -12,7 +12,7 @@ export async function getActiveExclusions(
   tx?: unknown,
 ): Promise<{ coolingOff: RgExclusion | null; selfExclusion: RgExclusion | null }> {
   const now = new Date();
-  const db = (tx as Tx | undefined) ?? deps.drizzle.db;
+  const db = (tx as DrizzleTx | undefined) ?? deps.drizzle.db;
   const query = db
     .select()
     .from(rgExclusion)

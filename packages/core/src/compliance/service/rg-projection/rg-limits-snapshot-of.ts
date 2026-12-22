@@ -7,9 +7,9 @@ import {
   GATED_LIMIT_PERIODS,
 } from '@openora/core/contracts';
 import { userLimit } from '../../schema/index.js';
-import { log } from './deps.js';
+import { rgProjectionLogger } from './deps.js';
 import type { SessionRow, ProjectedSession } from './read-session-clocks.js';
-import type { Db } from './rg-projection.types.js';
+import type { RgProjectionDb } from './rg-projection.types.js';
 
 type ProjectedLimit = RgLimitsSnapshot['limits'][number];
 
@@ -17,7 +17,7 @@ const LimitSchema = RgLimitsSnapshotSchema.shape.limits.element;
 
 const SessionSchema = RgLimitsSnapshotSchema.shape.session.unwrap().unwrap();
 
-export async function readLimits(db: Db, userIds: readonly User['id'][]) {
+export async function readProjectedLimits(db: RgProjectionDb, userIds: readonly User['id'][]) {
   return db
     .select({
       userId: userLimit.userId,
@@ -39,21 +39,21 @@ export async function readLimits(db: Db, userIds: readonly User['id'][]) {
     );
 }
 
-export type LimitRow = Awaited<ReturnType<typeof readLimits>>[number];
+export type ProjectedLimitRow = Awaited<ReturnType<typeof readProjectedLimits>>[number];
 
 function projectedSession({ userId, ...row }: SessionRow): ProjectedSession {
   const parsed = SessionSchema.safeParse(row);
   if (parsed.success) {
     return parsed.data;
   }
-  log.error(
+  rgProjectionLogger.error(
     { userId, limitId: row.limitId, issues: parsed.error.issues },
     'session user_limit row fails the snapshot contract; projected as refusing every bet',
   );
   return SessionSchema.parse({ limitId: row.limitId, minutes: 1, startedAt: null });
 }
 
-export function projectedLimit(row: LimitRow): ProjectedLimit {
+export function projectedLimit(row: ProjectedLimitRow): ProjectedLimit {
   const limit = {
     limitId: row.limitId,
     type: row.type,
@@ -66,14 +66,14 @@ export function projectedLimit(row: LimitRow): ProjectedLimit {
   if (parsed.success) {
     return parsed.data;
   }
-  log.error(
+  rgProjectionLogger.error(
     { userId: row.userId, limitId: row.limitId, issues: parsed.error.issues },
     'user_limit row fails the snapshot contract; projected as refusing every move',
   );
   return LimitSchema.parse({ ...limit, amount: '0', currency: null });
 }
 
-export function snapshotOf({
+export function rgLimitsSnapshotOf({
   userId,
   version,
   rows,
@@ -81,7 +81,7 @@ export function snapshotOf({
 }: {
   userId: User['id'];
   version: number;
-  rows: readonly LimitRow[];
+  rows: readonly ProjectedLimitRow[];
   sessionRow: SessionRow | undefined;
 }) {
   return {

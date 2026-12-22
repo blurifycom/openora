@@ -6,7 +6,7 @@ import {
   withAdvisoryXactLock,
   withAdvisoryXactLocks,
 } from '@openora/core/server';
-import { type KycVerification, kycVerification } from '../../schema/index.js';
+import { type KycVerificationRow, kycVerification } from '../../schema/index.js';
 
 const submitLockKey = (userId: User['id'], tier: KycTier) => `kyc-submit:${userId}:${tier}`;
 
@@ -23,7 +23,7 @@ export function withKycSubmitLock<T>(
 
 export function withKycReferenceLock<T>(
   db: DrizzleService['db'],
-  referenceId: KycVerification['referenceId'],
+  referenceId: KycVerificationRow['referenceId'],
   fn: (trx: DrizzleTx) => Promise<T>,
 ) {
   return db.transaction(async (trx) => {

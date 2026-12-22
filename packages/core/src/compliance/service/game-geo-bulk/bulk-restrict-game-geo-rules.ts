@@ -12,13 +12,12 @@ export async function bulkRestrictGameGeoRules(
   actorId: User['id'],
   meta: ClientMeta,
 ): Promise<BulkRestrictGameGeoRulesOutput> {
-  const outcome = await bulkWriteGameGeoRules(
-    deps,
-    'restrict',
+  const outcome = await bulkWriteGameGeoRules(deps, {
+    operation: 'restrict',
     input,
     actorId,
     meta,
-    async (tx, games) => {
+    write: async (tx, games) => {
       if (games.length === 0) {
         return { rules: [], takenOverRules: [] };
       }
@@ -55,7 +54,7 @@ export async function bulkRestrictGameGeoRules(
         takenOverRules: takenOver.map(geoRuleAuditEntry),
       };
     },
-  );
+  });
 
   return {
     changed: outcome.rules.length,

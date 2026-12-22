@@ -1,5 +1,5 @@
 import type { KycStatusWriter } from '@openora/core/contracts';
-import type { KycVerification } from '../../schema/index.js';
+import type { KycVerificationRow } from '../../schema/index.js';
 import type { KycDb } from '../kyc-submission/kyc-submission.types.js';
 import type { KycDeps } from '../kyc/deps.js';
 import { latestVerification, auditDecisionNotApplied } from '../shared/underage-holds.js';
@@ -7,7 +7,7 @@ import { latestVerification, auditDecisionNotApplied } from '../shared/underage-
 export async function applyStandingStatus(
   deps: KycDeps,
   trx: KycDb,
-  row: KycVerification,
+  row: KycVerificationRow,
   change: Parameters<KycStatusWriter['setStatus']>[2],
 ) {
   if (row.tier !== 'basic') {

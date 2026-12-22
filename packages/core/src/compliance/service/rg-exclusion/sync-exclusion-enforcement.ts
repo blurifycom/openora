@@ -2,12 +2,12 @@ import { and, eq, or, gt } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
 import { rgExclusion } from '../../schema/index.js';
 import type { RgDeps } from '../rg-limit/deps.js';
-import type { Tx } from '../rg-limit/rg-limit.types.js';
+import type { DrizzleTx } from '@openora/core/server';
 
 export async function syncExclusionEnforcement(
   deps: RgDeps,
   userId: User['id'],
-  tx: Tx,
+  tx: DrizzleTx,
 ): Promise<void> {
   const now = new Date();
   const active = await tx

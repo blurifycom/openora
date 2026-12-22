@@ -8,9 +8,11 @@ export { GlobalKycConfigVersionConflictError } from './service/kyc-config/kyc-co
 export { LimitNotFoundError, LimitOwnershipError } from './service/shared/shared.errors.js';
 export { createKycDeps, type KycDeps } from './service/kyc/deps.js';
 export {
-  CumulativeDepositReKycTrigger,
+  cumulativeDepositReKycTrigger,
   type ReKycTrigger,
   type ReKycPlayerSnapshot,
 } from './service/kyc/cumulative-deposit-re-kyc-trigger.js';
-export { createComplianceRouter, kycStatusChannel } from './router/index.js';
+export { kycStatusChannel } from './service/kyc/kyc-status-channel.js';
+export { createComplianceRouter } from './router/index.js';
+export { type ComplianceRouterDeps } from './router/shared.js';
 export { default } from './plugin.js';
