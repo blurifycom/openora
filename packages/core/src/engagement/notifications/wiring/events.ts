@@ -48,20 +48,16 @@ function subscribeToMappedEvents(events: Events, refs: NotificationsRefs): void 
       if (!envelope) {
         return;
       }
-      const data = entry.parse(payload);
-      if (data === null) {
-        return;
-      }
       await requireNotificationsJobQueue(refs).enqueue(
         NOTIFICATIONS_DISPATCH_QUEUE,
         {
           event: entry.event,
           input: {
-            ...entry.buildNotification(data),
+            ...entry.buildNotification(payload),
             ...LEGACY_DISPATCH_TEXT,
             eventId: envelope.eventId,
           },
-          email: entry.buildEmail(data, envelope.occurredAt),
+          email: entry.buildEmail(payload, envelope.occurredAt),
           securityAlert: entry.securityAlert,
         },
         {

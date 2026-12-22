@@ -1,9 +1,4 @@
-import {
-  domainEventSchemas,
-  type DomainEventName,
-  type DomainEventPayload,
-  type MailTemplate,
-} from '@openora/core/contracts';
+import type { DomainEventName, DomainEventPayload, MailTemplate } from '@openora/core/contracts';
 import type {
   CreateNotificationInput,
   NOTIFICATION_PARAM_KEYS,
@@ -13,7 +8,6 @@ import type {
 
 export type NotificationMapEntry = {
   event: DomainEventName;
-  parse: (payload: unknown) => unknown;
   buildNotification: (data: unknown) => CreateNotificationInput;
   buildEmail: (data: unknown, occurredAt: string) => MailTemplate | null;
   securityAlert: boolean;
@@ -61,10 +55,6 @@ export function mapEvent<K extends DomainEventName>(
 ): NotificationMapEntry {
   return {
     event,
-    parse: (payload) => {
-      const parsed = domainEventSchemas[event].safeParse(payload);
-      return parsed.success ? parsed.data : null;
-    },
     buildNotification: (data) => buildNotification(data as DomainEventPayload<K>),
     buildEmail: (data, occurredAt) =>
       options?.email ? options.email(data as DomainEventPayload<K>, occurredAt) : null,

@@ -201,16 +201,17 @@ describe('buildRgLimitAdminUpdatedNotification', () => {
 
 describe('withdrawal failed notification', () => {
   const entry = notificationEventMap.find(({ event }) => event === 'wallet.withdrawal.failed')!;
-  const failed = (reason: DomainEventPayload<'wallet.withdrawal.failed'>['reason']) =>
-    entry.parse({
-      userId: USER,
-      playerId: null,
-      adminId: null,
-      amount: '25',
-      currency: 'LTC',
-      transactionId: EVENT,
-      reason,
-    });
+  const failed = (
+    reason: DomainEventPayload<'wallet.withdrawal.failed'>['reason'],
+  ): DomainEventPayload<'wallet.withdrawal.failed'> => ({
+    userId: USER,
+    playerId: null,
+    adminId: null,
+    amount: '25',
+    currency: 'LTC',
+    transactionId: EVENT,
+    reason,
+  });
 
   it('hands the player the provider reason code and never the provider message', () => {
     const data = failed({ code: 'INSUFFICIENT_FUNDS', message: 'vault 7 balance 0.0012 LTC' });
