@@ -444,4 +444,37 @@ describe('an underage result', () => {
 
     expect(await kyc.latest(userId)).toMatchObject({ decisionReason: 'underage' });
   });
+
+  it('from a webhook older than the recorded result is still applied', async () => {
+    const userId = await kyc.seedPlayer();
+    const { service, vendor, outcome } = await kyc.submitHeld(userId);
+    const receivedAt = new Date(Date.now() - 60_000);
+    vendor.resolve({ referenceId: 'reused-session', status: 'approved' });
+    await outcome;
+
+    await service.reconcile('reused-session', 'approved', {
+      dateOfBirth: UNDERAGE_BIRTH_DATE,
+      receivedAt,
+    });
+
+    expect(await kyc.playerStatus(userId)).toBe('rejected');
+    expect(await kyc.latest(userId)).toMatchObject({ decisionReason: 'underage' });
+  });
+});
+
+it('makes a staff override wait for the submission being recorded', async () => {
+  const userId = await kyc.seedPlayer();
+  const { service, vendor, outcome } = await kyc.submitHeld(userId);
+  vendor.resolve({ referenceId: 'first-session', status: 'pending' });
+  await outcome;
+
+  const held = await withKycSubmitLock(db.drizzle.db, userId, 'basic', async () => {
+    const override = service.overrideStatus(userId, 'basic', 'approved', 'checked', randomUUID());
+    await waitForAdvisoryLockWaiter(db);
+    expect(await kyc.playerStatus(userId)).not.toBe('approved');
+    return { override };
+  });
+  await held.override;
+
+  expect(await kyc.playerStatus(userId)).toBe('approved');
 });

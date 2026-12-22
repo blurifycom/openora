@@ -506,11 +506,11 @@ export class KycVerificationService {
       return { row, changed: false, repeatsApproval };
     }
 
-    if (
-      decision.receivedAt &&
-      row.decisionReceivedAt &&
-      decision.receivedAt < row.decisionReceivedAt
-    ) {
+    const isStale =
+      !!decision.receivedAt &&
+      !!row.decisionReceivedAt &&
+      decision.receivedAt < row.decisionReceivedAt;
+    if (isStale && !dob.underage) {
       logger.warn(
         {
           referenceId: row.referenceId,
@@ -982,7 +982,7 @@ export class KycVerificationService {
     reason: string,
     actorId: User['id'],
   ) {
-    const outcome = await this.drizzle.db.transaction(async (trx) => {
+    const outcome = await withKycSubmitLock(this.drizzle.db, userId, tier, async (trx) => {
       const current = await this.requirePlayerRowForUpdate(userId, trx);
       const latest = await this.latestVerification(userId, tier, trx);
       const currentStatus = tier === 'basic' ? current.kycStatus : latest?.status;

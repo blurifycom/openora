@@ -266,14 +266,16 @@ describe('deposit re-KYC trigger', () => {
 
     const releaseLock = await holdReverifyLock(userId);
 
+    const rejection = service.overrideStatus(userId, 'basic', 'rejected', 'fraud review', ADMIN_ID);
+    await waitForAdvisoryLockWaiter(db);
     const deposit = service.handleDeposit(userId);
     try {
-      await waitForAdvisoryLockWaiter(db);
-      await service.overrideStatus(userId, 'basic', 'rejected', 'fraud review', ADMIN_ID);
+      await waitForAdvisoryLockWaiter(db, { waiters: 2 });
+      expect(await playerStatus(userId)).toBe('approved');
     } finally {
       await releaseLock();
     }
-    await deposit;
+    await Promise.all([rejection, deposit]);
 
     expect(await playerStatus(userId)).toBe('rejected');
     expect((await basicRows(userId)).at(-1)).toEqual({ status: 'rejected', triggeredBy: 'manual' });
@@ -311,15 +313,24 @@ describe('deposit re-KYC trigger', () => {
 
     const releaseLock = await holdReverifyLock(userId);
 
+    const rejection = service.overrideStatus(userId, 'basic', 'rejected', 'fraud review', ADMIN_ID);
+    await waitForAdvisoryLockWaiter(db);
+    const approval = service.overrideStatus(
+      userId,
+      'basic',
+      'approved',
+      'manual review passed',
+      ADMIN_ID,
+    );
+    await waitForAdvisoryLockWaiter(db, { waiters: 2 });
     const deposit = service.handleDeposit(userId);
     try {
-      await waitForAdvisoryLockWaiter(db);
-      await service.overrideStatus(userId, 'basic', 'rejected', 'fraud review', ADMIN_ID);
-      await service.overrideStatus(userId, 'basic', 'approved', 'manual review passed', ADMIN_ID);
+      await waitForAdvisoryLockWaiter(db, { waiters: 3 });
+      expect(await basicRows(userId)).toHaveLength(1);
     } finally {
       await releaseLock();
     }
-    await deposit;
+    await Promise.all([rejection, approval, deposit]);
 
     expect(await playerStatus(userId)).toBe('approved');
     expect((await basicRows(userId)).map((row) => row.status)).toEqual([
