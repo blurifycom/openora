@@ -109,13 +109,13 @@ import {
 import { runCustodySweep } from './service/custody-sweep/run-custody-sweep.js';
 import { type CustodySweepDeps } from './service/custody-sweep/deps.js';
 import { createWalletReader } from './service/reader/create-wallet-reader.js';
-import { WalletAssetCatalogService } from './adapters/wallet-asset-catalog.service.js';
-import { DrizzleAdminWalletReporting } from './admin-reporting.js';
+import { createWalletAssetCatalog } from './adapters/create-wallet-asset-catalog.js';
+import { createAdminWalletReporting } from './admin-reporting.js';
 import { createMoneyReporting } from './service/reporting/create-money-reporting.js';
 import { createWalletRouter, walletBalanceChannel } from './router/index.js';
 import { createInternalMoneyPortsRouter } from './router/internal-money-ports.router.js';
-import { MockPaymentAdapter } from './adapters/mock/mock-payment-adapter.js';
-import { HmacPaymentWebhookVerifier } from './adapters/hmac-payment-webhook-verifier.js';
+import { createMockPaymentAdapter } from './adapters/mock/create-mock-payment-adapter.js';
+import { createHmacPaymentWebhookVerifier } from './adapters/create-hmac-payment-webhook-verifier.js';
 import {
   LEDGER_INVARIANT_QUEUE,
   LedgerInvariantJobSchema,
@@ -548,14 +548,14 @@ export default {
       },
     });
 
-    ctx.provide(PAYMENT_ADAPTER, () => new MockPaymentAdapter());
+    ctx.provide(PAYMENT_ADAPTER, () => createMockPaymentAdapter());
     ctx.provide(PAYMENT_WEBHOOK_VERIFIER, () => {
       const webhookSecret = z
         .string()
         .min(1)
         .optional()
         .parse(process.env.PAYMENT_WEBHOOK_SECRET || undefined);
-      return new HmacPaymentWebhookVerifier(webhookSecret);
+      return createHmacPaymentWebhookVerifier(webhookSecret);
     });
     ctx.provide(PAYMENT_PROVIDERS, (c) => ({
       get: (name: string) =>
@@ -602,9 +602,9 @@ export default {
         turnover: () => turnoverService(c),
       }),
     );
-    ctx.provide(ADMIN_WALLET_REPORTING, (c) => new DrizzleAdminWalletReporting(c.get(DRIZZLE)));
+    ctx.provide(ADMIN_WALLET_REPORTING, (c) => createAdminWalletReporting(c.get(DRIZZLE)));
     ctx.provide(MONEY_REPORTING, (c) => createMoneyReporting(c.get(DRIZZLE)));
-    ctx.provide(WALLET_ASSET_CATALOG, (c) => new WalletAssetCatalogService(c.get(DRIZZLE)));
+    ctx.provide(WALLET_ASSET_CATALOG, (c) => createWalletAssetCatalog(c.get(DRIZZLE)));
     ctx.routers.addInternal('money', (c) =>
       createInternalMoneyPortsRouter(
         (token) => c.get(token as CoreTokenCatalog[keyof CoreTokenCatalog]),
