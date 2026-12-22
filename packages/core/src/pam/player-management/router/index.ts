@@ -56,18 +56,17 @@ export function createPlayerRouter({
       .use(requireAdmin(adminGuard, 'player', 'update'))
       .handler(({ input, context }) =>
         updatePlayer(
-          player,
+          { ...player, audit },
           input.playerId,
           { username: input.username, status: input.status, level: input.level },
           context.admin.userId,
-          audit,
         ),
       ),
 
     remove: os.remove
       .use(requireAdmin(adminGuard, 'player', 'ban'))
       .handler(({ input, context }) =>
-        removePlayer(player, input.playerId, context.admin.userId, audit),
+        removePlayer({ ...player, audit }, input.playerId, context.admin.userId),
       ),
 
     setAccountManager: os.setAccountManager

@@ -8,12 +8,13 @@ import { PlayerNotFoundError } from './player-management.errors.js';
 
 const BLOCKING_PLAYER_STATUSES = new Set<PlayerStatus>(['suspended', 'closed']);
 
+type AuditedPlayerDeps = PlayerDeps & { audit: AuditWritePort };
+
 export async function updatePlayer(
-  deps: PlayerDeps,
+  deps: AuditedPlayerDeps,
   playerId: Player['id'],
   data: { username?: string; status?: PlayerStatus; level?: number },
   actorId: User['id'],
-  audit: AuditWritePort,
 ) {
   const patch: Partial<typeof player.$inferInsert> = {};
   if (data.status !== undefined) {
@@ -57,7 +58,7 @@ export async function updatePlayer(
       });
       await deps.userCommands.publishPlayEligibility(locked.userId, trx);
     }
-    await audit.recordInTransaction(trx, {
+    await deps.audit.recordInTransaction(trx, {
       actorId,
       actorType: 'admin',
       action: 'admin.player.updated',
@@ -136,10 +137,9 @@ async function emitStatusTransition(
 }
 
 export async function removePlayer(
-  deps: PlayerDeps,
+  deps: AuditedPlayerDeps,
   playerId: Player['id'],
   actorId: User['id'],
-  audit: AuditWritePort,
 ) {
   const before = await deps.drizzle.db.transaction(async (trx) => {
     const locked = findOneOrThrow(
@@ -157,7 +157,7 @@ export async function removePlayer(
       });
       await deps.userCommands.publishPlayEligibility(locked.userId, trx);
     }
-    await audit.recordInTransaction(trx, {
+    await deps.audit.recordInTransaction(trx, {
       actorId,
       actorType: 'admin',
       action: 'admin.player.removed',

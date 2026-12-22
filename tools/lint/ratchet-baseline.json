@@ -351,8 +351,7 @@
     "index-is-barrel": 8
   },
   "packages/core/src/pam/player-management/router/index.ts": {
-    "index-is-barrel": 1,
-    "max-lines-per-function:createPlayerRouter": 90
+    "index-is-barrel": 1
   },
   "packages/core/src/pam/player-management/service/player-management.errors.ts": {
     "unique-export-name:PlayerNotFoundError": 1

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ORPCError } from '@orpc/server';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AUDIT_WRITER, USER_COMMANDS, type AuditEntry } from '@openora/core/contracts';
+import { AUDIT_WRITER, USER_COMMANDS, type AuditWritePort } from '@openora/core/contracts';
 import { DRIZZLE } from '@openora/core/server';
 import { auditLog } from '@openora/core/audit/schema';
 import { user } from '@openora/core/pam/schema/identity';
@@ -15,6 +15,7 @@ import {
   flushAudit,
   newPlayer,
   newStaff,
+  readJson,
   uniqueUsername,
   type E2e,
   type TestClient,
@@ -62,7 +63,7 @@ const playerStatus = async (playerId: string) => {
 
 const failAuditWritesOf = (action: string) => {
   const writer = e2e.app.container.get(AUDIT_WRITER);
-  const refuse = (entry: AuditEntry) => {
+  const refuse = (entry: Parameters<AuditWritePort['record']>[0]) => {
     if (entry.action === action) {
       throw new Error('audit store is down');
     }
@@ -178,7 +179,7 @@ describe('the record of an admin change', () => {
   it('holds the role through its creation, rename and removal', async () => {
     const name = `audited ${randomUUID()}`;
     const renamed = `renamed ${randomUUID()}`;
-    const role = await (await admin.post('/iam/roles', { name })).json();
+    const role = await readJson(await admin.post('/iam/roles', { name }));
 
     await admin.patch(`/iam/roles/${role.id}`, { name: renamed });
     await admin.del(`/iam/roles/${role.id}`);
