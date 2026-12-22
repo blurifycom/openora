@@ -1,18 +1,18 @@
 ---
 targets:
   - '*'
-description: 'Add an oRPC route stub to an existing module. Args: <domain> <module> <GET|POST|PUT|PATCH|DELETE> <path>. Example: /scaffold-route engagement chat GET /rooms'
+description: 'Add an oRPC route stub to an existing module. Args: <domain> <module> <GET|POST|PUT|PATCH|DELETE> <path> [group]. Example: /scaffold-route engagement chat GET /rooms'
 ---
 
-Parse $ARGUMENTS as: <domain> <module> <method> <path>. The domain is the module's dir under `packages/core/src/`.
+Parse $ARGUMENTS as: <domain> <module> <method> <path> [group]. The domain is the module's dir under `packages/core/src/`.
 
 Before adding, call the MCP tool `list-routes` to confirm the route doesn't already exist.
 
-Run `pnpm gen route <domain> <module> <method> <path>` in the repo root. The generator adds BOTH a contract procedure (in the module's `contract/index.ts`) and a matching router handler - no inline Zod in the router.
+Run `pnpm gen route <domain> <module> <method> <path> [group]` in the repo root; a module with service groups needs the group. The generator adds a contract procedure and a handler stub.
 
 Then:
 
-1. In the module's `contract/index.ts`, replace the placeholder `.output(z.object({}))` with real input/output schemas (derive from existing schemas - `.pick/.omit/.extend`, don't re-type).
-2. In `router/index.ts`, implement the handler, delegating to the service. Admin routes follow the `AdminGuard` root guardrail.
-3. Add the service method in `service/<module>.service.ts`. Audit any state-changing action (domain event or `AUDIT_WRITER`).
+1. Replace the placeholder `.output(z.object({}))` with real input/output schemas (derive with `.pick/.omit/.extend`).
+2. Implement the handler as one service call; admin routes use `requireAdmin`.
+3. Add the use case with `pnpm gen use-case`. Audit any state-changing action.
 4. `pnpm regen && pnpm verify`.

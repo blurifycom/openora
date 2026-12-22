@@ -26,13 +26,9 @@ money.
 
 ## Routers
 
-A router is thin oRPC wiring: resolve the caller, call the service, map errors. No business
-rules live here.
-
-`createWalletRouter` in `packages/core/src/wallet/router/index.ts` is the model. It takes the
-service, binds the contract with `implement(walletContract)` typed with `OssContext`, and each
-handler reads the caller with `getUserId(context)` and delegates to the service (`getBalance`,
-`deposit`). `mapErrors` from `@openora/core/server` maps service errors.
+A router is thin oRPC wiring with no business rules. `implementContract` maps an error's `code`
+to the HTTP reply, `requireAdmin` guards admin routes, and each handler calls one service function.
+`packages/core/src/pam/player-note/router/index.ts` shows both helpers.
 
 ## Plugins
 

@@ -5,7 +5,7 @@ Read this before adding an error class, a catch, or a money-handling path.
 - Fail fast at boundaries with typed errors (`CreateOrderSchema.parse(raw)` throws early).
 - No silent catches - log with context and rethrow; a catch that returns null swallows the error.
 - Typed, named error classes via the shared factories (`makeNotFoundError`/`makeOwnershipError`/
-  `makeConflictError`); the router's `mapErrors` keys off the exported class.
+  `makeConflictError`); `implementContract` maps the `code`.
 - An overlay route that answers a vendor's own protocol, such as an inbound callback, throws
   `wireErrorResponse(status, body, { cause })` from `@openora/core/server`: the reply carries that
   status (400-599) and JSON body, not oRPC's error envelope. A 5xx reply is reported through its

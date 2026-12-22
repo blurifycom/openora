@@ -256,10 +256,9 @@ function buildPlaybook(kind: IntentKind, ctx: { modules: string[]; tokens: strin
         '1. Delegate to the `planner` agent: turn this ask into requirements + acceptance criteria (player lifecycle, edge cases, regulatory).',
         '2. Pick the owning domain + a kebab-case name. Call `propose-table-change` for every table name you intend to add.',
         '3. Run `scaffold-module <domain> <name>` (MCP tool). In a consumer repo, an overlay is `pnpm gen plugin` instead.',
-        '4. Fill the `// AGENT: implement here` regions: schema/ (pgTable), contract/ (Zod), service/, router/. Leave the wiring alone.',
-        '5. Add routes with `scaffold-route <domain> <module> <METHOD> <path>`. Admin routes MUST `await adminGuard.assert(context)` first.',
-        '6. Run `regen` (drizzle migration + catalog), then `run-verify`.',
-        '7. Build with the `deliver` skill (the `module-author` recipe for a new module) from the spec of step 1.',
+        '4. Extend the generated schema, contract, service functions and router. Add behaviour with `pnpm gen use-case <module> <group> <name>` and routes with `scaffold-route`.',
+        '5. Admin routes use `requireAdmin(adminGuard, resource, action)`. Run `regen`, then `run-verify`.',
+        '6. Build with the `deliver` skill (the `module-author` recipe for a new module) from the spec of step 1.',
       ].join('\n');
     case 'adapter':
       return [
@@ -288,7 +287,7 @@ function buildPlaybook(kind: IntentKind, ctx: { modules: string[]; tokens: strin
     case 'route':
       return [
         '## Where it goes',
-        "Add to the owning module's `src/router/index.ts`. Do not define ad-hoc Zod - import from the module `schemas/` or add to `shared-schemas`.",
+        "Add to the owning module's `router/`. Do not define ad-hoc Zod - import from the module `contract/` or `@openora/core/contracts`.",
         '',
         '## Existing modules',
         moduleList,
@@ -296,7 +295,7 @@ function buildPlaybook(kind: IntentKind, ctx: { modules: string[]; tokens: strin
         '## Playbook',
         '1. Call `list-routes` first to confirm the route does not already exist.',
         '2. Run `scaffold-route <domain> <module> <METHOD> <path>`.',
-        '3. Player routes resolve the caller from the verified better-auth session (getUserId); admin routes MUST assert AdminGuard as the first line.',
+        '3. Player routes resolve the caller from the verified better-auth session (getUserId); admin routes use `requireAdmin`.',
         '4. Run `regen` then `run-verify`.',
       ].join('\n');
     case 'downstream-app':
@@ -556,10 +555,11 @@ server.registerTool(
       module: z.string(),
       method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
       path: z.string(),
+      group: z.string().optional().describe('Folder under service/, for a module that has groups'),
     },
   },
-  async ({ domain, module: mod, method, path }) => {
-    const result = run(`pnpm gen route ${domain} ${mod} ${method} ${path}`);
+  async ({ domain, module: mod, method, path, group = 'none' }) => {
+    const result = run(`pnpm gen route ${domain} ${mod} ${method} ${path} ${group}`);
     return {
       content: [{ type: 'text', text: result.output || (result.ok ? 'Done.' : 'Failed.') }],
     };

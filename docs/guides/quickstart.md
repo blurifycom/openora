@@ -106,10 +106,10 @@ and registered for you:
 1. `pnpm gen module` with a domain and a name (for example `casino` and `tournaments`) creates `packages/core/src/<domain>/<name>` and registers it.
 2. Run `pnpm regen`, then `pnpm verify`.
 
-Fill the regions marked with an `AGENT: implement here` comment; leave the wiring alone. See
-[Core concepts](../platform/core-concepts.md) for what each generated file does.
+Extend the generated files, adding behaviour with `pnpm gen use-case <module> <group> <name>`.
+[Core concepts](../platform/core-concepts.md) explains each part.
 
-`gen module`, `route`, `config`, `event`, `service` and `app` are core-only generators - they
+`gen module`, `use-case`, `route`, `config`, `event`, `service` and `app` are core-only generators - they
 run inside this monorepo. In a consumer repo you extend through overlays instead:
 `pnpm gen plugin <name>` and `pnpm gen adapter`.
 

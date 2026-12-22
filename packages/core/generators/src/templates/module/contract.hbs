@@ -1,0 +1,22 @@
+import { oc } from '@orpc/contract';
+import * as z from 'zod';
+import { IdInputSchema, TimestampSchema, UuidSchema } from '@openora/core/contracts';
+import { PageQuerySchema, paginated } from '@openora/core/contracts/kit';
+
+export const {{pascalCase name}}Schema = z.object({
+  id: UuidSchema,
+  createdAt: TimestampSchema,
+});
+
+export type {{pascalCase name}}Item = z.infer<typeof {{pascalCase name}}Schema>;
+
+export const {{camelCase name}}Contract = {
+  list: oc
+    .route({ method: 'GET', path: '/{{kebabCase name}}' })
+    .input(PageQuerySchema)
+    .output(paginated({{pascalCase name}}Schema)),
+  get: oc
+    .route({ method: 'GET', path: '/{{kebabCase name}}/{id}' })
+    .input(IdInputSchema)
+    .output({{pascalCase name}}Schema),
+};

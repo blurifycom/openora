@@ -1,26 +1,28 @@
-import { type DrizzleService, type EventBus } from '@openora/core/server';
-import { {{camelCase name}} } from '../schema/index.js';
+import { count, desc, eq } from 'drizzle-orm';
+import type { Uuid } from '@openora/core/contracts';
+import type { PageQuery } from '@openora/core/contracts/kit';
+import { type DrizzleService, findOneOrThrow, pageToOffset, serializeRow } from '@openora/core/server';
+import { {{camelCase name}}, type {{pascalCase name}}Row } from '../schema/index.js';
+import { {{pascalCase name}}NotFoundError } from './{{kebabCase name}}.errors.js';
 
-// Pure business logic for {{pascalCase name}}. A plain class wired by plugin.ts via
-// the composition container (no decorators). Methods read as data-in/data-out
-// transforms; isolate side effects (DB writes, event emits) at the edges. Throw
-// domain errors (makeNotFoundError from @openora/core/server), never HTTP/transport errors.
-// Money mutations MUST run inside `this.drizzle.db.transaction(...)` (lint: money-in-transaction).
-export class {{pascalCase name}}Service {
-  constructor(
-    private readonly drizzle: DrizzleService,
-    private readonly events: EventBus,
-  ) {}
+export type {{pascalCase name}}Deps = { drizzle: DrizzleService };
 
-  // Reference list method - the scaffolded `list` route delegates here. Replace the
-  // projection / add filters as your domain needs. Selecting only contract fields
-  // keeps the return type aligned with the output schema.
-  async list() {
-    const rows = await this.drizzle.db
-      .select({ id: {{camelCase name}}.id, createdAt: {{camelCase name}}.createdAt })
-      .from({{camelCase name}});
-    return rows.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() }));
-  }
+const toItem = (row: {{pascalCase name}}Row) => serializeRow(row, { dateFields: ['createdAt'] });
 
-  // AGENT: implement here - add the module's business methods below.
+export async function list{{pascalCase name}}({ drizzle }: {{pascalCase name}}Deps, { page, limit }: PageQuery) {
+  const [rows, [{ total }]] = await Promise.all([
+    drizzle.db
+      .select()
+      .from({{camelCase name}})
+      .orderBy(desc({{camelCase name}}.createdAt), desc({{camelCase name}}.id))
+      .limit(limit)
+      .offset(pageToOffset(page, limit)),
+    drizzle.db.select({ total: count() }).from({{camelCase name}}),
+  ]);
+  return { items: rows.map(toItem), total, page, limit };
+}
+
+export async function get{{pascalCase name}}({ drizzle }: {{pascalCase name}}Deps, { id }: { id: Uuid }) {
+  const rows = await drizzle.db.select().from({{camelCase name}}).where(eq({{camelCase name}}.id, id));
+  return toItem(findOneOrThrow(rows, new {{pascalCase name}}NotFoundError(id)));
 }

@@ -139,13 +139,13 @@ const layerFileNaming = {
           layer === 'service' &&
           groups.length === 0 &&
           !isInTestFolder &&
-          !base.endsWith('.service.ts') &&
+          !/\.(?:service|errors)\.ts$/.test(base) &&
           !SERVICE_FILE_ALLOWLIST.has(base)
         ) {
           context.report({
             node,
             message: cite(
-              `${base} is in service/ but doesn't end .service.ts - rename it (eg wallet.service.ts) ` +
+              `${base} is in service/ but doesn't end .service.ts or .errors.ts - rename it (eg wallet.service.ts) ` +
                 'or move it into a group folder, service/<group>/.',
               DOCS.moduleStructure,
             ),

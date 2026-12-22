@@ -92,3 +92,12 @@ test('accepts matching groups, and any names while service/ is flat', () => {
   const flat = run(['wallet/service/wallet.service.ts', 'wallet/router/deposit.router.ts']);
   assert.equal(flat.code, 0, flat.output);
 });
+
+test('accepts a flat file named after the module next to a service group', () => {
+  const { code, output } = run([
+    'pam/player-note/service/review/approve-note.ts',
+    'pam/player-note/router/player-note.router.ts',
+    'pam/player-note/contract/player-note.ts',
+  ]);
+  assert.equal(code, 0, output);
+});

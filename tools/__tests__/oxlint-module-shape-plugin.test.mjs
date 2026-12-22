@@ -76,6 +76,13 @@ test('layer-file-naming enforces .service.ts in service/', () => {
   assert.equal(bad.length, 1);
 });
 
+test('layer-file-naming accepts the errors file of a flat service/', () => {
+  const reports = lint('layer-file-naming', `${REPO}/wallet/service/wallet.errors.ts`, (v) =>
+    v.Program({}),
+  );
+  assert.equal(reports.length, 0);
+});
+
 test('layer-file-naming allows the surveyed service/ exceptions', () => {
   const reports = lint('layer-file-naming', `${REPO}/compliance/service/re-kyc-trigger.ts`, (v) =>
     v.Program({}),

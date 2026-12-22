@@ -4,18 +4,18 @@ Detail for the boundary lines in `conventions`. Read this when creating a module
 
 ## Module layering (`packages/core/src/<domain>/<module>/`)
 
-| Layer    | File                        | Holds                                                                                                                                                         | Must NOT hold                    |
-| -------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| schema   | `schema/index.ts`           | Drizzle `pgTable`s (snake_case via `casing: 'snake_case'`; datetimes ALWAYS `timestamp({ withTimezone: true })`); row types via `$inferSelect`/`$inferInsert` | logic                            |
-| contract | `contract/index.ts`         | oRPC route contract + req/res Zod schemas - the single source of wire truth, exported as the module's `/contract` subpath                                     | logic, transport wiring          |
-| service  | `service/<name>.service.ts` | ALL business logic; money in `db.transaction`; informational events after commit via `emit`, money/compliance/RG events in the tx via `emitInTransaction`     | HTTP/transport knowledge         |
-| router   | `router/index.ts`           | thin oRPC wiring: resolve caller, call service, `mapErrors`                                                                                                   | business rules, SSE plumbing     |
-| plugin   | `plugin.ts`                 | DI wiring only: `ctx.provide(...)`, `ctx.routers.add(...)`                                                                                                    | logic                            |
-| adapters | `adapters/<vendor>/`        | concrete impls of adapter ports (`packages/core/src/contracts/adapters/`)                                                                                     | being imported by another module |
+| Layer    | File                                         | Holds                                                                                                                           | Must NOT hold                    |
+| -------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| schema   | `schema/<name>.ts`                           | Drizzle `pgTable`s (datetimes are `timestamp({ withTimezone: true })`), row types                                               | logic                            |
+| contract | `contract/<name>.ts`                         | route contract and Zod schemas, the single source of wire truth                                                                 | logic, transport wiring          |
+| service  | `service/<name>.service.ts`, `<use-case>`    | business logic as `(deps, input)` functions; money in `db.transaction`; money, compliance and RG events via `emitInTransaction` | HTTP knowledge                   |
+| router   | `router/<name>.router.ts`, `router/index.ts` | `implementContract`, `requireAdmin`, one service call per handler; the index only composes                                      | business rules, SSE plumbing     |
+| plugin   | `plugin.ts`                                  | DI wiring only                                                                                                                  | logic                            |
+| adapters | `adapters/<vendor>/`                         | implementations of the ports in `packages/core/src/contracts/adapters/`                                                         | being imported by another module |
 
-A layer that outgrows one folder splits into groups, one level deep and with the same group name in every layer: `service/<group>/<use-case>.ts`, `router/<group>.router.ts`, `contract/<group>.ts`, `schema/<group>.ts` and, for DI, `wiring/<group>.ts`. `router/index.ts`, `contract/index.ts` and `schema/index.ts` stay as the composition of their groups, so the public subpaths and the catalog do not change. The catalog generator follows the composition in `router/index.ts` and fails on a `*.router.ts` that nothing composes, except the unpublished `internal-*.router.ts`.
+A layer that outgrows one folder splits into groups, one level deep, with the same group name in every layer: `service/<group>/<use-case>.ts`, `router/<group>.router.ts`, `contract/<group>.ts`, `schema/<group>.ts`, `wiring/<group>.ts`. The index files stay, so public subpaths and the catalog do not change. The catalog fails on a `*.router.ts` nothing composes, except `internal-*.router.ts`.
 
-What keeps a split module readable, each one a gate in `docs/standards/enforcement.md`:
+`pnpm gen module` writes this shape, and `pnpm gen use-case <module> <group> <name>` adds a use case with its test. Gates, listed in `docs/standards/enforcement.md`:
 
 - A file in `service/<group>/` is named after what it exports: `approve-withdrawal.ts` exports `approveWithdrawal` or `ApproveWithdrawal`. Only `deps.ts` and `<group>.{errors,mappers,types}.ts` are named by role.
 - Error classes live in the `*.errors.ts` of their group; any other class has its file to itself.
@@ -24,16 +24,14 @@ What keeps a split module readable, each one a gate in `docs/standards/enforceme
 - A layer folder holds at most 12 files directly, then it splits into groups. A `router/` or `contract/` group has the name of a `service/` group.
 - An exported name is declared once in `packages/core/src`.
 
-Service methods are data-in/data-out; side effects (DB writes, event emits, adapter calls) at the edges.
-
 A module's agent surface keeps the same split: tool and action-type contracts (`defineMcpTool` / `defineActionType`) in `contract/agent-tools.ts`, the registration and its factory in `plugin.ts` (`ctx.mcp.tool`, `ctx.actions.register`), the logic in the service. The MCP kernel serves them and refuses at boot a shape it cannot serve, naming the fix. A handler signals a declared error code by throwing `McpToolError`; anything else reaches the caller as an internal error. The kernel does not re-run a precondition before execution, so an executor re-checks its own state under its own lock, and a replay while its effect still holds performs nothing and answers `already_applied`. Core stores no proposals, so executors key on that state, which may record the proposal id (an agent's note does), and whatever stores proposals must not re-execute one it recorded as executed. ADR-0042.
 
 ## Dependency injection (no decorators, no reflect-metadata)
 
 - Tokens are typed symbols: `createToken<T>('NAME')`, declared with the port in `packages/core/src/contracts/adapters/`.
 - `Container` (`@openora/core/server`) wires factories: `register(token, factory)` (last-wins = overlay rebind), `get(token)` (lazy singleton), `onDispose(fn)`.
-- Services take deps by type via constructor; never touch the container. `plugin.ts` builds them: `ctx.routers.add('wallet', (c) => createWalletRouter(new WalletService(c.get(DRIZZLE), c.get(EVENT_BUS), c.get(PAYMENT_ADAPTER))))`.
-- A dep captured in a closure is a smell - make it a port + token (canonical fix: `MAIL_DISPATCH` in mail). A service never holds the container and fetches a port from it: each dependency is a constructor parameter of its port type, and `plugin.ts` does the resolving, as `WalletService` in `packages/core/src/wallet/service/wallet.service.ts` does.
+- Use cases take their dependencies as a typed `deps` object and never touch the container; `plugin.ts` resolves the ports and passes them to the router factory.
+- A dep captured in a closure is a smell: make it a port and token (`MAIL_DISPATCH` in mail).
 
 Canonical wiring to copy: `packages/core/src/wallet/plugin.ts` (provides `PAYMENT_ADAPTER`, `WALLET_COMMANDS`, `ADMIN_WALLET_REPORTING`, then builds the router).
 
@@ -77,5 +75,3 @@ Lint-enforced by `oss-module-shape/no-relative-zone-escape` (folded domains AND 
 | a vendor protocol's own error reply          | `throw wireErrorResponse(status, body, { cause })` (400-599, JSON body, no oRPC envelope)       | `@openora/core/server`    |
 | push subscription -> SSE async generator     | `createEventStreamGenerator((push) => svc.subscribe(push), { signal, prime })`                  | `@openora/core/server`    |
 | canonical id/userId/pagination input         | `IdInputSchema` / `UserIdInputSchema` / `PageQuerySchema`                                       | `@openora/core/contracts` |
-
-Use `findOneOrThrow` and `serializeRow` rather than re-rolling the first-row-or-throw check and the row-to-DTO mapping by hand; `packages/core/src/wallet/service/wallet.service.ts` shows them in use.

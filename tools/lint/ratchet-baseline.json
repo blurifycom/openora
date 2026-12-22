@@ -1,10 +1,10 @@
 {
   "apps/mcp-server-dev/src/main.ts": {
     "max-lines": 1080,
-    "max-lines-per-function:buildPlaybook": 82
+    "max-lines-per-function:buildPlaybook": 81
   },
   "packages/core/generators/src/config.ts": {
-    "max-lines-per-function:generator": 255
+    "max-lines-per-function:generator": 178
   },
   "packages/core/src/admin-console/contract/index.ts": {
     "index-is-barrel": 24,

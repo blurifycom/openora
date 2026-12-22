@@ -280,12 +280,3 @@ test('flags a cited lint rule that no config enables', () => {
   assert.match(output, /schema\.hbs:1: lint rule does not exist or is not enabled: no-y/);
   assert.match(output, /messages\.mjs:1: .*oss-boundaries\/no-z/);
 });
-
-test('asks to delete the exemption of a template rule that is gone', () => {
-  const { code, output } = run({
-    ...lintConfig,
-    'packages/core/generators/src/templates/module/router.hbs': 'plain\n',
-  });
-  assert.equal(code, 1);
-  assert.match(output, /require-admin-guard is resolved; delete it from UNBUILT_LINT_RULES/);
-});

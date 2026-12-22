@@ -19,4 +19,4 @@ true })` per `docs/standards/database.md`).
 4. `<name>/src/router/index.ts` - oRPC routes (admin routes `adminGuard.assert` first).
 5. Register in `apps/api/src/extensions.config.ts`; `pnpm db:migrate`; `/check`.
 
-Audit every state-changing action. Fill the `// AGENT: implement here` regions; leave wiring alone.
+Audit every state-changing action.

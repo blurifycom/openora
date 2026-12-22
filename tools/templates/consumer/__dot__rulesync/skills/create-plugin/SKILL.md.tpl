@@ -32,7 +32,7 @@ If the behavior genuinely cannot be expressed from the outside, STOP - it's an O
 
 ## 3. Scaffold + wire
 
-Run the command from step 1, then fill the `// AGENT: implement here` regions. Register the plugin in `apps/api/src/extensions.config.ts`. **Order matters for adapters** - last registration of a DI token wins, so list a swap AFTER the module that owns the default binding.
+Run the command from step 1, then implement the generated stubs. Register the plugin in `apps/api/src/extensions.config.ts`. **Order matters for adapters** - last registration of a DI token wins, so list a swap AFTER the module that owns the default binding.
 
 ```ts
 // good - swap binds after the owning module, so it replaces the default

@@ -17,6 +17,7 @@ const OSS_DEV_SERVER = 'apps/mcp-server-dev/src/main.ts';
 const SHARED_MCP_TOOLS = 'packages/mcp/src/tools.ts';
 
 const GENERATOR_CONFIG = 'packages/core/generators/src/config.ts';
+const GENERATOR_SOURCES = [GENERATOR_CONFIG, 'packages/core/generators/src/module-generators.ts'];
 
 const FENCE_ALLOWED_LANGUAGES = new Set(['mermaid']);
 
@@ -32,11 +33,6 @@ const LINT_CITATION_EXEMPT = ['tools/__tests__/', 'docs/adr/'];
 
 const LINT_CITATION =
   /\(lint: `?([a-z][\w/-]*)`?\)|\b((?:oss-module-shape|oss-boundaries|openora-tests|openora-comments)\/[a-z][\w-]*)/g;
-
-const UNBUILT_LINT_RULES = new Map([
-  ['packages/core/generators/src/templates/module/service.hbs', 'money-in-transaction'],
-  ['packages/core/generators/src/templates/module/router.hbs', 'require-admin-guard'],
-]);
 
 type Violation = { file: string; line: number; message: string };
 const violations: Violation[] = [];
@@ -211,10 +207,14 @@ const checkOssDevTools = (file: string, lines: string[]) => {
 };
 
 const generators = (() => {
-  const config = readRepoFile(GENERATOR_CONFIG);
-  return config === null
+  const sources = GENERATOR_SOURCES.map(readRepoFile).filter((source) => source !== null);
+  return sources.length === 0
     ? null
-    : new Set([...config.matchAll(/setGenerator\(\s*'([^']+)'/g)].map(([, name]) => name));
+    : new Set(
+        sources.flatMap((source) =>
+          [...source.matchAll(/setGenerator\(\s*'([^']+)'/g)].map(([, name]) => name),
+        ),
+      );
 })();
 
 const GENERATOR_CLAIM = /pnpm gen ([a-z][\w-]*(?:\|[a-z][\w-]*)*)/g;
@@ -367,22 +367,16 @@ const isLintRule = (cited: string) =>
   cited.includes('/') ? lintRules.has(cited) : lintRuleNames.has(cited);
 
 const checkLintCitations = (file: string) => {
-  const cited = new Set<string>();
   readFileSync(join(repoRoot, file), 'utf8')
     .split('\n')
     .forEach((line, index) => {
       for (const [, tagged, prefixed] of line.matchAll(LINT_CITATION)) {
         const rule = tagged ?? prefixed;
-        cited.add(rule);
-        if (!isLintRule(rule) && UNBUILT_LINT_RULES.get(file) !== rule) {
+        if (!isLintRule(rule)) {
           report(file, index, `lint rule does not exist or is not enabled: ${rule}`);
         }
       }
     });
-  const unbuilt = UNBUILT_LINT_RULES.get(file);
-  if (unbuilt && (isLintRule(unbuilt) || !cited.has(unbuilt))) {
-    report(file, 0, `${unbuilt} is resolved; delete it from UNBUILT_LINT_RULES`);
-  }
 };
 
 for (const file of markdownFiles) {

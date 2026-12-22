@@ -134,7 +134,8 @@ function strayGroups(): Baseline {
       .filter(({ module, groups, base }) => {
         const group = groups[0] ?? base.replace(/(?:\.router)?\.ts$/, '');
         const owned = serviceGroups.get(module);
-        return owned !== undefined && !NOT_A_GROUP.test(group) && !owned.has(group);
+        const isOwnFile = group === module.split('/').at(-1);
+        return owned !== undefined && !isOwnFile && !NOT_A_GROUP.test(group) && !owned.has(group);
       })
       .map((place) => [`${layerPath(place)}/${place.base}`, { 'group-in-service': 1 }]),
   );
