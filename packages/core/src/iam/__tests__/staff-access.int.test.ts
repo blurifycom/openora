@@ -12,7 +12,7 @@ import {
 } from '@openora/core/contracts';
 import { user } from '@openora/core/pam/schema/identity';
 import {
-  AdminGuard,
+  createAdminGuard,
   Container,
   DRIZZLE,
   EVENT_BUS,
@@ -123,7 +123,12 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
     userCommands: container.get(USER_COMMANDS),
     rateLimiter,
   };
-  const guard = new AdminGuard(drizzle, undefined, new DbAdminPermissionResolver(drizzle), events);
+  const guard = createAdminGuard({
+    drizzle,
+    sessions: undefined,
+    permissionResolver: new DbAdminPermissionResolver(drizzle),
+    events,
+  });
   return { db, id, roleId, invitations, router: createIamRouter(service, guard, mcpTokens) };
 }
 

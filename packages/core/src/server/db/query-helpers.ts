@@ -6,6 +6,7 @@ import {
 } from '@openora/core/contracts';
 import { sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { DrizzleTx } from './drizzle.js';
+import { foldAsync } from '../kernel/fold-async.js';
 
 export function findOneOrThrow<T>(rows: T[], error: Error): T {
   const row = rows[0];
@@ -19,14 +20,12 @@ export function pageToOffset(page: number, limit: number) {
   return (page - 1) * limit;
 }
 
-function* causeChain(e: unknown) {
-  const seen = new Set<unknown>();
-  let current = e;
-  while (typeof current === 'object' && current !== null && !seen.has(current)) {
-    seen.add(current);
-    yield current;
-    current = 'cause' in current ? current.cause : null;
+function* causeChain(e: unknown, seen: ReadonlySet<unknown> = new Set()): Generator<object> {
+  if (typeof e !== 'object' || e === null || seen.has(e)) {
+    return;
   }
+  yield e;
+  yield* causeChain('cause' in e ? e.cause : null, new Set([...seen, e]));
 }
 
 export function pgErrorCode(e: unknown): string | undefined {
@@ -192,21 +191,22 @@ export async function sumInPivot(
   rates: ExchangeRateReader | undefined,
   tx?: unknown,
 ): Promise<string | null> {
-  let total = '0';
-  for (const row of rows) {
-    if (row.currency.toUpperCase() === pivotCurrency.toUpperCase()) {
-      total = moneyAdd(total, row.total);
-      continue;
-    }
-    const converted = rates
-      ? await rates.convert(row.total, row.currency, pivotCurrency, tx)
-      : null;
-    if (converted === null) {
-      return null;
-    }
-    total = moneyAdd(total, converted);
-  }
-  return total;
+  return foldAsync<(typeof rows)[number], string | null>(rows, {
+    seed: '0',
+    until: (total) => total === null,
+    step: async (total, row) => {
+      if (total === null) {
+        return null;
+      }
+      if (row.currency.toUpperCase() === pivotCurrency.toUpperCase()) {
+        return moneyAdd(total, row.total);
+      }
+      const converted = rates
+        ? await rates.convert(row.total, row.currency, pivotCurrency, tx)
+        : null;
+      return converted === null ? null : moneyAdd(total, converted);
+    },
+  });
 }
 
 export function escapeLike(value: string): string {

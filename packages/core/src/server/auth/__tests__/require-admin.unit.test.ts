@@ -16,7 +16,7 @@ import {
   type OssContext,
   type RequestContext,
 } from '../../kernel/index.js';
-import { AdminGuard, type AdminCaller } from '../admin-guard.js';
+import { createAdminGuard, type AdminCaller } from '../admin-guard.js';
 import { requireAdmin } from '../require-admin.js';
 
 const ADMIN_ID = '00000000-0000-4000-8000-0000000000aa';
@@ -53,15 +53,13 @@ const contract = {
 function setup(grants: AdminGrant[]) {
   const emit = vi.fn();
   const handled = vi.fn();
-  const guard = new AdminGuard(
-    {} as DrizzleService,
-    undefined,
-    { getGrants: async () => grants, isSuperAdmin: async () => false },
-    { emit } as Partial<EventBus> as EventBus,
-    undefined,
-    undefined,
-    accountReader,
-  );
+  const guard = createAdminGuard({
+    drizzle: {} as DrizzleService,
+    sessions: undefined,
+    permissionResolver: { getGrants: async () => grants, isSuperAdmin: async () => false },
+    events: { emit } as Partial<EventBus> as EventBus,
+    accounts: accountReader,
+  });
   const os = implementContract(contract);
   const router = os.router({
     remove: os.remove

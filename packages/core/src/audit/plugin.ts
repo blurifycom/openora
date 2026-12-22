@@ -4,7 +4,7 @@ import {
   AUDIT_DRIZZLE,
   AUDIT_SHIPPER_DRIZZLE,
   ADMIN_GUARD,
-  DrizzleService,
+  createDrizzleService,
   createLogger,
   type Container,
   type CoreTokenCatalog,
@@ -63,7 +63,7 @@ export default {
       url: string,
       poolName: string,
     ) => {
-      const svc = new DrizzleService(url, {
+      const svc = createDrizzleService(url, {
         poolSize: AUDIT_POOL_SIZE_ENV,
         poolName,
       });

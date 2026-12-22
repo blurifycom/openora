@@ -16,7 +16,7 @@ import {
   type WalletTurnoverConfig,
 } from '@openora/core/contracts';
 import {
-  AdminGuard,
+  createAdminGuard,
   createBullMqJobQueue,
   createDrizzleOutboxWriter,
   createDrizzleProcessedEventLog,
@@ -202,7 +202,12 @@ export function walletWorld(
   });
   const router = createWalletRouter({
     wallet: service,
-    adminGuard: new AdminGuard(drizzle, undefined, new DbAdminPermissionResolver(drizzle), events),
+    adminGuard: createAdminGuard({
+      drizzle,
+      sessions: undefined,
+      permissionResolver: new DbAdminPermissionResolver(drizzle),
+      events,
+    }),
     audit,
     withdrawalSecurity,
     paymentProviders,

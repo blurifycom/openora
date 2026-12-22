@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { DrizzleService } from '@openora/core/server';
+import { createDrizzleService } from '@openora/core/server';
 import { DEFAULT_PAYMENT_PROVIDER } from '@openora/core/contracts';
 import { SWAP_DESK_PROVIDER_LABEL } from '../ledger-invariant/ledger-after.js';
 import { checkLedgerPage } from '../ledger-invariant/check-ledger-page.js';
@@ -169,7 +169,7 @@ describe('parseBalanceAtFiling', () => {
 });
 
 describe('checkLedgerPage settled-by-hand rows', () => {
-  const drizzle = new DrizzleService('postgres://unit:[redacted]@127.0.0.1:1/unit');
+  const drizzle = createDrizzleService('postgres://unit:[redacted]@127.0.0.1:1/unit');
   afterAll(() => drizzle.dispose());
 
   const renderedCheck = async () => {

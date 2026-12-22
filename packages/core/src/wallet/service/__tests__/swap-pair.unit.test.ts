@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import type { AuditWritePort, SwapAdapter, SwapQuote } from '@openora/core/contracts';
-import { DrizzleService, type EventBus } from '@openora/core/server';
+import { createDrizzleService, type EventBus } from '@openora/core/server';
 import { SwapPairUnsupportedError } from '../swap/swap.errors.js';
 import { createSwapDeps } from '../swap/deps.js';
 import { quoteSwap } from '../swap/quote-swap.js';
 import { swapCurrency } from '../swap/swap-currency.js';
 
-const drizzle = new DrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
+const drizzle = createDrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
 afterAll(() => drizzle.dispose());
 
 const idle: EventBus = {

@@ -1,5 +1,6 @@
 export {
-  DrizzleService,
+  createDrizzleService,
+  type DrizzleService,
   DRIZZLE,
   AUDIT_DRIZZLE,
   AUDIT_SHIPPER_DRIZZLE,
@@ -55,6 +56,11 @@ export {
   createDrizzleProcessedEventLog,
   type DrizzleProcessedEventLog,
 } from './outbox/processed-events.js';
-export { OutboxRelay, type OutboxRelayOptions, oldestUnrelayedEvent } from './outbox/relay.js';
+export {
+  createOutboxRelay,
+  type OutboxRelay,
+  type OutboxRelayOptions,
+  oldestUnrelayedEvent,
+} from './outbox/relay.js';
 
 export * as orm from './orm.js';

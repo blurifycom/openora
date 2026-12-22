@@ -20,16 +20,8 @@ const MCP_SDK_PACKAGE = '@modelcontextprotocol/sdk';
 
 type MountedMcpTransport = { path: string; transport: McpHttpTransport };
 
-function causeChain(err: unknown) {
-  const chain: Error[] = [];
-  for (
-    let current = err;
-    current instanceof Error && !chain.includes(current);
-    current = current.cause
-  ) {
-    chain.push(current);
-  }
-  return chain;
+function causeChain(err: unknown, seen: readonly Error[] = []): readonly Error[] {
+  return err instanceof Error && !seen.includes(err) ? causeChain(err.cause, [...seen, err]) : seen;
 }
 
 function isMissingMcpSdk(err: unknown) {

@@ -50,19 +50,21 @@ export function reportServerFault(error: unknown) {
   createLogger('orpc').error({ err }, 'unhandled error');
 }
 
+function healthRouter(): AnyRouter {
+  const os = implement(healthContract).$context<OssContext>();
+  return os.router({
+    ping: os.ping.handler(() => ({ status: 'ok' as const, timestamp: new Date().toISOString() })),
+  }) as AnyRouter;
+}
+
 function createHandlers(
   container: Container<CoreTokenCatalog>,
   { router, internalRouter }: AppRouters,
   disableHealthModule: boolean | undefined,
 ) {
-  if (!disableHealthModule) {
-    const os = implement(healthContract).$context<OssContext>();
-    router['health'] = os.router({
-      ping: os.ping.handler(() => ({ status: 'ok' as const, timestamp: new Date().toISOString() })),
-    }) as AnyRouter;
-  }
+  const routed = disableHealthModule ? router : { ...router, health: healthRouter() };
 
-  const handler = new OpenAPIHandler(router, {
+  const handler = new OpenAPIHandler(routed, {
     plugins: [
       new OpenAPIReferencePlugin({
         docsPath: '/docs',
@@ -120,22 +122,16 @@ function mountSessionContext(
 
   app.use('/*', async (c, next) => {
     const { headers, clientMeta, traceId } = requestMeta(c, trustedProxies);
+    const rawBody = await captureRawBody(c.req.raw);
+    const { auth, sessionEndedReason, unavailable } = await sessions.resolve(c.req.raw.headers);
     const context: OssContext = {
       request: { headers },
       clientMeta,
-      rawBody: await captureRawBody(c.req.raw),
+      rawBody,
+      ...(auth ? { auth } : {}),
+      ...(sessionEndedReason ? { sessionEndedReason } : {}),
+      ...(unavailable ? { sessionUnavailable: true } : {}),
     };
-
-    const { auth, sessionEndedReason, unavailable } = await sessions.resolve(c.req.raw.headers);
-    if (auth) {
-      context.auth = auth;
-    }
-    if (sessionEndedReason) {
-      context.sessionEndedReason = sessionEndedReason;
-    }
-    if (unavailable) {
-      context.sessionUnavailable = true;
-    }
 
     const runHandler = async (): Promise<Response> => {
       const { matched, response } = await handler.handle(c.req.raw, { context });

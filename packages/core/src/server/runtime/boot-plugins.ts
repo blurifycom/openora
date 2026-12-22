@@ -127,11 +127,13 @@ function registerSessionResolvers(
 }
 
 function reportWithheld(registry: PluginRegistry, bootLogger: Logger) {
-  const notConsumed: Record<string, Record<string, number>> = {};
-  for (const { owner, kind } of registry.withheld()) {
-    const counts = (notConsumed[owner] ??= {});
-    counts[kind] = (counts[kind] ?? 0) + 1;
-  }
+  const notConsumed = registry.withheld().reduce<Record<string, Record<string, number>>>(
+    (owners, { owner, kind }) => ({
+      ...owners,
+      [owner]: { ...owners[owner], [kind]: (owners[owner]?.[kind] ?? 0) + 1 },
+    }),
+    {},
+  );
   if (Object.keys(notConsumed).length > 0) {
     bootLogger.warn(
       { notConsumed },

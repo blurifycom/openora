@@ -3,7 +3,7 @@ import { createRouterClient } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  AdminGuard,
+  createAdminGuard,
   createRedisRateLimiter,
   createSseClientAuthorizer,
 } from '@openora/core/server';
@@ -83,7 +83,7 @@ beforeAll(async () => {
     restrictionService: { drizzle, accounts },
     moderationService: moderation,
     authorizer: createSseClientAuthorizer({}),
-    adminGuard: new AdminGuard(drizzle, undefined),
+    adminGuard: createAdminGuard({ drizzle, sessions: undefined }),
     limiter: createRedisRateLimiter({ client: redis.client }),
   });
 });

@@ -26,7 +26,7 @@ import {
   type SmsAdapter,
 } from '@openora/core/contracts';
 import {
-  AdminGuard,
+  createAdminGuard,
   Container,
   DRIZZLE,
   ModuleRegistryImpl,
@@ -246,7 +246,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
           }),
           withdrawalPin: new WithdrawalPinService({ ...serviceDeps, hmacSecret: randomUUID() }),
         },
-        new AdminGuard(drizzle, undefined),
+        createAdminGuard({ drizzle, sessions: undefined }),
       );
     },
   };

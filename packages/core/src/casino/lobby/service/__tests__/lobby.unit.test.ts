@@ -6,7 +6,7 @@ import {
   type LobbySectionDefinition,
   type LobbySectionDefinitionInput,
 } from '@openora/core/contracts';
-import { DrizzleService, type EventBus } from '@openora/core/server';
+import { createDrizzleService, type EventBus } from '@openora/core/server';
 import { LobbySectionFieldError } from '../layout/layout.errors.js';
 import { replaceLayout } from '../layout/replace-layout.js';
 import { type LobbyDeps } from '../shared/deps.js';
@@ -19,7 +19,7 @@ const idle: EventBus = {
   tapTransactional: () => undefined,
 };
 
-const drizzle = new DrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
+const drizzle = createDrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
 afterAll(() => drizzle.dispose());
 
 const uuid = (n: number) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;

@@ -7,7 +7,7 @@ import {
   type GameCategoryRuleChange,
   type GameCategoryRuleResolveInput,
 } from '@openora/core/contracts';
-import { DrizzleService } from '@openora/core/server';
+import { createDrizzleService } from '@openora/core/server';
 import {
   GameCategoryRuleInvalidError,
   GameCategoryRuleTooBroadError,
@@ -53,7 +53,7 @@ const resolving = (
   resolve: (input: GameCategoryRuleResolveInput<unknown>) => Promise<string[]>,
 ) => defineGameCategoryRule({ key, paramsSchema: z.object({}), resolve });
 
-const drizzle = new DrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
+const drizzle = createDrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
 afterAll(() => drizzle.dispose());
 
 const serviceWith = (...definitions: Parameters<typeof createGameCategoryRuleCatalog>[0]) => ({

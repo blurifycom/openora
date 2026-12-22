@@ -40,6 +40,37 @@ export type SessionChainPorts = {
   recordsActivity?: boolean;
 };
 
+async function touchIdleSession(
+  idlePolicy: SessionIdlePolicy,
+  {
+    userId,
+    sessionId,
+    recordsActivity,
+  }: { userId: string; sessionId: string; recordsActivity: boolean },
+): Promise<'active' | 'expired' | 'idle'> {
+  try {
+    return await idlePolicy.touch(userId, sessionId, { persist: recordsActivity });
+  } catch (err) {
+    createLogger('session-idle').error({ err }, 'touch failed');
+    return 'expired';
+  }
+}
+
+async function isTwoFactorSetupRequired(
+  policy: TwoFactorSetupPolicy | undefined,
+  userId: string,
+): Promise<boolean | 'unknown'> {
+  if (!policy) {
+    return false;
+  }
+  try {
+    return await policy.isSetupRequired(userId);
+  } catch (err) {
+    createLogger('two-factor-setup').error({ err }, 'setup check failed');
+    return 'unknown';
+  }
+}
+
 export async function resolveSessionChain(
   ports: () => SessionChainPorts,
   headers: Headers,
@@ -52,26 +83,15 @@ export async function resolveSessionChain(
   const { userId, sessionId, role } = resolved;
 
   if (sessionId && idlePolicy) {
-    let state: 'active' | 'expired' | 'idle';
-    try {
-      state = await idlePolicy.touch(userId, sessionId, { persist: recordsActivity });
-    } catch (err) {
-      createLogger('session-idle').error({ err }, 'touch failed');
-      state = 'expired';
-    }
+    const state = await touchIdleSession(idlePolicy, { userId, sessionId, recordsActivity });
     if (state !== 'active') {
       return state === 'idle' ? { sessionEndedReason: 'idle_timeout' } : {};
     }
   }
 
-  let twoFactorSetupRequired = false;
-  if (twoFactorPolicy) {
-    try {
-      twoFactorSetupRequired = await twoFactorPolicy.isSetupRequired(userId);
-    } catch (err) {
-      createLogger('two-factor-setup').error({ err }, 'setup check failed');
-      return {};
-    }
+  const twoFactorSetupRequired = await isTwoFactorSetupRequired(twoFactorPolicy, userId);
+  if (twoFactorSetupRequired === 'unknown') {
+    return {};
   }
 
   if (activity && recordsActivity) {

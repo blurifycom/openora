@@ -1,7 +1,7 @@
 import { type AnyRouter } from '@orpc/server';
 import { Container, createLogger, EVENT_BUS } from '../kernel/index.js';
 import { MESSAGE_BROKER, JOB_QUEUE, PLATFORM_CONFIG } from '@openora/core/contracts';
-import { DrizzleService, OutboxRelay } from '../db/index.js';
+import { DrizzleService, createOutboxRelay } from '../db/index.js';
 import { loadPlugins } from '../plugin-host/index.js';
 import { allowedTriggers } from '../mcp/index.js';
 import type { CoreTokenCatalog } from './core-token-catalog.js';
@@ -66,17 +66,20 @@ export function buildRouters(
   registry: PluginRegistry,
   { internalApiSecrets, bootLogger }: { internalApiSecrets: readonly string[]; bootLogger: Logger },
 ) {
-  const router: Record<string, AnyRouter> = {};
-  for (const [namespace, factory] of registry.routers.getAll()) {
-    if (namespace in router) {
-      throw new Error(`Router namespace "${namespace}" is registered by more than one plugin`);
-    }
-    router[namespace] = factory(container) as AnyRouter;
-  }
-  const internalRouter: Record<string, AnyRouter> = {};
-  for (const [namespace, factory] of registry.routers.getInternal()) {
-    internalRouter[namespace] = factory(container) as AnyRouter;
-  }
+  const router = [...registry.routers.getAll()].reduce<Record<string, AnyRouter>>(
+    (routers, [namespace, factory]) => {
+      if (namespace in routers) {
+        throw new Error(`Router namespace "${namespace}" is registered by more than one plugin`);
+      }
+      return { ...routers, [namespace]: factory(container) as AnyRouter };
+    },
+    {},
+  );
+  const internalRouter: Record<string, AnyRouter> = Object.fromEntries(
+    [...registry.routers.getInternal()].map(
+      ([namespace, factory]) => [namespace, factory(container) as AnyRouter] as const,
+    ),
+  );
   if (Object.keys(internalRouter).length > 0 && internalApiSecrets.length === 0) {
     bootLogger.warn(
       { namespaces: Object.keys(internalRouter) },
@@ -107,7 +110,7 @@ export function startWorkers(
     jobQueue.registerWorker(registration);
   }
 
-  const relay = new OutboxRelay(drizzle.db, container.get(MESSAGE_BROKER), {
+  const relay = createOutboxRelay(drizzle.db, container.get(MESSAGE_BROKER), {
     onError: (err) => createLogger('outbox-relay').error({ err }, 'outbox drain failed'),
   });
   relay.start();

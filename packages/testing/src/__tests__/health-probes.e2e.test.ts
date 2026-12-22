@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   createBullMqJobQueue,
-  DrizzleService,
+  createDrizzleService,
   createRedisCache,
   createRedisClient,
   DRIZZLE,
@@ -83,7 +83,7 @@ describe('health probes', () => {
   it('answers 503 naming the database when postgres is unreachable', async () => {
     const { container } = e2e.app;
     const original = container.get(DRIZZLE);
-    const unreachable = new DrizzleService(UNREACHABLE_DATABASE_URL);
+    const unreachable = createDrizzleService(UNREACHABLE_DATABASE_URL);
     container.register(DRIZZLE, () => unreachable);
     restore.push(() => container.register(DRIZZLE, () => original));
     const res = await probe('/readyz');

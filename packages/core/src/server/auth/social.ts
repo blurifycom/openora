@@ -73,14 +73,13 @@ function nonEmpty(value: string | undefined): string | undefined {
 export function resolveSocialAuthConfig(
   env: Record<string, string | undefined> = process.env,
 ): SocialAuthConfig | undefined {
-  const providers: SocialAuthConfig['providers'] = {};
-  for (const provider of SOCIAL_PROVIDERS) {
-    const clientId = nonEmpty(env[PROVIDER_ENV[provider].clientId]);
-    const clientSecret = nonEmpty(env[PROVIDER_ENV[provider].clientSecret]);
-    if (clientId && clientSecret) {
-      providers[provider] = { clientId, clientSecret };
-    }
-  }
+  const providers: SocialAuthConfig['providers'] = Object.fromEntries(
+    SOCIAL_PROVIDERS.flatMap((provider) => {
+      const clientId = nonEmpty(env[PROVIDER_ENV[provider].clientId]);
+      const clientSecret = nonEmpty(env[PROVIDER_ENV[provider].clientSecret]);
+      return clientId && clientSecret ? [[provider, { clientId, clientSecret }] as const] : [];
+    }),
+  );
   if (Object.keys(providers).length === 0) {
     return undefined;
   }

@@ -59,10 +59,11 @@ export function mountInternalApi(
     if (!isSignedBy(signature, content, secrets)) {
       return refuse('bad_signature', signature.service);
     }
-    const { headers, clientMeta, traceId } = requestMeta(c, trustedProxies);
-    for (const name of INTERNAL_API_SESSION_HEADERS) {
-      delete headers[name];
-    }
+    const { headers: received, clientMeta, traceId } = requestMeta(c, trustedProxies);
+    const sessionHeaders: ReadonlySet<string> = new Set(INTERNAL_API_SESSION_HEADERS);
+    const headers = Object.fromEntries(
+      Object.entries(received).filter(([name]) => !sessionHeaders.has(name)),
+    );
     const context: InternalContext = {
       request: { headers },
       clientMeta,

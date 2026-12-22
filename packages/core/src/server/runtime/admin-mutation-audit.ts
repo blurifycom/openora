@@ -80,19 +80,22 @@ export function adminMutationAudit(audit: AuditWritePort) {
     }
   }
 
-  return async (call: ProcedureCall): Promise<unknown> => {
-    if (READ_METHODS.has(call.procedure['~orpc'].route.method ?? 'POST')) {
-      return call.next();
-    }
-    let output: unknown;
+  async function callRecordingFailure(call: ProcedureCall): Promise<unknown> {
     try {
-      output = await call.next();
+      return await call.next();
     } catch (error) {
       if (!isGuardDenial(error)) {
         await record(call, { result: 'failure', errorCode: errorCodeOf(error) });
       }
       throw error;
     }
+  }
+
+  return async (call: ProcedureCall): Promise<unknown> => {
+    if (READ_METHODS.has(call.procedure['~orpc'].route.method ?? 'POST')) {
+      return call.next();
+    }
+    const output = await callRecordingFailure(call);
     const trail = getRequestAuditTrail();
     const audited =
       (trail?.grant && trail.writtenFor.has(trail.grant.userId)) ||

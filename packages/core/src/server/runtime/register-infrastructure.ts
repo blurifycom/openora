@@ -31,12 +31,17 @@ import {
   PLATFORM_CONFIG,
 } from '@openora/core/contracts';
 import {
-  DrizzleService,
+  createDrizzleService,
   DRIZZLE,
   createDrizzleOutboxWriter,
   createDrizzleProcessedEventLog,
 } from '../db/index.js';
-import { AdminGuard, ADMIN_GUARD, AUTH_SESSION, REMOTE_SESSION_RESOLVER } from '../auth/index.js';
+import {
+  createAdminGuard,
+  ADMIN_GUARD,
+  AUTH_SESSION,
+  REMOTE_SESSION_RESOLVER,
+} from '../auth/index.js';
 import { type SelectedService } from '../plugin-host/service-placement.js';
 import { startMetrics } from '../observability/metrics-provider.js';
 import { loadPlatformConfig, resolvePlatformConfigPath } from '../kernel/platform-config-loader.js';
@@ -51,7 +56,7 @@ export type DeploymentIdentity = {
 
 export function registerCoreInfrastructure(container: Container<CoreTokenCatalog>) {
   container.register(DRIZZLE, () => {
-    const svc = new DrizzleService();
+    const svc = createDrizzleService();
     container.onDispose(() => svc.dispose());
     return svc;
   });
@@ -115,22 +120,22 @@ export function registerHostServices(
   container: Container<CoreTokenCatalog>,
   config: CreateAppConfig,
 ) {
-  container.register(
-    ADMIN_GUARD,
-    (c) =>
-      new AdminGuard(
-        c.get(DRIZZLE),
-        c.has(REMOTE_SESSION_RESOLVER) ? undefined : c.get(AUTH_SESSION),
-        c.has(ADMIN_PERMISSION_RESOLVER) ? c.get(ADMIN_PERMISSION_RESOLVER) : undefined,
-        c.get(EVENT_BUS),
-        c.has(ACCOUNT_READER)
-          ? playerIdsOf(c.get(ACCOUNT_READER), createLogger('create-app'))
-          : c.has(IDENTITY_READER)
-            ? c.get(IDENTITY_READER)
-            : undefined,
-        c.has(ADMIN_SECURITY_POLICY) ? c.get(ADMIN_SECURITY_POLICY) : undefined,
-        c.has(ACCOUNT_READER) ? c.get(ACCOUNT_READER) : undefined,
-      ),
+  container.register(ADMIN_GUARD, (c) =>
+    createAdminGuard({
+      drizzle: c.get(DRIZZLE),
+      sessions: c.has(REMOTE_SESSION_RESOLVER) ? undefined : c.get(AUTH_SESSION),
+      permissionResolver: c.has(ADMIN_PERMISSION_RESOLVER)
+        ? c.get(ADMIN_PERMISSION_RESOLVER)
+        : undefined,
+      events: c.get(EVENT_BUS),
+      identityReader: c.has(ACCOUNT_READER)
+        ? playerIdsOf(c.get(ACCOUNT_READER), createLogger('create-app'))
+        : c.has(IDENTITY_READER)
+          ? c.get(IDENTITY_READER)
+          : undefined,
+      securityPolicy: c.has(ADMIN_SECURITY_POLICY) ? c.get(ADMIN_SECURITY_POLICY) : undefined,
+      accounts: c.has(ACCOUNT_READER) ? c.get(ACCOUNT_READER) : undefined,
+    }),
   );
   if (config.igaming) {
     const igaming = config.igaming;

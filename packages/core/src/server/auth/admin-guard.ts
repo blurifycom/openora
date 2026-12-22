@@ -58,24 +58,34 @@ const heldRequirements = <T extends GrantRequirement>(
   requirements: readonly T[],
 ) => requirements.filter(({ resource, action }) => holdsGrant({ role, grants }, resource, action));
 
-export class AdminGuard {
-  constructor(
-    private readonly drizzle: DrizzleService,
-    private readonly sessions: Pick<SessionResolver, 'resolveSession'> | undefined,
-    private readonly permissionResolver?: AdminPermissionResolver,
-    private readonly events?: EventBus,
-    private readonly identityReader?: Pick<IdentityReader, 'getPlayerIdByUserIdSafe'>,
-    private readonly securityPolicy?: AdminSecurityPolicy,
-    private readonly accounts?: AccountReader,
-  ) {}
+export type AdminGuardDeps = {
+  drizzle: DrizzleService;
+  sessions: Pick<SessionResolver, 'resolveSession'> | undefined;
+  permissionResolver?: AdminPermissionResolver | undefined;
+  events?: EventBus | undefined;
+  identityReader?: Pick<IdentityReader, 'getPlayerIdByUserIdSafe'> | undefined;
+  securityPolicy?: AdminSecurityPolicy | undefined;
+  accounts?: AccountReader | undefined;
+};
 
-  async assert(context: unknown): Promise<AdminCaller>;
-  async assert<R extends ResourceName>(
+export type AdminGuard = ReturnType<typeof createAdminGuard>;
+
+export function createAdminGuard({
+  drizzle,
+  sessions,
+  permissionResolver,
+  events,
+  identityReader,
+  securityPolicy,
+  accounts,
+}: AdminGuardDeps) {
+  async function assert(context: unknown): Promise<AdminCaller>;
+  async function assert<R extends ResourceName>(
     context: unknown,
     resource: R,
     action: ActionOf<R>,
   ): Promise<AdminCaller>;
-  async assert<R extends ResourceName>(
+  async function assert<R extends ResourceName>(
     context: unknown,
     resource?: R,
     action?: ActionOf<R>,
@@ -92,8 +102,8 @@ export class AdminGuard {
 
     const { ip, userAgent } = extractClientMeta(request.headers);
 
-    const resolvedSession = this.sessions
-      ? await this.sessions.resolveSession(toHeaders(request.headers))
+    const resolvedSession = sessions
+      ? await sessions.resolveSession(toHeaders(request.headers))
       : sessionOf((context as { auth?: AuthContext }).auth);
     const userId = resolvedSession?.userId;
     if (!userId) {
@@ -111,7 +121,7 @@ export class AdminGuard {
       );
     }
 
-    const caller = await this.enforce({
+    const caller = await enforce({
       userId,
       clientMeta: { ip, userAgent },
       permission: resource !== undefined && action !== undefined ? { resource, action } : undefined,
@@ -123,59 +133,59 @@ export class AdminGuard {
     return caller;
   }
 
-  async assertUser<R extends ResourceName>(
+  async function assertUser<R extends ResourceName>(
     userId: string,
     resource: R,
     action: ActionOf<R>,
   ): Promise<AdminCaller> {
-    return this.enforce({
+    return enforce({
       userId,
       clientMeta: { ip: null, userAgent: null },
       permission: { resource, action },
     });
   }
 
-  async filterGranted<T extends GrantRequirement>(
+  async function filterGranted<T extends GrantRequirement>(
     userId: string,
     requirements: readonly T[],
   ): Promise<T[]> {
     const granted =
-      (await this.filterGrantedUsers([userId], requirements)).get(canonicalUserId(userId)) ?? [];
+      (await filterGrantedUsers([userId], requirements)).get(canonicalUserId(userId)) ?? [];
     for (const { resource, action } of granted) {
       noteGrantedPermission({ userId, resource, action, ...getCurrentClientMeta() });
     }
     return granted;
   }
 
-  async filterGrantedUsers<T extends GrantRequirement>(
+  async function filterGrantedUsers<T extends GrantRequirement>(
     userIds: readonly string[],
     requirements: readonly T[],
   ): Promise<Map<string, T[]>> {
     if (userIds.length === 0 || requirements.length === 0) {
       return new Map();
     }
-    const active = await this.activeRoles(userIds);
+    const active = await activeRoles(userIds);
     const admins = active.filter(({ role }) => isRoleName(role));
     const entries = await mapConcurrent(
       admins,
       GRANT_RESOLVE_CONCURRENCY,
       async ({ id, role }) =>
-        [id, heldRequirements(role, await this.resolveGrants(id), requirements)] as const,
+        [id, heldRequirements(role, await resolveGrants(id), requirements)] as const,
     );
     return new Map(entries.filter(([, held]) => held.length > 0));
   }
 
-  async assertSuperAdmin(
+  async function assertSuperAdmin(
     context: unknown,
     subject: { resource: string; action: string } = { resource: 'admin', action: 'super-admin' },
   ): Promise<AdminCaller> {
-    const caller = await this.assert(context);
-    const isSuper = this.permissionResolver
-      ? await this.permissionResolver.isSuperAdmin(caller.userId)
+    const caller = await assert(context);
+    const isSuper = permissionResolver
+      ? await permissionResolver.isSuperAdmin(caller.userId)
       : caller.role === 'admin';
 
     if (!isSuper) {
-      this.emitUnauthorized(
+      emitUnauthorized(
         caller.userId,
         caller.role,
         'admin',
@@ -199,7 +209,7 @@ export class AdminGuard {
     return caller;
   }
 
-  private async enforce<R extends ResourceName>({
+  async function enforce<R extends ResourceName>({
     userId: rawUserId,
     clientMeta: { ip, userAgent },
     permission,
@@ -214,9 +224,9 @@ export class AdminGuard {
     const deniedResource = permission?.resource ?? 'admin';
     const deniedAction = permission?.action ?? 'access';
 
-    const { account, granted } = await this.resolveAccess(userId, permission ? [permission] : []);
+    const { account, granted } = await resolveAccess(userId, permission ? [permission] : []);
     if (!account || !account.isActive || !account.isAdmin) {
-      this.emitUnauthorized(userId, account?.role, deniedResource, deniedAction, ip, userAgent);
+      emitUnauthorized(userId, account?.role, deniedResource, deniedAction, ip, userAgent);
       throw noteGuardDenial(
         new ORPCError('FORBIDDEN', {
           message: 'Admin access required',
@@ -227,7 +237,7 @@ export class AdminGuard {
 
     if (permission && granted.length === 0) {
       const { resource, action } = permission;
-      this.emitUnauthorized(userId, account.role, resource, action, ip, userAgent);
+      emitUnauthorized(userId, account.role, resource, action, ip, userAgent);
       throw noteGuardDenial(
         new ORPCError('FORBIDDEN', {
           message: `Missing permission: ${String(resource)}:${String(action)}`,
@@ -240,12 +250,12 @@ export class AdminGuard {
       );
     }
 
-    if (this.securityPolicy) {
+    if (securityPolicy) {
       const securityContext = { userId, sessionId: session?.sessionId ?? null, ip, userAgent };
       try {
-        await this.securityPolicy.assertEnrolled(securityContext);
+        await securityPolicy.assertEnrolled(securityContext);
         if (session) {
-          await this.securityPolicy.assertSessionIntact(securityContext);
+          await securityPolicy.assertSessionIntact(securityContext);
         }
       } catch (error) {
         throw error instanceof ORPCError ? noteGuardDenial(error) : error;
@@ -255,35 +265,35 @@ export class AdminGuard {
     return { userId, role: account.role, ip, userAgent };
   }
 
-  private async resolveAccess<T extends GrantRequirement>(
+  async function resolveAccess<T extends GrantRequirement>(
     userId: string,
     requirements: readonly T[],
   ) {
-    const account = await this.findAccount(userId);
+    const account = await findAccount(userId);
     if (!account?.isAdmin || requirements.length === 0) {
       return { account, granted: [] };
     }
-    const grants = await this.resolveGrants(userId);
+    const grants = await resolveGrants(userId);
     return { account, granted: heldRequirements(account.role, grants, requirements) };
   }
 
-  private async activeRoles(userIds: readonly string[]): Promise<{ id: string; role: string }[]> {
-    if (this.accounts) {
-      const accounts = await this.accounts.getAccounts(userIds, { fresh: true });
-      return [...accounts.values()]
+  async function activeRoles(userIds: readonly string[]): Promise<{ id: string; role: string }[]> {
+    if (accounts) {
+      const found = await accounts.getAccounts(userIds, { fresh: true });
+      return [...found.values()]
         .filter((account) => account.isActive)
         .map((account) => ({ id: canonicalUserId(account.userId), role: account.role }));
     }
-    const result = await this.drizzle.db.execute<{ id: string; role: string }>(
+    const result = await drizzle.db.execute<{ id: string; role: string }>(
       sql`SELECT id, role FROM "user" WHERE is_active AND id = ANY(${sql.param([...userIds])}::uuid[])`,
     );
     return result.rows;
   }
 
-  private async findAccount(userId: string) {
-    const row = this.accounts
-      ? (await this.accounts.getAccounts([userId], { fresh: true })).get(userId)
-      : await this.drizzle.db
+  async function findAccount(userId: string) {
+    const row = accounts
+      ? (await accounts.getAccounts([userId], { fresh: true })).get(userId)
+      : await drizzle.db
           .execute<{ role: string; isActive: boolean }>(
             sql`SELECT role, is_active AS "isActive" FROM "user" WHERE id = ${userId} LIMIT 1`,
           )
@@ -291,24 +301,19 @@ export class AdminGuard {
     return row && { role: row.role, isActive: row.isActive, isAdmin: isRoleName(row.role) };
   }
 
-  private resolveGrants(userId: string): Promise<AdminGrant[] | null> {
-    return this.permissionResolver
-      ? this.permissionResolver.getGrants(userId)
-      : Promise.resolve(null);
+  function resolveGrants(userId: string): Promise<AdminGrant[] | null> {
+    return permissionResolver ? permissionResolver.getGrants(userId) : Promise.resolve(null);
   }
 
-  reportDenied<R extends ResourceName>(caller: AdminCaller, resource: R, action: ActionOf<R>) {
-    this.emitUnauthorized(
-      caller.userId,
-      caller.role,
-      resource,
-      action,
-      caller.ip,
-      caller.userAgent,
-    );
+  function reportDenied<R extends ResourceName>(
+    caller: AdminCaller,
+    resource: R,
+    action: ActionOf<R>,
+  ) {
+    emitUnauthorized(caller.userId, caller.role, resource, action, caller.ip, caller.userAgent);
   }
 
-  private emitUnauthorized(
+  function emitUnauthorized(
     userId: string,
     role: string | undefined,
     resource: string,
@@ -319,10 +324,10 @@ export class AdminGuard {
     void (async () => {
       const playerId =
         role === 'player'
-          ? ((await this.identityReader?.getPlayerIdByUserIdSafe(userId)) ?? null)
+          ? ((await identityReader?.getPlayerIdByUserIdSafe(userId)) ?? null)
           : null;
       try {
-        this.events?.emit('identity.user.unauthorized_access', {
+        events?.emit('identity.user.unauthorized_access', {
           userId,
           playerId,
           resource,
@@ -336,4 +341,13 @@ export class AdminGuard {
       }
     })();
   }
+
+  return {
+    assert,
+    assertUser,
+    filterGranted,
+    filterGrantedUsers,
+    assertSuperAdmin,
+    reportDenied,
+  };
 }

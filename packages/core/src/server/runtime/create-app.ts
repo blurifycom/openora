@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { serve, type ServerType } from '@hono/node-server';
 import { Container, createLogger } from '../kernel/index.js';
-import { JOB_QUEUE, MCP_KERNEL } from '@openora/core/contracts';
+import { createCell, JOB_QUEUE, MCP_KERNEL } from '@openora/core/contracts';
 import { DRIZZLE } from '../db/index.js';
 import { startTelemetry } from './telemetry.js';
 import type { CoreTokenCatalog } from './core-token-catalog.js';
@@ -89,18 +89,18 @@ function createdApp(
   configuredPort: number | undefined,
 ): CreatedApp {
   const port = configuredPort ?? Number(process.env['PORT_API'] ?? 3001);
-  let server: ServerType | undefined;
+  const server = createCell<ServerType | undefined>(undefined);
 
   return {
     app,
     container,
     port,
     async listen() {
-      server = serve({ fetch: app.fetch, port });
+      server.set(serve({ fetch: app.fetch, port }));
       process.stdout.write(`API listening on :${port}\n`);
     },
     async close() {
-      server?.close();
+      server.get()?.close();
       await container.dispose();
     },
   };

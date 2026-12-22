@@ -3,22 +3,18 @@ import { implement, ORPCError } from '@orpc/server';
 import { oc } from '@orpc/contract';
 import type { AccountReader } from '@openora/core/contracts';
 import { makeAuditWriter, mock } from '../../../testing/doubles.js';
-import { AdminGuard } from '../../auth/admin-guard.js';
+import { createAdminGuard } from '../../auth/admin-guard.js';
 import type { DrizzleService } from '../../db/index.js';
 import { noteGrantedPermission, withRequestContext } from '../../kernel/request-context.js';
 import { adminMutationAudit } from '../admin-mutation-audit.js';
 
 const change = implement(oc.route({ method: 'POST', path: '/change' })).handler(() => undefined);
 
-const guard = new AdminGuard(
-  {} as DrizzleService,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  undefined,
-  mock<AccountReader>({ getAccounts: async () => new Map() }),
-);
+const guard = createAdminGuard({
+  drizzle: {} as DrizzleService,
+  sessions: undefined,
+  accounts: mock<AccountReader>({ getAccounts: async () => new Map() }),
+});
 
 const failAfterGrant = async (next: () => Promise<unknown>) => {
   const audit = makeAuditWriter();

@@ -1,4 +1,5 @@
 import {
+  createCell,
   createSealedToken,
   createToken,
   type SealedToken,
@@ -19,54 +20,51 @@ export const AUDIT_DRIZZLE: SealedToken<DrizzleService> =
 export const AUDIT_SHIPPER_DRIZZLE: SealedToken<DrizzleService> =
   createSealedToken<DrizzleService>('AUDIT_SHIPPER_DRIZZLE');
 
-export class DrizzleService {
-  private readonly pools: Pool[];
-  private readonly unregisterPoolMetrics: () => void;
-  private readonly primaryUrl: string;
-  private probePool: Pool | undefined;
-  private disposed = false;
-  readonly db: NodePgDatabase;
-  readonly replica: NodePgDatabase;
+export type DrizzleService = ReturnType<typeof createDrizzleService>;
 
-  constructor(
-    url?: string,
-    { poolSize, poolName = 'main' }: { poolSize?: PoolSizeEnv; poolName?: string } = {},
-  ) {
-    const primaryUrl = url ?? process.env['DATABASE_URL'];
-    if (!primaryUrl) {
-      throw new Error('DATABASE_URL is required');
-    }
-    this.primaryUrl = primaryUrl;
-    const replicaUrls = url ? [] : parseReplicaUrls(process.env['DATABASE_REPLICA_URLS']);
-
-    this.pools = [primaryUrl, ...replicaUrls].map((pooled) => openPool(pooled, poolSize));
-    this.unregisterPoolMetrics = registerDbPoolMetrics(() =>
-      this.pools.map((pool, index): [string, Pool] => [
-        index === 0 ? poolName : `${poolName}-replica-${index}`,
-        pool,
-      ]),
-    );
-    const [primary, ...replicas] = this.pools.map((pool) =>
-      drizzle(pool, { casing: 'snake_case' }),
-    );
-    this.db = primary;
-    this.replica = isNonEmpty(replicas) ? withReplicas(primary, replicas) : primary;
+export function createDrizzleService(
+  url?: string,
+  { poolSize, poolName = 'main' }: { poolSize?: PoolSizeEnv; poolName?: string } = {},
+) {
+  const primaryUrl = url ?? process.env['DATABASE_URL'];
+  if (!primaryUrl) {
+    throw new Error('DATABASE_URL is required');
   }
+  const replicaUrls = url ? [] : parseReplicaUrls(process.env['DATABASE_REPLICA_URLS']);
 
-  async ping(timeoutMs: number): Promise<void> {
-    if (this.disposed) {
-      throw new Error('database service is disposed');
-    }
-    this.probePool ??= openProbePool(this.primaryUrl, timeoutMs);
-    await this.probePool.query('select 1');
-  }
+  const pools = [primaryUrl, ...replicaUrls].map((pooled) => openPool(pooled, poolSize));
+  const unregisterPoolMetrics = registerDbPoolMetrics(() =>
+    pools.map((pool, index): [string, Pool] => [
+      index === 0 ? poolName : `${poolName}-replica-${index}`,
+      pool,
+    ]),
+  );
+  const [primary, ...replicas] = pools.map((pool) => drizzle(pool, { casing: 'snake_case' }));
+  const probe = createCell<{ pool: Pool | undefined; disposed: boolean }>({
+    pool: undefined,
+    disposed: false,
+  });
 
-  async dispose(): Promise<void> {
-    this.unregisterPoolMetrics();
-    this.disposed = true;
-    const pools = this.probePool ? [...this.pools, this.probePool] : this.pools;
-    await Promise.all(pools.map((pool) => pool.end()));
-  }
+  return {
+    db: primary as NodePgDatabase,
+    replica: (isNonEmpty(replicas) ? withReplicas(primary, replicas) : primary) as NodePgDatabase,
+
+    async ping(timeoutMs: number): Promise<void> {
+      if (probe.get().disposed) {
+        throw new Error('database service is disposed');
+      }
+      const pool = probe.get().pool ?? openProbePool(primaryUrl, timeoutMs);
+      probe.update((state) => ({ ...state, pool }));
+      await pool.query('select 1');
+    },
+
+    async dispose(): Promise<void> {
+      unregisterPoolMetrics();
+      probe.update((state) => ({ ...state, disposed: true }));
+      const probePool = probe.get().pool;
+      await Promise.all((probePool ? [...pools, probePool] : pools).map((pool) => pool.end()));
+    },
+  };
 }
 
 function openPool(connectionString: string, poolSize?: PoolSizeEnv): Pool {

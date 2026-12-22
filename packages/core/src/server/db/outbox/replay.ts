@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { createClient } from 'redis';
 import { and, asc, eq, getTableColumns, gte, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import type { MessageBrokerAdapter } from '@openora/core/contracts';
+import { createCell, type MessageBrokerAdapter } from '@openora/core/contracts';
 import { EVENT_RETENTION_MS } from '../../kernel/event-bus.js';
 import { createRedisStreamsBroker } from '../../kernel/redis-streams-broker.js';
 import { createPool, type DrizzleDb } from '../drizzle.js';
@@ -59,8 +59,9 @@ async function replayOutbox(
   }
 
   const seqKey = sql<number>`coalesce(${eventOutbox.seq}, -1)`;
-  let cursor: Cursor | undefined;
+  const position = createCell<Cursor | undefined>(undefined);
   for (;;) {
+    const cursor = position.get();
     const after: SQL | undefined = cursor
       ? sql`(${eventOutbox.occurredAt}, ${seqKey}, ${eventOutbox.eventId}) > (${cursor.occurredAt}::timestamptz, ${cursor.seq}, ${cursor.eventId})`
       : undefined;
@@ -82,16 +83,15 @@ async function replayOutbox(
     if (!last || rows.length < BATCH) {
       return report;
     }
-    cursor = { occurredAt: last.occurredAtText, seq: last.seqKey, eventId: last.eventId };
+    position.set({ occurredAt: last.occurredAtText, seq: last.seqKey, eventId: last.eventId });
   }
 }
 
 type Flags = { since: Date; topic?: string; dryRun: boolean };
 
-function parseFlags(argv: readonly string[]): Flags {
-  let values: { since?: string; topic?: string; 'dry-run'?: boolean };
+function parseValues(argv: readonly string[]) {
   try {
-    ({ values } = parseArgs({
+    return parseArgs({
       args: [...argv],
       options: {
         since: { type: 'string' },
@@ -99,10 +99,14 @@ function parseFlags(argv: readonly string[]): Flags {
         'dry-run': { type: 'boolean' },
       },
       strict: true,
-    }));
+    }).values;
   } catch {
     throw new ReplayError(USAGE);
   }
+}
+
+function parseFlags(argv: readonly string[]): Flags {
+  const values = parseValues(argv);
   const since = new Date(values.since ?? '');
   if (Number.isNaN(since.getTime())) {
     throw new ReplayError(`--since must be an ISO time\n${USAGE}`);
@@ -143,11 +147,10 @@ export async function main(
         dryRun,
         ...(topic === undefined ? {} : { topic }),
       });
-      let total = 0;
       for (const [name, count] of report) {
         say(`${name}: ${count}`);
-        total += count;
       }
+      const total = [...report.values()].reduce((sum, count) => sum + count, 0);
       say(`total: ${total} (${dryRun ? 'dry run, nothing published' : 'republished'})`);
       return 0;
     } finally {
