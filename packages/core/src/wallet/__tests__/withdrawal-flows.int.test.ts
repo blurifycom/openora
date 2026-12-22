@@ -1,15 +1,17 @@
 import { autoApproveScreenedWithdrawal } from '../service/auto-approval/auto-approve-screened-withdrawal.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
-import type { PaymentAdapter } from '@openora/core/contracts';
+import { and, eq, sql } from 'drizzle-orm';
+import { type PaymentAdapter, DEFAULT_PAYMENT_PROVIDER } from '@openora/core/contracts';
 import { moneyCompare } from '@openora/core/server';
 import { createTestDb, createTestRedis, type TestDb, type TestRedis } from '@openora/core/testing';
 import { user } from '@openora/core/pam/schema/identity';
 import { playerTag, tag } from '@openora/core/pam/schema/tag';
 import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
 import {
+  autoWithdrawalRule,
   walletAutoWithdrawalConfig,
+  walletTransaction,
   walletWithdrawalAddress,
   walletWithdrawalHold,
 } from '../schema/index.js';
@@ -312,4 +314,118 @@ it('routes screened withdrawals by their USD value and leaves review-required re
   expect(await auditFor(db, 'wallet.withdrawal.auto_approved', under!.playerId)).toHaveLength(1);
   expect(await auditFor(db, 'wallet.withdrawal.auto_approved', over!.playerId)).toHaveLength(0);
   expect(await auditFor(db, 'wallet.withdrawal.auto_approved', review!.playerId)).toHaveLength(0);
+});
+
+it('never puts a withdrawal already sent to the provider back in the queue when its auto-approval cannot be audited', async () => {
+  const { userId, walletId } = await seedWallet(db);
+  await db.drizzle.db
+    .insert(walletAutoWithdrawalConfig)
+    .values({ fiatThreshold: '20', cryptoThreshold: '20' })
+    .onConflictDoUpdate({
+      target: walletAutoWithdrawalConfig.singletonKey,
+      set: { fiatThreshold: '20', cryptoThreshold: '20' },
+    });
+  const refuse = async () => {
+    throw new Error('audit unavailable');
+  };
+  const processWithdrawal = vi.fn<PaymentAdapter['processWithdrawal']>();
+  const world = walletWorld(db, redis, {
+    autoWithdrawal: true,
+    payment: { processWithdrawal },
+    audit: {
+      record: async () => {
+        await db.drizzle.db
+          .update(walletTransaction)
+          .set({ providerName: DEFAULT_PAYMENT_PROVIDER, providerRefId: randomUUID() })
+          .where(
+            and(
+              eq(walletTransaction.walletId, walletId),
+              eq(walletTransaction.status, 'processing'),
+            ),
+          );
+        return refuse();
+      },
+      recordInTransaction: refuse,
+    },
+  });
+  const { transactionId } = await world.client(userId).withdraw(request());
+
+  await autoApproveScreenedWithdrawal(world.service, {
+    userId,
+    transactionId,
+    reviewRequired: false,
+    screenerReviewRequired: false,
+  });
+
+  expect((await ledgerOf(db, walletId)).find(({ id }) => id === transactionId)).toMatchObject({
+    status: 'pending',
+    providerName: null,
+    providerRefId: null,
+    reviewedAt: null,
+    reviewReason: null,
+    autoApprovalPivotAmount: null,
+  });
+  expect(processWithdrawal).not.toHaveBeenCalled();
+});
+
+describe('auto-withdrawal rules', () => {
+  const ruleOf = (userId: string) =>
+    db.drizzle.db.select().from(autoWithdrawalRule).where(eq(autoWithdrawalRule.userId, userId));
+  const refusesAudit = () => {
+    const refuse = async () => {
+      throw new Error('audit unavailable');
+    };
+    return walletWorld(db, redis, { audit: { record: refuse, recordInTransaction: refuse } });
+  };
+
+  it('keeps a change only together with its audit row', async () => {
+    const [{ userId }, adminId] = await Promise.all([seedWallet(db), seedWalletAdmin(db, true)]);
+    const rules = walletWorld(db, redis).client(adminId).autoWithdrawalRules;
+    const unaudited = refusesAudit().client(adminId).autoWithdrawalRules;
+
+    await expect(
+      unaudited.set({ userId, threshold: '50', reason: 'Trusted player' }),
+    ).rejects.toThrow();
+    expect(await ruleOf(userId)).toEqual([]);
+
+    await rules.set({ userId, threshold: '50', reason: 'Trusted player' });
+    await rules.set({ userId, threshold: '70', reason: 'Raised' });
+    await expect(unaudited.delete({ userId })).rejects.toThrow();
+    expect(await ruleOf(userId)).toMatchObject([{ reason: 'Raised' }]);
+
+    expect(await rules.delete({ userId })).toBe(true);
+    expect(await rules.delete({ userId })).toBe(false);
+    expect(await ruleOf(userId)).toEqual([]);
+  });
+
+  it('audits what a change replaced and who made it', async () => {
+    const [{ userId }, adminId] = await Promise.all([seedWallet(db), seedWalletAdmin(db, true)]);
+    const rules = walletWorld(db, redis).client(adminId).autoWithdrawalRules;
+
+    await rules.set({ userId, threshold: '50', reason: 'Trusted player' });
+    await rules.set({ userId, threshold: '70', reason: 'Raised' });
+    await rules.delete({ userId });
+
+    const set = await auditFor(db, 'wallet.auto_withdrawal_rule.set', userId);
+    const deleted = await auditFor(db, 'wallet.auto_withdrawal_rule.deleted', userId);
+    const replaced = (threshold: string, reason: string) => ({
+      threshold: expect.stringMatching(new RegExp(`^${threshold}(\\.0+)?$`)),
+      reason,
+    });
+    const auditRow = (change: { before: unknown; after: unknown }) =>
+      expect.objectContaining({ entry: expect.objectContaining({ actorId: adminId, ...change }) });
+    expect(set).toHaveLength(2);
+    expect(set).toEqual(
+      expect.arrayContaining([
+        auditRow({ before: null, after: replaced('50', 'Trusted player') }),
+        auditRow({
+          before: replaced('50', 'Trusted player'),
+          after: replaced('70', 'Raised'),
+        }),
+      ]),
+    );
+    expect(deleted).toMatchObject([
+      { entry: { actorId: adminId, before: { reason: 'Raised' }, after: null } },
+    ]);
+  });
 });

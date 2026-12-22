@@ -301,6 +301,11 @@ is `SPORTSBOOK_LEDGER` unchanged.
   withdrawal with no provider also goes back to the queue as `pending` with reason
   `never_dispatched`, so a person approves it again; a dispatch still running for it never
   reaches the vendor.
+- **A deposit charged after its ledger row stopped waiting is reported, not credited.** When the
+  provider confirms a `deposit` whose row is no longer `pending`, the answer carries the row's real
+  status and a `missing_deposit` finding, filed in the same transaction, holds the provider's id and
+  the amount. Its detail names the ledger row. Staff resolve it as `credited` for the named player,
+  or as `refunded`.
 - **A game launch nobody confirmed is reported, never refunded.** Gaming files
   `round_launch_unconfirmed` through `WALLET_COMMANDS.reportUnconfirmedLaunch` when a provider
   neither launches a staked round nor refuses it, or when the refund of a refused launch fails. It

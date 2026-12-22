@@ -11,6 +11,7 @@ import {
   definePlatformConfig,
   resolvePromoConfig,
   WalletTurnoverConfigSchema,
+  type AuditWritePort,
   type PaymentAdapter,
   type PaymentWebhookEvent,
   type WalletTurnoverConfig,
@@ -103,20 +104,19 @@ function permissionGuard(
   });
 }
 
-export function walletWorld(
-  db: TestDb,
-  redis: TestRedis,
-  options: {
-    autoWithdrawal?: boolean;
-    payment?: Partial<PaymentAdapter>;
-    webhook?: PaymentWebhookEvent;
-    turnover?: boolean;
-    turnoverConfig?: Partial<WalletTurnoverConfig>;
-    blockBonusWithdrawals?: boolean;
-    depositHold?: WalletDeps['depositHold'];
-    significantAmountThresholds?: Record<string, string>;
-  } = {},
-) {
+type WalletWorldOptions = {
+  autoWithdrawal?: boolean;
+  payment?: Partial<PaymentAdapter>;
+  webhook?: PaymentWebhookEvent;
+  turnover?: boolean;
+  turnoverConfig?: Partial<WalletTurnoverConfig>;
+  blockBonusWithdrawals?: boolean;
+  depositHold?: WalletDeps['depositHold'];
+  significantAmountThresholds?: Record<string, string>;
+  audit?: Partial<AuditWritePort>;
+};
+
+export function walletWorld(db: TestDb, redis: TestRedis, options: WalletWorldOptions = {}) {
   const namespace = randomUUID();
   const { drizzle } = db;
   const requestIp = namespace.replaceAll('-', '').replace(/(.{4})(?=.)/g, '$1:');
@@ -128,7 +128,11 @@ export function walletWorld(
     processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
   const identityReader = createIdentityReaderService({ drizzle });
-  const audit = { ...auditOutboxWriter(drizzle), auditedTopics: new Set<string>() };
+  const audit = {
+    ...auditOutboxWriter(drizzle),
+    auditedTopics: new Set<string>(),
+    ...options.audit,
+  };
   const playEligibility = createLedgerPlayEligibility(drizzle);
   const limiter = createRedisRateLimiter({ client: redis.client });
   const withdrawalSecurity = withdrawalPinService({ drizzle, events, limiter, identityReader });

@@ -1,13 +1,13 @@
-import { eq } from 'drizzle-orm';
 import {
   type User,
+  type Player,
   type WalletRail,
   type AutoWithdrawalConfig,
   PaymentRejectedError,
 } from '@openora/core/contracts';
-import { withAdvisoryXactLock } from '@openora/core/server';
+import { type DrizzleTx, withAdvisoryXactLock } from '@openora/core/server';
 import type { TransactionResult } from '../../contract/index.js';
-import { type WalletTransaction, type Wallet, walletTransaction } from '../../schema/index.js';
+import type { WalletTransaction, Wallet } from '../../schema/index.js';
 import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import {
   flipToProcessing,
@@ -18,7 +18,7 @@ import { isWithdrawalHeldLocked } from '../withdrawal/is-withdrawal-held.js';
 import { withdrawalAuditSubject } from '../withdrawal/withdrawal-audit-subject.js';
 import { WithdrawalHeldError } from '../withdrawal/withdrawal.errors.js';
 import { autoApprovalCaps, AUTO_APPROVED_REASON } from './auto-approval-caps.js';
-import type { AutoApprovalDecision } from './auto-approval.types.js';
+import type { AutoApprovalDecision, AutoApprovalGates } from './auto-approval.types.js';
 import { evaluateAutoApproval } from './evaluate-auto-approval.js';
 
 type AutoApprovalRequest = {
@@ -47,10 +47,7 @@ export async function maybeAutoApprove(
       return undefined;
     }
 
-    const decided = await claimForAutoApproval(deps, args, {
-      cfg,
-      pivotAmount: gates.pivotAmount,
-    });
+    const decided = await claimForAutoApproval(deps, args, { cfg, gates });
     if (!decided) {
       return undefined;
     }
@@ -63,14 +60,6 @@ export async function maybeAutoApprove(
       return undefined;
     }
 
-    await recordAutoApproval(deps, args, {
-      ...gates,
-      dailyCapAmount: cfg.dailyCapAmount ?? null,
-      dailyCapCount: cfg.dailyCapCount ?? null,
-      cumulativeAmountUsed: decided.caps.amountUsed,
-      cumulativeCountUsed: decided.caps.countUsed,
-    });
-
     return await settleAutoApproved(deps, args, decided);
   } catch (err) {
     walletLogger.error(
@@ -81,11 +70,13 @@ export async function maybeAutoApprove(
   }
 }
 
-function claimForAutoApproval(
+async function claimForAutoApproval(
   deps: WalletDeps,
   args: AutoApprovalRequest,
-  { cfg, pivotAmount }: { cfg: AutoWithdrawalConfig; pivotAmount: string },
+  { cfg, gates }: { cfg: AutoWithdrawalConfig; gates: AutoApprovalGates },
 ) {
+  const { pivotAmount } = gates;
+  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(args.userId);
   return deps.drizzle.db.transaction((txn) =>
     withAdvisoryXactLock(txn, args.userId, async () => {
       const caps = await autoApprovalCaps({ walletId: args.walletId, pivotAmount, cfg }, txn);
@@ -111,46 +102,44 @@ function claimForAutoApproval(
         reviewReason: AUTO_APPROVED_REASON,
         autoApprovalPivotAmount: pivotAmount,
       });
-      return { tx: flipped, queued, caps };
+      await recordAutoApproval(deps, txn, {
+        ...args,
+        playerId,
+        decision: {
+          ...gates,
+          dailyCapAmount: cfg.dailyCapAmount ?? null,
+          dailyCapCount: cfg.dailyCapCount ?? null,
+          cumulativeAmountUsed: caps.amountUsed,
+          cumulativeCountUsed: caps.countUsed,
+        },
+      });
+      return { tx: flipped, queued };
     }),
   );
 }
 
-async function recordAutoApproval(
-  deps: Pick<WalletDeps, 'audit' | 'identityReader' | 'drizzle'>,
-  args: AutoApprovalRequest,
-  decision: AutoApprovalDecision,
+function recordAutoApproval(
+  deps: Pick<WalletDeps, 'audit'>,
+  txn: DrizzleTx,
+  {
+    playerId,
+    decision,
+    ...args
+  }: AutoApprovalRequest & { playerId: Player['id'] | null; decision: AutoApprovalDecision },
 ): Promise<void> {
-  try {
-    await deps.audit.record({
-      actorType: 'system',
-      action: 'wallet.withdrawal.auto_approved',
-      ...withdrawalAuditSubject(
-        await deps.identityReader.getPlayerIdByUserIdSafe(args.userId),
-        args.transactionId,
-      ),
-      after: {
-        userId: args.userId,
-        transactionId: args.transactionId,
-        amount: args.amount,
-        currency: args.currency,
-        reviewRequired: args.reviewRequired ?? null,
-        ...decision,
-      },
-    });
-  } catch (err) {
-    await deps.drizzle.db
-      .update(walletTransaction)
-      .set({
-        status: 'pending',
-        reviewedBy: null,
-        reviewedAt: null,
-        reviewReason: null,
-        autoApprovalPivotAmount: null,
-      })
-      .where(eq(walletTransaction.id, args.transactionId));
-    throw err;
-  }
+  return deps.audit.recordInTransaction(txn, {
+    actorType: 'system',
+    action: 'wallet.withdrawal.auto_approved',
+    ...withdrawalAuditSubject(playerId, args.transactionId),
+    after: {
+      userId: args.userId,
+      transactionId: args.transactionId,
+      amount: args.amount,
+      currency: args.currency,
+      reviewRequired: args.reviewRequired ?? null,
+      ...decision,
+    },
+  });
 }
 
 async function settleAutoApproved(

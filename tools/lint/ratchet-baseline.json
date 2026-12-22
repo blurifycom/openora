@@ -387,11 +387,8 @@
     "unique-export-name:balanceOf": 1
   },
   "packages/core/src/testing/wallet-flow-harness.ts": {
-    "max-lines-per-function:walletWorld": 139,
+    "max-lines-per-function:walletWorld": 130,
     "unique-export-name:balanceOf": 1
-  },
-  "packages/core/src/wallet/service/deposit/deposit.ts": {
-    "max-lines-per-function:deposit": 97
   },
   "packages/core/src/wallet/service/ledger-invariant/backfill-baseline-page.ts": {
     "max-params:backfillBaselinePage": 5
