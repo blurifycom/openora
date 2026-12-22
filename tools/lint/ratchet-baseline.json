@@ -625,9 +625,6 @@
   "tools/gen/gen-catalog.ts": {
     "max-lines": 633
   },
-  "tools/lint/oxlint-module-shape-plugin.mjs": {
-    "max-lines": 970
-  },
   "tools/pr/classify.mjs": {
     "max-lines-per-function:classify": 130
   },

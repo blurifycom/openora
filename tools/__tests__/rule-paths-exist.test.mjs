@@ -86,8 +86,12 @@ test('every path in risk-rules.mjs matches a file', () => {
   );
 });
 
-for (const plugin of ['oxlint-module-shape-plugin.mjs', 'oxlint-boundaries-plugin.mjs']) {
+const pluginSources = tracked.filter((file) =>
+  /^tools\/lint\/(?:oxlint-[\w-]+-plugin|module-shape\/[\w-]+)\.mjs$/.test(file),
+);
+
+for (const plugin of pluginSources) {
   test(`every path in ${basename(plugin)} matches a file`, () => {
-    assert.deepEqual(deadLiterals(readFileSync(resolve(root, 'tools/lint', plugin), 'utf8')), []);
+    assert.deepEqual(deadLiterals(readFileSync(resolve(root, plugin), 'utf8')), []);
   });
 }
