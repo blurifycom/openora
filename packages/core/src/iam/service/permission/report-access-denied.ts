@@ -13,30 +13,30 @@ import {
 import { callerGrants, emitDenied } from '../shared/assert-super-admin.js';
 import type { IamDeps, Caller } from '../shared/deps.js';
 
-export function grantsToLevelMap(grants: readonly AdminGrant[]) {
-  const byResource = new Map<string, Set<string>>();
-  for (const g of grants) {
-    let actions = byResource.get(g.resource);
-    if (!actions) {
-      actions = new Set();
-      byResource.set(g.resource, actions);
-    }
-    actions.add(g.action);
+function levelOf(resource: string, actions: ReadonlySet<string>): PermissionLevel | null {
+  const all = actionsOf(resource);
+  if (!all) {
+    return null;
   }
-  const map: Record<string, PermissionLevel> = {};
-  for (const [resource, actions] of byResource) {
-    const all = actionsOf(resource);
-    if (!all) {
-      continue;
-    }
-    if (all.every((a) => actions.has(a))) {
-      map[resource] = 'read_write';
-    } else {
-      const read = readActionsOf(all);
-      map[resource] = read.length > 0 && read.every((a) => actions.has(a)) ? 'read' : 'no_access';
-    }
+  if (all.every((a) => actions.has(a))) {
+    return 'read_write';
   }
-  return map;
+  const read = readActionsOf(all);
+  return read.length > 0 && read.every((a) => actions.has(a)) ? 'read' : 'no_access';
+}
+
+export function grantsToLevelMap(grants: readonly AdminGrant[]): Record<string, PermissionLevel> {
+  const byResource = grants.reduce(
+    (held, { resource, action }) =>
+      held.set(resource, (held.get(resource) ?? new Set<string>()).add(action)),
+    new Map<string, Set<string>>(),
+  );
+  return Object.fromEntries(
+    [...byResource].flatMap(([resource, actions]) => {
+      const level = levelOf(resource, actions);
+      return level ? [[resource, level]] : [];
+    }),
+  );
 }
 
 export async function reportAccessDenied(

@@ -40,10 +40,8 @@ export async function updateRole(
       throw new ProtectedRoleError();
     }
 
-    const patch: Partial<typeof adminRole.$inferInsert> = {};
-    if (input.name !== undefined) {
-      patch.name = input.name;
-    }
+    const patch: Partial<typeof adminRole.$inferInsert> =
+      input.name === undefined ? {} : { name: input.name };
 
     const row = findOneOrThrow(
       await tx.update(adminRole).set(patch).where(eq(adminRole.id, input.roleId)).returning(),

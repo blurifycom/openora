@@ -1,16 +1,18 @@
 import { createLogger } from '@openora/core/server';
-import { DbAdminPermissionResolver } from '../permission/db-admin-permission-resolver.js';
+import { createDbAdminPermissionResolver } from '../permission/db-admin-permission-resolver.js';
 import type { IamDeps, Caller } from './deps.js';
 import { NotSuperAdminError } from './shared.errors.js';
 
 const logger = createLogger('iam-service');
 
 export function callerGrants(deps: IamDeps, caller: Caller) {
-  return new DbAdminPermissionResolver(deps.drizzle).getGrants(caller.userId);
+  return createDbAdminPermissionResolver({ drizzle: deps.drizzle }).getGrants(caller.userId);
 }
 
 export async function assertSuperAdmin(deps: IamDeps, caller: Caller) {
-  if (!(await new DbAdminPermissionResolver(deps.drizzle).isSuperAdmin(caller.userId))) {
+  if (
+    !(await createDbAdminPermissionResolver({ drizzle: deps.drizzle }).isSuperAdmin(caller.userId))
+  ) {
     emitDenied(deps, caller, 'admin', 'update');
     throw new NotSuperAdminError();
   }

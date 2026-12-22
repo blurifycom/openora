@@ -40,7 +40,7 @@ import {
   adminRoleAssignment,
   adminRolePermission,
 } from '../schema/index.js';
-import { DbAdminPermissionResolver } from '../service/permission/db-admin-permission-resolver.js';
+import { createDbAdminPermissionResolver } from '../service/permission/db-admin-permission-resolver.js';
 import { createMcpTokenDeps } from '../service/mcp-token/mcp-token-deps.js';
 
 let testDb: TestDb;
@@ -126,7 +126,7 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
   const guard = createAdminGuard({
     drizzle,
     sessions: undefined,
-    permissionResolver: new DbAdminPermissionResolver(drizzle),
+    permissionResolver: createDbAdminPermissionResolver({ drizzle }),
     events,
   });
   return { db, id, roleId, invitations, router: createIamRouter(service, guard, mcpTokens) };

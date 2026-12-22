@@ -31,21 +31,14 @@ export function grantsOf(rows: readonly AssignedGrantRow[]): AdminGrant[] {
   if (rows.some((r) => r.isSuperAdmin)) {
     return allGrants();
   }
-  const seen = new Set<string>();
-  const grants: AdminGrant[] = [];
-  for (const { resource, level } of rows) {
-    if (!resource || !level) {
-      continue;
-    }
-    for (const action of levelToActions(resource, level)) {
-      const key = `${resource}:${action}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        grants.push({ resource, action });
-      }
-    }
-  }
-  return grants;
+  const granted = rows.flatMap(({ resource, level }) =>
+    resource && level
+      ? levelToActions(resource, level).map((action) => ({ resource, action }))
+      : [],
+  );
+  return [
+    ...new Map(granted.map((grant) => [`${grant.resource}:${grant.action}`, grant])).values(),
+  ];
 }
 
 export async function loadAdminGrants(db: DrizzleDb | DrizzleTx, userIds: readonly User['id'][]) {
@@ -63,9 +56,7 @@ export async function loadAdminGrants(db: DrizzleDb | DrizzleTx, userIds: readon
 
   const rowsByUser = new Map<User['id'], AssignedGrantRow[]>();
   for (const { userId, ...row } of rows) {
-    const userRows = rowsByUser.get(userId) ?? [];
-    userRows.push(row);
-    rowsByUser.set(userId, userRows);
+    rowsByUser.set(userId, (rowsByUser.get(userId) ?? []).concat(row));
   }
   return new Map([...rowsByUser].map(([userId, userRows]) => [userId, grantsOf(userRows)]));
 }

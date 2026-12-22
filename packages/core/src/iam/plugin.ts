@@ -23,9 +23,9 @@ import { mcpTokenDepsOf, mcpTokenRevocationPort } from './wiring/mcp-token.js';
 import { registerPermissionResolver } from './wiring/permission.js';
 import { createIamRouter } from './router/index.js';
 import { createInternalAdminPermissionsRouter } from './router/internal-admin-permissions.router.js';
-import { DrizzleAdminPlayerActivity } from './adapters/admin-player-activity.js';
-import { DrizzleAdminRoleAssignmentDirectory } from './adapters/admin-role-assignment-directory.js';
-import { DrizzleMcpTokenAuthenticator } from './adapters/mcp-token-authenticator.js';
+import { createDrizzleAdminPlayerActivity } from './adapters/admin-player-activity.js';
+import { createDrizzleAdminRoleAssignmentDirectory } from './adapters/admin-role-assignment-directory.js';
+import { createDrizzleMcpTokenAuthenticator } from './adapters/mcp-token-authenticator.js';
 
 export default {
   id: 'iam',
@@ -42,12 +42,15 @@ export default {
       ),
     );
 
-    ctx.provide(ADMIN_PLAYER_ACTIVITY, (c) => new DrizzleAdminPlayerActivity(c.get(DRIZZLE)));
-    ctx.provide(
-      ADMIN_ROLE_ASSIGNMENT_DIRECTORY,
-      (c) => new DrizzleAdminRoleAssignmentDirectory(c.get(DRIZZLE)),
+    ctx.provide(ADMIN_PLAYER_ACTIVITY, (c) =>
+      createDrizzleAdminPlayerActivity({ drizzle: c.get(DRIZZLE) }),
     );
-    ctx.provide(MCP_TOKEN_AUTHENTICATOR, (c) => new DrizzleMcpTokenAuthenticator(c.get(DRIZZLE)));
+    ctx.provide(ADMIN_ROLE_ASSIGNMENT_DIRECTORY, (c) =>
+      createDrizzleAdminRoleAssignmentDirectory({ drizzle: c.get(DRIZZLE) }),
+    );
+    ctx.provide(MCP_TOKEN_AUTHENTICATOR, (c) =>
+      createDrizzleMcpTokenAuthenticator({ drizzle: c.get(DRIZZLE) }),
+    );
     ctx.provide(MCP_TOKEN_REVOCATION, (c) => mcpTokenRevocationPort(mcpTokenDepsOf(c)));
 
     ctx.routers.add('iam', (c) => {

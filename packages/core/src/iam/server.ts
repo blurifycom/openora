@@ -1,5 +1,8 @@
 export { type IamDeps } from './service/shared/deps.js';
-export { DbAdminPermissionResolver } from './service/permission/db-admin-permission-resolver.js';
+export {
+  createDbAdminPermissionResolver,
+  type DbAdminPermissionResolver,
+} from './service/permission/db-admin-permission-resolver.js';
 export { RoleNotFoundError, NotSuperAdminError } from './service/shared/shared.errors.js';
 export {
   InvitationNotFoundError,

@@ -37,9 +37,10 @@ async function rolePermissionsByRole(deps: IamDeps, roleIds: AdminRole['id'][]) 
     .from(adminRolePermission)
     .where(inArray(adminRolePermission.roleId, roleIds));
   for (const r of rows) {
-    const list = byRole.get(r.roleId) ?? [];
-    list.push({ resource: r.resource, level: r.level });
-    byRole.set(r.roleId, list);
+    byRole.set(
+      r.roleId,
+      (byRole.get(r.roleId) ?? []).concat({ resource: r.resource, level: r.level }),
+    );
   }
   return byRole;
 }
