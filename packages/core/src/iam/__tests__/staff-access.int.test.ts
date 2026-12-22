@@ -40,8 +40,8 @@ import {
   adminRoleAssignment,
   adminRolePermission,
 } from '../schema/index.js';
-import { DbAdminPermissionResolver, IamService } from '../service/iam.service.js';
-import { McpTokenService } from '../service/mcp-token.service.js';
+import { DbAdminPermissionResolver } from '../service/permission/db-admin-permission-resolver.js';
+import { createMcpTokenDeps } from '../service/mcp-token/mcp-token-deps.js';
 
 let testDb: TestDb;
 let redis: TestRedis;
@@ -102,7 +102,7 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
       invitations.set(email, template.data);
     },
   };
-  const mcpTokens = new McpTokenService({
+  const mcpTokens = createMcpTokenDeps({
     drizzle,
     audit: auditOutboxWriter(drizzle),
     events,
@@ -114,7 +114,7 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
     },
     config: McpTransportConfigSchema.parse({}),
   });
-  const service = new IamService({
+  const service = {
     drizzle,
     events,
     mailDispatch,
@@ -122,7 +122,7 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
     mcpTokens,
     userCommands: container.get(USER_COMMANDS),
     rateLimiter,
-  });
+  };
   const guard = new AdminGuard(drizzle, undefined, new DbAdminPermissionResolver(drizzle), events);
   return { db, id, roleId, invitations, router: createIamRouter(service, guard, mcpTokens) };
 }

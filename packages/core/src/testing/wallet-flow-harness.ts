@@ -41,7 +41,7 @@ import { auditOutboxWriter } from '@openora/core/audit/server';
 import { usdPivotRates } from './exchange-rates.js';
 import { KycWithdrawalGate } from '../compliance/adapters/kyc-withdrawal-gate.js';
 import { adminRole, adminRoleAssignment, adminRolePermission } from '../iam/schema/index.js';
-import { DbAdminPermissionResolver } from '../iam/service/iam.service.js';
+import { DbAdminPermissionResolver } from '../iam/service/permission/db-admin-permission-resolver.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { hashWithdrawalPin } from '../pam/identity/service/security/hash-withdrawal-pin.js';
 import { user } from '@openora/core/pam/schema/identity';

@@ -4,9 +4,9 @@ import {
   McpTokenReauthenticationFailedError,
   McpTokenReauthenticationLockedError,
   McpTokenReauthenticationRequiredError,
-  failureSignature,
-  reauthenticationRefusal,
-} from '../mcp-token.service.js';
+} from '../mcp-token/mcp-token.errors.js';
+import { failureSignature } from '../mcp-token/create-mcp-token.js';
+import { reauthenticationRefusal } from '../mcp-token/assert-reauthenticated.js';
 
 describe('reauthenticationRefusal', () => {
   it.each([

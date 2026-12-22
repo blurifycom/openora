@@ -2,7 +2,9 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { statement, type PermissionLevel } from '@openora/core/server';
 import { grantsOf } from '../../shared/admin-grants.js';
-import { InvalidGrantError, grantsToLevelMap, validateGrants } from '../iam.service.js';
+import { InvalidGrantError } from '../permission/permission.errors.js';
+import { grantsToLevelMap } from '../permission/report-access-denied.js';
+import { validateGrants } from '../permission/list-catalog.js';
 
 const catalog: Record<string, readonly string[]> = statement;
 const resources = Object.keys(catalog).filter((r) => r !== 'admin');

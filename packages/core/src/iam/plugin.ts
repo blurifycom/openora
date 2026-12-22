@@ -4,8 +4,10 @@ import {
   DRIZZLE,
   ADMIN_GUARD,
   parseInternalCallers,
+  type CoreTokenCatalog,
+  type Plugin,
+  type TypedContainer,
 } from '@openora/core/server';
-import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import {
   ADMIN_PERMISSION_RESOLVER,
   ADMIN_PLAYER_ACTIVITY,
@@ -23,8 +25,9 @@ import {
   RATE_LIMITER,
   domainEventSchemas,
 } from '@openora/core/contracts';
-import { IamService, DbAdminPermissionResolver } from './service/iam.service.js';
-import { McpTokenService } from './service/mcp-token.service.js';
+import { DbAdminPermissionResolver } from './service/permission/db-admin-permission-resolver.js';
+import { createMcpTokenDeps } from './service/mcp-token/mcp-token-deps.js';
+import { mcpTokenRevocationPort } from './wiring/mcp-token.js';
 import { createIamRouter } from './router/index.js';
 import { createInternalAdminPermissionsRouter } from './router/internal-admin-permissions.router.js';
 import { DrizzleAdminPlayerActivity } from './adapters/admin-player-activity.js';
@@ -32,7 +35,7 @@ import { DrizzleAdminRoleAssignmentDirectory } from './adapters/admin-role-assig
 import { DrizzleMcpTokenAuthenticator } from './adapters/mcp-token-authenticator.js';
 
 function makeMcpTokenService(c: TypedContainer<CoreTokenCatalog>) {
-  return new McpTokenService({
+  return createMcpTokenDeps({
     drizzle: c.get(DRIZZLE),
     audit: c.get(AUDIT_WRITER),
     events: c.get(EVENT_BUS),
@@ -84,12 +87,12 @@ export default {
       (c) => new DrizzleAdminRoleAssignmentDirectory(c.get(DRIZZLE)),
     );
     ctx.provide(MCP_TOKEN_AUTHENTICATOR, (c) => new DrizzleMcpTokenAuthenticator(c.get(DRIZZLE)));
-    ctx.provide(MCP_TOKEN_REVOCATION, (c) => makeMcpTokenService(c));
+    ctx.provide(MCP_TOKEN_REVOCATION, (c) => mcpTokenRevocationPort(makeMcpTokenService(c)));
 
     ctx.routers.add('iam', (c) => {
       const mcpTokens = makeMcpTokenService(c);
       return createIamRouter(
-        new IamService({
+        {
           drizzle: c.get(DRIZZLE),
           events: c.get(EVENT_BUS),
           mailDispatch: c.get(MAIL_DISPATCH),
@@ -98,7 +101,7 @@ export default {
           sessionCommands: c.get(SESSION_COMMANDS),
           userCommands: c.get(USER_COMMANDS),
           rateLimiter: c.get(RATE_LIMITER),
-        }),
+        },
         c.get(ADMIN_GUARD),
         mcpTokens,
       );
