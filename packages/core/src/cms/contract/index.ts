@@ -1,195 +1,37 @@
-import { oc } from '@orpc/contract';
 import * as z from 'zod';
-import { IdInputSchema, TimestampSchema, UuidSchema } from '@openora/core/contracts';
-import { BannerLayoutSchema } from './shared.js';
-
-export const PageSchema = z.object({
-  id: UuidSchema,
-  slug: z.string(),
-  title: z.string(),
-  content: z.unknown(),
-  publishedAt: z.string().nullable(),
-  createdAt: TimestampSchema,
-});
-export type Page = z.infer<typeof PageSchema>;
+import { oc } from '@orpc/contract';
+import { UuidSchema, IdInputSchema } from '@openora/core/contracts';
+import {
+  BannerPlacementSummarySchema,
+  ListBannerConfigurationsInputSchema,
+  BannerConfigurationSummarySchema,
+  UnsetDefaultBannerConfigurationInputSchema,
+  GetBannerConfigurationInputSchema,
+  BannerConfigurationSchema,
+  CreateBannerConfigurationInputSchema,
+  DeleteBannerConfigurationInputSchema,
+  SetDefaultBannerConfigurationInputSchema,
+  GetPublicBannerInputSchema,
+  PublicBannerSchema,
+} from './configuration.js';
+import {
+  SetBannerImageInputSchema,
+  BannerImageSchema,
+  ReorderBannerSlotsInputSchema,
+  DeleteBannerImageInputSchema,
+} from './image.js';
+import { PageSchema } from './page.js';
+import {
+  CreateBannerScheduleInputSchema,
+  BannerScheduleSchema,
+  UpdateBannerScheduleEndInputSchema,
+  ListBannerSchedulesByPlacementInputSchema,
+  BannerScheduleWithConfigurationSchema,
+} from './schedule.js';
 
 export * from './shared.js';
 
 export { BANNER_IMAGE_COUNT_BOUNDS } from '@openora/core/contracts';
-
-export const DEFAULT_LOCALE = 'default';
-
-function isSafeInternalBannerPath(value: string): boolean {
-  return /^\/(?![\\/])/.test(value) && !/[\t\n\r]/.test(value);
-}
-function isSafeExternalBannerUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-export const BannerLinkUrlSchema = z
-  .string()
-  .min(1)
-  .refine((value) => isSafeInternalBannerPath(value) || isSafeExternalBannerUrl(value), {
-    message:
-      'linkUrl must be an internal path starting with a single "/" (not "//" or "/\\") or a well-formed http(s) URL',
-  });
-
-export const BannerImageSizeBytesSchema = z.number().int().nonnegative().max(2_147_483_647);
-
-export const BannerImageSchema = z.object({
-  id: UuidSchema,
-  bannerConfigurationId: UuidSchema,
-  sortOrder: z.number().int().min(0),
-  locale: z.string(),
-  desktopImageUrl: z.string(),
-  mobileImageUrl: z.string(),
-  linkUrl: z.string().nullable(),
-  desktopImageSizeBytes: BannerImageSizeBytesSchema.nullable(),
-  mobileImageSizeBytes: BannerImageSizeBytesSchema.nullable(),
-  createdAt: TimestampSchema,
-});
-export type BannerImage = z.infer<typeof BannerImageSchema>;
-
-export const BannerConfigurationSchema = z.object({
-  id: UuidSchema,
-  placement: z.string(),
-  layout: BannerLayoutSchema,
-  isDefault: z.boolean(),
-  createdBy: UuidSchema,
-  createdAt: TimestampSchema,
-  imageCountBounds: z.object({ min: z.number().int(), max: z.number().int() }),
-  images: z.array(BannerImageSchema),
-});
-export type BannerConfiguration = z.infer<typeof BannerConfigurationSchema>;
-
-export const BannerConfigurationSummarySchema = BannerConfigurationSchema.omit({
-  images: true,
-}).extend({
-  imageCount: z.number().int().min(0),
-  slotCount: z.number().int().min(0).optional(),
-});
-export type BannerConfigurationSummary = z.infer<typeof BannerConfigurationSummarySchema>;
-
-export const BannerPlacementSummarySchema = z.object({
-  placement: z.string(),
-  defaultConfigurationId: UuidSchema.nullable(),
-  defaultConfiguration: BannerConfigurationSchema.nullable(),
-  scheduledConfiguration: z
-    .object({
-      id: UuidSchema,
-      layout: BannerLayoutSchema,
-      slotCount: z.number().int().min(0),
-    })
-    .nullable()
-    .optional(),
-  updatedAt: TimestampSchema,
-});
-export type BannerPlacementSummary = z.infer<typeof BannerPlacementSummarySchema>;
-
-export const PublicBannerSlotSchema = z.object({
-  sortOrder: z.number().int(),
-  desktopImageUrl: z.string(),
-  mobileImageUrl: z.string(),
-  linkUrl: z.string().nullable(),
-  desktopImageSizeBytes: BannerImageSizeBytesSchema.nullable(),
-  mobileImageSizeBytes: BannerImageSizeBytesSchema.nullable(),
-});
-export type PublicBannerSlot = z.infer<typeof PublicBannerSlotSchema>;
-
-export const PublicBannerSchema = z.object({
-  placement: z.string(),
-  layout: BannerLayoutSchema,
-  slots: z.array(PublicBannerSlotSchema),
-});
-export type PublicBanner = z.infer<typeof PublicBannerSchema>;
-
-export const CreateBannerConfigurationInputSchema = z.object({
-  placement: z.string(),
-  layout: BannerLayoutSchema,
-  reuseExisting: z.boolean().optional(),
-});
-export type CreateBannerConfigurationInput = z.infer<typeof CreateBannerConfigurationInputSchema>;
-
-export const ListBannerConfigurationsInputSchema = z.object({
-  placement: z.string(),
-});
-export type ListBannerConfigurationsInput = z.infer<typeof ListBannerConfigurationsInputSchema>;
-
-export const GetBannerConfigurationInputSchema = IdInputSchema;
-export const DeleteBannerConfigurationInputSchema = IdInputSchema;
-
-export const SetDefaultBannerConfigurationInputSchema = IdInputSchema;
-
-export const UnsetDefaultBannerConfigurationInputSchema = z.object({
-  placement: z.string(),
-});
-export type UnsetDefaultBannerConfigurationInput = z.infer<
-  typeof UnsetDefaultBannerConfigurationInputSchema
->;
-
-export const SetBannerImageInputSchema = z.object({
-  bannerConfigurationId: UuidSchema,
-  sortOrder: z.number().int().min(0),
-  locale: z.string().optional(),
-  desktopImageUrl: z.string(),
-  mobileImageUrl: z.string(),
-  linkUrl: BannerLinkUrlSchema.nullable().optional(),
-  desktopImageSizeBytes: BannerImageSizeBytesSchema.nullable().optional(),
-  mobileImageSizeBytes: BannerImageSizeBytesSchema.nullable().optional(),
-});
-export type SetBannerImageInput = z.infer<typeof SetBannerImageInputSchema>;
-
-export const ReorderBannerSlotsInputSchema = IdInputSchema.extend({
-  slotImageIds: z.array(UuidSchema).min(2).max(100),
-});
-export type ReorderBannerSlotsInput = z.infer<typeof ReorderBannerSlotsInputSchema>;
-
-export const DeleteBannerImageInputSchema = IdInputSchema;
-
-export const GetPublicBannerInputSchema = z.object({
-  placement: z.string(),
-  locale: z.string().optional(),
-});
-export type GetPublicBannerInput = z.infer<typeof GetPublicBannerInputSchema>;
-
-export const BannerScheduleSchema = z.object({
-  id: UuidSchema,
-  bannerConfigurationId: UuidSchema,
-  startsAt: TimestampSchema,
-  endsAt: TimestampSchema,
-  createdBy: UuidSchema,
-  createdAt: TimestampSchema,
-});
-export type BannerSchedule = z.infer<typeof BannerScheduleSchema>;
-
-export const BannerScheduleWithConfigurationSchema = BannerScheduleSchema.extend({
-  configuration: BannerConfigurationSummarySchema,
-});
-export type BannerScheduleWithConfiguration = z.infer<typeof BannerScheduleWithConfigurationSchema>;
-
-export const CreateBannerScheduleInputSchema = z.object({
-  id: UuidSchema,
-  startsAt: TimestampSchema,
-  endsAt: TimestampSchema,
-});
-export type CreateBannerScheduleInput = z.infer<typeof CreateBannerScheduleInputSchema>;
-
-export const UpdateBannerScheduleEndInputSchema = z.object({
-  id: UuidSchema,
-  endsAt: TimestampSchema,
-});
-export type UpdateBannerScheduleEndInput = z.infer<typeof UpdateBannerScheduleEndInputSchema>;
-
-export const ListBannerSchedulesByPlacementInputSchema = z.object({
-  placement: z.string(),
-});
-export type ListBannerSchedulesByPlacementInput = z.infer<
-  typeof ListBannerSchedulesByPlacementInputSchema
->;
 
 export const cmsContract = {
   listPages: oc
@@ -299,4 +141,9 @@ export const cmsContract = {
     .input(ListBannerSchedulesByPlacementInputSchema)
     .output(z.array(BannerScheduleWithConfigurationSchema)),
 };
+
 export * from './agent-tools.js';
+export * from './page.js';
+export * from './image.js';
+export * from './configuration.js';
+export * from './schedule.js';
