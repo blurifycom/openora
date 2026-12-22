@@ -5,8 +5,12 @@ import {
   TimestampSchema,
   queryArraySchema,
   UuidSchema,
+  paginated,
+  IdInputSchema,
+  PageQuerySchema,
 } from '@openora/core/contracts';
 import { CatalogFilterSchema, CatalogSlugSchema, CustomImageUrlSchema } from './shared.js';
+import { oc } from '@orpc/contract';
 
 export const GameProviderDetailSchema = GameProviderSummarySchema.extend({
   aggregatorMappings: z.array(GameProviderAggregatorMappingSchema),
@@ -73,3 +77,37 @@ export const UpdateProviderInputSchema = ProviderWriteFieldsSchema.partial().ext
 });
 
 export type UpdateProviderInput = z.infer<typeof UpdateProviderInputSchema>;
+
+export const providerContract = {
+  listProviders: oc
+    .route({ method: 'GET', path: '/gaming/providers' })
+    .input(PageQuerySchema.extend({ categoryId: UuidSchema.optional() }))
+    .output(paginated(GameProviderSummarySchema)),
+
+  getProviderBySlug: oc
+    .route({ method: 'GET', path: '/gaming/providers/{slug}' })
+    .input(z.object({ slug: CatalogSlugSchema }))
+    .output(GameProviderSummarySchema),
+};
+
+export const providerAdminContract = {
+  listAdminProviders: oc
+    .route({ method: 'GET', path: '/backoffice/gaming/providers' })
+    .input(ListAdminProvidersInputSchema)
+    .output(paginated(GameProviderDetailSchema)),
+
+  getAdminProvider: oc
+    .route({ method: 'GET', path: '/backoffice/gaming/providers/{id}' })
+    .input(IdInputSchema)
+    .output(GameProviderDetailSchema),
+
+  createProvider: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/providers' })
+    .input(CreateProviderInputSchema)
+    .output(GameProviderDetailSchema),
+
+  updateProvider: oc
+    .route({ method: 'PATCH', path: '/backoffice/gaming/providers/{id}' })
+    .input(UpdateProviderInputSchema)
+    .output(GameProviderDetailSchema),
+};

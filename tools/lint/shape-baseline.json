@@ -1,7 +1,4 @@
 {
-  "packages/core/src/casino/gaming/service": {
-    "files-in-layer": 17
-  },
   "packages/core/src/engagement/chat/contract/constants.ts": {
     "group-in-service": 1
   },

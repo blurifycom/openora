@@ -1,11 +1,11 @@
 import { makeConflictError } from '@openora/core/server';
 
 export const GameTagNameTakenError = makeConflictError(
-  'GameTagNameTakenError',
+  { name: 'GameTagNameTakenError', code: 'CONFLICT' },
   'A game tag with this name already exists',
 );
 
 export const GameTagSystemDeletionError = makeConflictError(
-  'GameTagSystemDeletionError',
+  { name: 'GameTagSystemDeletionError', code: 'CONFLICT' },
   'System game tags cannot be deleted',
 );

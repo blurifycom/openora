@@ -18,9 +18,11 @@ import {
   MINUTE_MS,
   HOUR_MS,
   GameCategoryMembershipTriggerSchema,
+  IdInputSchema,
 } from '@openora/core/contracts';
 import { GameSchema } from './catalog.js';
-import { CatalogSlugSchema } from './shared.js';
+import { CatalogSlugSchema, CatalogFilterSchema } from './shared.js';
+import { oc } from '@orpc/contract';
 
 export const GameCategoryDetailSchema = GameCategorySummaryWithTranslationsSchema.extend({
   isActive: z.boolean(),
@@ -243,3 +245,70 @@ export const GAME_CATEGORY_MEMBERSHIP_SWEEP_QUEUE = queue('gaming.category.membe
 export const GameCategoryMembershipSweepJobSchema = z.object({});
 
 export const MEMBERSHIP_SWEEP_CRON = '15 * * * *';
+
+export const categoryContract = {
+  listCategories: oc
+    .route({ method: 'GET', path: '/gaming/categories' })
+    .input(PageQuerySchema)
+    .output(paginated(GameCategorySummaryWithTranslationsSchema)),
+
+  getCategoryBySlug: oc
+    .route({ method: 'GET', path: '/gaming/categories/{slug}' })
+    .input(z.object({ slug: CatalogSlugSchema }))
+    .output(GameCategorySummaryWithTranslationsSchema),
+};
+
+export const categoryAdminContract = {
+  listAdminCategories: oc
+    .route({ method: 'GET', path: '/backoffice/gaming/categories' })
+    .input(CatalogFilterSchema)
+    .output(paginated(GameCategoryDetailSchema)),
+
+  getAdminCategory: oc
+    .route({ method: 'GET', path: '/backoffice/gaming/categories/{id}' })
+    .input(IdInputSchema)
+    .output(GameCategoryDetailSchema),
+
+  createCategory: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/categories' })
+    .input(CreateCategoryInputSchema)
+    .output(GameCategoryDetailSchema),
+
+  updateCategory: oc
+    .route({ method: 'PATCH', path: '/backoffice/gaming/categories/{id}' })
+    .input(UpdateCategoryInputSchema)
+    .output(GameCategoryDetailSchema),
+
+  listCategoryGames: oc
+    .route({ method: 'GET', path: '/backoffice/gaming/categories/{id}/games' })
+    .input(ListCategoryGamesInputSchema)
+    .output(CategoryGamesPageSchema),
+
+  reorderCategoryGames: oc
+    .route({ method: 'PUT', path: '/backoffice/gaming/categories/{id}/games/order' })
+    .input(ReorderCategoryGamesInputSchema)
+    .output(ReorderCategoryGamesOutputSchema),
+
+  updateCategoryPins: oc
+    .route({ method: 'PUT', path: '/backoffice/gaming/categories/{id}/games/pins' })
+    .input(UpdateCategoryPinsInputSchema)
+    .output(UpdateCategoryPinsOutputSchema),
+
+  previewCategoryRule: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/categories/rule-preview' })
+    .input(PreviewCategoryRuleInputSchema)
+    .output(CategoryRulePreviewSchema),
+
+  evaluateCategoryMembership: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/categories/{id}/membership/evaluate' })
+    .input(IdInputSchema)
+    .output(EvaluateCategoryMembershipOutputSchema),
+
+  getCategoryRuleOptions: oc
+    .route({ method: 'GET', path: '/backoffice/gaming/category-rule-options' })
+    .output(z.array(GameCategoryRuleOptionSchema)),
+
+  getSortOptions: oc
+    .route({ method: 'GET', path: '/backoffice/gaming/sort-options' })
+    .output(z.array(GameSortOptionSchema)),
+};

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type User, isPlayRefused, RgLimitExceededError } from '@openora/core/contracts';
-import { findOneOrThrow } from '@openora/core/server';
+import { type DrizzleTx, findOneOrThrow } from '@openora/core/server';
 import { type Game, gameRound } from '../../schema/index.js';
 import { getGame } from '../catalog/get-game.js';
 import { assertLedgerGame } from '../shared/apply-ledger-games.js';
@@ -16,13 +16,21 @@ export const INTERNAL_ROUND_PROVIDER = 'internal';
 
 const INTERNAL_ROUND_PRODUCT = 'casino';
 
-export async function startRound(
+async function assertMayStartRound(
   deps: GamingDeps,
-  userId: User['id'],
-  gameId: Game['id'],
-  currency: string,
-  betAmount: string,
-  ipAddress: string | null = null,
+  {
+    userId,
+    gameId,
+    currency,
+    betAmount,
+    ipAddress,
+  }: {
+    userId: User['id'];
+    gameId: Game['id'];
+    currency: string;
+    betAmount: string;
+    ipAddress: string | null;
+  },
 ) {
   await getGame(deps, gameId, { activeOnly: true });
 
@@ -41,6 +49,64 @@ export async function startRound(
   if (geoDecision && !geoDecision.allowed) {
     throw new GameGeoRestrictedError(geoDecision);
   }
+}
+
+async function emitStakeMovements(
+  deps: GamingDeps,
+  tx: DrizzleTx,
+  {
+    userId,
+    playerId,
+    betAmount,
+    currency,
+    outcome,
+  }: {
+    userId: User['id'];
+    playerId: Awaited<ReturnType<GamingDeps['identityReader']['getPlayerIdByUserIdSafe']>>;
+    betAmount: string;
+    currency: string;
+    outcome: Extract<Awaited<ReturnType<GamingDeps['walletCommands']['debit']>>, { moved: true }>;
+  },
+) {
+  await deps.events.emitInTransaction(tx, 'wallet.balance.changed', {
+    userId,
+    playerId,
+    amount: betAmount,
+    currency,
+    transactionId: outcome.transactionId,
+    type: 'bet',
+    direction: 'debit',
+  });
+  for (const credit of outcome.wagerTrackingCredits ?? []) {
+    await deps.events.emitInTransaction(tx, 'wallet.balance.changed', {
+      userId,
+      playerId,
+      amount: credit.amount,
+      currency: credit.currency,
+      transactionId: credit.transactionId,
+      type: 'cashback',
+      direction: 'credit',
+    });
+  }
+}
+
+export async function startRound(
+  deps: GamingDeps,
+  {
+    userId,
+    gameId,
+    currency,
+    betAmount,
+    ipAddress = null,
+  }: {
+    userId: User['id'];
+    gameId: Game['id'];
+    currency: string;
+    betAmount: string;
+    ipAddress?: string | null;
+  },
+) {
+  await assertMayStartRound(deps, { userId, gameId, currency, betAmount, ipAddress });
 
   const roundId = randomUUID();
   const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
@@ -84,26 +150,7 @@ export async function startRound(
       new GameRoundNotFoundError(gameId),
     );
     if (outcome.moved) {
-      await deps.events.emitInTransaction(tx, 'wallet.balance.changed', {
-        userId,
-        playerId,
-        amount: betAmount,
-        currency,
-        transactionId: outcome.transactionId,
-        type: 'bet',
-        direction: 'debit',
-      });
-      for (const credit of outcome.wagerTrackingCredits ?? []) {
-        await deps.events.emitInTransaction(tx, 'wallet.balance.changed', {
-          userId,
-          playerId,
-          amount: credit.amount,
-          currency: credit.currency,
-          transactionId: credit.transactionId,
-          type: 'cashback',
-          direction: 'credit',
-        });
-      }
+      await emitStakeMovements(deps, tx, { userId, playerId, betAmount, currency, outcome });
     }
     await deps.events.emitInTransaction(tx, 'gaming.round.started', {
       roundId,

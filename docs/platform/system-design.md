@@ -254,7 +254,7 @@ flowchart LR
 sequenceDiagram
   participant C as Consumer UI
   participant H as Hono+oRPC
-  participant G as gaming.service
+  participant G as gaming
   participant W as WALLET_COMMANDS
   participant DB as Postgres (tx)
   participant EB as EventBus/Outbox

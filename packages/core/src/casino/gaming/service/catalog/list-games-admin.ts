@@ -38,6 +38,40 @@ export function withInactive<T extends { total: number; active: number }>(counts
   return { ...counts, inactive: counts.total - counts.active };
 }
 
+function geoRuleFilters(
+  geo: Awaited<ReturnType<typeof loadGeoRules>> | undefined,
+  {
+    geoBlocked,
+    geoBlockedCountries,
+  }: Pick<ListAdminGamesInput, 'geoBlocked' | 'geoBlockedCountries'>,
+) {
+  return [
+    geoBlocked === undefined || !geo
+      ? undefined
+      : geoBlocked
+        ? ruledBy(
+            geo.games.map((r) => r.gameId),
+            geo.providers.map((r) => r.providerId),
+          )
+        : not(
+            ruledBy(
+              geo.games.map((r) => r.gameId),
+              geo.providers.map((r) => r.providerId),
+            ),
+          ),
+    geoBlockedCountries && geo
+      ? and(
+          ...geoBlockedCountries.map((countryCode) =>
+            ruledBy(
+              geo.games.filter((r) => r.countryCode === countryCode).map((r) => r.gameId),
+              geo.providers.filter((r) => r.countryCode === countryCode).map((r) => r.providerId),
+            ),
+          ),
+        )
+      : undefined,
+  ];
+}
+
 export async function listGamesAdmin(
   deps: GamingDeps,
   {
@@ -107,29 +141,7 @@ export async function listGamesAdmin(
         : undefined,
       gameTypes ? inArray(game.gameType, gameTypes) : undefined,
       reviewStatuses ? inArray(game.reviewStatus, reviewStatuses) : undefined,
-      geoBlocked === undefined || !geo
-        ? undefined
-        : geoBlocked
-          ? ruledBy(
-              geo.games.map((r) => r.gameId),
-              geo.providers.map((r) => r.providerId),
-            )
-          : not(
-              ruledBy(
-                geo.games.map((r) => r.gameId),
-                geo.providers.map((r) => r.providerId),
-              ),
-            ),
-      geoBlockedCountries && geo
-        ? and(
-            ...geoBlockedCountries.map((countryCode) =>
-              ruledBy(
-                geo.games.filter((r) => r.countryCode === countryCode).map((r) => r.gameId),
-                geo.providers.filter((r) => r.countryCode === countryCode).map((r) => r.providerId),
-              ),
-            ),
-          )
-        : undefined,
+      ...geoRuleFilters(geo, { geoBlocked, geoBlockedCountries }),
       geoAvailableFilter,
       matchingGameIds
         ? sql`${game.id} = ANY(${sql.param([...matchingGameIds])}::uuid[])`

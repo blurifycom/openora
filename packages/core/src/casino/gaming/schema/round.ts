@@ -55,4 +55,4 @@ export const ledgerGame = pgTable('ledger_game', {
   updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
-export type GameRound = typeof gameRound.$inferSelect;
+export type GameRoundRow = typeof gameRound.$inferSelect;

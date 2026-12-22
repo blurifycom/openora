@@ -64,10 +64,15 @@ export async function evaluateCategoryMembership(
     if (outcome === 'stale') {
       if (attempt === MAX_EVALUATE_ATTEMPTS - 1) {
         const contended = new GameCategoryMembershipContendedError(categoryId);
-        await recordFailedMembershipAttempt(deps, categoryId, snapshot, contended, {
-          args,
-          announceWhenStale: true,
-        });
+        await recordFailedMembershipAttempt(
+          deps,
+          categoryId,
+          { snapshot, err: contended },
+          {
+            args,
+            announceWhenStale: true,
+          },
+        );
       }
       continue;
     }
@@ -174,7 +179,9 @@ async function resolveRuleOrRecordFailure(
     }
     return await resolveRuleGameIds(deps.rules, rule);
   } catch (err) {
-    if (!(await recordFailedMembershipAttempt(deps, args.categoryId, snapshot, err, { args }))) {
+    if (
+      !(await recordFailedMembershipAttempt(deps, args.categoryId, { snapshot, err }, { args }))
+    ) {
       return 'stale';
     }
     throw err;
@@ -217,8 +224,7 @@ function membershipFailurePayload({ categoryId, actor }: EvaluateArgs, err: unkn
 async function recordFailedMembershipAttempt(
   deps: GameCategoryMembershipDeps,
   categoryId: GameCategory['id'],
-  snapshot: EvaluationSnapshot,
-  err: unknown,
+  { snapshot, err }: { snapshot: EvaluationSnapshot; err: unknown },
   announce: { args: EvaluateArgs; announceWhenStale?: boolean },
 ) {
   try {

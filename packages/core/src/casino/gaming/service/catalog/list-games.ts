@@ -21,34 +21,26 @@ export async function listGamesPublic(deps: GamingDeps, input: ListGamesInput) {
   });
 }
 
-export async function listGames<Item>(
-  deps: GamingDeps,
+function gameListWhere(
+  db: GamingDeps['drizzle']['db'],
   {
-    page,
-    limit,
     q,
     providerId,
     categoryId,
     isActive,
     isUnavailable,
     playableOnly,
-    sort,
-    includeInvisibleTags,
-    toItem,
-    filters = [],
-  }: ListGamesInput & {
+    usePublicCategoryJoin,
+    filters,
+  }: Pick<ListGamesInput, 'q' | 'providerId' | 'categoryId'> & {
     isActive?: boolean;
     isUnavailable?: boolean;
     playableOnly: boolean;
-    sort: 'admin' | 'public';
-    includeInvisibleTags: boolean;
-    toItem: (row: Parameters<typeof toGame>[0]) => Item;
-    filters?: (SQL | undefined)[];
+    usePublicCategoryJoin: boolean;
+    filters: (SQL | undefined)[];
   },
 ) {
-  const db = playableOnly ? deps.drizzle.replica : deps.drizzle.db;
-  const usePublicCategoryJoin = sort === 'public' && categoryId !== undefined;
-  const where = and(
+  return and(
     ...filters,
     q
       ? or(
@@ -84,11 +76,24 @@ export async function listGames<Item>(
       : undefined,
     usePublicCategoryJoin ? eq(gameCategory.isActive, true) : undefined,
   );
-  const orderBy = usePublicCategoryJoin
-    ? categoryGameOrder()
-    : sort === 'admin'
-      ? [asc(gameProvider.name), asc(gameProvider.slug), asc(game.name), asc(game.id)]
-      : [asc(game.name)];
+}
+
+function selectGamePage(
+  db: GamingDeps['drizzle']['db'],
+  {
+    where,
+    orderBy,
+    usePublicCategoryJoin,
+    page,
+    limit,
+  }: {
+    where: SQL | undefined;
+    orderBy: (SQL | SQL.Aliased)[] | ReturnType<typeof categoryGameOrder>;
+    usePublicCategoryJoin: boolean;
+    page: number;
+    limit: number;
+  },
+) {
   const gamesQuery = db
     .select({ game, provider: gameProvider })
     .from(game)
@@ -97,8 +102,8 @@ export async function listGames<Item>(
     .select({ n: count() })
     .from(game)
     .innerJoin(gameProvider, eq(game.providerId, gameProvider.id));
-  const [rows, [{ n }]] = usePublicCategoryJoin
-    ? await Promise.all([
+  return usePublicCategoryJoin
+    ? Promise.all([
         gamesQuery
           .innerJoin(gameCategoryGame, eq(gameCategoryGame.gameId, game.id))
           .innerJoin(gameCategory, eq(gameCategoryGame.categoryId, gameCategory.id))
@@ -111,7 +116,7 @@ export async function listGames<Item>(
           .innerJoin(gameCategory, eq(gameCategoryGame.categoryId, gameCategory.id))
           .where(where),
       ])
-    : await Promise.all([
+    : Promise.all([
         gamesQuery
           .where(where)
           .orderBy(...orderBy)
@@ -119,6 +124,57 @@ export async function listGames<Item>(
           .offset(pageToOffset(page, limit)),
         countQuery.where(where),
       ]);
+}
+
+export async function listGames<Item>(
+  deps: GamingDeps,
+  {
+    page,
+    limit,
+    q,
+    providerId,
+    categoryId,
+    isActive,
+    isUnavailable,
+    playableOnly,
+    sort,
+    includeInvisibleTags,
+    toItem,
+    filters = [],
+  }: ListGamesInput & {
+    isActive?: boolean;
+    isUnavailable?: boolean;
+    playableOnly: boolean;
+    sort: 'admin' | 'public';
+    includeInvisibleTags: boolean;
+    toItem: (row: Parameters<typeof toGame>[0]) => Item;
+    filters?: (SQL | undefined)[];
+  },
+) {
+  const db = playableOnly ? deps.drizzle.replica : deps.drizzle.db;
+  const usePublicCategoryJoin = sort === 'public' && categoryId !== undefined;
+  const where = gameListWhere(db, {
+    q,
+    providerId,
+    categoryId,
+    isActive,
+    isUnavailable,
+    playableOnly,
+    usePublicCategoryJoin,
+    filters,
+  });
+  const orderBy = usePublicCategoryJoin
+    ? categoryGameOrder()
+    : sort === 'admin'
+      ? [asc(gameProvider.name), asc(gameProvider.slug), asc(game.name), asc(game.id)]
+      : [asc(game.name)];
+  const [rows, [{ n }]] = await selectGamePage(db, {
+    where,
+    orderBy,
+    usePublicCategoryJoin,
+    page,
+    limit,
+  });
   const [categories, tags] = await Promise.all([
     categoriesByGameIds(
       db,

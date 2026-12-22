@@ -2,7 +2,7 @@ import { sql, and, inArray, eq, asc } from 'drizzle-orm';
 import {
   type GameCategoryRuleChange,
   type JobQueueAdapter,
-  domainEventSchemas,
+  type DomainEventPayload,
 } from '@openora/core/contracts';
 import { createLogger, DrizzleService, type EventBus } from '@openora/core/server';
 import {
@@ -74,35 +74,23 @@ export class GameCategoryMembershipTriggerService {
   private readonly pendingChanges: GameCategoryRuleChange[] = [];
   private flushTimer: NodeJS.Timeout | null = null;
 
-  gameUpdated(payload: unknown) {
-    const parsed = domainEventSchemas['gaming.game.updated'].safeParse(payload);
-    if (!parsed.success) {
-      return;
-    }
-    const change = membershipChangeForGameUpdate(parsed.data.before, parsed.data.after);
+  gameUpdated(payload: DomainEventPayload<'gaming.game.updated'>) {
+    const change = membershipChangeForGameUpdate(payload.before, payload.after);
     if (change) {
       this.enqueueAffected(change);
     }
   }
 
-  gamesCreated(payload: unknown) {
-    const parsed = domainEventSchemas['gaming.games.created'].safeParse(payload);
-    if (!parsed.success) {
-      return;
-    }
-    void this.changeForGames(parsed.data.gameIds)
+  gamesCreated(payload: DomainEventPayload<'gaming.games.created'>) {
+    void this.changeForGames(payload.gameIds)
       .then((change) => this.enqueueAffected(change))
       .catch((err: unknown) => {
         logger.error({ err }, 'gaming.games.created membership-trigger lookup failed');
       });
   }
 
-  gamesChanged(payload: unknown) {
-    const parsed = domainEventSchemas['gaming.games.changed'].safeParse(payload);
-    if (!parsed.success) {
-      return;
-    }
-    const { gameIds, tagIds, providerIds } = parsed.data;
+  gamesChanged(payload: DomainEventPayload<'gaming.games.changed'>) {
+    const { gameIds, tagIds, providerIds } = payload;
     void this.changeForGames(gameIds)
       .then((change) =>
         this.enqueueAffected(
@@ -114,45 +102,36 @@ export class GameCategoryMembershipTriggerService {
       });
   }
 
-  tagDeleted(payload: unknown) {
-    const parsed = domainEventSchemas['gaming.tag.deleted'].safeParse(payload);
-    if (parsed.success) {
-      this.enqueueAffected({
-        providerIds: [],
-        tagIds: [parsed.data.tagId],
-        playabilityChanged: false,
-      });
-    }
+  tagDeleted(payload: DomainEventPayload<'gaming.tag.deleted'>) {
+    this.enqueueAffected({
+      providerIds: [],
+      tagIds: [payload.tagId],
+      playabilityChanged: false,
+    });
   }
 
-  gamesBulkUpdated(payload: unknown) {
-    const parsed = domainEventSchemas['gaming.games.bulk_updated'].safeParse(payload);
-    if (!parsed.success) {
-      return;
-    }
-    if (parsed.data.operation === 'add_tags') {
+  gamesBulkUpdated(payload: DomainEventPayload<'gaming.games.bulk_updated'>) {
+    if (payload.operation === 'add_tags') {
       this.enqueueAffected({
         providerIds: [],
-        tagIds: parsed.data.tagIds,
+        tagIds: payload.tagIds,
         playabilityChanged: false,
       });
       return;
     }
-    if (parsed.data.operation === 'set_active') {
+    if (payload.operation === 'set_active') {
       this.enqueueAffected(playabilityChange);
     }
   }
 
-  providerUpdated(payload: unknown) {
-    const parsed = domainEventSchemas['gaming.provider.updated'].safeParse(payload);
-    if (parsed.success && parsed.data.before.isActive !== parsed.data.after.isActive) {
+  providerUpdated(payload: DomainEventPayload<'gaming.provider.updated'>) {
+    if (payload.before.isActive !== payload.after.isActive) {
       this.enqueueAffected(playabilityChange);
     }
   }
 
-  gameAvailabilityChanged(payload: unknown) {
-    const parsed = domainEventSchemas['gaming.game.availability_changed'].safeParse(payload);
-    if (parsed.success && parsed.data.before.isUnavailable !== parsed.data.after.isUnavailable) {
+  gameAvailabilityChanged(payload: DomainEventPayload<'gaming.game.availability_changed'>) {
+    if (payload.before.isUnavailable !== payload.after.isUnavailable) {
       this.enqueueAffected(playabilityChange);
     }
   }

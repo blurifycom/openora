@@ -19,8 +19,10 @@ import {
   GameBulkIdsSchema,
   IdInputSchema,
   GameReviewDecisionSchema,
+  paginated,
 } from '@openora/core/contracts';
 import { CatalogQueryBaseSchema, CatalogSlugSchema, CustomImageUrlSchema } from './shared.js';
+import { oc } from '@orpc/contract';
 
 export const GameSchema = z.object({
   id: UuidSchema,
@@ -201,3 +203,66 @@ export const ReviewGamesOutputSchema = z.object({
 });
 
 export type ReviewGamesOutput = z.infer<typeof ReviewGamesOutputSchema>;
+
+export const catalogContract = {
+  listGames: oc
+    .route({ method: 'GET', path: '/gaming/games' })
+    .input(ListGamesInputSchema)
+    .output(paginated(GameSchema)),
+
+  getGame: oc
+    .route({ method: 'GET', path: '/gaming/games/{id}' })
+    .input(IdInputSchema)
+    .output(GameSchema),
+
+  getGameBySlug: oc
+    .route({ method: 'GET', path: '/gaming/games/by-slug/{slug}' })
+    .input(z.object({ slug: CatalogSlugSchema }))
+    .output(GameSchema),
+};
+
+export const catalogAdminContract = {
+  updateGame: oc
+    .route({ method: 'PATCH', path: '/backoffice/gaming/games/{id}' })
+    .input(UpdateGameInputSchema)
+    .output(AdminGameSchema),
+
+  listAdminGames: oc
+    .route({ method: 'GET', path: '/backoffice/gaming/games' })
+    .input(ListAdminGamesInputSchema)
+    .output(paginated(AdminGameSchema)),
+
+  searchAdminGames: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/games/search' })
+    .input(SearchAdminGamesInputSchema)
+    .output(paginated(AdminGameSchema)),
+
+  reviewGame: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/games/{id}/review' })
+    .input(ReviewGameInputSchema)
+    .output(AdminGameSchema),
+
+  reviewGames: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/games/bulk/review' })
+    .input(ReviewGamesInputSchema)
+    .output(ReviewGamesOutputSchema),
+
+  getCatalogStats: oc
+    .route({ method: 'GET', path: '/backoffice/gaming/stats' })
+    .output(CatalogStatsSchema),
+
+  setGamesActive: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/games/bulk/active' })
+    .input(SetGamesActiveInputSchema)
+    .output(SetGamesActiveOutputSchema),
+
+  addGameTags: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/games/bulk/tags' })
+    .input(AddGameTagsInputSchema)
+    .output(AddGameLinksOutputSchema),
+
+  addGameCategories: oc
+    .route({ method: 'POST', path: '/backoffice/gaming/games/bulk/categories' })
+    .input(AddGameCategoriesInputSchema)
+    .output(AddGameLinksOutputSchema),
+};

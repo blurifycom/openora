@@ -51,69 +51,23 @@
     "max-lines-per-function:DrizzleAdminGameReporting.rankGamesPerCurrency": 82,
     "max-lines-per-function:DrizzleAdminGameReporting.rankProvidersPerCurrency": 83
   },
-  "packages/core/src/casino/gaming/contract/index.ts": {
-    "index-is-barrel": 67,
-    "max-lines": 696,
-    "unique-export-name:GameRound": 1
-  },
   "packages/core/src/casino/gaming/contract/shared.ts": {
     "unique-export-name:SYSTEM_ACTOR_ID": 1
   },
-  "packages/core/src/casino/gaming/plugin.ts": {
-    "max-lines-per-function:register": 240
-  },
-  "packages/core/src/casino/gaming/router/index.ts": {
-    "index-is-barrel": 2,
-    "max-lines-per-function:createGamingRouter": 410
-  },
-  "packages/core/src/casino/gaming/schema/index.ts": {
-    "index-is-barrel": 30,
-    "unique-export-name:GameRound": 1
-  },
-  "packages/core/src/casino/gaming/schema/provider.ts": {
-    "unique-export-name:GameProviderAggregatorMapping": 1
-  },
-  "packages/core/src/casino/gaming/service/catalog/set-games-active.ts": {
-    "max-lines-per-function:setGamesActive": 133
-  },
   "packages/core/src/casino/gaming/service/catalog/update-game.ts": {
-    "max-lines-per-function:updateGame.deps.drizzle.db.transaction()": 162
+    "max-lines-per-function:updateGame": 96
   },
   "packages/core/src/casino/gaming/service/category/reorder-category-games.ts": {
     "max-lines-per-function:reorderCategoryGames": 81
   },
-  "packages/core/src/casino/gaming/service/game-bulk.service.ts": {
-    "max-lines-per-function:GameBulkService.reviewGames": 83,
-    "max-lines-per-function:GameBulkService.setGamesActive.this.drizzle.db.transaction()": 109
-  },
-  "packages/core/src/casino/gaming/service/game-category.service.ts": {
-    "max-lines": 632,
-    "max-lines-per-function:GameCategoryService.applyCategoryUpdate": 106,
-    "max-params:GameCategoryService.constructor": 6
-  },
-  "packages/core/src/casino/gaming/service/game-provider.service.ts": {
-    "max-lines-per-function:GameProviderService.updateProvider.this.drizzle.db.transaction()": 82
-  },
-  "packages/core/src/casino/gaming/service/gaming.service.ts": {
-    "max-lines": 1162,
-    "max-lines-per-function:GamingService.endRound": 83,
-    "max-lines-per-function:GamingService.listGames": 122,
-    "max-lines-per-function:GamingService.listGamesAdmin": 98,
-    "max-lines-per-function:GamingService.startRound": 96,
-    "max-lines-per-function:GamingService.updateGame": 196,
-    "max-params:GamingService.startRound": 5
-  },
   "packages/core/src/casino/gaming/service/provider/create-game-provider.ts": {
-    "max-lines-per-function:updateGameProvider": 106
+    "max-lines-per-function:updateGameProvider": 83
   },
   "packages/core/src/casino/gaming/service/round/end-round.ts": {
-    "max-lines-per-function:accumulateExternalRound": 120
+    "max-lines-per-function:accumulateExternalRound": 82
   },
   "packages/core/src/casino/gaming/service/round/round.errors.ts": {
     "unique-export-name:InsufficientBalanceError": 1
-  },
-  "packages/core/src/casino/gaming/service/shared/deps.ts": {
-    "max-params:createGamingDeps": 9
   },
   "packages/core/src/casino/gaming/service/shared/shared.errors.ts": {
     "unique-export-name:GameNotFoundError": 1
@@ -242,9 +196,6 @@
   },
   "packages/core/src/contracts/schemas/events.ts": {
     "max-lines": 1461
-  },
-  "packages/core/src/contracts/schemas/game.ts": {
-    "unique-export-name:GameProviderAggregatorMapping": 1
   },
   "packages/core/src/contracts/schemas/identity.ts": {
     "unique-export-name:User": 1

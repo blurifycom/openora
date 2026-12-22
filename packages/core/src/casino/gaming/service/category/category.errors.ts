@@ -7,64 +7,66 @@ import {
 } from '../../contract/index.js';
 
 export const GameSortConfigInvalidError = createDomainError<[message: string]>(
-  'GameSortConfigInvalidError',
+  { name: 'GameSortConfigInvalidError', code: 'BAD_REQUEST' },
   (message) => message,
 );
 
 export const GameCategoryRuleInvalidError = createDomainError<[message: string]>(
-  'GameCategoryRuleInvalidError',
+  { name: 'GameCategoryRuleInvalidError', code: 'BAD_REQUEST' },
   (message) => message,
 );
 
 export const GameCategoryRuleUnavailableError = createDomainError<[message: string]>(
-  'GameCategoryRuleUnavailableError',
+  { name: 'GameCategoryRuleUnavailableError', code: 'SERVICE_UNAVAILABLE' },
   (message) => message,
 );
 
 export const GameCategoryRuleTooBroadError = createDomainError<[matchedCount: number]>(
-  'GameCategoryRuleTooBroadError',
+  { name: 'GameCategoryRuleTooBroadError', code: 'BAD_REQUEST' },
   (matchedCount) =>
     `The rule matches ${matchedCount} games, exceeding the ${GAME_CATEGORY_RULE_MATCH_MAX}-game cap`,
 );
 
-export class GameSearchRuleTooBroadError extends Error {
-  readonly data: GameSearchRuleTooBroadData;
-
-  constructor(matchedCount: number) {
-    super(
-      `The rule filter matches ${matchedCount} games, exceeding the ${ADMIN_GAME_RULE_MATCH_MAX}-game cap`,
-    );
-    this.name = 'GameSearchRuleTooBroadError';
-    this.data = { reason: 'rule_filter_too_broad', matchedCount, max: ADMIN_GAME_RULE_MATCH_MAX };
-  }
-}
+export const GameSearchRuleTooBroadError = createDomainError<
+  [matchedCount: number],
+  GameSearchRuleTooBroadData
+>(
+  { name: 'GameSearchRuleTooBroadError', code: 'BAD_REQUEST' },
+  (matchedCount) =>
+    `The rule filter matches ${matchedCount} games, exceeding the ${ADMIN_GAME_RULE_MATCH_MAX}-game cap`,
+  (matchedCount) => ({
+    reason: 'rule_filter_too_broad',
+    matchedCount,
+    max: ADMIN_GAME_RULE_MATCH_MAX,
+  }),
+);
 
 export const GameCategoryRuleRequiredError = createDomainError<[]>(
-  'GameCategoryRuleRequiredError',
+  { name: 'GameCategoryRuleRequiredError', code: 'BAD_REQUEST' },
   () => 'A category in rule mode needs a membershipRule',
 );
 
 export const GameCategorySlugTakenError = makeConflictError(
-  'GameCategorySlugTakenError',
+  { name: 'GameCategorySlugTakenError', code: 'CONFLICT' },
   'A category with this slug already exists',
 );
 
 export const GameCategoryUpdateContendedError = makeConflictError(
-  'GameCategoryUpdateContendedError',
+  { name: 'GameCategoryUpdateContendedError', code: 'CONFLICT' },
   'The category kept changing while its rule was being checked; retry the update',
 );
 
 export const CategoryGameNotMemberError = createDomainError<[gameId: string, categoryId: string]>(
-  'CategoryGameNotMemberError',
+  { name: 'CategoryGameNotMemberError', code: 'BAD_REQUEST' },
   (gameId, categoryId) => `Game ${gameId} is not a member of category ${categoryId}`,
 );
 
 export const GameCategoryNotRuleManagedError = createDomainError<[categoryId: string]>(
-  'GameCategoryNotRuleManagedError',
+  { name: 'GameCategoryNotRuleManagedError', code: 'CONFLICT' },
   (categoryId) => `Category ${categoryId} is not in rule mode`,
 );
 
 export const GameCategoryMembershipContendedError = createDomainError<[categoryId: string]>(
-  'GameCategoryMembershipContendedError',
+  { name: 'GameCategoryMembershipContendedError', code: 'CONFLICT' },
   (categoryId) => `Category ${categoryId} kept changing while its rule was being evaluated`,
 );

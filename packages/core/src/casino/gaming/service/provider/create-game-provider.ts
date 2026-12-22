@@ -1,3 +1,4 @@
+import { type DrizzleTx } from '@openora/core/server';
 import { eq, and, ne, inArray } from 'drizzle-orm';
 import { type GameProviderAggregatorMapping, isAllowedHost } from '@openora/core/contracts';
 import { findOneOrThrow, uniqueConstraintName } from '@openora/core/server';
@@ -91,6 +92,48 @@ export async function createGameProvider(
   return toProviderDetail(outcome.record, outcome.mappings, 0);
 }
 
+type AggregatorMappings = NonNullable<UpdateProviderInput['aggregatorMappings']>;
+
+async function assertDroppedMappingsUnused(
+  tx: DrizzleTx,
+  id: string,
+  existingMappings: readonly Pick<AggregatorMappings[number], 'aggregator'>[],
+  aggregatorMappings: AggregatorMappings,
+) {
+  const retained = new Set(aggregatorMappings.map((mapping) => mapping.aggregator));
+  const removed = existingMappings
+    .map((mapping) => mapping.aggregator)
+    .filter((aggregator) => !retained.has(aggregator));
+  if (removed.length > 0) {
+    const [inUse] = await tx
+      .select({ aggregator: game.aggregator })
+      .from(game)
+      .where(and(eq(game.providerId, id), inArray(game.aggregator, removed)))
+      .limit(1);
+    if (inUse) {
+      throw new GameProviderMappingInUseError(id, inUse.aggregator);
+    }
+  }
+}
+
+async function replaceProviderMappings(
+  tx: DrizzleTx,
+  id: string,
+  aggregatorMappings: AggregatorMappings,
+) {
+  await tx
+    .delete(gameProviderAggregatorMapping)
+    .where(eq(gameProviderAggregatorMapping.providerId, id));
+  if (aggregatorMappings.length > 0) {
+    await tx.insert(gameProviderAggregatorMapping).values(
+      aggregatorMappings.map((mapping) => ({
+        providerId: id,
+        ...mapping,
+      })),
+    );
+  }
+}
+
 export async function updateGameProvider(
   deps: GameProviderDeps,
   {
@@ -134,20 +177,7 @@ export async function updateGameProvider(
         return { result: toProviderDetail(existing, existingMappings, pendingReviewCount) };
       }
       if (replaceMappings) {
-        const retained = new Set(aggregatorMappings.map((mapping) => mapping.aggregator));
-        const removed = existingMappings
-          .map((mapping) => mapping.aggregator)
-          .filter((aggregator) => !retained.has(aggregator));
-        if (removed.length > 0) {
-          const [inUse] = await tx
-            .select({ aggregator: game.aggregator })
-            .from(game)
-            .where(and(eq(game.providerId, id), inArray(game.aggregator, removed)))
-            .limit(1);
-          if (inUse) {
-            throw new GameProviderMappingInUseError(id, inUse.aggregator);
-          }
-        }
+        await assertDroppedMappingsUnused(tx, id, existingMappings, aggregatorMappings);
       }
       const next = findOneOrThrow(
         await tx
@@ -161,17 +191,7 @@ export async function updateGameProvider(
         await markCategoriesRankDirtyForProviders(tx, [id]);
       }
       if (replaceMappings) {
-        await tx
-          .delete(gameProviderAggregatorMapping)
-          .where(eq(gameProviderAggregatorMapping.providerId, id));
-        if (aggregatorMappings.length > 0) {
-          await tx.insert(gameProviderAggregatorMapping).values(
-            aggregatorMappings.map((mapping) => ({
-              providerId: id,
-              ...mapping,
-            })),
-          );
-        }
+        await replaceProviderMappings(tx, id, aggregatorMappings);
       }
       const persistedMappings = replaceMappings
         ? ((await mappingsByProviderIds(tx, [id])).get(id) ?? [])

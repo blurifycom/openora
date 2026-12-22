@@ -77,11 +77,7 @@ export const RULES = {
     {
       id: 'money-bet-settlement',
       label: 'risk:money',
-      include: [
-        `${CORE}/sportsbook/betting/**`,
-        `${CORE}/casino/gaming/service/{gaming.service.ts,gaming/**}`,
-        `${CORE}/casino/gaming/service/{ledger-game.service.ts,ledger-game/**}`,
-      ],
+      include: [`${CORE}/sportsbook/betting/**`, `${CORE}/casino/gaming/service/{round,shared}/**`],
     },
     {
       id: 'money-sql-table',
@@ -348,7 +344,7 @@ export const RULES = {
         `${CORE}/wallet/**`,
         `${CORE}/**/*ledger*`,
         `${CORE}/**/*session*`,
-        `${CORE}/casino/gaming/service/{gaming.service.ts,gaming/**}`,
+        `${CORE}/casino/gaming/service/{round,catalog,shared}/**`,
       ],
       exclude: ['**/__tests__/**', '**/*.test.ts', '**/drizzle/**', '**/*.{md,mdx}'],
       hint: 'Latency and lock numbers for the hot path, or not measured.',

@@ -42,5 +42,3 @@ export const gameProviderAggregatorMapping = pgTable(
 );
 
 export type GameProvider = typeof gameProvider.$inferSelect;
-
-export type GameProviderAggregatorMapping = typeof gameProviderAggregatorMapping.$inferSelect;

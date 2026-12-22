@@ -27,30 +27,6 @@ export type GamingDeps = {
   allowedThumbnailHosts: readonly string[];
 };
 
-export function createGamingDeps(
-  drizzle: DrizzleService,
-  events: EventBus,
-  provider: GameAdapter,
-  playEligibility: PlayEligibilityPort,
-  walletCommands: WalletCommands,
-  identityReader: IdentityReader,
-  rgLimits?: RgLimitsPort,
-  gameGeoCheck?: GameGeoCheckPort,
-  allowedThumbnailHosts: readonly string[] = [],
-): GamingDeps {
-  return {
-    drizzle,
-    events,
-    provider,
-    playEligibility,
-    walletCommands,
-    identityReader,
-    rgLimits,
-    gameGeoCheck,
-    allowedThumbnailHosts,
-  };
-}
-
 export type GamesFindDeps = {
   drizzle: DrizzleService;
 };
@@ -75,15 +51,7 @@ export type GameProviderDeps = {
   allowedLogoHosts: readonly string[];
 };
 
-export function createGameProviderDeps(
-  drizzle: DrizzleService,
-  events: EventBus,
-  allowedLogoHosts: readonly string[] = [],
-): GameProviderDeps {
-  return { drizzle, events, allowedLogoHosts };
-}
-
-export type CategoryMembershipEvaluator = {
+type CategoryMembershipEvaluator = {
   evaluate(args: {
     categoryId: string;
     trigger: 'admin';

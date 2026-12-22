@@ -1,3 +1,4 @@
+import { type DrizzleTx } from '@openora/core/server';
 import { eq, and, ne, sql } from 'drizzle-orm';
 import { isDeepStrictEqual } from 'node:util';
 import type { GameCategoryRule } from '@openora/core/contracts';
@@ -61,7 +62,7 @@ export async function updateGameCategory(
     if (outcome === 'stale') {
       continue;
     }
-    return finishCategoryUpdate(deps, id, outcome, { actorId, ip, userAgent }, authorizeRule);
+    return finishCategoryUpdate(deps, id, outcome, { actorId, ip, userAgent, authorizeRule });
   }
   throw new GameCategoryUpdateContendedError();
 }
@@ -97,6 +98,87 @@ async function normalizeMembershipPatch(
   return { input, rule: await normalizeCategoryRule(deps.rules, input) };
 }
 
+async function assertCategorySlugFree(tx: DrizzleTx, slug: string, id: string) {
+  const [clash] = await tx
+    .select({ id: gameCategory.id })
+    .from(gameCategory)
+    .where(and(eq(gameCategory.slug, slug), ne(gameCategory.id, id)))
+    .limit(1);
+  if (clash) {
+    throw new GameCategorySlugTakenError();
+  }
+}
+
+function planMembership(
+  existing: typeof gameCategory.$inferSelect,
+  {
+    membershipMode,
+    membershipRule,
+    normalized,
+  }: {
+    membershipMode: UpdateCategoryInput['membershipMode'];
+    membershipRule: UpdateCategoryInput['membershipRule'];
+    normalized: { input: GameCategoryRule; rule: GameCategoryRule } | null;
+  },
+) {
+  const nextMode = membershipMode ?? existing.membershipMode;
+  const modeChanged = nextMode !== existing.membershipMode;
+  const candidateRule = membershipRule ?? existing.membershipRule;
+  if (nextMode === 'rule' && !candidateRule) {
+    throw new GameCategoryRuleRequiredError();
+  }
+  const needsCheck =
+    candidateRule !== null &&
+    (membershipRule !== undefined || (modeChanged && nextMode === 'rule'));
+  if (needsCheck && !(normalized && isDeepStrictEqual(normalized.input, candidateRule))) {
+    return 'stale' as const;
+  }
+  const nextRule = needsCheck && normalized ? normalized.rule : candidateRule;
+  const ruleChanged = !isDeepStrictEqual(nextRule, existing.membershipRule);
+  const membershipChanged = modeChanged || ruleChanged;
+  return { nextMode, nextRule, modeChanged, membershipChanged };
+}
+
+async function writeCategoryChanges(
+  tx: DrizzleTx,
+  id: string,
+  {
+    scalarPatch,
+    sortPatch,
+    membership: { nextMode, nextRule, modeChanged, membershipChanged },
+  }: {
+    scalarPatch: Partial<typeof gameCategory.$inferInsert>;
+    sortPatch: ReturnType<typeof resolveSortPatch> | { changed: boolean; patch: object };
+    membership: Exclude<ReturnType<typeof planMembership>, 'stale'>;
+  },
+) {
+  if (modeChanged && nextMode === 'manual') {
+    await tx
+      .update(gameCategoryGame)
+      .set({ source: 'manual' })
+      .where(eq(gameCategoryGame.categoryId, id));
+  }
+  const patch = {
+    ...scalarPatch,
+    ...sortPatch.patch,
+    ...(sortPatch.changed ? rankDirtyPatch() : {}),
+    ...(membershipChanged
+      ? {
+          membershipMode: nextMode,
+          membershipRule: nextRule,
+          membershipSeq: sql`${gameCategory.membershipSeq} + 1`,
+        }
+      : {}),
+    ...(modeChanged && nextMode === 'manual'
+      ? { membershipAttemptedAt: null, membershipLastError: null }
+      : {}),
+  };
+  return findOneOrThrow(
+    await tx.update(gameCategory).set(patch).where(eq(gameCategory.id, id)).returning(),
+    new GameCategoryNotFoundError(id),
+  );
+}
+
 async function applyCategoryUpdate(
   deps: GameCategoryDeps,
   {
@@ -123,35 +205,18 @@ async function applyCategoryUpdate(
     .transaction(async (tx) => {
       const existing = await lockCategoryRow(tx, id);
       if (scalarPatch.slug !== undefined && scalarPatch.slug !== existing.slug) {
-        const [clash] = await tx
-          .select({ id: gameCategory.id })
-          .from(gameCategory)
-          .where(and(eq(gameCategory.slug, scalarPatch.slug), ne(gameCategory.id, id)))
-          .limit(1);
-        if (clash) {
-          throw new GameCategorySlugTakenError();
-        }
+        await assertCategorySlugFree(tx, scalarPatch.slug, id);
       }
 
       const sortPatch = sort
         ? resolveSortPatch(deps.sorts, existing, sort)
         : { changed: false, patch: {} };
 
-      const nextMode = membershipMode ?? existing.membershipMode;
-      const modeChanged = nextMode !== existing.membershipMode;
-      const candidateRule = membershipRule ?? existing.membershipRule;
-      if (nextMode === 'rule' && !candidateRule) {
-        throw new GameCategoryRuleRequiredError();
+      const membership = planMembership(existing, { membershipMode, membershipRule, normalized });
+      if (membership === 'stale') {
+        return membership;
       }
-      const needsCheck =
-        candidateRule !== null &&
-        (membershipRule !== undefined || (modeChanged && nextMode === 'rule'));
-      if (needsCheck && !(normalized && isDeepStrictEqual(normalized.input, candidateRule))) {
-        return 'stale' as const;
-      }
-      const nextRule = needsCheck && normalized ? normalized.rule : candidateRule;
-      const ruleChanged = !isDeepStrictEqual(nextRule, existing.membershipRule);
-      const membershipChanged = modeChanged || ruleChanged;
+      const { nextMode, membershipChanged } = membership;
 
       const hasChanges = hasScalarChanges || sortPatch.changed || membershipChanged;
       if (!hasChanges) {
@@ -162,31 +227,11 @@ async function applyCategoryUpdate(
           after: existing,
         };
       }
-      if (modeChanged && nextMode === 'manual') {
-        await tx
-          .update(gameCategoryGame)
-          .set({ source: 'manual' })
-          .where(eq(gameCategoryGame.categoryId, id));
-      }
-      const patch = {
-        ...scalarPatch,
-        ...sortPatch.patch,
-        ...(sortPatch.changed ? rankDirtyPatch() : {}),
-        ...(membershipChanged
-          ? {
-              membershipMode: nextMode,
-              membershipRule: nextRule,
-              membershipSeq: sql`${gameCategory.membershipSeq} + 1`,
-            }
-          : {}),
-        ...(modeChanged && nextMode === 'manual'
-          ? { membershipAttemptedAt: null, membershipLastError: null }
-          : {}),
-      };
-      const updated = findOneOrThrow(
-        await tx.update(gameCategory).set(patch).where(eq(gameCategory.id, id)).returning(),
-        new GameCategoryNotFoundError(id),
-      );
+      const updated = await writeCategoryChanges(tx, id, {
+        scalarPatch,
+        sortPatch,
+        membership,
+      });
       await deps.events.emitInTransaction(tx, 'gaming.category.updated', {
         categoryId: id,
         actorId: actor.actorId,
@@ -214,8 +259,12 @@ async function finishCategoryUpdate(
   deps: GameCategoryDeps,
   id: string,
   outcome: Exclude<Awaited<ReturnType<typeof applyCategoryUpdate>>, 'stale'>,
-  { actorId, ip, userAgent }: CatalogActor,
-  authorizeRule: GameCategoryRuleAuthorizer | undefined,
+  {
+    actorId,
+    ip,
+    userAgent,
+    authorizeRule,
+  }: CatalogActor & { authorizeRule: GameCategoryRuleAuthorizer | undefined },
 ) {
   if (!outcome.changed) {
     return toCategoryDetail(outcome.after);

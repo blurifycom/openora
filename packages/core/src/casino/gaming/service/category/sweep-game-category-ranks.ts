@@ -1,5 +1,5 @@
 import { sql, and, or, asc } from 'drizzle-orm';
-import { type JobQueueAdapter, domainEventSchemas } from '@openora/core/contracts';
+import { type JobQueueAdapter, type DomainEventPayload } from '@openora/core/contracts';
 import { createLogger } from '@openora/core/server';
 import {
   categoryRankTriggerIds,
@@ -51,56 +51,59 @@ function enqueueRankLookup(deps: GameSortTriggerDeps, lookup: Promise<GameCatego
     });
 }
 
-export function rankOnGameUpdated(deps: GameSortTriggerDeps, payload: unknown) {
-  const parsed = domainEventSchemas['gaming.game.updated'].safeParse(payload);
-  if (parsed.success) {
-    enqueueCategoryRanks(deps, categoryRankTriggerIds(parsed.data.before, parsed.data.after));
-  }
+export function rankOnGameUpdated(
+  deps: GameSortTriggerDeps,
+  payload: DomainEventPayload<'gaming.game.updated'>,
+) {
+  enqueueCategoryRanks(deps, categoryRankTriggerIds(payload.before, payload.after));
 }
 
-export function rankOnGamesBulkUpdated(deps: GameSortTriggerDeps, payload: unknown) {
-  const parsed = domainEventSchemas['gaming.games.bulk_updated'].safeParse(payload);
-  if (!parsed.success) {
+export function rankOnGamesBulkUpdated(
+  deps: GameSortTriggerDeps,
+  payload: DomainEventPayload<'gaming.games.bulk_updated'>,
+) {
+  if (payload.operation === 'add_categories') {
+    enqueueCategoryRanks(deps, payload.categoryIds);
     return;
   }
-  if (parsed.data.operation === 'add_categories') {
-    enqueueCategoryRanks(deps, parsed.data.categoryIds);
+  if (payload.operation !== 'set_active') {
     return;
   }
-  if (parsed.data.operation !== 'set_active') {
-    return;
-  }
-  if (parsed.data.affectedCategoryIds !== undefined) {
-    enqueueCategoryRanks(deps, parsed.data.affectedCategoryIds);
+  if (payload.affectedCategoryIds !== undefined) {
+    enqueueCategoryRanks(deps, payload.affectedCategoryIds);
     return;
   }
   enqueueRankLookup(
     deps,
     Promise.all([
-      categoryIdsForGameIds(deps.drizzle.db, parsed.data.changedGameIds),
-      categoryIdsForProviderIds(deps.drizzle.db, parsed.data.changedProviderIds),
+      categoryIdsForGameIds(deps.drizzle.db, payload.changedGameIds),
+      categoryIdsForProviderIds(deps.drizzle.db, payload.changedProviderIds),
     ]).then(([byGame, byProvider]) => [...byGame, ...byProvider]),
   );
 }
 
-export function rankOnGamesChanged(deps: GameSortTriggerDeps, payload: unknown) {
-  const parsed = domainEventSchemas['gaming.games.changed'].safeParse(payload);
-  if (parsed.success) {
-    enqueueRankLookup(deps, categoryIdsForGameIds(deps.drizzle.db, parsed.data.gameIds));
+export function rankOnGamesChanged(
+  deps: GameSortTriggerDeps,
+  payload: DomainEventPayload<'gaming.games.changed'>,
+) {
+  enqueueRankLookup(deps, categoryIdsForGameIds(deps.drizzle.db, payload.gameIds));
+}
+
+export function rankOnProviderUpdated(
+  deps: GameSortTriggerDeps,
+  payload: DomainEventPayload<'gaming.provider.updated'>,
+) {
+  if (payload.before.isActive !== payload.after.isActive) {
+    enqueueRankLookup(deps, categoryIdsForProviderIds(deps.drizzle.db, [payload.providerId]));
   }
 }
 
-export function rankOnProviderUpdated(deps: GameSortTriggerDeps, payload: unknown) {
-  const parsed = domainEventSchemas['gaming.provider.updated'].safeParse(payload);
-  if (parsed.success && parsed.data.before.isActive !== parsed.data.after.isActive) {
-    enqueueRankLookup(deps, categoryIdsForProviderIds(deps.drizzle.db, [parsed.data.providerId]));
-  }
-}
-
-export function rankOnGameAvailabilityChanged(deps: GameSortTriggerDeps, payload: unknown) {
-  const parsed = domainEventSchemas['gaming.game.availability_changed'].safeParse(payload);
-  if (parsed.success && parsed.data.before.isUnavailable !== parsed.data.after.isUnavailable) {
-    enqueueRankLookup(deps, categoryIdsForGameIds(deps.drizzle.db, [parsed.data.gameId]));
+export function rankOnGameAvailabilityChanged(
+  deps: GameSortTriggerDeps,
+  payload: DomainEventPayload<'gaming.game.availability_changed'>,
+) {
+  if (payload.before.isUnavailable !== payload.after.isUnavailable) {
+    enqueueRankLookup(deps, categoryIdsForGameIds(deps.drizzle.db, [payload.gameId]));
   }
 }
 

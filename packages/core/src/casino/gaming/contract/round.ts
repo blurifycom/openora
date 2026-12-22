@@ -5,6 +5,7 @@ import {
   CurrencyTickerSchema,
   CurrencyTickerInputSchema,
 } from '@openora/core/contracts';
+import { oc } from '@orpc/contract';
 
 export const GAME_ROUND_STATUSES = ['active', 'completed', 'cancelled'] as const;
 
@@ -50,3 +51,17 @@ export const EndRoundOutputSchema = z.object({
   success: z.literal(true),
   winAmount: MoneyAmountSchema,
 });
+
+export const roundContract = {
+  startRound: oc
+    .route({ method: 'POST', path: '/gaming/rounds/start' })
+    .input(StartRoundInputSchema)
+    .output(StartRoundOutputSchema),
+
+  endRound: oc
+    .route({ method: 'POST', path: '/gaming/rounds/{roundId}/end' })
+    .input(EndRoundInputSchema)
+    .output(EndRoundOutputSchema),
+
+  listRounds: oc.route({ method: 'GET', path: '/gaming/rounds' }).output(z.array(GameRoundSchema)),
+};

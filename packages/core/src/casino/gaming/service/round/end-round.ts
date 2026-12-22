@@ -20,7 +20,7 @@ import {
   type DrizzleDb,
   moneyCompare,
 } from '@openora/core/server';
-import { type GameRound, gameRound } from '../../schema/index.js';
+import { type GameRoundRow, gameRound } from '../../schema/index.js';
 import { readLedgerGame } from '../shared/apply-ledger-games.js';
 import type { GamingDeps } from '../shared/deps.js';
 import {
@@ -37,10 +37,55 @@ const canonicalDelta = (value: string): string =>
     value.startsWith('-') ? `-${expandMoneyExponent(value.slice(1))}` : expandMoneyExponent(value),
   );
 
+async function creditRoundWin(
+  deps: GamingDeps,
+  tx: DrizzleTx,
+  {
+    userId,
+    playerId,
+    winAmount,
+    round: { id, currency },
+  }: {
+    userId: User['id'];
+    playerId: Awaited<ReturnType<GamingDeps['identityReader']['getPlayerIdByUserIdSafe']>>;
+    winAmount: string;
+    round: Pick<typeof gameRound.$inferSelect, 'id' | 'currency'>;
+  },
+) {
+  const credited = await deps.walletCommands.credit(tx, {
+    userId,
+    amount: winAmount,
+    currency,
+    type: 'win',
+    allowNewCurrency: true,
+    closesRound: true,
+    providerRef: {
+      providerName: INTERNAL_ROUND_PROVIDER,
+      providerRefId: `win:${id}`,
+      externalRoundId: id,
+    },
+  });
+  if (!credited.ok) {
+    throw new WinCreditFailedError(id, credited.reason);
+  }
+  if (credited.moved) {
+    await deps.events.emitInTransaction(tx, 'wallet.balance.changed', {
+      userId,
+      playerId,
+      amount: winAmount,
+      currency,
+      transactionId: credited.transactionId,
+      type: 'win',
+      direction: 'credit',
+    });
+    await emitBonusCompletions(deps, tx, { userId, currency }, credited.completed ?? []);
+  }
+}
+
 export async function endRound(
   deps: GamingDeps,
   userId: User['id'],
-  roundId: GameRound['id'],
+  roundId: GameRoundRow['id'],
 ): Promise<{ success: true; winAmount: string }> {
   const round = findOneOrThrow(
     await deps.drizzle.db
@@ -84,41 +129,14 @@ export async function endRound(
       return false;
     }
     if (isPositiveMoney(winAmount)) {
-      const credited = await deps.walletCommands.credit(tx, {
-        userId,
-        amount: winAmount,
-        currency: round.currency,
-        type: 'win',
-        allowNewCurrency: true,
-        closesRound: true,
-        providerRef: {
-          providerName: INTERNAL_ROUND_PROVIDER,
-          providerRefId: `win:${roundId}`,
-          externalRoundId: roundId,
-        },
-      });
-      if (!credited.ok) {
-        throw new WinCreditFailedError(roundId, credited.reason);
-      }
-      if (credited.moved) {
-        await deps.events.emitInTransaction(tx, 'wallet.balance.changed', {
-          userId,
-          playerId,
-          amount: winAmount,
-          currency: round.currency,
-          transactionId: credited.transactionId,
-          type: 'win',
-          direction: 'credit',
-        });
-        await emitBonusCompletions(deps, tx, userId, round.currency, credited.completed ?? []);
-      }
+      await creditRoundWin(deps, tx, { userId, playerId, winAmount, round });
     } else if (deps.walletCommands.closeRound) {
       const closed = await deps.walletCommands.closeRound(tx, {
         userId,
         currency: round.currency,
         providerRef: { providerName: INTERNAL_ROUND_PROVIDER, externalRoundId: roundId },
       });
-      await emitBonusCompletions(deps, tx, userId, round.currency, closed.completed);
+      await emitBonusCompletions(deps, tx, { userId, currency: round.currency }, closed.completed);
     }
     await deps.events.emitInTransaction(tx, 'gaming.round.ended', { roundId, userId, playerId });
     return true;
@@ -130,8 +148,7 @@ export async function endRound(
 async function emitBonusCompletions(
   deps: GamingDeps,
   tx: DrizzleTx,
-  userId: User['id'],
-  currency: string,
+  { userId, currency }: { userId: User['id']; currency: string },
   completed: readonly BonusCompletion[],
 ) {
   for (const { grantId, convertedAmount } of completed) {
@@ -143,6 +160,54 @@ async function emitBonusCompletions(
     });
   }
 }
+
+async function resolveStakeWager(
+  txn: DrizzleDb,
+  args: GamingAccumulateExternalRoundArgs,
+  betDelta: string,
+) {
+  const projected = await readLedgerGame(txn, args.gameId);
+  if (isPositiveMoney(betDelta) && !projected) {
+    const [existing] = await txn
+      .select({ id: gameRound.id })
+      .from(gameRound)
+      .where(eq(gameRound.externalRoundId, args.externalRoundId))
+      .limit(1);
+    if (!existing) {
+      throw new GamingUnknownGameError(args.gameId);
+    }
+  }
+  const sent = args.wager;
+  if (
+    (sent?.product && projected?.product && sent.product !== projected.product) ||
+    (sent?.rtp && projected?.rtp && moneyCompare(sent.rtp, projected.rtp) !== 0)
+  ) {
+    logger.warn(
+      {
+        gameId: args.gameId,
+        sent,
+        catalogue: { product: projected.product, rtp: projected.rtp },
+      },
+      'gaming: a round stake disagrees with the catalogue on product or rtp',
+    );
+  }
+  return {
+    wagerProduct: projected?.product ?? sent?.product ?? null,
+    rtp: projected?.rtp ?? sent?.rtp ?? null,
+  };
+}
+
+type ReturnedRound = Pick<
+  typeof gameRound.$inferSelect,
+  'id' | 'betAmount' | 'winAmount' | 'wagerProduct' | 'rtp'
+> & { announce: boolean };
+const toOutcome = (row: ReturnedRound): GamingAccumulateExternalRoundOutcome => ({
+  roundId: row.id,
+  betAmount: row.betAmount,
+  winAmount: row.winAmount,
+  wager: { product: row.wagerProduct, rtp: row.rtp },
+  announce: row.announce,
+});
 
 export async function accumulateExternalRound(
   tx: unknown,
@@ -178,17 +243,6 @@ export async function accumulateExternalRound(
     rtp: gameRound.rtp,
     announce: sql<boolean>`coalesce(${gameRound.endedAt} = ${endedNow} or (${gameRound.endedAt} is not null and ${movesMoney}), false)`,
   };
-  type ReturnedRound = Pick<
-    typeof gameRound.$inferSelect,
-    'id' | 'betAmount' | 'winAmount' | 'wagerProduct' | 'rtp'
-  > & { announce: boolean };
-  const toOutcome = (row: ReturnedRound): GamingAccumulateExternalRoundOutcome => ({
-    roundId: row.id,
-    betAmount: row.betAmount,
-    winAmount: row.winAmount,
-    wager: { product: row.wagerProduct, rtp: row.rtp },
-    announce: row.announce,
-  });
   if (args.existingRoundOnly) {
     const [existing] = await txn
       .update(gameRound)
@@ -206,33 +260,7 @@ export async function accumulateExternalRound(
     }
     return toOutcome(existing);
   }
-  const projected = await readLedgerGame(txn, args.gameId);
-  if (isPositiveMoney(betDelta) && !projected) {
-    const [existing] = await txn
-      .select({ id: gameRound.id })
-      .from(gameRound)
-      .where(eq(gameRound.externalRoundId, args.externalRoundId))
-      .limit(1);
-    if (!existing) {
-      throw new GamingUnknownGameError(args.gameId);
-    }
-  }
-  const sent = args.wager;
-  if (
-    (sent?.product && projected?.product && sent.product !== projected.product) ||
-    (sent?.rtp && projected?.rtp && moneyCompare(sent.rtp, projected.rtp) !== 0)
-  ) {
-    logger.warn(
-      {
-        gameId: args.gameId,
-        sent,
-        catalogue: { product: projected.product, rtp: projected.rtp },
-      },
-      'gaming: a round stake disagrees with the catalogue on product or rtp',
-    );
-  }
-  const wagerProduct = projected?.product ?? sent?.product ?? null;
-  const rtp = projected?.rtp ?? sent?.rtp ?? null;
+  const wager = await resolveStakeWager(txn, args, betDelta);
   const [row] = await txn
     .insert(gameRound)
     .values({
@@ -245,8 +273,7 @@ export async function accumulateExternalRound(
       reversedAmount: reversedStake,
       status,
       endedAt: args.isFinal ? endedNow : undefined,
-      wagerProduct,
-      rtp,
+      ...wager,
     })
     .onConflictDoUpdate({
       target: gameRound.externalRoundId,
