@@ -72,7 +72,7 @@ export function selectDepositAssets(currency: string, db: DrizzleDb | DrizzleTx)
 }
 
 function depositAssetsForCurrency(
-  deps: WalletDeps,
+  deps: Pick<WalletDeps, 'drizzle'>,
   currency: string,
   db: DrizzleDb = deps.drizzle.db,
 ) {
@@ -80,10 +80,8 @@ function depositAssetsForCurrency(
 }
 
 export async function assertDepositable(
-  deps: WalletDeps,
-  currency: string,
-  amount?: string,
-  network?: string,
+  deps: Pick<WalletDeps, 'drizzle'>,
+  { currency, amount, network }: { currency: string; amount?: string; network?: string },
   db: DrizzleDb = deps.drizzle.db,
 ) {
   const assets = await depositAssetsForCurrency(deps, currency, db);

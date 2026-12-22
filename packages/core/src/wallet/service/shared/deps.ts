@@ -31,33 +31,6 @@ export const walletLogger = createLogger('wallet');
 
 const WALLET_MUTATION_RATE_LIMIT = { limit: 30, windowMs: MINUTE_MS };
 
-export type WalletServiceDeps = {
-  drizzle: DrizzleService;
-  events: EventBus;
-  payment: PaymentAdapter;
-  paymentProviders: PaymentProviderRegistry;
-  identityReader: IdentityReader;
-  directory?: AdminUserDirectory;
-  platformConfig?: PlatformConfig;
-  limiter?: RateLimiterAdapter<RateLimitKey>;
-  riskTags: PlayerTags;
-  audit: AuditWritePort;
-  rgLimits?: RgLimitsPort;
-  rates?: ExchangeRateReader;
-  kycPolicy: KycWithdrawalPolicy;
-  withdrawalSecurity: WithdrawalSecurity;
-  mailDispatch?: MailDispatchPort;
-  depositHold?: DepositHoldPolicy;
-  depositAdmission?: DepositAdmissionPolicy;
-  addressBlocklist?: AddressBlocklist;
-  playEligibility?: PlayEligibilityPort;
-  grantLedger?: BonusGrantLedgerReader;
-  bonusFundLocks?: BonusFundLockCommands;
-  bonusLifecycle?: BonusLifecycleCommands;
-  depositBonus?: BonusDepositCommands;
-  turnover?: WalletTurnoverDeps;
-};
-
 export type WalletDeps = {
   drizzle: DrizzleService;
   events: EventBus;

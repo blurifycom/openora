@@ -8,13 +8,17 @@ import {
 import type { WalletDeps } from '../shared/deps.js';
 import { DestinationAddressCoolingDownError } from './withdrawal.errors.js';
 
+type SavedAddressQuery = {
+  userId: User['id'];
+  currency: string;
+  network: string | null;
+  address: string;
+  destinationTag: string | null | undefined;
+};
+
 async function findSavedWithdrawalAddress(
-  deps: WalletDeps,
-  userId: User['id'],
-  currency: string,
-  network: string | null,
-  address: string,
-  destinationTag: string | null | undefined,
+  deps: Pick<WalletDeps, 'drizzle'>,
+  { userId, currency, network, address, destinationTag }: SavedAddressQuery,
 ) {
   const [row] = await deps.drizzle.db
     .select({ createdAt: walletWithdrawalAddress.createdAt })
@@ -35,21 +39,16 @@ async function findSavedWithdrawalAddress(
 }
 
 export async function assertDestinationAddressMatured(
-  deps: WalletDeps,
-  userId: User['id'],
-  currency: string,
-  network: string | null,
-  address: string,
-  destinationTag: string | null | undefined,
+  deps: Pick<WalletDeps, 'drizzle' | 'platformConfig'>,
+  { userId, currency, network, address, destinationTag }: SavedAddressQuery,
 ) {
-  const saved = await findSavedWithdrawalAddress(
-    deps,
+  const saved = await findSavedWithdrawalAddress(deps, {
     userId,
     currency,
     network,
     address,
     destinationTag,
-  );
+  });
   if (!saved) {
     throw new DestinationAddressCoolingDownError(null);
   }
@@ -59,7 +58,7 @@ export async function assertDestinationAddressMatured(
   }
 }
 
-export function withdrawalAddressWaitMs(deps: WalletDeps): number {
+export function withdrawalAddressWaitMs(deps: Pick<WalletDeps, 'platformConfig'>): number {
   return resolveWithdrawalAddressWaitMs(deps.platformConfig?.wallet);
 }
 
@@ -80,13 +79,12 @@ export async function destinationIsUnmatured(
   if (!tx?.address) {
     return false;
   }
-  const saved = await findSavedWithdrawalAddress(
-    deps,
+  const saved = await findSavedWithdrawalAddress(deps, {
     userId,
     currency,
-    tx.network,
-    tx.address,
-    tx.tag,
-  );
+    network: tx.network,
+    address: tx.address,
+    destinationTag: tx.tag,
+  });
   return !saved || saved.createdAt.getTime() + withdrawalAddressWaitMs(deps) > Date.now();
 }

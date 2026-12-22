@@ -82,6 +82,17 @@ export async function isFirstDeposit(
   return !earlier;
 }
 
+async function createdAtOf(
+  db: ReturnType<typeof readerDb>,
+  transactionId: WalletProviderTransaction['id'],
+): Promise<Date | undefined> {
+  const [txn] = await db
+    .select({ createdAt: walletTransaction.createdAt })
+    .from(walletTransaction)
+    .where(eq(walletTransaction.id, transactionId));
+  return txn?.createdAt;
+}
+
 export async function hasQualifyingDeposit(
   deps: WalletReaderDeps,
   userId: User['id'],
@@ -89,16 +100,9 @@ export async function hasQualifyingDeposit(
   tx?: unknown,
 ): Promise<boolean> {
   const db = readerDb(deps, tx);
-  let cutoff: Date | null = null;
-  if (args.before !== undefined) {
-    const [txn] = await db
-      .select({ createdAt: walletTransaction.createdAt })
-      .from(walletTransaction)
-      .where(eq(walletTransaction.id, args.before));
-    if (!txn) {
-      return false;
-    }
-    cutoff = txn.createdAt;
+  const cutoff = args.before === undefined ? null : await createdAtOf(db, args.before);
+  if (cutoff === undefined) {
+    return false;
   }
   const [earlier] = await db
     .select({ id: walletTransaction.id })

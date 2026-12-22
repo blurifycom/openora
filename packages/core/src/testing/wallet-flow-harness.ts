@@ -63,7 +63,7 @@ import { createLedgerPlayEligibility } from '../wallet/service/ledger-play-eligi
 import { createReconciliationDeps } from '../wallet/service/reconciliation/deps.js';
 import { createTurnoverDeps } from '../wallet/service/turnover/deps.js';
 import { createWalletCommands } from '../wallet/service/commands/create-wallet-commands.js';
-import { type WalletServiceDeps, type WalletDeps } from '../wallet/service/shared/deps.js';
+import { type WalletDeps } from '../wallet/service/shared/deps.js';
 
 const clientMeta = { ip: null, userAgent: null };
 const pinSecret = 'wallet-integration-withdrawal-pin';
@@ -113,7 +113,7 @@ export function walletWorld(
     turnover?: boolean;
     turnoverConfig?: Partial<WalletTurnoverConfig>;
     blockBonusWithdrawals?: boolean;
-    depositHold?: WalletServiceDeps['depositHold'];
+    depositHold?: WalletDeps['depositHold'];
     significantAmountThresholds?: Record<string, string>;
   } = {},
 ) {

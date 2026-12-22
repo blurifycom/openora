@@ -1,5 +1,10 @@
 import { sql, eq } from 'drizzle-orm';
-import { type LedgerProjection, LedgerProjectionStaleError } from '@openora/core/contracts';
+import {
+  type Cell,
+  type LedgerProjection,
+  createCell,
+  LedgerProjectionStaleError,
+} from '@openora/core/contracts';
 import { createLogger, type DrizzleService, type DrizzleTx } from '@openora/core/server';
 import { ledgerProjectionHeartbeat } from '../../schema/index.js';
 
@@ -13,9 +18,9 @@ export type ProjectionFreshness = {
 
 type Db = DrizzleService['db'] | DrizzleTx;
 
-export type LateAlertClock = { lastAlertAt: number };
+export type LateAlertClock = Cell<number>;
 
-export const lateAlertClock = (): LateAlertClock => ({ lastAlertAt: 0 });
+export const lateAlertClock = (): LateAlertClock => createCell(0);
 
 export async function beat(db: Db, projection: LedgerProjection): Promise<void> {
   await db
@@ -47,10 +52,10 @@ function alertLate(
   clock: LateAlertClock,
 ): void {
   const now = Date.now();
-  if (now - clock.lastAlertAt < alertMs) {
+  if (now - clock.get() < alertMs) {
     return;
   }
-  clock.lastAlertAt = now;
+  clock.set(now);
   log.error(
     {
       err: new Error(`ledger projection ${projection} heartbeat is late`),

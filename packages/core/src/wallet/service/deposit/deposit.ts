@@ -1,6 +1,6 @@
 import { eq, and } from 'drizzle-orm';
-import type { User, PaymentAdapter } from '@openora/core/contracts';
-import { withAdvisoryXactLock } from '@openora/core/server';
+import type { User } from '@openora/core/contracts';
+import { type DrizzleService, type DrizzleTx, withAdvisoryXactLock } from '@openora/core/server';
 import type { TransactionResult } from '../../contract/index.js';
 import {
   type Wallet,
@@ -43,32 +43,21 @@ export async function deposit(
   },
 ): Promise<TransactionResult> {
   await rateLimit(deps, userId);
-  await assertDepositable(deps, currency, amount);
+  await assertDepositable(deps, { currency, amount });
 
-  let preResolvedWallet: Wallet | undefined;
-  if (idempotencyKey) {
-    const found = await findDepositReplay(deps, { userId, idempotencyKey, amount, currency });
-    if (found.replay) {
-      return found.replay;
-    }
-    preResolvedWallet = found.walletRecord;
-  } else {
-    [preResolvedWallet] = await deps.drizzle.db
-      .select()
-      .from(wallet)
-      .where(eq(wallet.userId, userId));
+  const known = await walletOf(deps.drizzle.db, userId);
+  const committed =
+    known && idempotencyKey
+      ? await findDepositReplay(deps, known.id, { idempotencyKey, amount, currency })
+      : null;
+  if (committed) {
+    return committed;
   }
   await assertDepositAdmitted(deps, userId);
 
   const reservation = await deps.drizzle.db.transaction(async (txn) => {
-    let walletRecord = preResolvedWallet;
-    if (!walletRecord) {
-      [walletRecord] = await txn.select().from(wallet).where(eq(wallet.userId, userId));
-    }
-    if (!walletRecord) {
-      walletRecord = await openWallet(txn, userId, currency);
-    }
-    const holder = walletRecord;
+    const holder =
+      known ?? (await walletOf(txn, userId)) ?? (await openWallet(txn, userId, currency));
     return withAdvisoryXactLock(txn, depositSlotKey(userId), async () => {
       const namespacedKey = idempotencyKey
         ? namespacedIdempotencyKey(DEPOSIT_IDEMPOTENCY_NAMESPACE, idempotencyKey)
@@ -82,7 +71,7 @@ export async function deposit(
       }
 
       await assertDepositPlayable(deps, userId, txn);
-      await assertWithinRgDepositLimit(deps, txn, userId, amount, currency);
+      await assertWithinRgDepositLimit(deps, txn, { userId, amount, currency });
 
       const { row } = await insertIdempotentTransaction(deps, txn, {
         namespace: DEPOSIT_IDEMPOTENCY_NAMESPACE,
@@ -110,13 +99,12 @@ export async function deposit(
     return { transactionId: reservation.row.id, status: reservation.row.status };
   }
 
-  let psp: Awaited<ReturnType<PaymentAdapter['processDeposit']>>;
-  try {
-    psp = await deps.payment.processDeposit(amount, currency, { userId, provider });
-  } catch (err) {
-    await releaseDepositReservation(deps, reservation.row.id);
-    throw err;
-  }
+  const psp = await chargeOrRelease(deps, reservation.row.id, {
+    amount,
+    currency,
+    userId,
+    provider,
+  });
 
   const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
   const { transactionId } = await deps.drizzle.db.transaction(async (txn) => {
@@ -144,8 +132,26 @@ export async function deposit(
   return { transactionId, status: 'completed' };
 }
 
+async function chargeOrRelease(
+  deps: Pick<WalletDeps, 'drizzle' | 'payment'>,
+  reservationId: WalletTransaction['id'],
+  {
+    amount,
+    currency,
+    userId,
+    provider,
+  }: { amount: string; currency: string; userId: User['id']; provider: string | undefined },
+) {
+  try {
+    return await deps.payment.processDeposit(amount, currency, { userId, provider });
+  } catch (err) {
+    await releaseDepositReservation(deps, reservationId);
+    throw err;
+  }
+}
+
 async function releaseDepositReservation(
-  deps: WalletDeps,
+  deps: Pick<WalletDeps, 'drizzle'>,
   transactionId: WalletTransaction['id'],
 ): Promise<void> {
   try {
@@ -158,35 +164,31 @@ async function releaseDepositReservation(
   }
 }
 
+async function walletOf(
+  db: DrizzleService['db'] | DrizzleTx,
+  userId: User['id'],
+): Promise<Wallet | undefined> {
+  const [walletRecord] = await db.select().from(wallet).where(eq(wallet.userId, userId));
+  return walletRecord;
+}
+
 async function findDepositReplay(
-  deps: WalletDeps,
+  deps: Pick<WalletDeps, 'drizzle'>,
+  walletId: Wallet['id'],
   {
-    userId,
     idempotencyKey,
     amount,
     currency,
-  }: {
-    userId: User['id'];
-    idempotencyKey: string;
-    amount: string;
-    currency: string;
-  },
-): Promise<{ walletRecord: Wallet | undefined; replay: TransactionResult | undefined }> {
-  const [walletRecord] = await deps.drizzle.db
-    .select()
-    .from(wallet)
-    .where(eq(wallet.userId, userId));
-  if (!walletRecord) {
-    return { walletRecord: undefined, replay: undefined };
-  }
+  }: { idempotencyKey: string; amount: string; currency: string },
+): Promise<TransactionResult | null> {
   const existing = await findByIdempotencyKey(
     deps.drizzle.db,
-    walletRecord.id,
+    walletId,
     namespacedIdempotencyKey(DEPOSIT_IDEMPOTENCY_NAMESPACE, idempotencyKey),
   );
   if (!existing) {
-    return { walletRecord, replay: undefined };
+    return null;
   }
   assertSameIdempotentRequest(existing, amount, currency);
-  return { walletRecord, replay: { transactionId: existing.id, status: existing.status } };
+  return { transactionId: existing.id, status: existing.status };
 }

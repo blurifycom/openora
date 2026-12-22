@@ -7,24 +7,31 @@ import { providerNameFor } from '../shared/payment-adapter-for.js';
 import { DestinationAddressNotWhitelistedError } from './address-book.errors.js';
 
 export async function requireWhitelistedWalletId(
-  deps: WalletDeps,
-  userId: Uuid,
-  currency: string,
-  network: string | null,
-  destinationAddress: string | undefined,
-  destinationTag: string | undefined,
-): Promise<string | null> {
-  if (!deps.payment.whitelistWithdrawalAddress || !destinationAddress) {
-    return null;
-  }
-  const walletId = await whitelistedWalletId(
-    deps,
+  deps: Pick<WalletDeps, 'drizzle' | 'payment' | 'paymentProviders'>,
+  {
     userId,
     currency,
     network,
     destinationAddress,
     destinationTag,
-  );
+  }: {
+    userId: Uuid;
+    currency: string;
+    network: string | null;
+    destinationAddress: string | undefined;
+    destinationTag: string | undefined;
+  },
+): Promise<string | null> {
+  if (!deps.payment.whitelistWithdrawalAddress || !destinationAddress) {
+    return null;
+  }
+  const walletId = await whitelistedWalletId(deps, {
+    userId,
+    currency,
+    network,
+    address: destinationAddress,
+    destinationTag,
+  });
   if (!walletId) {
     throw new DestinationAddressNotWhitelistedError();
   }
@@ -32,12 +39,20 @@ export async function requireWhitelistedWalletId(
 }
 
 async function whitelistedWalletId(
-  deps: WalletDeps,
-  userId: Uuid,
-  currency: string,
-  network: string | null,
-  address: string | null | undefined,
-  destinationTag: string | null | undefined,
+  deps: Pick<WalletDeps, 'drizzle' | 'payment' | 'paymentProviders'>,
+  {
+    userId,
+    currency,
+    network,
+    address,
+    destinationTag,
+  }: {
+    userId: Uuid;
+    currency: string;
+    network: string | null;
+    address: string | null | undefined;
+    destinationTag: string | null | undefined;
+  },
 ): Promise<string | null> {
   if (!deps.payment.whitelistWithdrawalAddress || !address) {
     return null;

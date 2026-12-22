@@ -45,7 +45,11 @@ export async function listPendingManualAdjustments(
     direction: manualAdjustmentDirection(tx),
     amount: tx.amount,
     currency: tx.currency,
-    pivotAmount: await toPivotAmount(deps, tx.amount, tx.currency, pivotCurrency),
+    pivotAmount: await toPivotAmount(deps, {
+      amount: tx.amount,
+      currency: tx.currency,
+      pivotCurrency,
+    }),
     pivotCurrency,
     reason: tx.reviewReason,
     requestedBy: tx.requestedBy,

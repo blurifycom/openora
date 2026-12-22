@@ -1,7 +1,7 @@
 import { eq, and } from 'drizzle-orm';
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { findOneOrThrow } from '@openora/core/server';
-import type { TransactionResult } from '../../contract/index.js';
+import type { User, ClientMeta, Player } from '@openora/core/contracts';
+import { findOneOrThrow, type DrizzleTx } from '@openora/core/server';
+import type { ManualAdjustmentDirection, TransactionResult } from '../../contract/index.js';
 import { type WalletTransaction, wallet, walletTransaction } from '../../schema/index.js';
 import type { WalletDeps } from '../shared/deps.js';
 import { PlayerNotFoundError } from '../shared/shared.errors.js';
@@ -61,33 +61,13 @@ export async function approveManualAdjustment(
         .returning(),
       new ManualAdjustmentNotPendingError(),
     );
-    await deps.audit.recordInTransaction(txn, {
-      actorId: adminId,
-      actorType: 'admin',
-      action: 'wallet.manual_adjustment.approved',
-      resourceType: 'player',
-      resourceId: playerId,
-      before: { status: 'pending' },
-      after: {
-        status: 'completed',
-        transactionId: row.id,
-        direction,
-        amount: row.amount,
-        currency: row.currency,
-        requestedBy: row.requestedBy,
-      },
-      ip,
-      userAgent,
-    });
-    await deps.events.emitInTransaction(txn, 'wallet.manual_adjustment.approved', {
+    await announceApproval(deps, txn, {
+      row,
+      direction,
+      requestedBy,
+      adminId,
       userId,
       playerId,
-      adminId,
-      requestedBy,
-      amount: row.amount,
-      currency: row.currency,
-      transactionId: row.id,
-      direction,
       ip,
       userAgent,
     });
@@ -105,5 +85,58 @@ export async function approveManualAdjustment(
       userAgent,
     });
     return { transactionId: row.id, status: row.status };
+  });
+}
+
+async function announceApproval(
+  deps: Pick<WalletDeps, 'audit' | 'events'>,
+  txn: DrizzleTx,
+  {
+    row,
+    direction,
+    requestedBy,
+    adminId,
+    userId,
+    playerId,
+    ip,
+    userAgent,
+  }: {
+    row: WalletTransaction;
+    direction: ManualAdjustmentDirection;
+    requestedBy: User['id'];
+    adminId: User['id'];
+    userId: User['id'];
+    playerId: Player['id'];
+  } & ClientMeta,
+): Promise<void> {
+  await deps.audit.recordInTransaction(txn, {
+    actorId: adminId,
+    actorType: 'admin',
+    action: 'wallet.manual_adjustment.approved',
+    resourceType: 'player',
+    resourceId: playerId,
+    before: { status: 'pending' },
+    after: {
+      status: 'completed',
+      transactionId: row.id,
+      direction,
+      amount: row.amount,
+      currency: row.currency,
+      requestedBy: row.requestedBy,
+    },
+    ip,
+    userAgent,
+  });
+  await deps.events.emitInTransaction(txn, 'wallet.manual_adjustment.approved', {
+    userId,
+    playerId,
+    adminId,
+    requestedBy,
+    amount: row.amount,
+    currency: row.currency,
+    transactionId: row.id,
+    direction,
+    ip,
+    userAgent,
   });
 }

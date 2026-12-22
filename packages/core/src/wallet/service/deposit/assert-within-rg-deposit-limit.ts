@@ -18,11 +18,9 @@ const UNOPENED_ON_RAMP_HOLD = '15 minutes';
 const UNCREDITED_ON_RAMP_HOLD = '1 day';
 
 export async function assertWithinRgDepositLimit(
-  deps: WalletDeps,
+  deps: Pick<WalletDeps, 'rgLimits' | 'rates'>,
   tx: DrizzleDb | DrizzleTx,
-  userId: User['id'],
-  amount: string,
-  currency: string,
+  { userId, amount, currency }: { userId: User['id']; amount: string; currency: string },
 ) {
   if (!deps.rgLimits) {
     return;
@@ -48,7 +46,7 @@ export async function assertWithinRgDepositLimit(
 }
 
 async function uncreditedOnRampTotal(
-  deps: WalletDeps,
+  deps: Pick<WalletDeps, 'rates'>,
   tx: DrizzleDb | DrizzleTx,
   userId: User['id'],
   currency: string,

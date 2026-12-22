@@ -57,7 +57,7 @@ export async function evaluateAutoApproval(
     return skip('no_threshold');
   }
   const pivotCurrency = resolveExchangeRatePivot(deps.platformConfig?.exchangeRate);
-  const pivotAmount = await toPivotAmount(deps, amount, currency, pivotCurrency);
+  const pivotAmount = await toPivotAmount(deps, { amount, currency, pivotCurrency });
   if (pivotAmount === null || moneyCompare(pivotAmount, threshold.value) > 0) {
     return skip('over_threshold');
   }

@@ -28,11 +28,9 @@ export function toReferenceDto(row: ReferenceSnapshot): WalletReferenceConversio
 }
 
 export async function referenceSnapshot(
-  deps: WalletDeps,
+  deps: Pick<WalletDeps, 'rgLimits' | 'platformConfig' | 'rates'>,
   tx: DrizzleDb | DrizzleTx,
-  userId: User['id'],
-  amount: string,
-  currency: string,
+  { userId, amount, currency }: { userId: User['id']; amount: string; currency: string },
 ) {
   const referenceCurrency =
     (await deps.rgLimits?.referenceCurrency(tx, userId)) ??
@@ -53,10 +51,8 @@ export async function referenceSnapshot(
 }
 
 export async function toPivotAmount(
-  deps: WalletDeps,
-  amount: string,
-  currency: string,
-  pivotCurrency: string,
+  deps: Pick<WalletDeps, 'rates'>,
+  { amount, currency, pivotCurrency }: { amount: string; currency: string; pivotCurrency: string },
   tx?: DrizzleTx,
 ): Promise<string | null> {
   if (currency.toUpperCase() === pivotCurrency) {

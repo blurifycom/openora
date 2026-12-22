@@ -1,5 +1,10 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import { type User, type PaymentAdapter, PaymentRejectedError } from '@openora/core/contracts';
+import {
+  type User,
+  type Player,
+  type PaymentAdapter,
+  PaymentRejectedError,
+} from '@openora/core/contracts';
 import { moneySubtract } from '@openora/core/server';
 import type { TransactionResult } from '../../contract/index.js';
 import { type WalletTransaction, walletTransaction } from '../../schema/index.js';
@@ -16,6 +21,13 @@ export function payoutAmount(tx: Pick<WalletTransaction, 'amount' | 'fee'>): str
   return tx.fee === null ? tx.amount : moneySubtract(tx.amount, tx.fee);
 }
 
+type SettlingWithdrawal = {
+  tx: WalletTransaction;
+  userId: User['id'];
+  playerId: Player['id'] | null;
+  providerName: string;
+};
+
 export async function settleApproved(
   deps: WalletDeps,
   tx: WalletTransaction,
@@ -24,27 +36,10 @@ export async function settleApproved(
 ): Promise<TransactionResult> {
   const userId = await userIdForWallet(deps, tx.walletId);
   const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
-  const amount = tx.amount;
 
   const { providerName, adapter } = await paymentAdapterFor(deps, tx.currency, tx.network);
-  const dispatch = await deps.drizzle.db.transaction(async (txn) => {
-    if (await isWithdrawalHeldLocked(deps, txn, userId)) {
-      await restoreQueued(deps, txn, queued, { userId, playerId, reason: 'withdrawal_hold' });
-      return 'held' as const;
-    }
-    const stamped = await txn
-      .update(walletTransaction)
-      .set({ providerName })
-      .where(
-        and(
-          eq(walletTransaction.id, tx.id),
-          eq(walletTransaction.status, 'processing'),
-          isNull(walletTransaction.providerName),
-        ),
-      )
-      .returning({ id: walletTransaction.id });
-    return stamped.length > 0 ? ('stamped' as const) : ('gone' as const);
-  });
+  const settling = { tx, userId, playerId, providerName };
+  const dispatch = await claimDispatch(deps, queued, settling);
   if (dispatch === 'held') {
     throw new WithdrawalHeldError();
   }
@@ -56,49 +51,11 @@ export async function settleApproved(
     return withdrawalResult(deps, tx.id);
   }
 
-  let result: Awaited<ReturnType<PaymentAdapter['processWithdrawal']>>;
-  try {
-    result = await adapter.processWithdrawal(payoutAmount(tx), tx.currency, {
-      transactionId: tx.id,
-      userId,
-      rail: tx.rail,
-      adminId,
-      destinationAddress: tx.destinationAddress,
-      destinationTag: tx.destinationTag,
-      ...(tx.destinationWalletId ? { destinationWalletId: tx.destinationWalletId } : {}),
-      network: tx.network,
-    });
-  } catch (err) {
-    if (err instanceof PaymentRejectedError) {
-      await finalizeFailedWithdrawal(deps, {
-        tx,
-        adminId,
-        userId,
-        playerId,
-        failure: err.failure,
-      });
-      throw err;
-    }
-    walletLogger.error(
-      { err, transactionId: tx.id, providerName },
-      'withdrawal outcome unknown - held in processing for reconciliation',
-    );
-    try {
-      await deps.audit.record({
-        actorType: adminId ? 'admin' : 'system',
-        actorId: adminId,
-        action: 'wallet.withdrawal.outcome_unknown',
-        ...withdrawalAuditSubject(playerId, tx.id),
-        after: { userId, transactionId: tx.id, amount, currency: tx.currency, providerName },
-      });
-    } catch (auditErr) {
-      walletLogger.error(
-        { err: auditErr, transactionId: tx.id },
-        'outcome_unknown audit write failed',
-      );
-    }
+  const sent = await sendPayout(deps, adapter, { ...settling, adminId });
+  if (!sent) {
     return { transactionId: tx.id, status: 'processing' };
   }
+  const { result } = sent;
 
   if (result.status === 'failed') {
     await finalizeFailedWithdrawal(deps, { tx, adminId, userId, playerId, failure: result });
@@ -116,13 +73,125 @@ export async function settleApproved(
     return { transactionId: tx.id, status: 'processing' };
   }
 
-  const completed = await deps.drizzle.db.transaction(async (txn) => {
+  if (!(await completeWithdrawal(deps, settling, result.externalId))) {
+    return withdrawalResult(deps, tx.id);
+  }
+
+  return { transactionId: tx.id, status: 'completed' };
+}
+
+function claimDispatch(
+  deps: WalletDeps,
+  queued: WalletTransaction,
+  { tx, userId, playerId, providerName }: SettlingWithdrawal,
+) {
+  return deps.drizzle.db.transaction(async (txn) => {
+    if (await isWithdrawalHeldLocked(deps, txn, userId)) {
+      await restoreQueued(deps, txn, queued, { userId, playerId, reason: 'withdrawal_hold' });
+      return 'held' as const;
+    }
+    const stamped = await txn
+      .update(walletTransaction)
+      .set({ providerName })
+      .where(
+        and(
+          eq(walletTransaction.id, tx.id),
+          eq(walletTransaction.status, 'processing'),
+          isNull(walletTransaction.providerName),
+        ),
+      )
+      .returning({ id: walletTransaction.id });
+    return stamped.length > 0 ? ('stamped' as const) : ('gone' as const);
+  });
+}
+
+async function sendPayout(
+  deps: WalletDeps,
+  adapter: PaymentAdapter,
+  {
+    tx,
+    adminId,
+    userId,
+    playerId,
+    providerName,
+  }: SettlingWithdrawal & { adminId: User['id'] | null },
+) {
+  try {
+    const result = await adapter.processWithdrawal(payoutAmount(tx), tx.currency, {
+      transactionId: tx.id,
+      userId,
+      rail: tx.rail,
+      adminId,
+      destinationAddress: tx.destinationAddress,
+      destinationTag: tx.destinationTag,
+      ...(tx.destinationWalletId ? { destinationWalletId: tx.destinationWalletId } : {}),
+      network: tx.network,
+    });
+    return { result };
+  } catch (err) {
+    if (err instanceof PaymentRejectedError) {
+      await finalizeFailedWithdrawal(deps, {
+        tx,
+        adminId,
+        userId,
+        playerId,
+        failure: err.failure,
+      });
+      throw err;
+    }
+    walletLogger.error(
+      { err, transactionId: tx.id, providerName },
+      'withdrawal outcome unknown - held in processing for reconciliation',
+    );
+    await recordUnknownOutcome(deps, { tx, adminId, userId, playerId, providerName });
+    return null;
+  }
+}
+
+async function recordUnknownOutcome(
+  deps: Pick<WalletDeps, 'audit'>,
+  {
+    tx,
+    adminId,
+    userId,
+    playerId,
+    providerName,
+  }: SettlingWithdrawal & { adminId: User['id'] | null },
+) {
+  try {
+    await deps.audit.record({
+      actorType: adminId ? 'admin' : 'system',
+      actorId: adminId,
+      action: 'wallet.withdrawal.outcome_unknown',
+      ...withdrawalAuditSubject(playerId, tx.id),
+      after: {
+        userId,
+        transactionId: tx.id,
+        amount: tx.amount,
+        currency: tx.currency,
+        providerName,
+      },
+    });
+  } catch (auditErr) {
+    walletLogger.error(
+      { err: auditErr, transactionId: tx.id },
+      'outcome_unknown audit write failed',
+    );
+  }
+}
+
+function completeWithdrawal(
+  deps: Pick<WalletDeps, 'drizzle' | 'events'>,
+  { tx, userId, playerId, providerName }: SettlingWithdrawal,
+  externalId: NonNullable<WalletTransaction['providerRefId']>,
+) {
+  return deps.drizzle.db.transaction(async (txn) => {
     const updated = await txn
       .update(walletTransaction)
       .set({
         status: 'completed',
         providerName,
-        providerRefId: result.externalId,
+        providerRefId: externalId,
       })
       .where(and(eq(walletTransaction.id, tx.id), eq(walletTransaction.status, 'processing')))
       .returning({ id: walletTransaction.id });
@@ -132,17 +201,12 @@ export async function settleApproved(
     await deps.events.emitInTransaction(txn, 'wallet.withdrawal.completed', {
       userId,
       playerId,
-      amount,
+      amount: tx.amount,
       currency: tx.currency,
       transactionId: tx.id,
     });
     return true;
   });
-  if (!completed) {
-    return withdrawalResult(deps, tx.id);
-  }
-
-  return { transactionId: tx.id, status: 'completed' };
 }
 
 async function withdrawalResult(

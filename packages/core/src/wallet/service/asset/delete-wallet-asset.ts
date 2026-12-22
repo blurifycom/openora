@@ -21,11 +21,18 @@ export const IN_FLIGHT_TRANSACTION_STATUSES = [
 ] as const satisfies readonly WalletTransactionStatus[];
 
 export async function deleteWalletAsset(
-  deps: WalletDeps,
-  adminId: User['id'],
-  currency: string,
-  network: string,
-  meta?: ClientMeta,
+  deps: Pick<WalletDeps, 'drizzle' | 'audit'>,
+  {
+    adminId,
+    currency,
+    network,
+    meta,
+  }: {
+    adminId: User['id'];
+    currency: string;
+    network: string;
+    meta?: ClientMeta;
+  },
 ): Promise<boolean> {
   return deps.drizzle.db.transaction(async (txn) => {
     const [before] = await txn

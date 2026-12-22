@@ -44,13 +44,7 @@ export async function createWithdrawalAddress(
     }),
   );
 
-  let whitelisted: Awaited<ReturnType<typeof whitelistWithdrawalAddress>>;
-  try {
-    whitelisted = await whitelistWithdrawalAddress(deps, userId, input);
-  } catch (err) {
-    await releaseWithdrawalAddressSlot(deps, reserved.id);
-    throw err;
-  }
+  const whitelisted = await whitelistOrRelease(deps, userId, input, reserved.id);
 
   const [updated] = Object.keys(whitelisted).length
     ? await deps.drizzle.db
@@ -90,6 +84,20 @@ export async function createWithdrawalAddress(
     );
   }
   return toWithdrawalAddressDto(row, withdrawalAddressWaitMs(deps));
+}
+
+async function whitelistOrRelease(
+  deps: WalletDeps,
+  userId: Uuid,
+  input: CreateWithdrawalAddressInput,
+  reservedId: WithdrawalAddress['id'],
+) {
+  try {
+    return await whitelistWithdrawalAddress(deps, userId, input);
+  } catch (err) {
+    await releaseWithdrawalAddressSlot(deps, reservedId);
+    throw err;
+  }
 }
 
 async function releaseWithdrawalAddressSlot(

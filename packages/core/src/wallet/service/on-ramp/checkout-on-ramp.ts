@@ -34,25 +34,22 @@ export async function checkoutOnRamp(
   const assets = await assertPurchasable(deps, purchase, country);
   await assertAboveDepositMinimum(deps, purchase, assets, country);
 
-  const address = await getOrCreateDepositAddress(
-    deps.wallet,
+  const address = await getOrCreateDepositAddress(deps.wallet, {
     userId,
-    purchase.currency,
-    purchase.network,
-    purchase.meta,
-  );
+    currency: purchase.currency,
+    network: purchase.network,
+    meta: purchase.meta,
+  });
   const purchaseId = await deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLock(tx, depositSlotKey(userId), async () => {
       if (await isPlayRefused(deps.playEligibility, userId, tx)) {
         throw new OnRampRestrictedError();
       }
-      await assertWithinRgDepositLimit(
-        deps.wallet,
-        tx,
+      await assertWithinRgDepositLimit(deps.wallet, tx, {
         userId,
-        purchase.fiatAmount,
-        purchase.fiatCurrency,
-      );
+        amount: purchase.fiatAmount,
+        currency: purchase.fiatCurrency,
+      });
       const [order] = await tx
         .insert(walletOnRampOrder)
         .values({

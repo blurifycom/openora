@@ -20,14 +20,21 @@ function toDepositAddressResult(row: WalletDepositAddress): DepositAddressResult
 
 export async function getOrCreateDepositAddress(
   deps: WalletDeps,
-  userId: User['id'],
-  currency: string,
-  network: string | undefined,
-  meta: Pick<ClientMeta, 'ip'>,
+  {
+    userId,
+    currency,
+    network,
+    meta,
+  }: {
+    userId: User['id'];
+    currency: string;
+    network: string | undefined;
+    meta: Pick<ClientMeta, 'ip'>;
+  },
 ): Promise<DepositAddressResult> {
   await assertAddressNotBlocked(deps, meta.ip);
   await assertDepositAdmitted(deps, userId);
-  await assertDepositable(deps, currency, undefined, network);
+  await assertDepositable(deps, { currency, network });
 
   const existing = await findDepositAddress(deps, userId, currency, network);
   if (existing) {
@@ -40,7 +47,7 @@ export async function getOrCreateDepositAddress(
   const issued = await adapter.issueDepositAddress(userId, currency, network);
 
   const [row] = await deps.drizzle.db.transaction(async (txn) => {
-    await assertDepositable(deps, currency, undefined, network, txn);
+    await assertDepositable(deps, { currency, network }, txn);
     return txn
       .insert(walletDepositAddress)
       .values({

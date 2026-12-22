@@ -29,13 +29,11 @@ export async function creditDepositByHand(
   if (reason !== null) {
     throw new DepositStillHeldError(reason);
   }
-  const reference = await referenceSnapshot(
-    deps,
-    txn,
-    deposit.userId,
-    deposit.amount,
-    deposit.currency,
-  );
+  const reference = await referenceSnapshot(deps, txn, {
+    userId: deposit.userId,
+    amount: deposit.amount,
+    currency: deposit.currency,
+  });
   const row = await insertHandDeposit(deps, txn, deposit, { ...reference, status: 'completed' });
   await creditAndStampBalance(txn, row.id, row.walletId, deposit.currency, deposit.amount);
   return {

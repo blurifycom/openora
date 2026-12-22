@@ -542,7 +542,12 @@ export function createWalletRouter({
         return mapErrors(
           { NOT_FOUND: WithdrawalNotFoundError, CONFLICT: WithdrawalNotPendingError },
           () =>
-            rejectWithdrawal(wallet, adminId, input.withdrawalId, input.reason, { ip, userAgent }),
+            rejectWithdrawal(wallet, {
+              adminId,
+              withdrawalId: input.withdrawalId,
+              reason: input.reason,
+              meta: { ip, userAgent },
+            }),
         );
       }),
     },
@@ -727,7 +732,12 @@ export function createWalletRouter({
             ],
           },
           () =>
-            deleteWalletAsset(wallet, adminId, input.currency, input.network, { ip, userAgent }),
+            deleteWalletAsset(wallet, {
+              adminId,
+              currency: input.currency,
+              network: input.network,
+              meta: { ip, userAgent },
+            }),
         );
       }),
     },
@@ -769,13 +779,12 @@ export function createWalletRouter({
             FORBIDDEN: [DepositRefusedError, AddressBlockedError],
           },
           () =>
-            getOrCreateDepositAddress(
-              wallet,
-              getUserId(context),
-              input.currency,
-              input.network,
-              context.clientMeta,
-            ),
+            getOrCreateDepositAddress(wallet, {
+              userId: getUserId(context),
+              currency: input.currency,
+              network: input.network,
+              meta: context.clientMeta,
+            }),
         ),
       ),
     },

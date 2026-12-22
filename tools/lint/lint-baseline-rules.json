@@ -93,29 +93,7 @@
     "packages/core/src/server/plugin-host/service-selection.ts:portBinders:failed.push",
     "packages/core/src/server/plugin-host/service-selection.ts:remoteReach:reached.push",
     "packages/core/src/server/runtime/raw-body.ts:readBoundedBody:chunks.push",
-    "packages/core/src/wallet/router/internal-money-ports.router.ts:invoke:full.splice",
-    "packages/core/src/wallet/service/history/get-transactions.ts:getTransactions:conditions.push",
-    "packages/core/src/wallet/service/history/get-transactions.ts:getTransactions:conditions.push#2",
-    "packages/core/src/wallet/service/history/get-transactions.ts:getTransactions:conditions.push#3",
-    "packages/core/src/wallet/service/history/get-transactions.ts:getTransactions:conditions.push#4",
-    "packages/core/src/wallet/service/history/get-transactions.ts:getTransactions:conditions.push#5",
-    "packages/core/src/wallet/service/history/get-transactions.ts:getTransactions:conditions.push#6",
-    "packages/core/src/wallet/service/history/get-transactions.ts:getTransactions:conditions.push#7",
-    "packages/core/src/wallet/service/withdrawal-queue/summarize-withdrawals.ts:summarizeWithdrawals:conditions.push",
-    "packages/core/src/wallet/service/withdrawal-queue/summarize-withdrawals.ts:summarizeWithdrawals:expression.sort",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push#2",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push#3",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push#4",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push#5",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push#6",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push#7",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push#8",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push#9",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalSearchCondition:matches.push",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalSearchCondition:matches.push#2",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-risk-tags.ts:withdrawalRiskTags:riskTags.push",
-    "packages/core/src/wallet/service/withdrawal-queue/withdrawal-risk-tags.ts:withdrawalRiskTags:riskTags.push#2"
+    "packages/core/src/wallet/router/internal-money-ports.router.ts:invoke:full.splice"
   ],
   "no-bare-emit-of-state-event": [
     "packages/core/src/compliance/service/game-geo-sync/replace-game-geo-rules.ts:replaceGameGeoRules:compliance.game-geo-rule.deleted",
@@ -274,18 +252,7 @@
     "packages/core/src/wallet/plugin.ts:module:rgLimitsRef",
     "packages/core/src/wallet/plugin.ts:module:sweepSvc",
     "packages/core/src/wallet/plugin.ts:module:turnoverSvc",
-    "packages/core/src/wallet/plugin.ts:module:walletSvc",
-    "packages/core/src/wallet/service/address-book/create-withdrawal-address.ts:createWithdrawalAddress:whitelisted",
-    "packages/core/src/wallet/service/adjustment/manual-adjust.ts:manualAdjust:walletRecord",
-    "packages/core/src/wallet/service/deposit-address/credit-deposit-by-address.ts:creditDepositByAddress:walletRecord",
-    "packages/core/src/wallet/service/deposit/deposit.ts:deposit:preResolvedWallet",
-    "packages/core/src/wallet/service/deposit/deposit.ts:deposit:psp",
-    "packages/core/src/wallet/service/deposit/deposit.ts:deposit:walletRecord",
-    "packages/core/src/wallet/service/history/get-transactions.ts:getTransactions:orderBy",
-    "packages/core/src/wallet/service/history/get-transactions.ts:getTransactions:source",
-    "packages/core/src/wallet/service/reader/get-lifetime-deposit.ts:hasQualifyingDeposit:cutoff",
-    "packages/core/src/wallet/service/withdrawal-approval/settle-approved.ts:settleApproved:result",
-    "packages/core/src/wallet/service/withdrawal-queue/summarize-withdrawals.ts:summarizeWithdrawals:kycUserIds"
+    "packages/core/src/wallet/plugin.ts:module:walletSvc"
   ],
   "no-property-assignment": [
     "packages/core/src/audit/migrate.ts:withDatabase:next.pathname",
@@ -310,8 +277,7 @@
     "packages/core/src/server/kernel/request-context.ts:noteGrantedPermission:trail.grant",
     "packages/core/src/server/runtime/boot-config.ts:readBootEnv:process.env.[]",
     "packages/core/src/server/runtime/mcp-transport.ts:mountMcpTransport:c.res",
-    "packages/core/src/wallet/router/internal-money-ports.router.ts:invoke:full.length",
-    "packages/core/src/wallet/service/shared/assert-fresh.ts:alertLate:clock.lastAlertAt"
+    "packages/core/src/wallet/router/internal-money-ports.router.ts:invoke:full.length"
   ],
   "no-sleep-in-tests": [
     "packages/core/src/promo/gamification/__tests__/rank-net-loss.int.test.ts:holds the payout of a period until a closing round booked into it commits",

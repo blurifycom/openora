@@ -1,4 +1,4 @@
-import type { WithdrawalQueueSummary } from '../contract/index.js';
+import type { WithdrawalQueueSummary } from '../../contract/index.js';
 
 export const EMPTY_WITHDRAWAL_SUMMARY: WithdrawalQueueSummary = {
   pendingCount: 0,

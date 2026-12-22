@@ -21,14 +21,17 @@ export async function withdrawalRiskTags(
   );
   const pivotCurrency = resolveExchangeRatePivot(deps.platformConfig?.exchangeRate);
   const tags = await mapConcurrent(withdrawals, 5, async (w) => {
-    const riskTags: WithdrawalRiskTag[] = [];
-    const pivotAmount = await toPivotAmount(deps, w.amount, w.currency, pivotCurrency);
-    if (pivotAmount === null || moneyCompare(pivotAmount, LARGE_WITHDRAWAL_THRESHOLD) >= 0) {
-      riskTags.push('large_amount');
-    }
-    if (frequentWalletIds.has(w.walletId)) {
-      riskTags.push('high_frequency');
-    }
+    const pivotAmount = await toPivotAmount(deps, {
+      amount: w.amount,
+      currency: w.currency,
+      pivotCurrency,
+    });
+    const isLarge =
+      pivotAmount === null || moneyCompare(pivotAmount, LARGE_WITHDRAWAL_THRESHOLD) >= 0;
+    const riskTags: WithdrawalRiskTag[] = [
+      ...(isLarge ? (['large_amount'] as const) : []),
+      ...(frequentWalletIds.has(w.walletId) ? (['high_frequency'] as const) : []),
+    ];
     return [w.id, riskTags] as const;
   });
   return new Map(tags);

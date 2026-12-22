@@ -6,7 +6,7 @@ import {
 } from '../../contract/index.js';
 import { wallet, walletTransaction } from '../../schema/index.js';
 import type { WalletDeps } from '../shared/deps.js';
-import { EMPTY_WITHDRAWAL_SUMMARY } from '../wallet.service.js';
+import { EMPTY_WITHDRAWAL_SUMMARY } from './empty-withdrawal-summary.js';
 import { withdrawalConditions } from './withdrawal-conditions.js';
 
 export async function summarizeWithdrawals(
@@ -14,21 +14,17 @@ export async function summarizeWithdrawals(
   filters: WithdrawalQueueSummaryFilter,
 ): Promise<WithdrawalQueueSummary> {
   const db = deps.drizzle.db;
-  let kycUserIds: string[] | undefined;
-  if (filters.kycStatus) {
-    if (!deps.directory) {
-      return EMPTY_WITHDRAWAL_SUMMARY;
-    }
-    kycUserIds = await deps.directory.findUserIdsByKycStatus(filters.kycStatus);
-    if (kycUserIds.length === 0) {
-      return EMPTY_WITHDRAWAL_SUMMARY;
-    }
+  const kycUserIds = filters.kycStatus
+    ? ((await deps.directory?.findUserIdsByKycStatus(filters.kycStatus)) ?? [])
+    : undefined;
+  if (kycUserIds?.length === 0) {
+    return EMPTY_WITHDRAWAL_SUMMARY;
   }
 
-  const conditions = await withdrawalConditions(deps, filters, QUEUED_WITHDRAWAL_STATUSES);
-  if (kycUserIds) {
-    conditions.push(inArray(wallet.userId, kycUserIds));
-  }
+  const conditions = [
+    ...(await withdrawalConditions(deps, filters, QUEUED_WITHDRAWAL_STATUSES)),
+    kycUserIds && inArray(wallet.userId, kycUserIds),
+  ];
 
   const [[overall], totalsRows] = await Promise.all([
     db
@@ -58,7 +54,7 @@ export async function summarizeWithdrawals(
     onHoldCount: Number(overall?.onHoldCount ?? 0),
     queuedTotals: totalsRows
       .map((r) => ({ currency: r.currency, amount: r.total }))
-      .sort((a, b) => a.currency.localeCompare(b.currency)),
+      .toSorted((a, b) => a.currency.localeCompare(b.currency)),
     avgPendingWaitSeconds:
       overall?.avgPendingWaitSeconds === null || overall?.avgPendingWaitSeconds === undefined
         ? null

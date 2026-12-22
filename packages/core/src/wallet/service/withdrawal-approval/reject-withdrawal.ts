@@ -12,10 +12,17 @@ import { assertWithdrawalIn } from './flip-to-processing.js';
 
 export async function rejectWithdrawal(
   deps: WalletDeps,
-  adminId: User['id'],
-  withdrawalId: WalletTransaction['id'],
-  reason: string,
-  meta?: ClientMeta,
+  {
+    adminId,
+    withdrawalId,
+    reason,
+    meta,
+  }: {
+    adminId: User['id'];
+    withdrawalId: WalletTransaction['id'];
+    reason: string;
+    meta?: ClientMeta;
+  },
 ): Promise<TransactionResult> {
   const reviewedAt = new Date();
 

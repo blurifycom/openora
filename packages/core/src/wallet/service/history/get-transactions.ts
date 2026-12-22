@@ -73,6 +73,14 @@ const TX_SORT_COLUMNS = {
   reviewedAt: 'reviewed_at',
 } as const satisfies Record<WalletTransactionSortBy, keyof TransactionHistoryRow>;
 
+type TransactionHistoryQuery = PaginationOptions<
+  { userId: User['id']; includeInternal?: boolean; includeGrants?: boolean } & Omit<
+    WalletTransactionListQuery,
+    'page' | 'limit' | 'sortBy' | 'sortOrder'
+  >,
+  WalletTransactionSortBy
+>;
+
 export async function getTransactions(
   deps: WalletDeps,
   {
@@ -82,23 +90,52 @@ export async function getTransactions(
     sortBy,
     sortOrder,
     amountCurrency,
-    types,
-    statuses,
-    currencies,
-    from,
-    to,
-    search,
-    products,
     includeInternal = false,
     includeGrants = false,
-  }: PaginationOptions<
-    { userId: User['id']; includeInternal?: boolean; includeGrants?: boolean } & Omit<
-      WalletTransactionListQuery,
-      'page' | 'limit' | 'sortBy' | 'sortOrder'
-    >,
-    WalletTransactionSortBy
-  >,
+    ...filters
+  }: TransactionHistoryQuery,
 ) {
+  const history = historySource(deps, { userId, includeInternal, includeGrants });
+  const where = historyWhere(filters);
+  const dir = (sortOrder ?? 'desc') === 'asc' ? sql`asc` : sql`desc`;
+  const db = deps.drizzle.db;
+
+  const { source, orderBy } = await historyOrder(deps, {
+    history,
+    sortBy,
+    amountCurrency,
+    dir,
+  });
+
+  const [{ rows }, { rows: counted }] = await Promise.all([
+    db.execute<TransactionHistoryRow>(sql`
+        select * from ${source} ${where}
+        order by ${orderBy}, id desc
+        limit ${limit} offset ${pageToOffset(page, limit)}`),
+    db.execute<{ n: number }>(sql`select count(*)::int as n from ${history} ${where}`),
+  ]);
+  const reviewerNames = includeInternal
+    ? await userDisplayNamesOf(
+        deps.identityReader,
+        rows.flatMap((tx) => (tx.reviewed_by ? [tx.reviewed_by] : [])),
+      )
+    : new Map<string, string>();
+  return {
+    items: rows.map((tx) => toHistoryItem(tx, { includeInternal, reviewerNames })),
+    total: counted[0]?.n ?? 0,
+    page,
+    limit,
+  };
+}
+
+function historySource(
+  deps: Pick<WalletDeps, 'grantLedger'>,
+  {
+    userId,
+    includeInternal,
+    includeGrants,
+  }: { userId: User['id']; includeInternal: boolean; includeGrants: boolean },
+): SQL {
   const t = walletTransaction;
   const ledgerRows = sql`
       select ${t.id} as id, ${t.type}::text as type, ${t.amount} as amount,
@@ -124,91 +161,99 @@ export async function getTransactions(
         null, null, null, null, null, null, null, null, null, null, null, null, null
       from (${grantQuery}) g`
     : sql``;
-  const history = sql`(${ledgerRows} ${grantRows}) as history`;
+  return sql`(${ledgerRows} ${grantRows}) as history`;
+}
 
-  const conditions: SQL[] = [];
-  if (types?.length) {
-    conditions.push(sql`type = any(${sql.param(types)}::text[])`);
-  }
-  if (statuses?.length) {
-    conditions.push(sql`status = any(${sql.param(statuses)}::text[])`);
-  }
-  if (currencies?.length) {
-    conditions.push(sql`currency = any(${sql.param(currencies)}::text[])`);
-  }
-  if (from) {
-    conditions.push(sql`created_at >= ${from}::timestamptz`);
-  }
-  if (to) {
-    conditions.push(sql`created_at <= ${to}::timestamptz`);
-  }
-  if (products?.length) {
-    const prefixes = products.map((p) => `${escapeLike(wagerProductProviderPrefix(p))}%`);
-    conditions.push(sql`provider_name like any(${sql.param(prefixes)}::text[])`);
-  }
-  if (search) {
-    conditions.push(
-      sql`(id::text like ${`${escapeLike(search.toLowerCase())}%`} or provider_ref_id = ${search} or tx_hash = ${search})`,
-    );
-  }
-  const where = conditions.length ? sql`where ${sql.join(conditions, sql` and `)}` : sql``;
-  const dir = (sortOrder ?? 'desc') === 'asc' ? sql`asc` : sql`desc`;
-  const db = deps.drizzle.db;
+function historyWhere({
+  types,
+  statuses,
+  currencies,
+  from,
+  to,
+  search,
+  products,
+}: Pick<
+  TransactionHistoryQuery,
+  'types' | 'statuses' | 'currencies' | 'from' | 'to' | 'search' | 'products'
+>): SQL {
+  const conditions = [
+    types?.length ? sql`type = any(${sql.param(types)}::text[])` : undefined,
+    statuses?.length ? sql`status = any(${sql.param(statuses)}::text[])` : undefined,
+    currencies?.length ? sql`currency = any(${sql.param(currencies)}::text[])` : undefined,
+    from ? sql`created_at >= ${from}::timestamptz` : undefined,
+    to ? sql`created_at <= ${to}::timestamptz` : undefined,
+    products?.length ? productCondition(products) : undefined,
+    search
+      ? sql`(id::text like ${`${escapeLike(search.toLowerCase())}%`} or provider_ref_id = ${search} or tx_hash = ${search})`
+      : undefined,
+  ].filter((condition) => condition !== undefined);
+  return conditions.length ? sql`where ${sql.join(conditions, sql` and `)}` : sql``;
+}
 
-  let source = history;
-  let orderBy = sql`${sql.identifier(TX_SORT_COLUMNS[sortBy ?? 'createdAt'])} ${dir}`;
-  if (sortBy === 'amount' && amountCurrency) {
-    const rates = await amountSortRates(deps, history, amountCurrency);
-    source = sql`${history} left join unnest(${sql.param(rates.map((r) => r.currency))}::text[],
-        ${sql.param(rates.map((r) => r.rate))}::numeric[]) as r(currency, rate) using (currency)`;
-    orderBy = sql`(case when direction = 'debit' then -amount else amount end) * rate ${dir} nulls last`;
-  }
+function productCondition(products: NonNullable<TransactionHistoryQuery['products']>): SQL {
+  const prefixes = products.map((p) => `${escapeLike(wagerProductProviderPrefix(p))}%`);
+  return sql`provider_name like any(${sql.param(prefixes)}::text[])`;
+}
 
-  const [{ rows }, { rows: counted }] = await Promise.all([
-    db.execute<TransactionHistoryRow>(sql`
-        select * from ${source} ${where}
-        order by ${orderBy}, id desc
-        limit ${limit} offset ${pageToOffset(page, limit)}`),
-    db.execute<{ n: number }>(sql`select count(*)::int as n from ${history} ${where}`),
-  ]);
-  const reviewerNames = includeInternal
-    ? await userDisplayNamesOf(
-        deps.identityReader,
-        rows.flatMap((tx) => (tx.reviewed_by ? [tx.reviewed_by] : [])),
-      )
-    : new Map<string, string>();
+async function historyOrder(
+  deps: WalletDeps,
+  {
+    history,
+    sortBy,
+    amountCurrency,
+    dir,
+  }: {
+    history: SQL;
+    sortBy: TransactionHistoryQuery['sortBy'];
+    amountCurrency: TransactionHistoryQuery['amountCurrency'];
+    dir: SQL;
+  },
+): Promise<{ source: SQL; orderBy: SQL }> {
+  if (sortBy !== 'amount' || !amountCurrency) {
+    const column = sql.identifier(TX_SORT_COLUMNS[sortBy ?? 'createdAt']);
+    return { source: history, orderBy: sql`${column} ${dir}` };
+  }
+  const rates = await amountSortRates(deps, history, amountCurrency);
   return {
-    items: rows.map((tx) => ({
-      id: tx.id,
-      type: tx.type,
-      amount: tx.amount,
-      currency: tx.currency,
-      network: tx.network,
-      status: tx.status,
-      direction: tx.direction,
-      fee: tx.fee,
-      balanceAfter: includeInternal ? tx.balance_after : null,
-      createdAt: new Date(tx.created_at).toISOString(),
-      reviewedBy: includeInternal ? tx.reviewed_by : null,
-      reviewedByName:
-        includeInternal && tx.reviewed_by ? (reviewerNames.get(tx.reviewed_by) ?? null) : null,
-      reviewedAt: includeInternal && tx.reviewed_at ? new Date(tx.reviewed_at).toISOString() : null,
-      reviewReason:
-        includeInternal || MANUAL_ADJUSTMENT_TYPES.has(tx.type) ? tx.review_reason : null,
-      product: wagerProductOfProviderName(tx.provider_name),
-      reference: includeInternal
-        ? toReferenceDto({
-            referenceCurrency: tx.reference_currency,
-            referenceAmount: tx.reference_amount,
-            referenceRate: tx.reference_rate,
-            referenceRateAsOf: tx.reference_rate_as_of ? new Date(tx.reference_rate_as_of) : null,
-          })
-        : null,
-      claimId: includeInternal && tx.type === 'cashback' ? claimIdOf(tx.metadata) : null,
-    })),
-    total: counted[0]?.n ?? 0,
-    page,
-    limit,
+    source: sql`${history} left join unnest(${sql.param(rates.map((r) => r.currency))}::text[],
+        ${sql.param(rates.map((r) => r.rate))}::numeric[]) as r(currency, rate) using (currency)`,
+    orderBy: sql`(case when direction = 'debit' then -amount else amount end) * rate ${dir} nulls last`,
+  };
+}
+
+function toHistoryItem(
+  tx: TransactionHistoryRow,
+  {
+    includeInternal,
+    reviewerNames,
+  }: { includeInternal: boolean; reviewerNames: ReadonlyMap<string, string> },
+) {
+  return {
+    id: tx.id,
+    type: tx.type,
+    amount: tx.amount,
+    currency: tx.currency,
+    network: tx.network,
+    status: tx.status,
+    direction: tx.direction,
+    fee: tx.fee,
+    balanceAfter: includeInternal ? tx.balance_after : null,
+    createdAt: new Date(tx.created_at).toISOString(),
+    reviewedBy: includeInternal ? tx.reviewed_by : null,
+    reviewedByName:
+      includeInternal && tx.reviewed_by ? (reviewerNames.get(tx.reviewed_by) ?? null) : null,
+    reviewedAt: includeInternal && tx.reviewed_at ? new Date(tx.reviewed_at).toISOString() : null,
+    reviewReason: includeInternal || MANUAL_ADJUSTMENT_TYPES.has(tx.type) ? tx.review_reason : null,
+    product: wagerProductOfProviderName(tx.provider_name),
+    reference: includeInternal
+      ? toReferenceDto({
+          referenceCurrency: tx.reference_currency,
+          referenceAmount: tx.reference_amount,
+          referenceRate: tx.reference_rate,
+          referenceRateAsOf: tx.reference_rate_as_of ? new Date(tx.reference_rate_as_of) : null,
+        })
+      : null,
+    claimId: includeInternal && tx.type === 'cashback' ? claimIdOf(tx.metadata) : null,
   };
 }
 

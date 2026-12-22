@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { findOneOrThrow } from '@openora/core/server';
+import type { User, Player, ClientMeta, WalletRail } from '@openora/core/contracts';
+import { findOneOrThrow, type DrizzleTx } from '@openora/core/server';
 import type { TransactionResult } from '../../contract/index.js';
-import { wallet } from '../../schema/index.js';
+import { type Wallet, type WalletTransaction, wallet } from '../../schema/index.js';
 import { requireWhitelistedWalletId } from '../address-book/require-whitelisted-wallet-id.js';
 import { assertAddressNotBlocked } from '../shared/assert-address-not-blocked.js';
 import { assetsForCurrency } from '../shared/assets-for-currency.js';
@@ -72,32 +72,31 @@ async function findCommittedWithdrawal(
   return { transactionId: existing.id, status: existing.status };
 }
 
+type WithdrawalRequest = {
+  userId: User['id'];
+  amount: string;
+  currency: string;
+  network?: string;
+  idempotencyKey?: string;
+  destinationAddress?: string;
+  destinationTag?: string;
+  withdrawalPin?: string;
+  acknowledgedBonusGrantIds?: readonly string[] | undefined;
+} & ClientMeta;
+
+type PricedWithdrawal = WithdrawalRequest & {
+  rail: WalletRail;
+  settlementNetwork: string | null;
+  fee: string | null;
+  destinationWalletId: string | null;
+  playerId: Player['id'] | null;
+};
+
 export async function withdraw(
   deps: WalletDeps,
-  {
-    userId,
-    amount,
-    currency,
-    network,
-    idempotencyKey,
-    destinationAddress,
-    destinationTag,
-    withdrawalPin,
-    acknowledgedBonusGrantIds,
-    ip,
-    userAgent,
-  }: {
-    userId: User['id'];
-    amount: string;
-    currency: string;
-    network?: string;
-    idempotencyKey?: string;
-    destinationAddress?: string;
-    destinationTag?: string;
-    withdrawalPin?: string;
-    acknowledgedBonusGrantIds?: readonly string[] | undefined;
-  } & ClientMeta,
+  request: WithdrawalRequest,
 ): Promise<TransactionResult> {
+  const { userId, amount, currency, idempotencyKey, ip } = request;
   await rateLimit(deps, userId);
   await assertAddressNotBlocked(deps, ip);
   const committed = await findCommittedWithdrawal(deps, {
@@ -109,9 +108,36 @@ export async function withdraw(
   if (committed) {
     return committed;
   }
+  await assertPlayerMayWithdraw(deps, request);
+  const quote = await quoteWithdrawal(deps, request);
+  const destinationWalletId = await assertPayableDestination(
+    deps,
+    request,
+    quote.settlementNetwork,
+  );
+  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
+  if (deps.turnover) {
+    await pricePendingNow(deps.turnover, userId);
+  }
+
+  return deps.drizzle.db.transaction((txn) =>
+    commitWithdrawal(deps, txn, { ...request, ...quote, destinationWalletId, playerId }),
+  );
+}
+
+async function assertPlayerMayWithdraw(
+  deps: WalletDeps,
+  { userId, amount, currency, withdrawalPin, ip, userAgent }: WithdrawalRequest,
+) {
   await assertWithdrawalPin(deps, userId, withdrawalPin, { ip, userAgent });
   await assertWithdrawalsNotLocked(deps, userId);
   await assertKycForWithdrawal(deps, userId, { amount, currency }, { ip, userAgent });
+}
+
+async function quoteWithdrawal(
+  deps: WalletDeps,
+  { amount, currency, network, destinationAddress }: WithdrawalRequest,
+) {
   const rail = resolveRail(deps, currency);
   if (rail === 'crypto' && !destinationAddress) {
     throw new DestinationAddressRequiredError();
@@ -128,122 +154,187 @@ export async function withdraw(
       settlementNetwork,
     );
   }
-  const destinationWalletId = await requireWhitelistedWalletId(
-    deps,
+  return { rail, settlementNetwork, fee };
+}
+
+async function assertPayableDestination(
+  deps: WalletDeps,
+  { userId, currency, destinationAddress, destinationTag }: WithdrawalRequest,
+  network: string | null,
+) {
+  const destinationWalletId = await requireWhitelistedWalletId(deps, {
     userId,
     currency,
-    settlementNetwork,
+    network,
     destinationAddress,
     destinationTag,
-  );
+  });
   if (destinationAddress) {
-    await assertDestinationAddressMatured(
-      deps,
+    await assertDestinationAddressMatured(deps, {
       userId,
       currency,
-      settlementNetwork,
-      destinationAddress,
+      network,
+      address: destinationAddress,
       destinationTag,
-    );
-  }
-  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
-  if (deps.turnover) {
-    await pricePendingNow(deps.turnover, userId);
-  }
-
-  return deps.drizzle.db.transaction(async (txn) => {
-    const current = findOneOrThrow(
-      await txn.select().from(wallet).where(eq(wallet.userId, userId)).for('update'),
-      new WalletNotFoundError(userId),
-    );
-    if (idempotencyKey) {
-      const existing = await findByIdempotencyKey(
-        txn,
-        current.id,
-        namespacedIdempotencyKey(WITHDRAW_IDEMPOTENCY_NAMESPACE, idempotencyKey),
-      );
-      if (existing) {
-        assertSameIdempotentRequest(existing, amount, currency);
-        return { transactionId: existing.id, status: existing.status };
-      }
-    }
-    if (await isWithdrawalHeld(deps, txn, userId)) {
-      throw new WithdrawalHeldError();
-    }
-
-    const { row, replayed } = await insertIdempotentTransaction(deps, txn, {
-      namespace: WITHDRAW_IDEMPOTENCY_NAMESPACE,
-      userId,
-      walletId: current.id,
-      rawIdempotencyKey: idempotencyKey,
-      amount,
-      currency,
-      values: {
-        walletId: current.id,
-        type: 'withdrawal',
-        amount,
-        currency,
-        status: 'pending',
-        direction: 'debit',
-        rail,
-        network: settlementNetwork,
-        destinationAddress: destinationAddress ?? null,
-        destinationTag: destinationTag ?? null,
-        destinationWalletId,
-        fee,
-      },
     });
+  }
+  return destinationWalletId;
+}
 
-    if (replayed) {
-      return { transactionId: row.id, status: row.status };
+async function commitWithdrawal(
+  deps: WalletDeps,
+  txn: DrizzleTx,
+  withdrawal: PricedWithdrawal,
+): Promise<TransactionResult> {
+  const { userId, amount, currency, idempotencyKey } = withdrawal;
+  const current = findOneOrThrow(
+    await txn.select().from(wallet).where(eq(wallet.userId, userId)).for('update'),
+    new WalletNotFoundError(userId),
+  );
+  if (idempotencyKey) {
+    const existing = await findByIdempotencyKey(
+      txn,
+      current.id,
+      namespacedIdempotencyKey(WITHDRAW_IDEMPOTENCY_NAMESPACE, idempotencyKey),
+    );
+    if (existing) {
+      assertSameIdempotentRequest(existing, amount, currency);
+      return { transactionId: existing.id, status: existing.status };
     }
+  }
+  if (await isWithdrawalHeld(deps, txn, userId)) {
+    throw new WithdrawalHeldError();
+  }
 
-    const [debited] = await debitWalletBalance(txn, current.id, currency, amount);
-    if (!debited) {
-      throw new InsufficientBalanceError(
-        await readWalletBalance(txn, current.id, currency),
-        amount,
-      );
-    }
-    await stampBalanceAfter(txn, row.id, debited.amount);
-    const forfeitContext = {
-      actor: { id: userId, isAdmin: false },
-      note: `withdrawal ${row.id}`,
-      meta: { ip: ip ?? null, userAgent: userAgent ?? null },
-      acknowledgedGrantIds: acknowledgedBonusGrantIds ?? [],
-    };
-    await (deps.bonusFundLocks
-      ? deps.bonusFundLocks.onOutflow(txn, {
-          userId,
-          currency: balanceKey(currency),
-          amount,
-          balanceAfter: debited.amount,
-          outflow: 'withdrawal',
-          ...forfeitContext,
-        })
-      : deps.bonusLifecycle?.forfeitHeld(txn, {
-          userId,
-          reason: 'withdrawal_while_active',
-          ...forfeitContext,
-        }));
-    if (deps.turnover) {
-      await assertOutflow(deps.turnover, txn, { userId, outflow: 'withdrawal' });
-    }
+  const { row, replayed } = await insertPendingWithdrawal(deps, txn, current.id, withdrawal);
 
-    await deps.events.emitInTransaction(txn, 'wallet.withdrawal.requested', {
-      userId,
-      playerId,
+  if (replayed) {
+    return { transactionId: row.id, status: row.status };
+  }
+
+  await takeWithdrawalFunds(deps, txn, {
+    ...withdrawal,
+    walletId: current.id,
+    transactionId: row.id,
+  });
+  await announceWithdrawalRequest(deps, txn, row.id, withdrawal);
+
+  return { transactionId: row.id, status: row.status };
+}
+
+function insertPendingWithdrawal(
+  deps: WalletDeps,
+  txn: DrizzleTx,
+  walletId: Wallet['id'],
+  {
+    userId,
+    amount,
+    currency,
+    idempotencyKey,
+    destinationAddress,
+    destinationTag,
+    rail,
+    settlementNetwork,
+    fee,
+    destinationWalletId,
+  }: PricedWithdrawal,
+) {
+  return insertIdempotentTransaction(deps, txn, {
+    namespace: WITHDRAW_IDEMPOTENCY_NAMESPACE,
+    userId,
+    walletId,
+    rawIdempotencyKey: idempotencyKey,
+    amount,
+    currency,
+    values: {
+      walletId,
+      type: 'withdrawal',
       amount,
       currency,
-      transactionId: row.id,
+      status: 'pending',
+      direction: 'debit',
       rail,
       network: settlementNetwork,
       destinationAddress: destinationAddress ?? null,
       destinationTag: destinationTag ?? null,
-      ip: ip ?? null,
-      userAgent: userAgent ?? null,
-    });
+      destinationWalletId,
+      fee,
+    },
+  });
+}
 
-    return { transactionId: row.id, status: row.status };
+async function takeWithdrawalFunds(
+  deps: Pick<WalletDeps, 'bonusFundLocks' | 'bonusLifecycle' | 'turnover'>,
+  txn: DrizzleTx,
+  {
+    userId,
+    amount,
+    currency,
+    acknowledgedBonusGrantIds,
+    ip,
+    userAgent,
+    walletId,
+    transactionId,
+  }: WithdrawalRequest & { walletId: Wallet['id']; transactionId: WalletTransaction['id'] },
+) {
+  const [debited] = await debitWalletBalance(txn, walletId, currency, amount);
+  if (!debited) {
+    throw new InsufficientBalanceError(await readWalletBalance(txn, walletId, currency), amount);
+  }
+  await stampBalanceAfter(txn, transactionId, debited.amount);
+  const forfeitContext = {
+    actor: { id: userId, isAdmin: false },
+    note: `withdrawal ${transactionId}`,
+    meta: { ip: ip ?? null, userAgent: userAgent ?? null },
+    acknowledgedGrantIds: acknowledgedBonusGrantIds ?? [],
+  };
+  await (deps.bonusFundLocks
+    ? deps.bonusFundLocks.onOutflow(txn, {
+        userId,
+        currency: balanceKey(currency),
+        amount,
+        balanceAfter: debited.amount,
+        outflow: 'withdrawal',
+        ...forfeitContext,
+      })
+    : deps.bonusLifecycle?.forfeitHeld(txn, {
+        userId,
+        reason: 'withdrawal_while_active',
+        ...forfeitContext,
+      }));
+  if (deps.turnover) {
+    await assertOutflow(deps.turnover, txn, { userId, outflow: 'withdrawal' });
+  }
+}
+
+async function announceWithdrawalRequest(
+  deps: Pick<WalletDeps, 'events'>,
+  txn: DrizzleTx,
+  transactionId: WalletTransaction['id'],
+  {
+    userId,
+    playerId,
+    amount,
+    currency,
+    rail,
+    settlementNetwork,
+    destinationAddress,
+    destinationTag,
+    ip,
+    userAgent,
+  }: PricedWithdrawal,
+) {
+  await deps.events.emitInTransaction(txn, 'wallet.withdrawal.requested', {
+    userId,
+    playerId,
+    amount,
+    currency,
+    transactionId,
+    rail,
+    network: settlementNetwork,
+    destinationAddress: destinationAddress ?? null,
+    destinationTag: destinationTag ?? null,
+    ip: ip ?? null,
+    userAgent: userAgent ?? null,
   });
 }

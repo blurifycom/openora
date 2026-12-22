@@ -16,7 +16,7 @@ export function resolveRail(deps: WalletDeps, currency: string): WalletRail {
 }
 
 export async function providerNameFor(
-  deps: WalletDeps,
+  deps: Pick<WalletDeps, 'drizzle'>,
   currency: string,
   network: string | null,
 ): Promise<string> {

@@ -65,7 +65,7 @@ export async function insertIdempotentTransaction(
     ? namespacedIdempotencyKey(namespace, rawIdempotencyKey)
     : undefined;
 
-  const reference = await referenceSnapshot(deps, txn, userId, amount, currency);
+  const reference = await referenceSnapshot(deps, txn, { userId, amount, currency });
   const insertQuery = txn
     .insert(walletTransaction)
     .values({ ...values, ...reference, idempotencyKey: idempotencyKey ?? null });
