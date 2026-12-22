@@ -36,7 +36,7 @@ import {
   ClientMeta,
   resolveExchangeRatePivot,
 } from '@openora/core/contracts';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import * as z from 'zod';
 import { kycVerification, type KycVerification } from '../schema/index.js';
 import { player } from '@openora/core/pam/schema/profile';
@@ -49,15 +49,20 @@ import type {
   BulkApproveKycResult,
 } from '../contract/index.js';
 import {
+  closeSupersededKycSubmission,
   endKycSubmissionClaim,
   insertKycSubmission,
+  isHeldUnderage,
+  isSupersededKycSubmission,
   refuseLiveKycSubmission,
   supersedesKycSubmission,
+  UNDERAGE_REASON,
   takeKycSubmissionClaim,
   withKycSubmitLock,
   KYC_IN_PROGRESS_STATUSES,
   type KycDb,
   type KycSubmission,
+  type RecordedKycSubmission,
 } from './kyc-submission-claim.service.js';
 import { KycVerificationInProgressError } from './shared/shared.errors.js';
 import { CumulativeDepositReKycTrigger, type ReKycTrigger } from './re-kyc-trigger.js';
@@ -116,8 +121,6 @@ export function isDecided(status: KycStatus) {
     normalized === 'approved' || normalized === 'rejected' || normalized === 'manually_overridden'
   );
 }
-
-const UNDERAGE_REASON = 'underage';
 
 const UNREADABLE_DATE_OF_BIRTH_REASON = 'date_of_birth_unreadable';
 
@@ -300,14 +303,14 @@ export class KycVerificationService {
     if (!opened.claim) {
       return { ...toDto(opened.previous), verificationUrl: undefined };
     }
-    const { claim, previous } = opened;
+    const { claim } = opened;
     try {
       const result = await this.kycAdapter.submit(
         userId,
         input.documents.map((d) => ({ type: d.type, frontUrl: d.frontUrl, backUrl: d.backUrl })),
         input.tier,
       );
-      return await this.recordSubmission({ claim, previous, input, meta, result });
+      return await this.recordSubmission({ claim, input, meta, result });
     } catch (err) {
       await endKycSubmissionClaim(this.drizzle.db, claim).catch((releaseErr: unknown) =>
         logger.error({ err: releaseErr, userId, tier: input.tier }, 'kyc claim release failed'),
@@ -326,49 +329,45 @@ export class KycVerificationService {
         );
         return { claim: null, previous };
       }
-      return { claim: await takeKycSubmissionClaim(trx, userId, tier), previous };
+      return { claim: await takeKycSubmissionClaim(trx, userId, tier) };
     });
   }
 
-  private recordSubmission(submission: KycSubmission) {
-    const { claim, input, result } = submission;
+  private recordSubmission({ claim, input, result, meta }: KycSubmission) {
     const { userId, tier } = claim;
     const dob = this.readVendorDateOfBirth(result.referenceId, result.dateOfBirth);
     return withKycSubmitLock(this.drizzle.db, userId, tier, async (trx) => {
       const ended = await endKycSubmissionClaim(trx, claim);
       const latest = await this.latestVerification(userId, tier, trx);
-      const superseded = supersedesKycSubmission(latest, submission, ended);
-      if (latest && superseded && !dob.underage) {
-        logger.warn(
-          { userId, tier, referenceId: result.referenceId, latestReferenceId: latest.referenceId },
-          'kyc submission result dropped: a later verification of the tier stands',
-        );
-        return { ...toDto(latest), verificationUrl: undefined };
-      }
+      const superseded = await supersedesKycSubmission(trx, latest, claim, ended);
       const { status, reason } = gateVendorDecision(result.status, result.checks, dob);
-      const inserted = await insertKycSubmission(
-        trx,
-        claim,
-        {
-          provider: this.provider,
-          referenceId: result.referenceId,
-          status,
-          documentTypes: input.documents.map((d) => d.type),
-          decisionReason: reason ?? null,
-          checks: result.checks ?? null,
-          decidedAt: isDecided(status) ? new Date() : null,
-        },
-        { asLatest: dob.underage && (superseded || !ended.held) },
-      );
-      await this.announceSubmission(trx, submission, inserted, dob);
-      return { ...toDto(inserted), verificationUrl: result.verificationUrl };
+      const outcome = {
+        provider: this.provider,
+        referenceId: result.referenceId,
+        status,
+        documentTypes: input.documents.map((d) => d.type),
+        decisionReason: reason ?? null,
+        checks: result.checks ?? null,
+        decidedAt: isDecided(status) ? new Date() : null,
+      };
+      if (superseded && !dob.underage) {
+        logger.warn(
+          { userId, tier, referenceId: result.referenceId, latestReferenceId: latest?.referenceId },
+          'kyc submission result closed: a later verification of the tier stands',
+        );
+        await closeSupersededKycSubmission(trx, claim, outcome, latest);
+        const standing = latest ?? (await this.latestVerification(userId, tier, trx));
+        return { ...toDto(standing), verificationUrl: undefined };
+      }
+      const row = await insertKycSubmission(trx, claim, outcome, { asLatest: superseded });
+      await this.announceSubmission(trx, { previous: latest, row, meta }, dob);
+      return { ...toDto(row), verificationUrl: result.verificationUrl };
     });
   }
 
   private async announceSubmission(
     trx: KycDb,
-    { previous, meta }: KycSubmission,
-    row: KycVerification,
+    { previous, row, meta }: RecordedKycSubmission,
     dob: VendorDateOfBirth,
   ) {
     const { userId, tier, status, referenceId } = row;
@@ -442,23 +441,25 @@ export class KycVerificationService {
         const reasonFromThisReconcile = gated.reason ?? opts.reason;
         const decisionReason = reasonFromThisReconcile ?? row.decisionReason;
 
-        const heldUnderage = row.status === 'rejected' && row.decisionReason === UNDERAGE_REASON;
+        const superseded = isSupersededKycSubmission(row);
+        const unchanged = {
+          row,
+          playerTransition: null,
+          changed: false,
+          previousStatus: row.status,
+          reason: null,
+        };
         if (
-          heldUnderage ||
+          isHeldUnderage(row) ||
+          (superseded && !dob.underage) ||
           (row.status === status &&
             row.decidedAt &&
             (!dob.underage || row.decisionReason === UNDERAGE_REASON))
         ) {
-          if (!heldUnderage && status === 'approved') {
+          if (row.status === 'approved' && status === 'approved') {
             confirmedApprovals.push(row);
           }
-          reconciled.push({
-            row,
-            playerTransition: null,
-            changed: false,
-            previousStatus: row.status,
-            reason: null,
-          });
+          reconciled.push(unchanged);
           continue;
         }
 
@@ -467,13 +468,7 @@ export class KycVerificationService {
             { referenceId, incoming: opts.receivedAt, current: row.decisionReceivedAt },
             'stale KYC decision refused: a newer decision is already applied for this reference',
           );
-          reconciled.push({
-            row,
-            playerTransition: null,
-            changed: false,
-            previousStatus: row.status,
-            reason: null,
-          });
+          reconciled.push(unchanged);
           continue;
         }
 
@@ -488,6 +483,7 @@ export class KycVerificationService {
               checks: persistedChecks ?? null,
               decidedAt: isDecided(status) ? new Date() : row.decidedAt,
               decisionReceivedAt: opts.receivedAt ?? row.decisionReceivedAt,
+              ...(superseded ? { createdAt: sql`clock_timestamp()` } : {}),
             })
             .where(eq(kycVerification.id, row.id))
             .returning(),
@@ -1150,9 +1146,7 @@ export class KycVerificationService {
         row?.tier === 'basic' &&
         (normalizeKycStatus(row.status) === 'approved' || row.status === 'manually_overridden'),
     );
-    const heldUnderage = latest.some(
-      (row) => row?.status === 'rejected' && row.decisionReason === UNDERAGE_REASON,
-    );
+    const heldUnderage = latest.some((row) => row !== null && isHeldUnderage(row));
     return (
       basicPassed &&
       !heldUnderage &&

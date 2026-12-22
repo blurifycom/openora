@@ -105,16 +105,43 @@ describe('a KYC submission while the vendor has not answered', () => {
     expect(await kyc.verifications(userId)).toHaveLength(2);
   });
 
-  it('returns the open verification staff recorded meanwhile', async () => {
+  it('records the vendor result also when staff reopened the tier meanwhile', async () => {
     const userId = await kyc.seedPlayer();
     const { vendor, service, outcome } = await kyc.submitHeld(userId);
     await service.overrideStatus(userId, 'basic', 'pending', 'case', randomUUID());
-    const manual = await kyc.latest(userId);
 
-    vendor.resolve({ referenceId: 'held-session', status: 'pending' });
+    vendor.resolve({
+      referenceId: 'held-session',
+      status: 'rejected',
+      verificationUrl: 'https://kyc.test/session',
+    });
 
-    expect(await outcome).toMatchObject({ id: manual?.id, verificationUrl: undefined });
-    expect(await kyc.verifications(userId)).toHaveLength(manual ? 1 : 0);
+    expect(await outcome).toMatchObject({
+      referenceId: 'held-session',
+      status: 'rejected',
+      verificationUrl: 'https://kyc.test/session',
+    });
+    expect(await kyc.playerStatus(userId)).toBe('rejected');
+    expect(await kyc.verifications(userId)).toHaveLength(2);
+  });
+
+  it('names the status staff set meanwhile as the previous one', async () => {
+    const userId = await kyc.seedPlayer('approved');
+    const { vendor, service, events, outcome } = await kyc.submitHeld(userId, 'advanced');
+    await service.overrideStatus(userId, 'advanced', 'approved', 'documents seen', randomUUID());
+
+    vendor.resolve({ referenceId: 'held-session', status: 'rejected' });
+    await outcome;
+
+    expect(events.emitInTransaction).toHaveBeenCalledWith(
+      expect.anything(),
+      'compliance.kyc.updated',
+      expect.objectContaining({
+        source: 'vendor',
+        status: 'rejected',
+        previousStatus: 'approved',
+      }),
+    );
   });
 });
 

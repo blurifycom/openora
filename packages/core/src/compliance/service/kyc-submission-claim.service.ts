@@ -20,13 +20,21 @@ export type KycDb = DrizzleService['db'] | DrizzleTx;
 
 export type KycSubmission = {
   claim: KycSubmissionClaim;
-  previous: KycVerification | null;
   input: SubmitKycInput;
   meta?: ClientMeta;
   result: KycResult;
 };
 
+export type RecordedKycSubmission = Pick<KycSubmission, 'meta'> & {
+  previous: KycVerification | null;
+  row: KycVerification;
+};
+
 export const KYC_SUBMISSION_CLAIM_LIFETIME_SECONDS = 120;
+
+export const UNDERAGE_REASON = 'underage';
+
+const SUPERSEDED_REASON = 'submission_superseded';
 
 export const KYC_IN_PROGRESS_STATUSES: ReadonlySet<KycStatus> = new Set(['pending', 'not_started']);
 
@@ -66,7 +74,7 @@ export async function takeKycSubmissionClaim(
   return claim;
 }
 
-export async function refuseLiveKycSubmission(trx: KycDb, userId: User['id'], tier: KycTier) {
+async function hasLiveKycSubmission(trx: KycDb, userId: User['id'], tier: KycTier) {
   const [live] = await trx
     .select({ token: kycSubmissionClaim.token })
     .from(kycSubmissionClaim)
@@ -77,15 +85,19 @@ export async function refuseLiveKycSubmission(trx: KycDb, userId: User['id'], ti
         sql`${kycSubmissionClaim.expiresAt} > clock_timestamp()`,
       ),
     );
-  if (live) {
+  return live !== undefined;
+}
+
+export async function refuseLiveKycSubmission(trx: KycDb, userId: User['id'], tier: KycTier) {
+  if (await hasLiveKycSubmission(trx, userId, tier)) {
     throw new KycVerificationInProgressError();
   }
 }
 
 export async function endKycSubmissionClaim(
   db: KycDb,
-  { userId, tier, token, expiresAt }: KycSubmissionClaim,
-): Promise<{ held: boolean; expiresAt: Date }> {
+  { userId, tier, token }: KycSubmissionClaim,
+): Promise<{ held: boolean }> {
   const [ended] = await db
     .delete(kycSubmissionClaim)
     .where(
@@ -95,8 +107,8 @@ export async function endKycSubmissionClaim(
         eq(kycSubmissionClaim.token, token),
       ),
     )
-    .returning({ expiresAt: kycSubmissionClaim.expiresAt });
-  return { held: ended !== undefined, expiresAt: ended?.expiresAt ?? expiresAt };
+    .returning({ held: sql<boolean>`${kycSubmissionClaim.expiresAt} > clock_timestamp()` });
+  return ended ?? { held: false };
 }
 
 type KycSubmissionOutcome = Pick<
@@ -134,19 +146,51 @@ export async function insertKycSubmission(
   return findOneOrThrow(rows, new Error(`kyc submission ${referenceId} was not written`));
 }
 
-export function supersedesKycSubmission(
+export async function closeSupersededKycSubmission(
+  trx: KycDb,
+  { userId, tier, claimedAt }: KycSubmissionClaim,
+  outcome: KycSubmissionOutcome,
+  standing: KycVerification | null,
+) {
+  const submittedAt = new Date(claimedAt);
+  const createdAt =
+    standing && standing.createdAt <= submittedAt
+      ? new Date(standing.createdAt.getTime() - 1)
+      : submittedAt;
+  await trx
+    .insert(kycVerification)
+    .values({
+      ...outcome,
+      userId,
+      tier,
+      status: 'rejected',
+      decisionReason: SUPERSEDED_REASON,
+      decidedAt: new Date(),
+      triggeredBy: 'submission',
+      submittedAt,
+      createdAt,
+    })
+    .onConflictDoNothing();
+}
+
+type KycDecision = Pick<KycVerification, 'status' | 'decisionReason'>;
+
+export function isHeldUnderage({ status, decisionReason }: KycDecision) {
+  return status === 'rejected' && decisionReason === UNDERAGE_REASON;
+}
+
+export function isSupersededKycSubmission({ status, decisionReason }: KycDecision) {
+  return status === 'rejected' && decisionReason === SUPERSEDED_REASON;
+}
+
+export async function supersedesKycSubmission(
+  trx: KycDb,
   latest: KycVerification | null,
-  { claim, result }: KycSubmission,
-  { held, expiresAt }: { held: boolean; expiresAt: Date },
-): boolean {
-  if (!latest) {
-    return false;
+  { userId, tier, claimedAt }: KycSubmissionClaim,
+  { held }: { held: boolean },
+): Promise<boolean> {
+  if (latest && latest.createdAt > new Date(claimedAt)) {
+    return !held || isHeldUnderage(latest);
   }
-  if (KYC_IN_PROGRESS_STATUSES.has(latest.status)) {
-    return !held || latest.referenceId !== result.referenceId;
-  }
-  if (latest.triggeredBy === 'submission') {
-    return latest.createdAt > new Date(claim.claimedAt);
-  }
-  return latest.status === 'resubmission_requested' && latest.createdAt > expiresAt;
+  return !held && (await hasLiveKycSubmission(trx, userId, tier));
 }

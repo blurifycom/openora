@@ -8,7 +8,7 @@ Every submit and status check carries the caller-chosen `tier`, either `basic` o
 
 Two fields drive behavior beyond their types: `KycAdapter.autoApproves` marks a rubber-stamp adapter (the default `MockKycAdapter`) - a boot guard refuses/warns if withdrawals are KYC-gated while it's bound, so the gate can't be on with verification a no-op; real providers omit it. `KycResult.verificationUrl` is set only by hosted-session vendors whose own page collects documents (see recipe 2), and omitted by document-forwarding vendors.
 
-`KycAdapter.submit` runs outside any transaction, under a claim that lasts 2 minutes, so an adapter must answer or fail within that time: give its HTTP calls a timeout below it. A failure frees the claim and the player can submit again. A result that comes later than the claim is dropped when another verification of the tier has replaced it, see [compliance](../standards/compliance.md).
+`KycAdapter.submit` runs outside any transaction, under a claim that lasts 2 minutes, so an adapter must answer or fail within that time: give its HTTP calls a timeout below it. A failure frees the claim and the player can submit again. A result that comes later than the claim is closed in the history when something newer stands for the tier, see [compliance](../standards/compliance.md).
 
 `KycAdapter.resolveDecision(referenceId)` is an optional method: fetches the full decision
 (`status`, `documentTypes`, `decisionReason`) for a reference id. Document-forwarding
