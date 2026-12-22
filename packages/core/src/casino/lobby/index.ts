@@ -1,1 +1,1 @@
-export { LobbyService } from './service/lobby.service.js';
+export { type LobbyDeps } from './service/shared/deps.js';

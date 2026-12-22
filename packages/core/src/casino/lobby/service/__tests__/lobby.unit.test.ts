@@ -7,7 +7,9 @@ import {
   type LobbySectionDefinitionInput,
 } from '@openora/core/contracts';
 import { DrizzleService, type EventBus } from '@openora/core/server';
-import { LobbySectionFieldError, LobbyService } from '../lobby.service.js';
+import { LobbySectionFieldError } from '../layout/layout.errors.js';
+import { replaceLayout } from '../layout/replace-layout.js';
+import { type LobbyDeps } from '../shared/deps.js';
 
 const idle: EventBus = {
   emit: () => undefined,
@@ -33,13 +35,14 @@ const recordingSection = (type: string, calls: Array<[string, LobbySectionDefini
     resolve: async () => new Map(),
   });
 
-const serviceWith = (...definitions: LobbySectionDefinition[]) =>
-  new LobbyService(drizzle, idle, createLobbySectionCatalog(definitions));
+const serviceWith = (...definitions: LobbySectionDefinition[]) => ({
+  drizzle,
+  events: idle,
+  sectionCatalog: createLobbySectionCatalog(definitions),
+});
 
-const replace = (
-  service: LobbyService,
-  sections: Parameters<LobbyService['replaceLayout']>[0]['sections'],
-) => service.replaceLayout({ version: 0, sections, ip: null, userAgent: null });
+const replace = (service: LobbyDeps, sections: Parameters<typeof replaceLayout>[1]['sections']) =>
+  replaceLayout(service, { version: 0, sections, ip: null, userAgent: null });
 
 const section = (over: {
   id?: string;

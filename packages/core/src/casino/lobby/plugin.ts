@@ -1,12 +1,16 @@
-import { DRIZZLE, EVENT_BUS, ADMIN_GUARD } from '@openora/core/server';
-import type { CoreTokenCatalog, Plugin } from '@openora/core/server';
+import {
+  DRIZZLE,
+  EVENT_BUS,
+  ADMIN_GUARD,
+  type CoreTokenCatalog,
+  type Plugin,
+} from '@openora/core/server';
 import {
   CACHE,
   LOBBY_SECTION_CATALOG,
   PLATFORM_CONFIG,
   createLobbySectionCatalog,
 } from '@openora/core/contracts';
-import { LobbyService } from './service/lobby.service.js';
 import { createLobbyRouter } from './router/index.js';
 
 export default {
@@ -15,12 +19,12 @@ export default {
     ctx.provide(LOBBY_SECTION_CATALOG, () => createLobbySectionCatalog([]));
     ctx.routers.add('lobby', (c) =>
       createLobbyRouter({
-        lobby: new LobbyService(
-          c.get(DRIZZLE),
-          c.get(EVENT_BUS),
-          c.get(LOBBY_SECTION_CATALOG),
-          c.get(CACHE),
-        ),
+        lobby: {
+          drizzle: c.get(DRIZZLE),
+          events: c.get(EVENT_BUS),
+          sectionCatalog: c.get(LOBBY_SECTION_CATALOG),
+          cache: c.get(CACHE),
+        },
         adminGuard: c.get(ADMIN_GUARD),
         keyedLayouts: c.has(PLATFORM_CONFIG) && c.get(PLATFORM_CONFIG).lobby.keyedLayouts,
       }),
