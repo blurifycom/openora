@@ -1,12 +1,12 @@
-import { and, asc, eq, ne, or, sql } from 'drizzle-orm';
+import { sql, and, or, asc, eq, ne } from 'drizzle-orm';
+import type { AuditEmailChange, AuditReader, AuditSubject } from '@openora/core/contracts';
 import {
   auditOutbox,
-  type DrizzleDb,
   type DrizzleService,
+  type DrizzleDb,
   type DrizzleTx,
 } from '@openora/core/server';
-import type { AuditEmailChange, AuditReader, AuditSubject } from '@openora/core/contracts';
-import { auditLog } from '../schema/index.js';
+import { auditLog } from '../../schema/index.js';
 
 const EMAIL_CHANGED = 'identity.email.changed';
 
@@ -14,12 +14,14 @@ type Change = Omit<AuditEmailChange, 'queued'> & { eventId: string | null };
 
 const queuedField = (key: 'action' | 'resourceType' | 'resourceId') =>
   sql`${auditOutbox.entry}->>${sql.raw(`'${key}'`)}`;
+
 const QUEUED_CHANGE = {
   eventId: auditOutbox.eventId,
   before: sql<Record<string, unknown> | null>`${auditOutbox.entry}->'before'`,
   after: sql<Record<string, unknown> | null>`${auditOutbox.entry}->'after'`,
   at: sql`(${auditOutbox.entry}->>'createdAt')::timestamptz`.mapWith(auditLog.createdAt),
 };
+
 const CHAINED_CHANGE = {
   eventId: auditLog.eventId,
   before: auditLog.before,

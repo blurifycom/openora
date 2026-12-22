@@ -24,7 +24,7 @@ import {
   findOneOrThrow,
   type CoreTokenCatalog,
 } from '@openora/core/server';
-import { auditOutboxWriter } from '../audit/service/audit-writer.service.js';
+import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
 import gamingPlugin from '../casino/gaming/plugin.js';
 import { game, gameProvider } from '../casino/gaming/schema/index.js';
 import { applyLedgerGames } from '../casino/gaming/service/ledger-game.service.js';

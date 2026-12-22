@@ -13,14 +13,13 @@ import {
   type Plugin,
 } from '@openora/core/server';
 import { AUDIT_READER, AUDIT_WRITER, IDENTITY_READER } from '@openora/core/contracts';
-import { AuditReaderService } from './service/audit-reader.service.js';
+import { AuditReaderService } from './service/query/audit-reader-service.js';
 import {
-  AuditService,
   enqueueAuditInTransaction,
   enqueueEventAuditInTransaction,
-} from './service/audit.service.js';
-import { auditOutboxWriter } from './service/audit-writer.service.js';
-import { AuditShipper } from './service/audit-shipper.service.js';
+} from './service/outbox/enqueue-audit-in-transaction.js';
+import { auditOutboxWriter } from './service/outbox/audit-outbox-writer.js';
+import { AuditShipper } from './service/outbox/audit-shipper.js';
 import { createAuditRouter } from './router/index.js';
 import { AUDIT_COVERAGE_GAPS } from './contract/event-record/coverage.js';
 import { SUBSCRIBED_TOPICS } from './contract/event-record/subscribed-topics.js';
@@ -109,7 +108,7 @@ export default {
       const drizzle = c.get(DRIZZLE);
       const events = c.get(EVENT_BUS);
       const auditDrizzle = c.get(AUDIT_DRIZZLE);
-      const svc = new AuditService(drizzle, c.get(IDENTITY_READER), auditDrizzle);
+      const svc = { drizzle, identityReader: c.get(IDENTITY_READER), auditDrizzle };
       dbRef = drizzle.db;
       events.tapTransactional(async (tx, envelope) => {
         const record = auditRecordFor(envelope.topic, envelope.payload, envelope);

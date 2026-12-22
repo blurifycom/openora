@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { main, parseFlags, required, targetUrlOf } from '../audit-copy.service.js';
+import { main } from '../copy/main.js';
+import { parseFlags, required, targetUrlOf } from '../copy/parse-flags.js';
 
 const ADMIN = 'postgres://owner:s3cret@db-a.example.test:5432/appdb?sslmode=require';
 

@@ -1,19 +1,14 @@
 import * as z from 'zod';
-import { auditOutbox, createLogger, type DrizzleDb, type DrizzleTx } from '@openora/core/server';
-import { asc, inArray, sql } from 'drizzle-orm';
-import {
-  appendAuditEntries,
-  chainMovedOut,
-  OutboxEntrySchema,
-  type ShippableEntry,
-} from './audit.service.js';
-import { CHAIN_MOVED_TRIGGER } from '../schema/index.js';
-import { INSTANCE_SQL } from './audit-split.service.js';
+import { sql, asc, inArray } from 'drizzle-orm';
+import { createLogger, type DrizzleTx, type DrizzleDb, auditOutbox } from '@openora/core/server';
+import { CHAIN_MOVED_TRIGGER } from '../../schema/index.js';
+import { INSTANCE_SQL } from '../shared/instance-sql.js';
+import { appendAuditEntries, chainMovedOut } from '../chain/append-audit-entries.js';
+import { type ShippableEntry, OutboxEntrySchema } from './outbox-entry.js';
 
-const BATCH_SIZE = 1_000;
+export const BATCH_SIZE = 1_000;
+
 const SHIPPER_LOCK_KEY = 'audit_shipper';
-const DEFAULT_INTERVAL_MS = 200;
-const MAX_BACKOFF_MS = 5_000;
 
 const log = createLogger('audit-shipper');
 
@@ -76,7 +71,7 @@ async function refuseChainBeforeCopy(main: DrizzleTx, chainTx: DrizzleTx): Promi
   }
 }
 
-async function shipAuditBatch(
+export async function shipAuditBatch(
   db: DrizzleDb,
   { wait = false, chainDb = db }: { wait?: boolean; chainDb?: DrizzleDb } = {},
 ): Promise<number | null> {
@@ -161,103 +156,4 @@ async function shipAuditBatch(
     log.error({ outboxId, eventId, error }, 'audit outbox row moved to audit_outbox_rejected');
   }
   return result.size;
-}
-
-export async function drainAuditOutbox(db: DrizzleDb, chainDb: DrizzleDb = db): Promise<void> {
-  let shipped: number | null;
-  do {
-    shipped = await shipAuditBatch(db, { wait: true, chainDb });
-  } while (shipped === BATCH_SIZE);
-}
-
-export async function auditOutboxBacklog(db: DrizzleDb): Promise<{
-  pending: number;
-  oldestPendingAgeMs: number | null;
-  rejected: number;
-}> {
-  const { rows } = await db.execute<{
-    pending: number;
-    oldest_pending_age_ms: number | null;
-    rejected: number;
-  }>(
-    sql`SELECT count(*)::int AS pending,
-               (extract(epoch FROM now() - min(created_at)) * 1000)::float8 AS oldest_pending_age_ms,
-               (SELECT count(*)::int FROM audit_outbox_rejected) AS rejected
-          FROM audit_outbox`,
-  );
-  const [row] = rows;
-  return {
-    pending: row?.pending ?? 0,
-    oldestPendingAgeMs: row?.oldest_pending_age_ms ?? null,
-    rejected: row?.rejected ?? 0,
-  };
-}
-
-export type AuditShipperOptions = {
-  chainDb?: DrizzleDb;
-  intervalMs?: number;
-  onError?: (err: unknown) => void;
-};
-
-export class AuditShipper {
-  private running = false;
-  private generation = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private draining: Promise<void> | undefined;
-  private failures = 0;
-
-  constructor(
-    private readonly db: DrizzleDb,
-    private readonly opts: AuditShipperOptions = {},
-  ) {}
-
-  start(): void {
-    if (this.running) {
-      return;
-    }
-    this.running = true;
-    this.generation += 1;
-    this.schedule(this.generation);
-  }
-
-  async stop(): Promise<void> {
-    this.running = false;
-    this.generation += 1;
-    clearTimeout(this.timer);
-    await this.draining;
-  }
-
-  private schedule(generation: number): void {
-    const intervalMs = this.opts.intervalMs ?? DEFAULT_INTERVAL_MS;
-    const delayMs =
-      this.failures === 0 ? intervalMs : Math.min(intervalMs * 2 ** this.failures, MAX_BACKOFF_MS);
-    this.timer = setTimeout(() => {
-      const draining = this.drain(generation).finally(() => {
-        if (this.draining === draining) {
-          this.draining = undefined;
-        }
-      });
-      this.draining = draining;
-    }, delayMs);
-    this.timer.unref?.();
-  }
-
-  private async drain(generation: number): Promise<void> {
-    const current = () => generation === this.generation;
-    try {
-      while (current()) {
-        const shipped = await shipAuditBatch(this.db, { chainDb: this.opts.chainDb ?? this.db });
-        if (shipped !== BATCH_SIZE) {
-          break;
-        }
-      }
-      this.failures = 0;
-    } catch (err) {
-      this.failures += 1;
-      this.opts.onError?.(err);
-    }
-    if (current()) {
-      this.schedule(generation);
-    }
-  }
 }

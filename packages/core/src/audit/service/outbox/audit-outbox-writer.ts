@@ -1,6 +1,9 @@
-import type { DrizzleService, DrizzleTx } from '@openora/core/server';
 import type { AuditWritePort } from '@openora/core/contracts';
-import { enqueueAuditInTransaction, enqueueManyAuditInTransaction } from './audit.service.js';
+import type { DrizzleService, DrizzleTx } from '@openora/core/server';
+import {
+  enqueueAuditInTransaction,
+  enqueueManyAuditInTransaction,
+} from './enqueue-audit-in-transaction.js';
 
 export function auditOutboxWriter(drizzle: DrizzleService): AuditWritePort {
   return {

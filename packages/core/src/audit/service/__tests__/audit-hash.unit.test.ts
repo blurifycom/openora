@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { HASH_VERSION, type AuditLog } from '../../schema/index.js';
-import { computeHash, hashVersionAt, rowHashMatch, sortKeysDeep } from '../audit.service.js';
+import { computeHash, sortKeysDeep } from '../chain/compute-hash.js';
+import { hashVersionAt } from '../chain/hash-version-at.js';
+import { rowHashMatch } from '../chain/row-hash-match.js';
 
 type Input = Parameters<typeof computeHash>[0];
 

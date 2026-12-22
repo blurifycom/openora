@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { runMigrations, withMigrationAdvisoryLock } from '@openora/core/server/migrate';
 import { CHAIN_SPLIT_MARK, CHAIN_SPLIT_SQL, HASH_VERSION } from './schema/index.js';
-import { AUDIT_MIGRATION_LOCK } from './service/audit-split.service.js';
+import { AUDIT_MIGRATION_LOCK } from './service/shared/audit-migration-lock.js';
 
 const DENY_MUTATION_FN_SQL = `CREATE OR REPLACE FUNCTION audit_log_deny_mutation() RETURNS trigger
    LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
@@ -97,6 +97,7 @@ const CHAIN_MATCH_SQL = `CREATE OR REPLACE FUNCTION audit_outbox_entry_chained(c
    $$`;
 
 const CHAINED_HERE = `audit_outbox_entry_chained(OLD.event_id, OLD.entry)`;
+
 const SHIPPER_HOLDS_LOCK = `EXISTS (
        SELECT 1 FROM pg_locks
         WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid() AND objsubid = 1

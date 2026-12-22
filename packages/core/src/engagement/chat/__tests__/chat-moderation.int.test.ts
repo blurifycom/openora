@@ -3,7 +3,7 @@ import { createRouterClient } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AdminGuard, RedisRateLimiter, SseClientAuthorizer } from '@openora/core/server';
-import { AuditService, drainAuditOutbox } from '@openora/core/audit/server';
+import { drainAuditOutbox, listAudit } from '@openora/core/audit/server';
 import { user } from '@openora/core/pam/schema/identity';
 import { engagementFlowHarness } from '../../../testing/engagement-flow-harness.js';
 import {
@@ -79,7 +79,10 @@ afterAll(async () => {
 });
 
 const listAuditOf = (q: string) =>
-  new AuditService(db.drizzle, harness.identity, db.drizzle).list({ q, page: 1, limit: 50 });
+  listAudit(
+    { drizzle: db.drizzle, identityReader: harness.identity, auditDrizzle: db.drizzle },
+    { q, page: 1, limit: 50 },
+  );
 
 const chatClient = (userId: string) =>
   createRouterClient(router, {

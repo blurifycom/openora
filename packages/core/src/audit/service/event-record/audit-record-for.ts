@@ -1,6 +1,6 @@
 import type { DomainEventPayload, EventEnvelope } from '@openora/core/contracts';
 import { SUBSCRIBED_TOPICS } from '../../contract/event-record/subscribed-topics.js';
-import type { RecordInput } from '../audit.service.js';
+import type { RecordInput } from '../outbox/outbox-entry.js';
 import { CHAT_EVENT_RECORDS } from './chat-event-records.js';
 import { CMS_EVENT_RECORDS } from './cms-event-records.js';
 import { COMPLIANCE_EVENT_RECORDS } from './compliance-event-records.js';

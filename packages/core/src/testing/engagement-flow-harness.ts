@@ -6,7 +6,7 @@ import {
   RedisPubSubRealtimeTransport,
   RedisStreamsBroker,
 } from '@openora/core/server';
-import { auditOutboxWriter } from '../audit/service/audit-writer.service.js';
+import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
 import { DrizzleAccountReader } from '../pam/identity/adapters/account-reader.service.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { DrizzleMailRecipientDirectory } from '../pam/identity/admin-user-directory.js';

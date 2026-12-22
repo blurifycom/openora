@@ -2,28 +2,27 @@ import { implement } from '@orpc/server';
 import { AdminGuard, getUserId, mapErrors, type OssContext } from '@openora/core/server';
 import { auditContract } from '../contract/index.js';
 import type { AuditWritePort } from '@openora/core/contracts';
-import { AuditService } from '../service/audit.service.js';
+import { listAudit } from '../service/query/list-audit.js';
+import { listMyRgHistory } from '../service/query/list-my-rg-history.js';
+import { exportAuditCsv } from '../service/query/export-audit-csv.js';
+import { type AuditDeps } from '../service/shared/deps.js';
 
-export function createAuditRouter(
-  svc: AuditService,
-  writer: AuditWritePort,
-  adminGuard: AdminGuard,
-) {
+export function createAuditRouter(svc: AuditDeps, writer: AuditWritePort, adminGuard: AdminGuard) {
   const os = implement(auditContract).$context<OssContext>();
 
   return os.router({
     list: os.list.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'audit', 'view');
-      return mapErrors({}, () => svc.list(input));
+      return mapErrors({}, () => listAudit(svc, input));
     }),
 
     listMyRgHistory: os.listMyRgHistory.handler(({ input, context }) =>
-      svc.listMyRgHistory(getUserId(context), input),
+      listMyRgHistory(svc, getUserId(context), input),
     ),
 
     exportCsv: os.exportCsv.handler(async ({ input, context }) => {
       const caller = await adminGuard.assert(context, 'audit', 'export');
-      const csv = await svc.exportCsv(input);
+      const csv = await exportAuditCsv(svc, input);
       await writer.record({
         actorId: caller.userId,
         actorType: 'admin',

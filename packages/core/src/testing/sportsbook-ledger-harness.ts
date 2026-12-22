@@ -19,7 +19,7 @@ import { LedgerRgLimitsService } from '../wallet/service/ledger-rg-limits.servic
 import { usdPivotRates } from './exchange-rates.js';
 import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
 import { ledgerPlayEligibility, walletBalance, walletTransaction } from '../wallet/schema/index.js';
-import { auditOutboxWriter } from '../audit/service/audit-writer.service.js';
+import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
 import { createTestDb, type TestDb } from './real-infra.js';
 import { seedWalletWithBalance } from './seed-wallet.js';
 import { seedPlayerWithUser } from './seed-player.js';
