@@ -25,13 +25,7 @@ export function hashVersionAt(
       ? LEGACY_DATE_VERSION
       : HASH_VERSION;
   }
-  let version = LEGACY_DATE_VERSION;
-  for (const epoch of epochs) {
-    if (epoch.fromSeq <= seq) {
-      version = epoch.version;
-    }
-  }
-  return version;
+  return epochs.findLast(({ fromSeq }) => fromSeq <= seq)?.version ?? LEGACY_DATE_VERSION;
 }
 
 export async function hashEpochsOf(db: DrizzleDb | DrizzleTx): Promise<HashEpoch[]> {

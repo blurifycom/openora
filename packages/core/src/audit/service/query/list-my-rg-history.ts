@@ -43,7 +43,7 @@ export async function listMyRgHistory(
         .filter(({ eventId }) => !chainedIds.has(eventId))
         .map(({ row }) => row);
       const chained = await chainCount(tx, scope, notConfirmedRaise);
-      const lead = newestFirst ? pending.reverse() : [];
+      const lead = newestFirst ? pending.toReversed() : [];
       const tail = newestFirst ? [] : pending;
       const fromLead = lead.slice(offset, offset + limit);
       const room = limit - fromLead.length;

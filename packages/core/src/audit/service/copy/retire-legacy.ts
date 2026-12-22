@@ -1,3 +1,4 @@
+import { foldAsync, walkPages } from '@openora/core/server';
 import { Client } from 'pg';
 import { AUDIT_MIGRATIONS_TABLE } from '../../migrate.js';
 import { CHAIN_MOVED_TRIGGER } from '../../schema/index.js';
@@ -37,29 +38,31 @@ async function assertLegacyCopied(main: Client, target: Client): Promise<number>
       'the audit database lacks hash epochs of the main audit_log: run openora-audit-copy --apply first',
     );
   }
-  let cursor = '0';
-  let rows = 0;
-  for (;;) {
-    const { rows: source } = await main.query<Digest>(
-      digestSql(`SELECT * FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${COPY_BATCH_SIZE}`),
-      [cursor],
-    );
-    const last = source[0]?.last;
-    if (!last) {
-      return rows;
-    }
-    const { rows: copy } = await target.query<Digest>(
-      digestSql('SELECT * FROM audit_log WHERE seq > $1 AND seq <= $2'),
-      [cursor, last],
-    );
-    if (copy[0]?.digest !== source[0]?.digest) {
-      throw new CopyError(
-        `the audit database does not hold the main audit_log rows after seq ${cursor} up to ${last} as they are: retire nothing, compare both chains`,
+  const compared = walkPages({
+    read: async (after: string | null) => {
+      const cursor = after ?? '0';
+      const { rows: source } = await main.query<Digest>(
+        digestSql(`SELECT * FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${COPY_BATCH_SIZE}`),
+        [cursor],
       );
-    }
-    rows += Number(source[0]?.count);
-    cursor = last;
-  }
+      const last = source[0]?.last;
+      if (!last) {
+        return null;
+      }
+      const { rows: copy } = await target.query<Digest>(
+        digestSql('SELECT * FROM audit_log WHERE seq > $1 AND seq <= $2'),
+        [cursor, last],
+      );
+      if (copy[0]?.digest !== source[0]?.digest) {
+        throw new CopyError(
+          `the audit database does not hold the main audit_log rows after seq ${cursor} up to ${last} as they are: retire nothing, compare both chains`,
+        );
+      }
+      return { last, count: Number(source[0]?.count) };
+    },
+    next: (batch) => batch?.last,
+  });
+  return foldAsync(compared, { seed: 0, step: (rows, batch) => rows + (batch?.count ?? 0) });
 }
 
 export async function retireLegacy(

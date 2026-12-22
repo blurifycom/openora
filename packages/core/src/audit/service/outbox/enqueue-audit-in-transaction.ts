@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { EventEnvelope } from '@openora/core/contracts';
-import { type DrizzleTx, auditOutbox, noteAuditWrite } from '@openora/core/server';
+import { type DrizzleTx, auditOutbox, chunk, noteAuditWrite } from '@openora/core/server';
 import {
   type ShippableEntry,
   type OutboxEntry,
@@ -14,10 +14,10 @@ async function enqueue(
   txn: DrizzleTx,
   rows: readonly { eventId: ShippableEntry['eventId']; entry: OutboxEntry }[],
 ) {
-  for (let start = 0; start < rows.length; start += MAX_ROWS_PER_INSERT) {
+  for (const batch of chunk(rows, MAX_ROWS_PER_INSERT)) {
     await txn
       .insert(auditOutbox)
-      .values(rows.slice(start, start + MAX_ROWS_PER_INSERT))
+      .values(batch)
       .onConflictDoNothing({ target: auditOutbox.eventId });
   }
 }

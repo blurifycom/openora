@@ -1,3 +1,4 @@
+import { type Cell, createCell } from '@openora/core/contracts';
 import { createHash } from 'node:crypto';
 import type { AuditLog } from '../../schema/index.js';
 import { isRecord } from '../shared/is-record.js';
@@ -36,7 +37,7 @@ export function sortKeysDeep(value: unknown): unknown {
   }
   return Object.fromEntries(
     Object.keys(json)
-      .sort()
+      .toSorted()
       .map((key) => [key, sortKeysDeep(json[key])]),
   );
 }
@@ -48,7 +49,7 @@ function isIsoTimestamp(value: string): boolean {
 
 const LEGACY_DATE_POSITIONS_MAX = 12;
 
-type TimestampCursor = { index: number };
+type TimestampCursor = Cell<number>;
 
 function withTimestampsReplaced(
   value: unknown,
@@ -59,8 +60,8 @@ function withTimestampsReplaced(
     if (!isIsoTimestamp(value)) {
       return value;
     }
-    const index = cursor.index;
-    cursor.index += 1;
+    const index = cursor.get();
+    cursor.set(index + 1);
     return replace(index) ? {} : value;
   }
   if (Array.isArray(value)) {
@@ -78,10 +79,10 @@ function withTimestampsReplaced(
 }
 
 export function isoTimestampCount(fields: CanonicalHashInput): number {
-  const cursor = { index: 0 };
+  const cursor = createCell(0);
   withTimestampsReplaced(fields.before ?? null, () => false, cursor);
   withTimestampsReplaced(fields.after ?? null, () => false, cursor);
-  return cursor.index;
+  return cursor.get();
 }
 
 export function* legacyDateSelections(positions: number): Generator<(index: number) => boolean> {
@@ -89,7 +90,9 @@ export function* legacyDateSelections(positions: number): Generator<(index: numb
   if (positions > LEGACY_DATE_POSITIONS_MAX) {
     return;
   }
-  for (let mask = 2 ** positions - 2; mask > 0; mask -= 1) {
+  const partialMasks = Math.max(2 ** positions - 2, 0);
+  for (const offset of Array(partialMasks).keys()) {
+    const mask = partialMasks - offset;
     yield (index) => (mask & (1 << index)) !== 0;
   }
 }
@@ -124,7 +127,7 @@ export function computeLegacyDateHash(
   fields: CanonicalHashInput,
   replace: (index: number) => boolean,
 ): string {
-  const cursor = { index: 0 };
+  const cursor = createCell(0);
   const snapshotForm = (value: unknown) =>
     sortKeysDeep(withTimestampsReplaced(value, replace, cursor));
   return sha256(canonicalHashInput(fields, snapshotForm));

@@ -1,3 +1,4 @@
+import { foldAsync, walkPages } from '@openora/core/server';
 import { Client } from 'pg';
 import { CHAIN_MOVED_TRIGGER } from '../../schema/index.js';
 import type { LegacyDateRule } from '../chain/hash-version-at.js';
@@ -31,32 +32,41 @@ type DrainOptions = {
   legacyDates: LegacyDateRule;
 };
 
-async function assertTargetInLegacy(legacy: Client, target: Client): Promise<void> {
-  let cursor = '0';
-  for (;;) {
-    const { rows } = await target.query<{ batch: string; last: string | null }>(
-      `SELECT coalesce(json_agg(json_build_object('seq', seq, 'hash', hash) ORDER BY seq), '[]')::text AS batch,
+async function matchedBatchAfter(
+  legacy: Client,
+  target: Client,
+  cursor: string,
+): Promise<string | null> {
+  const { rows } = await target.query<{ batch: string; last: string | null }>(
+    `SELECT coalesce(json_agg(json_build_object('seq', seq, 'hash', hash) ORDER BY seq), '[]')::text AS batch,
               max(seq)::text AS last
          FROM (SELECT seq, hash FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${COPY_BATCH_SIZE}) t`,
-      [cursor],
-    );
-    const last = rows[0]?.last;
-    if (!last) {
-      return;
-    }
-    const { rows: matched } = await legacy.query<{ matched: string; total: string }>(
-      `SELECT count(l.seq)::text AS matched, json_array_length($1::json)::text AS total
+    [cursor],
+  );
+  const last = rows[0]?.last;
+  if (!last) {
+    return null;
+  }
+  const { rows: matched } = await legacy.query<{ matched: string; total: string }>(
+    `SELECT count(l.seq)::text AS matched, json_array_length($1::json)::text AS total
          FROM json_to_recordset($1::json) AS r(seq bigint, hash text)
          LEFT JOIN audit_log l ON l.seq = r.seq AND l.hash = r.hash`,
-      [rows[0]?.batch],
+    [rows[0]?.batch],
+  );
+  if (matched[0]?.matched !== matched[0]?.total) {
+    throw new CopyError(
+      'the audit database holds rows the main one lacks: after the switch, roll forward only',
     );
-    if (matched[0]?.matched !== matched[0]?.total) {
-      throw new CopyError(
-        'the audit database holds rows the main one lacks: after the switch, roll forward only',
-      );
-    }
-    cursor = last;
   }
+  return last;
+}
+
+async function assertTargetInLegacy(legacy: Client, target: Client): Promise<void> {
+  const matched = walkPages({
+    read: (after: string | null) => matchedBatchAfter(legacy, target, after ?? '0'),
+    next: (last) => last,
+  });
+  await foldAsync(matched, { seed: null, step: () => null });
 }
 
 async function assertShipperIdle(main: Client): Promise<void> {

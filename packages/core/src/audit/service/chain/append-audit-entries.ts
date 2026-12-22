@@ -1,6 +1,7 @@
 import { desc, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { type DrizzleTx, withAdvisoryXactLock } from '@openora/core/server';
+import { createCell } from '@openora/core/contracts';
+import { type DrizzleTx, chunk, mapConcurrent, withAdvisoryXactLock } from '@openora/core/server';
 import { auditLog, type AuditLog, HASH_VERSION, CHAIN_SPLIT_SQL } from '../../schema/index.js';
 import { MAX_ROWS_PER_INSERT } from '../outbox/enqueue-audit-in-transaction.js';
 import {
@@ -49,6 +50,18 @@ function chainedRow(
   return { ...entry, before, after, eventId, id, seq, prevHash, createdAt, hash };
 }
 
+function* chainedRows(
+  items: readonly (Parameters<typeof chainedRow>[0] & { seq: number })[],
+  headHash: string | null,
+) {
+  const prevHash = createCell(headHash);
+  for (const item of items) {
+    const row = chainedRow(item, { seq: item.seq, prevHash: prevHash.get() });
+    prevHash.set(row.hash);
+    yield row;
+  }
+}
+
 export async function appendAuditEntries(
   txn: DrizzleTx,
   entries: readonly ShippableEntry[],
@@ -78,24 +91,19 @@ export async function appendAuditEntries(
       sql`SELECT nextval(pg_get_serial_sequence('audit_log', 'seq')) AS seq
           FROM generate_series(1, ${fresh.length}) ORDER BY seq`,
     );
-    const rows: ReturnType<typeof chainedRow>[] = [];
-    for (const [index, item] of fresh.entries()) {
+    const numbered = fresh.map((item, index) => {
       const seq = reserved[index]?.seq;
       if (seq === undefined) {
         throw new Error('audit_log: fewer sequence values were reserved than rows to append');
       }
-      rows.push(chainedRow(item, { seq: Number(seq), prevHash: rows.at(-1)?.hash ?? headHash }));
-    }
-    const inserted: AuditLog[] = [];
-    for (let start = 0; start < rows.length; start += MAX_ROWS_PER_INSERT) {
-      inserted.push(
-        ...(await txn
-          .insert(auditLog)
-          .values(rows.slice(start, start + MAX_ROWS_PER_INSERT))
-          .returning()),
-      );
-    }
-    return inserted;
+      return { ...item, seq: Number(seq) };
+    });
+    const inserted = await mapConcurrent(
+      chunk([...chainedRows(numbered, headHash)], MAX_ROWS_PER_INSERT),
+      1,
+      (batch) => txn.insert(auditLog).values(batch).returning(),
+    );
+    return inserted.flat();
   });
 }
 

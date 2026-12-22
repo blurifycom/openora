@@ -71,17 +71,20 @@ type OutboxRow = Pick<typeof auditOutbox.$inferSelect, 'id' | 'eventId' | 'entry
 };
 
 function sortBatch(batch: readonly OutboxRow[]) {
-  const shippable: Shippable[] = [];
-  const rejected: Rejection[] = [];
-  for (const { id: outboxId, eventId, entry, raw } of batch) {
-    const parsed = OutboxEntrySchema.safeParse(entry);
-    if (parsed.success) {
-      shippable.push({ outboxId, eventId, entry: parsed.data, raw });
-    } else {
-      rejected.push({ outboxId, eventId, error: z.prettifyError(parsed.error) });
-    }
-  }
-  return { shippable, rejected };
+  const read = batch.map(({ id: outboxId, eventId, entry, raw }) => ({
+    outboxId,
+    eventId,
+    raw,
+    parsed: OutboxEntrySchema.safeParse(entry),
+  }));
+  return {
+    shippable: read.flatMap(({ outboxId, eventId, raw, parsed }) =>
+      parsed.success ? [{ outboxId, eventId, entry: parsed.data, raw }] : [],
+    ),
+    rejected: read.flatMap(({ outboxId, eventId, parsed }) =>
+      parsed.success ? [] : [{ outboxId, eventId, error: z.prettifyError(parsed.error) }],
+    ),
+  };
 }
 
 async function chainInMainDatabase(tx: DrizzleTx, shippable: Shippable[], isIdle: boolean) {
@@ -135,11 +138,11 @@ export async function shipAuditBatch(
       .from(auditOutbox)
       .orderBy(asc(auditOutbox.id))
       .limit(SHIP_BATCH_SIZE);
-    const { shippable, rejected } = sortBatch(batch);
-    rejected.push(
-      ...(await (chainDb === db
-        ? chainInMainDatabase(tx, shippable, batch.length === 0)
-        : chainInAuditDatabase(tx, chainDb, shippable))),
+    const sorted = sortBatch(batch);
+    const rejected = sorted.rejected.concat(
+      await (chainDb === db
+        ? chainInMainDatabase(tx, sorted.shippable, batch.length === 0)
+        : chainInAuditDatabase(tx, chainDb, sorted.shippable)),
     );
     if (rejected.length > 0) {
       await moveToRejected(tx, rejected);

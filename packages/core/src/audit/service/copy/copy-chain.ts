@@ -1,3 +1,4 @@
+import { foldAsync, walkPages } from '@openora/core/server';
 import { Client } from 'pg';
 import type { LegacyDateRule } from '../chain/hash-version-at.js';
 import type { AuditChainAnchor } from '../chain/verify-audit-chain.js';
@@ -100,14 +101,11 @@ async function copyStep(source: Client, target: Client): Promise<number> {
 }
 
 async function copyBatches(source: Client, target: Client): Promise<number> {
-  let total = 0;
-  for (;;) {
-    const copied = await inLockedTransaction(target, () => copyStep(source, target));
-    total += copied;
-    if (copied < COPY_BATCH_SIZE) {
-      return total;
-    }
-  }
+  const batches = walkPages({
+    read: () => inLockedTransaction(target, () => copyStep(source, target)),
+    next: (copied) => (copied < COPY_BATCH_SIZE ? null : copied),
+  });
+  return foldAsync(batches, { seed: 0, step: (total, copied) => total + copied });
 }
 
 async function pendingCount(source: Client, head: Head | undefined): Promise<number> {

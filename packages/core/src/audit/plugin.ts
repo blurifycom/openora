@@ -12,14 +12,12 @@ import {
   type DrizzleTx,
   type Plugin,
 } from '@openora/core/server';
-import { AUDIT_READER, AUDIT_WRITER, IDENTITY_READER } from '@openora/core/contracts';
-import { AuditReaderService } from './service/query/audit-reader-service.js';
-import {
-  enqueueAuditInTransaction,
-  enqueueEventAuditInTransaction,
-} from './service/outbox/enqueue-audit-in-transaction.js';
+import { AUDIT_READER, AUDIT_WRITER, IDENTITY_READER, createCell } from '@openora/core/contracts';
+import { createAuditReaderService } from './service/query/audit-reader-service.js';
+import { enqueueEventAuditInTransaction } from './service/outbox/enqueue-audit-in-transaction.js';
+import { writeAuditRecord } from './service/event-record/write-audit-record.js';
 import { auditOutboxWriter } from './service/outbox/audit-outbox-writer.js';
-import { AuditShipper } from './service/outbox/audit-shipper.js';
+import { createAuditShipper } from './service/outbox/audit-shipper.js';
 import { createAuditRouter } from './router/index.js';
 import { AUDIT_COVERAGE_GAPS } from './contract/event-record/coverage.js';
 import { SUBSCRIBED_TOPICS } from './contract/event-record/subscribed-topics.js';
@@ -55,7 +53,7 @@ function splitAuditUrls(): { audit: string; shipper: string } | null {
 export default {
   id: 'audit',
   register(ctx) {
-    let dbRef: DrizzleDb | null = null;
+    const dbRef = createCell<DrizzleDb | null>(null);
 
     const split = splitAuditUrls();
     const ownPool = (
@@ -76,7 +74,9 @@ export default {
     ctx.provideSealed(AUDIT_SHIPPER_DRIZZLE, (c) =>
       split ? ownPool(c, split.shipper, 'audit-shipper') : c.get(DRIZZLE),
     );
-    ctx.provide(AUDIT_READER, (c) => new AuditReaderService(c.get(DRIZZLE), c.get(AUDIT_DRIZZLE)));
+    ctx.provide(AUDIT_READER, (c) =>
+      createAuditReaderService({ drizzle: c.get(DRIZZLE), auditDrizzle: c.get(AUDIT_DRIZZLE) }),
+    );
 
     ctx.provideSealed(AUDIT_WRITER, (c) => ({
       ...auditOutboxWriter(c.get(DRIZZLE)),
@@ -91,14 +91,11 @@ export default {
           if (!record) {
             return;
           }
-          if (!dbRef) {
+          const db = dbRef.get();
+          if (!db) {
             throw new Error(`audit record for '${topic}' skipped - service not constructed`);
           }
-          await dbRef.transaction((tx) =>
-            envelope
-              ? enqueueEventAuditInTransaction(tx, record, envelope)
-              : enqueueAuditInTransaction(tx, record),
-          );
+          await writeAuditRecord(db, record, envelope);
         },
         { consumerGroup: AUDIT_CONSUMER_GROUP },
       );
@@ -109,7 +106,7 @@ export default {
       const events = c.get(EVENT_BUS);
       const auditDrizzle = c.get(AUDIT_DRIZZLE);
       const deps = { drizzle, identityReader: c.get(IDENTITY_READER), auditDrizzle };
-      dbRef = drizzle.db;
+      dbRef.set(drizzle.db);
       events.tapTransactional(async (tx, envelope) => {
         const record = auditRecordFor(envelope.topic, envelope.payload, envelope);
         if (record) {
@@ -118,7 +115,7 @@ export default {
       });
       if (!shippedDatabases.has(drizzle.db)) {
         shippedDatabases.add(drizzle.db);
-        const shipper = new AuditShipper(c.get(AUDIT_SHIPPER_DRIZZLE).db, {
+        const shipper = createAuditShipper(c.get(AUDIT_SHIPPER_DRIZZLE).db, {
           chainDb: auditDrizzle.db,
           onError: (err) => createLogger('audit-shipper').error({ err }, 'audit shipping failed'),
         });

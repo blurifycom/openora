@@ -1,5 +1,5 @@
 import { eq, gt } from 'drizzle-orm';
-import type { DrizzleDb } from '@openora/core/server';
+import { type DrizzleDb, foldAsync, walkPages } from '@openora/core/server';
 import { type AuditLog, auditLog } from '../../schema/index.js';
 import {
   type HashEpoch,
@@ -27,55 +27,98 @@ export type AuditChainVerdict =
       rowId: AuditLog['id'] | null;
     } & LegacyDateCount);
 
+type ChainWalk = {
+  prevHash: AuditLog['hash'] | null;
+  legacyDateRows: number;
+  lastLegacyDateSeq: AuditLog['seq'] | null;
+  broken: AuditLog | null;
+};
+
+type HashRules = { epochs: readonly HashEpoch[]; legacyDates: LegacyDateRule };
+
+function checkRowHash(
+  walk: ChainWalk,
+  row: AuditLog,
+  { epochs, legacyDates }: HashRules,
+): ChainWalk {
+  const match = rowHashMatch(row, hashVersionAt(row.seq, epochs, legacyDates));
+  if (match === 'mismatch') {
+    return { ...walk, broken: row };
+  }
+  const isLegacyDate = match === 'legacyDate';
+  return {
+    ...walk,
+    prevHash: row.hash,
+    legacyDateRows: walk.legacyDateRows + Number(isLegacyDate),
+    lastLegacyDateSeq: isLegacyDate ? row.seq : walk.lastLegacyDateSeq,
+  };
+}
+
+function checkLink(walk: ChainWalk, row: AuditLog, rules: HashRules): ChainWalk {
+  if (walk.broken) {
+    return walk;
+  }
+  return row.prevHash === walk.prevHash ? checkRowHash(walk, row, rules) : { ...walk, broken: row };
+}
+
+function rowsAfter(db: DrizzleDb, startSeq: AuditLog['seq'] | null) {
+  return walkPages({
+    read: (after: AuditLog['seq'] | null) => {
+      const cursor = after ?? startSeq;
+      return db
+        .select()
+        .from(auditLog)
+        .where(cursor === null ? undefined : gt(auditLog.seq, cursor))
+        .orderBy(auditLog.seq)
+        .limit(VERIFY_CHUNK_SIZE);
+    },
+    next: (rows) => (rows.length < VERIFY_CHUNK_SIZE ? null : rows.at(-1)?.seq),
+  });
+}
+
 export async function verifyAuditChain(
   db: DrizzleDb,
   anchor?: AuditChainAnchor,
   legacyDates: LegacyDateRule = {},
 ): Promise<AuditChainVerdict> {
-  let expectedPrevHash: string | null = null;
-  let cursor: number | null = null;
-  const count: LegacyDateCount = {
+  const rules = { epochs: await hashEpochsOf(db), legacyDates };
+  const unwalked: ChainWalk = {
+    prevHash: null,
     legacyDateRows: 0,
     lastLegacyDateSeq: null,
-    hashEpochs: await hashEpochsOf(db),
+    broken: null,
   };
-  const intact = (row: AuditLog) => {
-    const match = rowHashMatch(row, hashVersionAt(row.seq, count.hashEpochs, legacyDates));
-    if (match === 'legacyDate') {
-      count.legacyDateRows += 1;
-      count.lastLegacyDateSeq = row.seq;
-    }
-    return match !== 'mismatch';
-  };
-  if (anchor) {
-    const [row] = await db.select().from(auditLog).where(eq(auditLog.seq, anchor.fromSeq)).limit(1);
-    if (!row || row.hash !== anchor.fromHash || !intact(row)) {
-      return {
+  const countOf = ({ legacyDateRows, lastLegacyDateSeq }: ChainWalk) => ({
+    legacyDateRows,
+    lastLegacyDateSeq,
+    hashEpochs: rules.epochs,
+  });
+  const [anchorRow] = anchor
+    ? await db.select().from(auditLog).where(eq(auditLog.seq, anchor.fromSeq)).limit(1)
+    : [];
+  const seed =
+    anchorRow && anchorRow.hash === anchor?.fromHash
+      ? checkRowHash(unwalked, anchorRow, rules)
+      : unwalked;
+  if (anchor && seed.prevHash === null) {
+    return {
+      valid: false,
+      firstBrokenSeq: anchor.fromSeq,
+      rowId: anchorRow?.id ?? null,
+      ...countOf(seed),
+    };
+  }
+  const walked = await foldAsync(rowsAfter(db, anchorRow?.seq ?? null), {
+    seed,
+    step: (walk, rows) => rows.reduce((current, row) => checkLink(current, row, rules), walk),
+    until: ({ broken }) => broken !== null,
+  });
+  return walked.broken
+    ? {
         valid: false,
-        firstBrokenSeq: anchor.fromSeq,
-        rowId: row?.id ?? null,
-        ...count,
-      };
-    }
-    expectedPrevHash = row.hash;
-    cursor = row.seq;
-  }
-  for (;;) {
-    const rows = await db
-      .select()
-      .from(auditLog)
-      .where(cursor === null ? undefined : gt(auditLog.seq, cursor))
-      .orderBy(auditLog.seq)
-      .limit(VERIFY_CHUNK_SIZE);
-    for (const row of rows) {
-      if (row.prevHash !== expectedPrevHash || !intact(row)) {
-        return { valid: false, firstBrokenSeq: row.seq, rowId: row.id, ...count };
+        firstBrokenSeq: walked.broken.seq,
+        rowId: walked.broken.id,
+        ...countOf(walked),
       }
-      expectedPrevHash = row.hash;
-      cursor = row.seq;
-    }
-    if (rows.length < VERIFY_CHUNK_SIZE) {
-      return { valid: true, ...count };
-    }
-  }
+    : { valid: true, ...countOf(walked) };
 }
