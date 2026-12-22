@@ -10,8 +10,8 @@ import {
   RATE_LIMITER,
   AUDIT_WRITER,
 } from '@openora/core/contracts';
-import { ChatCommandsService } from './service/chat-commands.service.js';
-import { ChatTransferCheckService } from './service/chat-transfer-check.service.js';
+import { createChatCommandsService } from './service/chat-commands.service.js';
+import { createChatTransferCheckService } from './service/chat-transfer-check.service.js';
 import { createChatCommandsRouter } from './router/index.js';
 import { createInternalTransferCheckRouter } from './router/internal-transfer-check.router.js';
 
@@ -20,7 +20,7 @@ export default {
   dependsOn: ['chat', 'identity', 'audit'],
   register(ctx) {
     const localTransferCheck = (c: TypedContainer<CoreTokenCatalog>) =>
-      new ChatTransferCheckService({
+      createChatTransferCheckService({
         roomAccess: c.get(CHAT_ROOM_ACCESS),
         contextSendPolicy: c.get(CHAT_CONTEXT_SEND_POLICY),
       });
@@ -36,14 +36,14 @@ export default {
       ),
     );
     ctx.routers.add('chat-commands', (c) => {
-      const svc = new ChatCommandsService(
-        c.get(DRIZZLE),
-        c.get(ACCOUNT_READER),
-        c.get(CHAT_BLOCK_READER),
-        c.get(CHAT_REALTIME_TRANSPORT),
-        c.get(AUDIT_WRITER),
-        c.get(CHAT_ROOM_ACCESS),
-      );
+      const svc = createChatCommandsService({
+        drizzle: c.get(DRIZZLE),
+        accounts: c.get(ACCOUNT_READER),
+        blockReader: c.get(CHAT_BLOCK_READER),
+        transport: c.get(CHAT_REALTIME_TRANSPORT),
+        audit: c.get(AUDIT_WRITER),
+        roomAccess: c.get(CHAT_ROOM_ACCESS),
+      });
       return createChatCommandsRouter(svc, c.get(ADMIN_GUARD), c.get(RATE_LIMITER));
     });
   },

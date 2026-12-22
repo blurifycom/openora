@@ -14,7 +14,7 @@ import {
   type RateLimiterAdapter,
 } from '@openora/core/contracts';
 import { chatCommandsContract } from '../contract/index.js';
-import { ChatCommandsService } from '../service/chat-commands.service.js';
+import { type ChatCommandsService } from '../service/chat-commands.service.js';
 
 const cc = populateContractRouterPaths({ chatCommands: chatCommandsContract }).chatCommands;
 
