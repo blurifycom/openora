@@ -1,6 +1,5 @@
-import { type AdminGuard } from '@openora/core/server';
+import { type AdminGuard, mapErrors, requireAdmin } from '@openora/core/server';
 import { randomUUID } from 'node:crypto';
-import { mapErrors } from '@openora/core/server';
 import { PlayerNotFoundError } from '../service/shared/shared.errors.js';
 import {
   HeldDepositNotFoundError,
@@ -27,42 +26,40 @@ function resolveFindingHandler(
   reconciliation: WalletGroupDeps['reconciliation'],
   adminGuard: AdminGuard,
 ) {
-  return os.reconciliation.resolve.handler(async ({ input, context }) => {
-    const {
-      userId: adminId,
-      ip,
-      userAgent,
-    } = await adminGuard.assert(context, 'wallet-reconciliation', 'resolve');
-    const { outcome } = input.resolution;
-    if (
-      outcome === 'credited' ||
-      outcome === 'released' ||
-      outcome === 'rebaselined' ||
-      (outcome === 'dismissed' && (await isLedgerFinding(reconciliation, input.id)))
-    ) {
-      await adminGuard.assertSuperAdmin(context);
-    }
-    return mapErrors(
-      {
-        NOT_FOUND: [
-          ReconciliationFindingNotFoundError,
-          ReconciliationCreditTransactionNotFoundError,
-          PlayerNotFoundError,
-        ],
-        CONFLICT: [
-          ReconciliationCreditMismatchError,
-          ReconciliationOutcomeNotAllowedError,
-          ReconciliationRefundAmountError,
-          ReconciliationAttributionError,
-          HeldDepositNotFoundError,
-          DepositStillHeldError,
-          DepositAlreadyOnLedgerError,
-          DepositAlreadyRefundedError,
-        ],
-      },
-      () => resolveFinding(reconciliation, { ...input, adminId, meta: { ip, userAgent } }),
-    );
-  });
+  return os.reconciliation.resolve
+    .use(requireAdmin(adminGuard, 'wallet-reconciliation', 'resolve'))
+    .handler(async ({ input, context }) => {
+      const { userId: adminId, ip, userAgent } = context.admin;
+      const { outcome } = input.resolution;
+      if (
+        outcome === 'credited' ||
+        outcome === 'released' ||
+        outcome === 'rebaselined' ||
+        (outcome === 'dismissed' && (await isLedgerFinding(reconciliation, input.id)))
+      ) {
+        await adminGuard.assertSuperAdmin(context);
+      }
+      return mapErrors(
+        {
+          NOT_FOUND: [
+            ReconciliationFindingNotFoundError,
+            ReconciliationCreditTransactionNotFoundError,
+            PlayerNotFoundError,
+          ],
+          CONFLICT: [
+            ReconciliationCreditMismatchError,
+            ReconciliationOutcomeNotAllowedError,
+            ReconciliationRefundAmountError,
+            ReconciliationAttributionError,
+            HeldDepositNotFoundError,
+            DepositStillHeldError,
+            DepositAlreadyOnLedgerError,
+            DepositAlreadyRefundedError,
+          ],
+        },
+        () => resolveFinding(reconciliation, { ...input, adminId, meta: { ip, userAgent } }),
+      );
+    });
 }
 
 function ledgerInvariantHandler(
@@ -70,31 +67,33 @@ function ledgerInvariantHandler(
   { audit, jobQueue }: Pick<WalletGroupDeps, 'audit' | 'jobQueue'>,
   adminGuard: AdminGuard,
 ) {
-  return os.reconciliation.ledgerInvariant.handler(async ({ input, context }) => {
-    const { userId: adminId } = await adminGuard.assert(context, 'wallet-reconciliation', 'run');
-    const runId = randomUUID();
-    if (input.backfillBaselines) {
-      const { ip, userAgent } = await adminGuard.assertSuperAdmin(context, {
-        resource: 'wallet-reconciliation',
-        action: 'ledgerInvariant',
+  return os.reconciliation.ledgerInvariant
+    .use(requireAdmin(adminGuard, 'wallet-reconciliation', 'run'))
+    .handler(async ({ input, context }) => {
+      const { userId: adminId } = context.admin;
+      const runId = randomUUID();
+      if (input.backfillBaselines) {
+        const { ip, userAgent } = await adminGuard.assertSuperAdmin(context, {
+          resource: 'wallet-reconciliation',
+          action: 'ledgerInvariant',
+        });
+        await audit.record({
+          actorId: adminId,
+          actorType: 'admin',
+          action: 'wallet.ledger_invariant_run.requested',
+          resourceType: 'wallet_job_run',
+          resourceId: runId,
+          after: { runId, backfillBaselines: true },
+          ip,
+          userAgent,
+        });
+      }
+      await jobQueue.enqueue(LEDGER_INVARIANT_QUEUE, {
+        runId,
+        backfillBaselines: input.backfillBaselines,
       });
-      await audit.record({
-        actorId: adminId,
-        actorType: 'admin',
-        action: 'wallet.ledger_invariant_run.requested',
-        resourceType: 'wallet_job_run',
-        resourceId: runId,
-        after: { runId, backfillBaselines: true },
-        ip,
-        userAgent,
-      });
-    }
-    await jobQueue.enqueue(LEDGER_INVARIANT_QUEUE, {
-      runId,
-      backfillBaselines: input.backfillBaselines,
+      return { runId };
     });
-    return { runId };
-  });
 }
 
 export function reconciliationRouter(
@@ -104,19 +103,21 @@ export function reconciliationRouter(
 ) {
   return {
     reconciliation: {
-      list: os.reconciliation.list.handler(async ({ input, context }) => {
-        await adminGuard.assert(context, 'wallet-reconciliation', 'view');
-        return listFindings(reconciliation, input);
-      }),
+      list: os.reconciliation.list
+        .use(requireAdmin(adminGuard, 'wallet-reconciliation', 'view'))
+        .handler(async ({ input }) => {
+          return listFindings(reconciliation, input);
+        }),
 
       resolve: resolveFindingHandler(os, reconciliation, adminGuard),
 
-      run: os.reconciliation.run.handler(async ({ context }) => {
-        await adminGuard.assert(context, 'wallet-reconciliation', 'run');
-        const runId = randomUUID();
-        await jobQueue.enqueue(reconciliationQueue, { runId });
-        return { runId };
-      }),
+      run: os.reconciliation.run
+        .use(requireAdmin(adminGuard, 'wallet-reconciliation', 'run'))
+        .handler(async () => {
+          const runId = randomUUID();
+          await jobQueue.enqueue(reconciliationQueue, { runId });
+          return { runId };
+        }),
 
       ledgerInvariant: ledgerInvariantHandler(os, { audit, jobQueue }, adminGuard),
     },

@@ -1,5 +1,4 @@
-import { type AdminGuard } from '@openora/core/server';
-import { mapErrors } from '@openora/core/server';
+import { type AdminGuard, requireAdmin, mapErrors } from '@openora/core/server';
 import { PaymentRejectedError } from '@openora/core/contracts';
 import {
   WithdrawalNotFoundError,
@@ -22,50 +21,51 @@ export function withdrawalQueueRouter(
 ) {
   return {
     withdrawals: {
-      list: os.withdrawals.list.handler(async ({ input, context }) => {
-        await adminGuard.assert(context, 'withdrawal', 'view');
-        return listWithdrawals(wallet, input);
-      }),
+      list: os.withdrawals.list
+        .use(requireAdmin(adminGuard, 'withdrawal', 'view'))
+        .handler(async ({ input }) => {
+          return listWithdrawals(wallet, input);
+        }),
 
-      summary: os.withdrawals.summary.handler(async ({ input, context }) => {
-        await adminGuard.assert(context, 'withdrawal', 'view');
-        return summarizeWithdrawals(wallet, input);
-      }),
+      summary: os.withdrawals.summary
+        .use(requireAdmin(adminGuard, 'withdrawal', 'view'))
+        .handler(async ({ input }) => {
+          return summarizeWithdrawals(wallet, input);
+        }),
 
-      approve: os.withdrawals.approve.handler(async ({ input, context }) => {
-        const {
-          userId: adminId,
-          ip,
-          userAgent,
-        } = await adminGuard.assert(context, 'withdrawal', 'approve');
-        return mapErrors(
-          {
-            NOT_FOUND: WithdrawalNotFoundError,
-            CONFLICT: [
-              WithdrawalNotPendingError,
-              WithdrawalLockedError,
-              WithdrawalHeldError,
-              WithdrawalPinLockedError,
-              KycRequiredError,
-              PaymentRejectedError,
-            ],
-          },
-          () => approveWithdrawal(wallet, adminId, input.withdrawalId, { ip, userAgent }),
-        );
-      }),
+      approve: os.withdrawals.approve
+        .use(requireAdmin(adminGuard, 'withdrawal', 'approve'))
+        .handler(async ({ input, context }) => {
+          const { userId: adminId, ip, userAgent } = context.admin;
+          return mapErrors(
+            {
+              NOT_FOUND: WithdrawalNotFoundError,
+              CONFLICT: [
+                WithdrawalNotPendingError,
+                WithdrawalLockedError,
+                WithdrawalHeldError,
+                WithdrawalPinLockedError,
+                KycRequiredError,
+                PaymentRejectedError,
+              ],
+            },
+            () => approveWithdrawal(wallet, adminId, input.withdrawalId, { ip, userAgent }),
+          );
+        }),
 
-      reject: os.withdrawals.reject.handler(async ({ input, context }) => {
-        const {
-          userId: adminId,
-          ip,
-          userAgent,
-        } = await adminGuard.assert(context, 'withdrawal', 'reject');
-        return mapErrors(
-          { NOT_FOUND: WithdrawalNotFoundError, CONFLICT: WithdrawalNotPendingError },
-          () =>
-            rejectWithdrawal(wallet, adminId, input.withdrawalId, input.reason, { ip, userAgent }),
-        );
-      }),
+      reject: os.withdrawals.reject
+        .use(requireAdmin(adminGuard, 'withdrawal', 'reject'))
+        .handler(async ({ input, context }) => {
+          const { userId: adminId, ip, userAgent } = context.admin;
+          return mapErrors(
+            { NOT_FOUND: WithdrawalNotFoundError, CONFLICT: WithdrawalNotPendingError },
+            () =>
+              rejectWithdrawal(wallet, adminId, input.withdrawalId, input.reason, {
+                ip,
+                userAgent,
+              }),
+          );
+        }),
     },
   };
 }

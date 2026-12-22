@@ -1,5 +1,4 @@
-import { type AdminGuard } from '@openora/core/server';
-import { getUserId, mapErrors } from '@openora/core/server';
+import { type AdminGuard, requireAdmin, getUserId, mapErrors } from '@openora/core/server';
 import { UnsupportedAmountCurrencyError } from '../service/shared/shared.errors.js';
 import { getTransactions } from '../service/history/get-transactions.js';
 import { type WalletOs, type WalletGroupDeps } from './shared.js';
@@ -12,11 +11,12 @@ export function historyRouter(os: WalletOs, { wallet }: WalletGroupDeps, adminGu
       ),
     ),
 
-    listPlayerTransactions: os.listPlayerTransactions.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'transaction', 'view');
-      return mapErrors({ BAD_REQUEST: UnsupportedAmountCurrencyError }, () =>
-        getTransactions(wallet, { ...input, includeInternal: true }),
-      );
-    }),
+    listPlayerTransactions: os.listPlayerTransactions
+      .use(requireAdmin(adminGuard, 'transaction', 'view'))
+      .handler(async ({ input }) => {
+        return mapErrors({ BAD_REQUEST: UnsupportedAmountCurrencyError }, () =>
+          getTransactions(wallet, { ...input, includeInternal: true }),
+        );
+      }),
   };
 }

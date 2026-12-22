@@ -1,5 +1,4 @@
-import { type AdminGuard } from '@openora/core/server';
-import { mapErrors } from '@openora/core/server';
+import { type AdminGuard, requireAdmin, mapErrors } from '@openora/core/server';
 import { WalletAssetUnknownProviderError } from '../service/shared/shared.errors.js';
 import {
   WalletAssetNotFoundError,
@@ -20,62 +19,57 @@ export function assetRouter(os: WalletOs, { wallet }: WalletGroupDeps, adminGuar
     listAssets: os.listAssets.handler(() => listEnabledWalletAssets(wallet)),
 
     assets: {
-      list: os.assets.list.handler(async ({ context }) => {
-        await adminGuard.assert(context, 'wallet-asset', 'view');
-        return listWalletAssets(wallet);
-      }),
+      list: os.assets.list
+        .use(requireAdmin(adminGuard, 'wallet-asset', 'view'))
+        .handler(async () => {
+          return listWalletAssets(wallet);
+        }),
 
-      create: os.assets.create.handler(async ({ input, context }) => {
-        const {
-          userId: adminId,
-          ip,
-          userAgent,
-        } = await adminGuard.assert(context, 'wallet-asset', 'create');
-        return mapErrors(
-          {
-            CONFLICT: [
-              WalletAssetAlreadyExistsError,
-              WalletAssetUnsupportedError,
-              WalletAssetUnknownProviderError,
-            ],
-          },
-          () => createWalletAsset(wallet, adminId, input, { ip, userAgent }),
-        );
-      }),
+      create: os.assets.create
+        .use(requireAdmin(adminGuard, 'wallet-asset', 'create'))
+        .handler(async ({ input, context }) => {
+          const { userId: adminId, ip, userAgent } = context.admin;
+          return mapErrors(
+            {
+              CONFLICT: [
+                WalletAssetAlreadyExistsError,
+                WalletAssetUnsupportedError,
+                WalletAssetUnknownProviderError,
+              ],
+            },
+            () => createWalletAsset(wallet, adminId, input, { ip, userAgent }),
+          );
+        }),
 
-      update: os.assets.update.handler(async ({ input, context }) => {
-        const {
-          userId: adminId,
-          ip,
-          userAgent,
-        } = await adminGuard.assert(context, 'wallet-asset', 'update');
-        return mapErrors(
-          {
-            NOT_FOUND: WalletAssetNotFoundError,
-            CONFLICT: WalletAssetUnsupportedError,
-          },
-          () => updateWalletAsset(wallet, adminId, input, { ip, userAgent }),
-        );
-      }),
+      update: os.assets.update
+        .use(requireAdmin(adminGuard, 'wallet-asset', 'update'))
+        .handler(async ({ input, context }) => {
+          const { userId: adminId, ip, userAgent } = context.admin;
+          return mapErrors(
+            {
+              NOT_FOUND: WalletAssetNotFoundError,
+              CONFLICT: WalletAssetUnsupportedError,
+            },
+            () => updateWalletAsset(wallet, adminId, input, { ip, userAgent }),
+          );
+        }),
 
-      delete: os.assets.delete.handler(async ({ input, context }) => {
-        const {
-          userId: adminId,
-          ip,
-          userAgent,
-        } = await adminGuard.assert(context, 'wallet-asset', 'delete');
-        return mapErrors(
-          {
-            CONFLICT: [
-              WalletAssetInUseError,
-              WalletAssetHasIssuedAddressesError,
-              WalletAssetHasInFlightTransactionsError,
-            ],
-          },
-          () =>
-            deleteWalletAsset(wallet, adminId, input.currency, input.network, { ip, userAgent }),
-        );
-      }),
+      delete: os.assets.delete
+        .use(requireAdmin(adminGuard, 'wallet-asset', 'delete'))
+        .handler(async ({ input, context }) => {
+          const { userId: adminId, ip, userAgent } = context.admin;
+          return mapErrors(
+            {
+              CONFLICT: [
+                WalletAssetInUseError,
+                WalletAssetHasIssuedAddressesError,
+                WalletAssetHasInFlightTransactionsError,
+              ],
+            },
+            () =>
+              deleteWalletAsset(wallet, adminId, input.currency, input.network, { ip, userAgent }),
+          );
+        }),
     },
   };
 }

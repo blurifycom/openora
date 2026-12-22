@@ -1,5 +1,4 @@
-import { type AdminGuard } from '@openora/core/server';
-import { getUserId } from '@openora/core/server';
+import { type AdminGuard, requireAdmin, getUserId } from '@openora/core/server';
 import { turnoverSummary, turnoverSummaryForAdmin } from '../service/turnover/turnover-summary.js';
 import {
   listTurnoverEntries,
@@ -28,41 +27,40 @@ export function turnoverRouter(
 
     admin: {
       turnover: {
-        get: os.admin.turnover.get.handler(async ({ input, context }) => {
-          await adminGuard.assert(context, 'turnover', 'view');
-          return turnoverSummaryForAdmin(turnover, input.userId);
-        }),
+        get: os.admin.turnover.get
+          .use(requireAdmin(adminGuard, 'turnover', 'view'))
+          .handler(async ({ input }) => {
+            return turnoverSummaryForAdmin(turnover, input.userId);
+          }),
 
-        entries: os.admin.turnover.entries.handler(async ({ input, context }) => {
-          await adminGuard.assert(context, 'turnover', 'view');
-          const { userId, ...page } = input;
-          return listTurnoverEntriesForAdmin(turnover, userId, page);
-        }),
+        entries: os.admin.turnover.entries
+          .use(requireAdmin(adminGuard, 'turnover', 'view'))
+          .handler(async ({ input }) => {
+            const { userId, ...page } = input;
+            return listTurnoverEntriesForAdmin(turnover, userId, page);
+          }),
 
-        clear: os.admin.turnover.clear.handler(async ({ input, context }) => {
-          const {
-            userId: adminId,
-            ip,
-            userAgent,
-          } = await adminGuard.assert(context, 'turnover', 'clear');
-          return clearTurnover(turnover, adminId, input, { ip, userAgent });
-        }),
+        clear: os.admin.turnover.clear
+          .use(requireAdmin(adminGuard, 'turnover', 'clear'))
+          .handler(async ({ input, context }) => {
+            const { userId: adminId, ip, userAgent } = context.admin;
+            return clearTurnover(turnover, adminId, input, { ip, userAgent });
+          }),
       },
 
       turnoverConfig: {
-        get: os.admin.turnoverConfig.get.handler(async ({ context }) => {
-          await adminGuard.assert(context, 'turnover-config', 'view');
-          return getTurnoverConfig(turnover);
-        }),
+        get: os.admin.turnoverConfig.get
+          .use(requireAdmin(adminGuard, 'turnover-config', 'view'))
+          .handler(async () => {
+            return getTurnoverConfig(turnover);
+          }),
 
-        update: os.admin.turnoverConfig.update.handler(async ({ input, context }) => {
-          const {
-            userId: adminId,
-            ip,
-            userAgent,
-          } = await adminGuard.assert(context, 'turnover-config', 'update');
-          return updateTurnoverConfig(turnover, adminId, input, { ip, userAgent });
-        }),
+        update: os.admin.turnoverConfig.update
+          .use(requireAdmin(adminGuard, 'turnover-config', 'update'))
+          .handler(async ({ input, context }) => {
+            const { userId: adminId, ip, userAgent } = context.admin;
+            return updateTurnoverConfig(turnover, adminId, input, { ip, userAgent });
+          }),
       },
     },
   };
