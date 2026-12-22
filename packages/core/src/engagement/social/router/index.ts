@@ -2,7 +2,6 @@ import { implement } from '@orpc/server';
 import { getUserId, mapErrors, upstreamDownAs503, type OssContext } from '@openora/core/server';
 import { socialContract } from '../contract/index.js';
 import {
-  SocialService,
   SelfFriendRequestError,
   FriendRequestTargetNotFoundError,
   FriendRequestUnavailableError,
@@ -13,9 +12,19 @@ import {
   BlockedBySelfError,
   FriendshipNotFoundError,
   FriendRequestNotFoundError,
-} from '../service/social.service.js';
+} from '../service/social.errors.js';
+import { sendFriendRequest } from '../service/send-friend-request.service.js';
+import { getRelationships, listFriends } from '../service/list-friends.service.js';
+import { removeFriend } from '../service/remove-friendship.service.js';
+import { listFriendRequests } from '../service/list-friend-requests.service.js';
+import {
+  acceptFriendRequest,
+  declineFriendRequest,
+  cancelFriendRequest,
+} from '../service/answer-friend-request.service.js';
+import { type SocialDeps } from '../service/friendships.service.js';
 
-export function createSocialRouter(social: SocialService) {
+export function createSocialRouter(social: SocialDeps) {
   const os = implement(socialContract)
     .$context<OssContext>()
     .use(async ({ next }) => {
@@ -42,31 +51,31 @@ export function createSocialRouter(social: SocialService) {
             BlockedBySelfError,
           ],
         },
-        () => social.sendFriendRequest(callerId, input.targetUserId),
+        () => sendFriendRequest(social, callerId, input.targetUserId),
       );
     }),
 
     getRelationships: os.getRelationships.handler(({ input, context }) => {
       const callerId = getUserId(context);
-      return social.getRelationships(callerId, input.userIds);
+      return getRelationships(social, callerId, input.userIds);
     }),
 
     listFriends: os.listFriends.handler(({ input, context }) => {
       const callerId = getUserId(context);
-      return social.listFriends(callerId, { page: input.page, limit: input.limit });
+      return listFriends(social, callerId, { page: input.page, limit: input.limit });
     }),
 
     removeFriend: os.removeFriend.handler(({ input, context }) => {
       const callerId = getUserId(context);
       return mapErrors({ NOT_FOUND: [FriendshipNotFoundError] }, async () => {
-        await social.removeFriend(callerId, input.targetUserId);
+        await removeFriend(social, callerId, input.targetUserId);
         return { success: true as const };
       });
     }),
 
     listFriendRequests: os.listFriendRequests.handler(({ input, context }) => {
       const callerId = getUserId(context);
-      return social.listFriendRequests(callerId, {
+      return listFriendRequests(social, callerId, {
         direction: input.direction,
         page: input.page,
         limit: input.limit,
@@ -76,14 +85,14 @@ export function createSocialRouter(social: SocialService) {
     acceptFriendRequest: os.acceptFriendRequest.handler(({ input, context }) => {
       const callerId = getUserId(context);
       return mapErrors({ NOT_FOUND: [FriendRequestNotFoundError] }, () =>
-        social.acceptFriendRequest(callerId, input.friendshipId),
+        acceptFriendRequest(social, callerId, input.friendshipId),
       );
     }),
 
     declineFriendRequest: os.declineFriendRequest.handler(({ input, context }) => {
       const callerId = getUserId(context);
       return mapErrors({ NOT_FOUND: [FriendRequestNotFoundError] }, async () => {
-        await social.declineFriendRequest(callerId, input.friendshipId);
+        await declineFriendRequest(social, callerId, input.friendshipId);
         return { success: true as const };
       });
     }),
@@ -91,7 +100,7 @@ export function createSocialRouter(social: SocialService) {
     cancelFriendRequest: os.cancelFriendRequest.handler(({ input, context }) => {
       const callerId = getUserId(context);
       return mapErrors({ NOT_FOUND: [FriendRequestNotFoundError] }, async () => {
-        await social.cancelFriendRequest(callerId, input.friendshipId);
+        await cancelFriendRequest(social, callerId, input.friendshipId);
         return { success: true as const };
       });
     }),

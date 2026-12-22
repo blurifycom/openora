@@ -10,10 +10,12 @@ import { DrizzleAccountReader } from '../../../testing/account-reader-fixture.js
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
 import { seedPlayerWithUser } from '../../../testing/seed-player.js';
 import { friendship } from '../schema/index.js';
-import { RequestAlreadyPendingError, SocialService } from '../service/social.service.js';
+import { RequestAlreadyPendingError } from '../service/social.errors.js';
+import { createSocialDeps, type SocialDeps } from '../service/friendships.service.js';
+import { sendFriendRequest } from '../service/send-friend-request.service.js';
 
 let db: TestDb;
-let social: SocialService;
+let social: SocialDeps;
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -27,7 +29,7 @@ beforeAll(async () => {
     outbox: new DrizzleOutboxWriter(),
     processedEvents: new DrizzleProcessedEventLog(db.drizzle.db),
   });
-  social = new SocialService(db.drizzle, events, new DrizzleAccountReader(db.drizzle));
+  social = createSocialDeps(db.drizzle, events, new DrizzleAccountReader(db.drizzle));
 }, 120_000);
 
 afterAll(async () => {
@@ -38,7 +40,7 @@ describe('friend requests', () => {
   it('refuses concurrent duplicate requests and persists one pending friendship', async () => {
     const [a, b] = await Promise.all([seedPlayerWithUser(db), seedPlayerWithUser(db)]);
     const results = await Promise.allSettled(
-      Array.from({ length: 6 }, () => social.sendFriendRequest(a.account.id, b.account.id)),
+      Array.from({ length: 6 }, () => sendFriendRequest(social, a.account.id, b.account.id)),
     );
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const rejected = results.filter((result) => result.status === 'rejected');
@@ -54,7 +56,7 @@ describe('friend requests', () => {
       );
     expect(rows).toHaveLength(1);
     expect(rows[0]?.acceptedAt).toBeNull();
-    await expect(social.sendFriendRequest(a.account.id, b.account.id)).rejects.toBeInstanceOf(
+    await expect(sendFriendRequest(social, a.account.id, b.account.id)).rejects.toBeInstanceOf(
       RequestAlreadyPendingError,
     );
   });
