@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PlatformConfig } from '@openora/core/contracts';
 import { migrate as migrateAudit } from '@openora/core/audit/migrate';
-import { AuditService } from '@openora/core/audit/server';
+import { auditOutboxWriter } from '@openora/core/audit/server';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import {
@@ -41,7 +41,7 @@ function makeWallet(wallet: PlatformConfig['wallet']) {
     events: makeEventBus(),
     payment: mock(),
     paymentProviders: makePaymentProviderRegistry(),
-    audit: new AuditService(db.drizzle, makeEventBus(), makeIdentityReader()),
+    audit: auditOutboxWriter(db.drizzle),
     identityReader: makeIdentityReader(),
     platformConfig: mock<PlatformConfig>({ wallet }),
   });

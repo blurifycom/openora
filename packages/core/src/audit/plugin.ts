@@ -26,6 +26,7 @@ import {
   enqueueEventAuditInTransaction,
   type RecordInput,
 } from './service/audit.service.js';
+import { auditOutboxWriter } from './service/audit-writer.service.js';
 import { AuditShipper } from './service/audit-shipper.service.js';
 import { createAuditRouter } from './router/index.js';
 import { AUDIT_COVERAGE_GAPS } from './contract/coverage.js';
@@ -1419,15 +1420,10 @@ export default {
     );
     ctx.provide(AUDIT_READER, (c) => new AuditReaderService(c.get(DRIZZLE), c.get(AUDIT_DRIZZLE)));
 
-    ctx.provideSealed(AUDIT_WRITER, (c) => {
-      const svc = new AuditService(c.get(DRIZZLE), c.get(EVENT_BUS), c.get(IDENTITY_READER));
-      return {
-        auditedTopics: AUDITED_TOPICS,
-        record: (entry) => svc.record(entry),
-        recordInTransaction: (tx, entry) => svc.recordInTransaction(tx, entry),
-        recordManyInTransaction: (tx, entries) => svc.recordManyInTransaction(tx, entries),
-      };
-    });
+    ctx.provideSealed(AUDIT_WRITER, (c) => ({
+      ...auditOutboxWriter(c.get(DRIZZLE)),
+      auditedTopics: AUDITED_TOPICS,
+    }));
 
     for (const topic of SUBSCRIBED_TOPICS) {
       ctx.events.on(
@@ -1454,7 +1450,7 @@ export default {
       const drizzle = c.get(DRIZZLE);
       const events = c.get(EVENT_BUS);
       const auditDrizzle = c.get(AUDIT_DRIZZLE);
-      const svc = new AuditService(drizzle, events, c.get(IDENTITY_READER), auditDrizzle);
+      const svc = new AuditService(drizzle, c.get(IDENTITY_READER), auditDrizzle);
       dbRef = drizzle.db;
       events.tapTransactional(async (tx, envelope) => {
         const record = await auditRecordFor(envelope.topic, envelope.payload, envelope);
@@ -1474,7 +1470,7 @@ export default {
           shippedDatabases.delete(drizzle.db);
         });
       }
-      return createAuditRouter(svc, c.get(ADMIN_GUARD));
+      return createAuditRouter(svc, c.get(AUDIT_WRITER), c.get(ADMIN_GUARD));
     });
   },
 } as const satisfies Plugin<CoreTokenCatalog>;

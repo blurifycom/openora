@@ -24,7 +24,7 @@ import {
   findOneOrThrow,
   type CoreTokenCatalog,
 } from '@openora/core/server';
-import { AuditService } from '../audit/service/audit.service.js';
+import { auditOutboxWriter } from '../audit/service/audit-writer.service.js';
 import gamingPlugin from '../casino/gaming/plugin.js';
 import { game, gameProvider } from '../casino/gaming/schema/index.js';
 import { applyLedgerGames } from '../casino/gaming/service/ledger-game.service.js';
@@ -56,7 +56,7 @@ export function createCasinoLedger(
     processedEvents: new DrizzleProcessedEventLog(db.drizzle.db),
   });
   const identity = new IdentityReaderService(db.drizzle);
-  const audit = new AuditService(db.drizzle, events, identity);
+  const audit = auditOutboxWriter(db.drizzle);
   const container = new Container<CoreTokenCatalog>();
   container.register(DRIZZLE, () => db.drizzle);
   container.register(EVENT_BUS, () => events);

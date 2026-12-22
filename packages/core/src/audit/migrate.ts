@@ -164,14 +164,14 @@ const CHAIN_UNIQUE_SQL = [
        SELECT seq, count(*) AS n INTO fork FROM audit_log GROUP BY seq HAVING count(*) > 1
         ORDER BY seq LIMIT 1;
        IF FOUND THEN
-         RAISE EXCEPTION 'audit_log has % rows at seq %: run verifyChain and repair the chain before migrating', fork.n, fork.seq;
+         RAISE EXCEPTION 'audit_log has % rows at seq %: run verifyAuditChain and repair the chain before migrating', fork.n, fork.seq;
        END IF;
      END IF;
      IF to_regclass('audit_log_prev_hash_key') IS NULL THEN
        SELECT prev_hash, count(*) AS n, min(seq) AS seq INTO fork FROM audit_log
         GROUP BY prev_hash HAVING count(*) > 1 ORDER BY min(seq) LIMIT 1;
        IF FOUND THEN
-         RAISE EXCEPTION 'audit_log hash chain is forked: % rows follow prev_hash %, the first at seq %. Run verifyChain and repair the chain before migrating', fork.n, coalesce(fork.prev_hash, 'NULL (chain head)'), fork.seq;
+         RAISE EXCEPTION 'audit_log hash chain is forked: % rows follow prev_hash %, the first at seq %. Run verifyAuditChain and repair the chain before migrating', fork.n, coalesce(fork.prev_hash, 'NULL (chain head)'), fork.seq;
        END IF;
      END IF;
    END $$`,

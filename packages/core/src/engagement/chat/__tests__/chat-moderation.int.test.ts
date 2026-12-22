@@ -3,7 +3,7 @@ import { createRouterClient } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AdminGuard, RedisRateLimiter, SseClientAuthorizer } from '@openora/core/server';
-import { drainAuditOutbox } from '@openora/core/audit/server';
+import { AuditService, drainAuditOutbox } from '@openora/core/audit/server';
 import { user } from '@openora/core/pam/schema/identity';
 import { engagementFlowHarness } from '../../../testing/engagement-flow-harness.js';
 import {
@@ -77,6 +77,9 @@ afterAll(async () => {
   await Promise.all([harness?.close(), db?.drop()]);
   await redis?.quit();
 });
+
+const listAuditOf = (q: string) =>
+  new AuditService(db.drizzle, harness.identity, db.drizzle).list({ q, page: 1, limit: 50 });
 
 const chatClient = (userId: string) =>
   createRouterClient(router, {
@@ -256,9 +259,7 @@ describe('chat moderation', () => {
     await drainAuditOutbox(db.drizzle.db);
 
     const search = async (q: string) =>
-      (await harness.audit.list({ q, page: 1, limit: 50 })).items.filter(({ action }) =>
-        action.endsWith('.expired'),
-      );
+      (await listAuditOf(q)).items.filter(({ action }) => action.endsWith('.expired'));
     const forA = await search(a.id);
     expect(forA.map(({ action, resourceId }) => ({ action, resourceId }))).toEqual(
       expect.arrayContaining([
@@ -303,7 +304,7 @@ describe('chat moderation', () => {
     await drainAuditOutbox(db.drizzle.db);
 
     expect(claimedByOverlappingSweep).toBe(false);
-    const { items } = await harness.audit.list({ q: player.id, page: 1, limit: 50 });
+    const { items } = await listAuditOf(player.id);
     expect(items.filter(({ action }) => action === 'chat.mute.expired')).toHaveLength(1);
   });
 });

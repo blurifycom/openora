@@ -1,9 +1,14 @@
 import { implement } from '@orpc/server';
 import { AdminGuard, getUserId, mapErrors, type OssContext } from '@openora/core/server';
 import { auditContract } from '../contract/index.js';
+import type { AuditWritePort } from '@openora/core/contracts';
 import { AuditService } from '../service/audit.service.js';
 
-export function createAuditRouter(svc: AuditService, adminGuard: AdminGuard) {
+export function createAuditRouter(
+  svc: AuditService,
+  writer: AuditWritePort,
+  adminGuard: AdminGuard,
+) {
   const os = implement(auditContract).$context<OssContext>();
 
   return os.router({
@@ -19,7 +24,7 @@ export function createAuditRouter(svc: AuditService, adminGuard: AdminGuard) {
     exportCsv: os.exportCsv.handler(async ({ input, context }) => {
       const caller = await adminGuard.assert(context, 'audit', 'export');
       const csv = await svc.exportCsv(input);
-      await svc.record({
+      await writer.record({
         actorId: caller.userId,
         actorType: 'admin',
         action: 'audit.export',

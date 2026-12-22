@@ -176,7 +176,7 @@ export const RULES = {
       id: 'sealed-implementation',
       label: 'risk:sealed',
       include: [
-        `${CORE}/audit/service/{audit.service.ts,audit/**}`,
+        `${CORE}/audit/service/{audit.service.ts,audit-writer.service.ts,audit/**}`,
         `${CORE}/promo/bonus/service/{wagering.service.ts,wagering/**}`,
         `${CORE}/promo/bonus/service/{fund-lock.service.ts,fund-lock/**}`,
         `${CORE}/promo/bonus/service/{grant-lifecycle.service.ts,grant-lifecycle/**}`,

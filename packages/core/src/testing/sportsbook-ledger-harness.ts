@@ -19,7 +19,7 @@ import { LedgerRgLimitsService } from '../wallet/service/ledger-rg-limits.servic
 import { usdPivotRates } from './exchange-rates.js';
 import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
 import { ledgerPlayEligibility, walletBalance, walletTransaction } from '../wallet/schema/index.js';
-import { AuditService } from '../audit/service/audit.service.js';
+import { auditOutboxWriter } from '../audit/service/audit-writer.service.js';
 import { createTestDb, type TestDb } from './real-infra.js';
 import { seedWalletWithBalance } from './seed-wallet.js';
 import { seedPlayerWithUser } from './seed-player.js';
@@ -48,7 +48,7 @@ export async function bootLedger() {
     processedEvents: new DrizzleProcessedEventLog(drizzle.db),
   });
   const identity = new IdentityReaderService(drizzle);
-  const audit = new AuditService(drizzle, events, identity);
+  const audit = auditOutboxWriter(drizzle);
   const playEligibility = new LedgerPlayEligibilityService(drizzle);
   const walletReader = new WalletReaderService({ drizzle, pivotCurrency: 'USD' });
   const rates = usdPivotRates(drizzle);

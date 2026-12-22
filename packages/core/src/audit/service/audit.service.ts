@@ -11,7 +11,6 @@ import {
   withAdvisoryXactLock,
   type DrizzleDb,
   type DrizzleTx,
-  type EventBus,
   type SerializedRow,
 } from '@openora/core/server';
 import { eq, and, or, gt, gte, lte, like, asc, desc, sql, inArray, type SQL } from 'drizzle-orm';
@@ -382,7 +381,7 @@ export function enqueueEventAuditInTransaction(
   return enqueueOne(txn, input, auditEventId(eventId), occurredAt);
 }
 
-async function enqueueManyAuditInTransaction(
+export async function enqueueManyAuditInTransaction(
   txn: DrizzleTx,
   inputs: readonly RecordInput[],
 ): Promise<void> {
@@ -680,25 +679,14 @@ export async function verifyAuditChain(
   }
 }
 
+const EXPORT_MAX_ROWS = 50_000;
+
 export class AuditService {
   constructor(
     private readonly drizzle: DrizzleService,
-    private readonly events: EventBus,
     private readonly identityReader: IdentityReader,
-    private readonly auditDrizzle: DrizzleService = drizzle,
+    private readonly auditDrizzle: DrizzleService,
   ) {}
-
-  async record(input: RecordInput): Promise<void> {
-    await this.drizzle.db.transaction((tx) => enqueueAuditInTransaction(tx, input));
-  }
-
-  recordInTransaction(tx: unknown, input: RecordInput): Promise<void> {
-    return enqueueAuditInTransaction(tx as DrizzleTx, input);
-  }
-
-  recordManyInTransaction(tx: unknown, inputs: readonly RecordInput[]): Promise<void> {
-    return enqueueManyAuditInTransaction(tx as DrizzleTx, inputs);
-  }
 
   async list(filters: AuditListFilters) {
     const { page, limit } = filters;
@@ -799,14 +787,10 @@ export class AuditService {
     });
   }
 
-  static readonly EXPORT_MAX_ROWS = 50_000;
-
-  static readonly VERIFY_CHUNK_SIZE = VERIFY_CHUNK_SIZE;
-
   async exportCsv(filters: AuditExportFilters) {
     const rows = await chainPage(this.auditDrizzle.db, filters, {
       offset: 0,
-      limit: AuditService.EXPORT_MAX_ROWS,
+      limit: EXPORT_MAX_ROWS,
     });
 
     const header =
@@ -832,9 +816,5 @@ export class AuditService {
     );
 
     return [header, ...lines].join('\n');
-  }
-
-  verifyChain(anchor?: AuditChainAnchor, legacyDates?: LegacyDateRule): Promise<AuditChainVerdict> {
-    return verifyAuditChain(this.auditDrizzle.db, anchor, legacyDates);
   }
 }

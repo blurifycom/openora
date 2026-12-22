@@ -37,7 +37,7 @@ import {
   type TestDb,
   type TestRedis,
 } from './index.js';
-import { AuditService } from '@openora/core/audit/server';
+import { auditOutboxWriter } from '@openora/core/audit/server';
 import { usdPivotRates } from './exchange-rates.js';
 import { KycWithdrawalGate } from '../compliance/adapters/kyc-withdrawal-gate.js';
 import { adminRole, adminRoleAssignment, adminRolePermission } from '../iam/schema/index.js';
@@ -118,9 +118,7 @@ export function walletWorld(
     processedEvents: new DrizzleProcessedEventLog(drizzle.db),
   });
   const identityReader = new IdentityReaderService(drizzle);
-  const audit = Object.assign(new AuditService(drizzle, events, identityReader), {
-    auditedTopics: new Set<string>(),
-  });
+  const audit = { ...auditOutboxWriter(drizzle), auditedTopics: new Set<string>() };
   const playEligibility = new LedgerPlayEligibilityService(drizzle);
   const limiter = new RedisRateLimiter(redis.client);
   const withdrawalSecurity = withdrawalPinService({ drizzle, events, limiter, identityReader });

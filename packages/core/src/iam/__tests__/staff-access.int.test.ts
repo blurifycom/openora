@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { call } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { AuditService } from '@openora/core/audit/server';
+import { auditOutboxWriter } from '@openora/core/audit/server';
 import {
   IDENTITY_READER,
   McpTransportConfigSchema,
@@ -104,7 +104,7 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
   };
   const mcpTokens = new McpTokenService({
     drizzle,
-    audit: new AuditService(drizzle, events, identityReader),
+    audit: auditOutboxWriter(drizzle),
     events,
     rateLimiter,
     reauthentication: {

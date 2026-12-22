@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { DEFAULT_PAYMENT_PROVIDER, type PlatformConfig } from '@openora/core/contracts';
 import { migrate as migrateAudit } from '@openora/core/audit/migrate';
 import { auditLog } from '@openora/core/audit/schema';
-import { AuditService, drainAuditOutbox } from '@openora/core/audit/server';
+import { drainAuditOutbox, auditOutboxWriter } from '@openora/core/audit/server';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import {
@@ -54,7 +54,7 @@ afterEach(async () => {
 });
 
 function makeServices() {
-  const audit = new AuditService(db.drizzle, makeEventBus(), makeIdentityReader());
+  const audit = auditOutboxWriter(db.drizzle);
   const paymentProviders = makePaymentProviderRegistry();
   const platformConfig = mock<PlatformConfig>({
     wallet: { reconciliation: RECONCILIATION_CONFIG },

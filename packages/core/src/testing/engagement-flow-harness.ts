@@ -6,7 +6,7 @@ import {
   RedisPubSubRealtimeTransport,
   RedisStreamsBroker,
 } from '@openora/core/server';
-import { AuditService } from '../audit/service/audit.service.js';
+import { auditOutboxWriter } from '../audit/service/audit-writer.service.js';
 import { DrizzleAccountReader } from '../pam/identity/adapters/account-reader.service.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { DrizzleMailRecipientDirectory } from '../pam/identity/admin-user-directory.js';
@@ -28,7 +28,7 @@ export function engagementFlowHarness({ drizzle }: TestDb, { client }: TestRedis
     realtime,
     identity,
     accounts: new DrizzleAccountReader(drizzle),
-    audit: new AuditService(drizzle, events, identity),
+    audit: auditOutboxWriter(drizzle),
     eligibility: new PlayEligibilityService(drizzle),
     directory: new DrizzleMailRecipientDirectory(drizzle),
     async close() {

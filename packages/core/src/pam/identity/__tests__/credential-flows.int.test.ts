@@ -6,7 +6,7 @@ import { RPCHandler } from '@orpc/server/fetch';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import profilePlugin from '@openora/core/pam/plugins/profile';
 import { player as playerTable } from '@openora/core/pam/schema/profile';
-import { AuditService } from '@openora/core/audit/server';
+import { auditOutboxWriter } from '@openora/core/audit/server';
 import {
   AdminSecurityConfigSchema,
   AUDIT_WRITER,
@@ -124,7 +124,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
       mail.push(input.template);
     },
   };
-  const audit = new AuditService(drizzle, events, identityReader);
+  const audit = auditOutboxWriter(drizzle);
   const limiter = new RedisRateLimiter(redis.client);
   const cache = new RedisCache(redis.client);
   const playEligibility = new PlayEligibilityPublisher(drizzle, events, () => undefined);
