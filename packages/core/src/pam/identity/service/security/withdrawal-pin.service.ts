@@ -94,10 +94,12 @@ async function loadCaller(deps: WithdrawalPinServiceDeps, userId: User['id']) {
 
 async function assertPlayer(
   deps: WithdrawalPinServiceDeps,
-  userId: User['id'],
-  role: string,
-  action: 'set' | 'remove',
-  meta: ClientMeta,
+  {
+    userId,
+    role,
+    action,
+    meta,
+  }: { userId: User['id']; role: string; action: 'set' | 'remove'; meta: ClientMeta },
 ) {
   if (role === 'player') {
     return;
@@ -114,12 +116,16 @@ async function assertPlayer(
   throw new ORPCError('FORBIDDEN', { message: 'Only players can manage a withdrawal PIN.' });
 }
 
+type PinChange<TInput> = {
+  userId: User['id'];
+  input: TInput;
+  reqHeaders: NodeHeaders;
+  meta: ClientMeta;
+};
+
 async function set(
   deps: WithdrawalPinServiceDeps,
-  userId: User['id'],
-  input: SetWithdrawalPinInput,
-  reqHeaders: NodeHeaders,
-  meta: ClientMeta,
+  { userId, input, reqHeaders, meta }: PinChange<SetWithdrawalPinInput>,
 ): Promise<SecurityControls> {
   await assertRateLimit(
     deps.limiter,
@@ -127,7 +133,7 @@ async function set(
     WITHDRAWAL_PIN_RATE_LIMIT,
   );
   const caller = await loadCaller(deps, userId);
-  await assertPlayer(deps, userId, caller.role, 'set', meta);
+  await assertPlayer(deps, { userId, role: caller.role, action: 'set', meta });
   await assertFreshReauthentication({
     drizzle: deps.drizzle,
     auth: deps.auth,
@@ -161,10 +167,7 @@ async function set(
 
 async function remove(
   deps: WithdrawalPinServiceDeps,
-  userId: User['id'],
-  input: RemoveWithdrawalPinInput,
-  reqHeaders: NodeHeaders,
-  meta: ClientMeta,
+  { userId, input, reqHeaders, meta }: PinChange<RemoveWithdrawalPinInput>,
 ): Promise<SecurityControls> {
   await assertRateLimit(
     deps.limiter,
@@ -172,7 +175,7 @@ async function remove(
     WITHDRAWAL_PIN_RATE_LIMIT,
   );
   const caller = await loadCaller(deps, userId);
-  await assertPlayer(deps, userId, caller.role, 'remove', meta);
+  await assertPlayer(deps, { userId, role: caller.role, action: 'remove', meta });
   await assertFreshReauthentication({
     drizzle: deps.drizzle,
     auth: deps.auth,
@@ -338,13 +341,13 @@ export function createWithdrawalPinService(deps: WithdrawalPinServiceDeps) {
       input: SetWithdrawalPinInput,
       reqHeaders: NodeHeaders,
       meta: ClientMeta,
-    ) => set(deps, userId, input, reqHeaders, meta),
+    ) => set(deps, { userId, input, reqHeaders, meta }),
     remove: (
       userId: User['id'],
       input: RemoveWithdrawalPinInput,
       reqHeaders: NodeHeaders,
       meta: ClientMeta,
-    ) => remove(deps, userId, input, reqHeaders, meta),
+    ) => remove(deps, { userId, input, reqHeaders, meta }),
     assertReauthentication: (input: Parameters<WithdrawalSecurity['assertReauthentication']>[0]) =>
       assertReauthentication(deps, input),
     pinLockedUntil: (userId: User['id']) => pinLockedUntil(deps, userId),

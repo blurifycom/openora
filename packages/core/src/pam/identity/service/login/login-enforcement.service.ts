@@ -46,5 +46,3 @@ export function createLoginEnforcementService(deps: LoginEnforcementServiceDeps)
     unblock: (userId: User['id'], tx: unknown) => unblock(deps, userId, tx),
   } satisfies LoginEnforcementPort;
 }
-
-export type LoginEnforcementService = ReturnType<typeof createLoginEnforcementService>;

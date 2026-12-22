@@ -165,5 +165,3 @@ export function createChatTransferCheckService(deps: ChatTransferCheckServiceDep
       check(deps, transaction, rawInput),
   };
 }
-
-export type ChatTransferCheckService = ReturnType<typeof createChatTransferCheckService>;

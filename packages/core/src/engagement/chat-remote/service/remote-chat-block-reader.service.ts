@@ -44,5 +44,3 @@ export function createRemoteChatBlockReader(deps: RemoteChatBlockReaderDeps) {
     getBlockerIds: (userId: Uuid) => getBlockerIds(deps, userId),
   } satisfies ChatBlockReader;
 }
-
-export type RemoteChatBlockReader = ReturnType<typeof createRemoteChatBlockReader>;

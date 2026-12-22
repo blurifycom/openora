@@ -67,5 +67,3 @@ export function createRemoteAdminSecurityPolicy(deps: RemoteAdminSecurityPolicyD
     assertSessionIntact: (context: AdminSessionContext) => assertSessionIntact(deps, context),
   } satisfies AdminSecurityPolicy;
 }
-
-export type RemoteAdminSecurityPolicy = ReturnType<typeof createRemoteAdminSecurityPolicy>;

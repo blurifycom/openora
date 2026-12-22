@@ -1,3 +1,4 @@
+import type { Logger } from 'pino';
 import type {
   RateLimiterAdapter,
   RateLimitOptions,
@@ -21,7 +22,7 @@ type RedisRateLimiterOptions = {
 };
 
 type RedisRateLimiterDeps = RedisRateLimiterOptions & {
-  logger: import('pino').Logger;
+  logger: Logger;
 };
 
 async function consume(

@@ -101,4 +101,5 @@ export {
 } from './projection-heartbeat.js';
 export { errorMessage } from './error-message.js';
 export { foldAsync } from './fold-async.js';
+export { once } from './once.js';
 export { walkPages } from './walk-pages.js';

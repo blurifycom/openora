@@ -20,6 +20,7 @@ import {
   ACCOUNT_READER,
   AUDIT_WRITER,
   UuidSchema,
+  createCell,
 } from '@openora/core/contracts';
 import { listDueRooms, purgeRoom, type RoomPurgeDeps } from '../service/room/purge-room.js';
 import { applyContextRoomCommand } from '../service/room/apply-context-room-command.js';
@@ -71,33 +72,35 @@ export function contextRoomDepsFrom(c: Container) {
 }
 
 export function registerContextRoomCommands(ctx: Ctx) {
-  let bound: Parameters<typeof applyContextRoomCommand>[1] | undefined;
+  const bound = createCell<Parameters<typeof applyContextRoomCommand>[1] | undefined>(undefined);
   ctx.events.on('chat.context_room.command_issued', async (command, envelope) => {
-    if (!bound) {
+    const deps = bound.get();
+    if (!deps) {
       throw new Error('chat context room command: service not constructed yet');
     }
-    await applyContextRoomCommand(command, bound, envelope && new Date(envelope.occurredAt));
+    await applyContextRoomCommand(command, deps, envelope && new Date(envelope.occurredAt));
   });
   return (c: Container) => {
-    bound = {
+    bound.set({
       drizzle: c.get(DRIZZLE),
       rooms: c.get(CHAT_CONTEXT_ROOMS),
       cards: { drizzle: c.get(DRIZZLE), transport: c.get(CHAT_REALTIME_TRANSPORT) },
-    };
+    });
   };
 }
 
 export function registerRoomPurge(ctx: Ctx) {
-  let bound: { purge: RoomPurgeDeps; jobs: JobQueueAdapter } | undefined;
+  const bound = createCell<{ purge: RoomPurgeDeps; jobs: JobQueueAdapter } | undefined>(undefined);
 
   ctx.jobs.worker({
     queue: CHAT_ROOM_PURGE_SCAN_QUEUE,
     schema: EmptyJobPayloadSchema,
     handler: async () => {
-      if (!bound) {
+      const deps = bound.get();
+      if (!deps) {
         throw new Error('chat room purge: service not constructed yet');
       }
-      const { purge, jobs } = bound;
+      const { purge, jobs } = deps;
       const due = await listDueRooms(purge, CHAT_ROOM_PURGE_BATCH);
       const tick = isoDay(new Date());
       for (const roomId of due) {
@@ -122,10 +125,11 @@ export function registerRoomPurge(ctx: Ctx) {
     queue: CHAT_ROOM_PURGE_QUEUE,
     schema: RoomPurgeJobSchema,
     handler: async ({ payload }) => {
-      if (!bound) {
+      const deps = bound.get();
+      if (!deps) {
         throw new Error('chat room purge: service not constructed yet');
       }
-      await purgeRoom(bound.purge, payload.roomId);
+      await purgeRoom(deps.purge, payload.roomId);
     },
     onDeadLetter: (jobCtx, error) => {
       chatLogger.error(
@@ -137,7 +141,7 @@ export function registerRoomPurge(ctx: Ctx) {
 
   return (c: Container, schedules: boolean) => {
     const jobs = c.get(JOB_QUEUE);
-    bound = {
+    bound.set({
       jobs,
       purge: {
         drizzle: c.get(DRIZZLE),
@@ -145,7 +149,7 @@ export function registerRoomPurge(ctx: Ctx) {
         transport: c.get(CHAT_REALTIME_TRANSPORT),
         audit: c.get(AUDIT_WRITER),
       },
-    };
+    });
     if (schedules) {
       void jobs
         .schedule(

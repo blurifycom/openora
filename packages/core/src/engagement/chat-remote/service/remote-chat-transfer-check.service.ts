@@ -36,5 +36,3 @@ export function createRemoteChatTransferCheck(deps: RemoteChatTransferCheckDeps)
     check: (_tx: unknown, rawInput: ChatTransferCheckInput) => check(deps, _tx, rawInput),
   } satisfies ChatTransferCheck;
 }
-
-export type RemoteChatTransferCheck = ReturnType<typeof createRemoteChatTransferCheck>;

@@ -17,7 +17,7 @@ A layer that outgrows one folder splits into groups, one level deep, with the sa
 
 `pnpm gen module` writes this shape, and `pnpm gen use-case <module> <group> <name>` adds a use case with its test. Gates, listed in `docs/standards/enforcement.md`:
 
-- A file in `service/<group>/` is named after what it exports: `approve-withdrawal.ts` exports `approveWithdrawal` or `ApproveWithdrawal`. Only `deps.ts` and `<group>.{errors,mappers,types}.ts` are named by role.
+- A file in `service/<group>/` is named after what it exports: `approve-withdrawal.ts` exports `approveWithdrawal`, `ApproveWithdrawal` or `createApproveWithdrawal`. Only `deps.ts` and `<group>.{errors,mappers,types}.ts` are named by role.
 - Error classes live in the `*.errors.ts` of their group; any other class has its file to itself.
 - An `index.ts` only imports and re-exports; in `contract/` and `router/` it also composes the groups.
 - `plugin.ts` and `wiring/` pass the database on and never query it.

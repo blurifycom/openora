@@ -72,5 +72,3 @@ export function createAuditShipper(db: DrizzleDb, opts: AuditShipperOptions = {}
     },
   };
 }
-
-export type AuditShipper = ReturnType<typeof createAuditShipper>;

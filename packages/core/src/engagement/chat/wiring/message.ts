@@ -15,6 +15,7 @@ import {
   AUDIT_WRITER,
   PLATFORM_CONFIG,
   type ChatSystemWriter,
+  createCell,
 } from '@openora/core/contracts';
 import { createChatDeps, type ChatDeps } from '../service/shared/deps.js';
 import { applySystemCard, type SystemCardDeps } from '../service/message/apply-system-card.js';
@@ -48,12 +49,13 @@ export function chatDepsFrom(c: Container) {
 }
 
 export function registerSystemCards(ctx: Ctx) {
-  let bound: SystemCardDeps | undefined;
+  const bound = createCell<SystemCardDeps | undefined>(undefined);
   ctx.events.on('chat.system_message.upserted', async (card) => {
-    if (!bound) {
+    const deps = bound.get();
+    if (!deps) {
       throw new Error('chat system card: service not constructed yet');
     }
-    const outcome = await applySystemCard(bound, card);
+    const outcome = await applySystemCard(deps, card);
     if (outcome === 'conflict') {
       chatLogger.error(
         { messageId: card.messageId, roomId: card.roomId },
@@ -72,6 +74,6 @@ export function registerSystemCards(ctx: Ctx) {
     }
   });
   return (c: Container) => {
-    bound = { drizzle: c.get(DRIZZLE), transport: c.get(CHAT_REALTIME_TRANSPORT) };
+    bound.set({ drizzle: c.get(DRIZZLE), transport: c.get(CHAT_REALTIME_TRANSPORT) });
   };
 }

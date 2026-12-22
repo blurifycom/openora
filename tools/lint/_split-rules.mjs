@@ -58,7 +58,12 @@ export const fileMatchesExport = {
           return;
         }
         const stem = base.replace(/\.ts$/, '');
-        const wanted = [camelCase(stem), pascalCase(stem), constantCase(stem)];
+        const wanted = [
+          camelCase(stem),
+          pascalCase(stem),
+          constantCase(stem),
+          `create${pascalCase(stem)}`,
+        ];
         if (!exportedNames(node).some((name) => wanted.includes(name))) {
           report(
             context,

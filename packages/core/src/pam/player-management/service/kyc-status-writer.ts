@@ -18,10 +18,7 @@ type PlayerKycStatusWriterDeps = {
 
 async function setStatus(
   deps: PlayerKycStatusWriterDeps,
-  userId: Player['userId'],
-  status: KycStatus,
-  opts: { actorId: Player['userId'] | null; reason?: string; source: KycStatusSource },
-  tx?: unknown,
+  { userId, status, tx }: { userId: Player['userId']; status: KycStatus; tx?: unknown },
 ): Promise<KycStatusTransition | null> {
   const db = (tx as DrizzleDb | undefined) ?? deps.drizzle.db;
 
@@ -68,9 +65,9 @@ export function createPlayerKycStatusWriter(deps: PlayerKycStatusWriterDeps) {
     setStatus: (
       userId: Player['userId'],
       status: KycStatus,
-      opts: { actorId: Player['userId'] | null; reason?: string; source: KycStatusSource },
+      _opts: { actorId: Player['userId'] | null; reason?: string; source: KycStatusSource },
       tx?: unknown,
-    ) => setStatus(deps, userId, status, opts, tx),
+    ) => setStatus(deps, { userId, status, tx }),
     fillDateOfBirth: (
       userId: Player['userId'],
       dateOfBirth: NonNullable<Player['dateOfBirth']>,
@@ -78,5 +75,3 @@ export function createPlayerKycStatusWriter(deps: PlayerKycStatusWriterDeps) {
     ) => fillDateOfBirth(deps, userId, dateOfBirth, tx),
   } satisfies KycStatusWriter;
 }
-
-export type PlayerKycStatusWriter = ReturnType<typeof createPlayerKycStatusWriter>;

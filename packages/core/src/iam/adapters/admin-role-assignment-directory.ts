@@ -75,7 +75,3 @@ export function createDrizzleAdminRoleAssignmentDirectory(
     keepsAnotherActiveSuperAdmin,
   } satisfies AdminRoleAssignmentDirectory;
 }
-
-export type DrizzleAdminRoleAssignmentDirectory = ReturnType<
-  typeof createDrizzleAdminRoleAssignmentDirectory
->;

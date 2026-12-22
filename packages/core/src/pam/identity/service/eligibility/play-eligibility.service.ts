@@ -15,8 +15,6 @@ const defaultPorts = new WeakSet<PlayEligibilityPort>();
 export const isDefaultPlayEligibility = (port: PlayEligibilityPort): boolean =>
   defaultPorts.has(port);
 
-export type PlayEligibilityService = ReturnType<typeof createPlayEligibilityService>;
-
 export function createPlayEligibilityService(drizzle: DrizzleService) {
   async function isRestricted(userId: User['id'], tx?: unknown): Promise<boolean> {
     const db = (tx as DrizzleDb | undefined) ?? drizzle.db;

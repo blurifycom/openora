@@ -125,5 +125,3 @@ export function createPlayerSegmentReaderService(deps: PlayerSegmentReaderServic
     describe: (tags: readonly string[]) => describe(deps, tags),
   } satisfies PlayerSegmentReader;
 }
-
-export type PlayerSegmentReaderService = ReturnType<typeof createPlayerSegmentReaderService>;

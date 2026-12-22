@@ -90,5 +90,3 @@ export function createFreshReauthenticationService(deps: FreshReauthenticationSe
     assert: (input: Parameters<FreshReauthentication['assert']>[0]) => assert(deps, input),
   } satisfies FreshReauthentication;
 }
-
-export type FreshReauthenticationService = ReturnType<typeof createFreshReauthenticationService>;

@@ -8,7 +8,7 @@ import {
   MAIL_RECIPIENT_DIRECTORY,
   PLAY_ELIGIBILITY,
 } from '@openora/core/contracts';
-import { createLogger } from '@openora/core/server';
+import { createLogger, optionalPort } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import { createMailService, type MailService } from './service/mail.service.js';
 import { MIN_MAIL_ENCRYPTION_SECRET_LENGTH } from './service/mail-payload.service.js';
@@ -53,9 +53,9 @@ export default {
         renderer: c.get(EMAIL_TEMPLATE_RENDERER),
         directory: c.get(MAIL_RECIPIENT_DIRECTORY),
         jobQueue: c.get(JOB_QUEUE),
-        audit: c.has(AUDIT_WRITER) ? c.get(AUDIT_WRITER) : null,
+        audit: optionalPort(c, AUDIT_WRITER) ?? null,
         encryptionSecret,
-        playEligibility: c.has(PLAY_ELIGIBILITY) ? c.get(PLAY_ELIGIBILITY) : null,
+        playEligibility: optionalPort(c, PLAY_ELIGIBILITY),
       });
       service.set(created);
       return created;

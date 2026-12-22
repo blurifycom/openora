@@ -14,5 +14,3 @@ export function createMockGameAdapter() {
     endRound,
   } satisfies GameAdapter;
 }
-
-export type MockGameAdapter = ReturnType<typeof createMockGameAdapter>;

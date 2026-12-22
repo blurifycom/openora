@@ -7,6 +7,7 @@ import {
   type DrizzleDb,
 } from '@openora/core/server';
 import type {
+  Cell,
   ExchangeRateProvider,
   ExchangeRateQuote,
   ExchangeRateReader,
@@ -64,20 +65,11 @@ export type ExchangeRateReaderServiceDeps = {
   failureCooldownMs: number;
 };
 
-type ExchangeRateReaderServiceContext = {
-  drizzle: DrizzleService;
-  pivot: string;
-  cryptoProvider?: ExchangeRateProvider;
-  fiatProvider?: ExchangeRateProvider;
-  cryptoCurrencies?: readonly string[];
-  freshTtlMs: number;
-  hardMaxAgeMs: number;
-  providerTimeoutMs: number;
-  failureCooldownMs: number;
+type ExchangeRateReaderServiceContext = ExchangeRateReaderServiceDeps & {
   inFlight: Map<string, Promise<ExchangeRateQuote>>;
   legResolution: Map<string, Promise<ExchangeRateQuote | null>>;
   failedUntil: Map<string, number>;
-  pendingRowReads: import('@openora/core/contracts').Cell<RowReadBatch | null>;
+  pendingRowReads: Cell<RowReadBatch | null>;
 };
 
 async function getRate(
@@ -107,10 +99,7 @@ async function getRate(
 
 async function convert(
   deps: ExchangeRateReaderServiceContext,
-  amount: string,
-  from: string,
-  to: string,
-  tx?: unknown,
+  { amount, from, to, tx }: { amount: string; from: string; to: string; tx?: unknown },
 ): Promise<string | null> {
   const quote = await getRate(deps, from, to, tx);
   if (!quote) {
@@ -393,20 +382,13 @@ export function createExchangeRateReaderService(deps: ExchangeRateReaderServiceD
     legResolution: new Map<string, Promise<ExchangeRateQuote | null>>(),
     failedUntil: new Map<string, number>(),
     pendingRowReads: createCell<RowReadBatch | null>(null),
-    drizzle: deps.drizzle,
+    ...deps,
     pivot: deps.pivot.toUpperCase(),
-    cryptoProvider: deps.cryptoProvider,
-    fiatProvider: deps.fiatProvider,
-    cryptoCurrencies: deps.cryptoCurrencies,
-    freshTtlMs: deps.freshTtlMs,
-    hardMaxAgeMs: deps.hardMaxAgeMs,
-    providerTimeoutMs: deps.providerTimeoutMs,
-    failureCooldownMs: deps.failureCooldownMs,
   };
   return {
     getRate: (from: string, to: string, tx?: unknown) => getRate(resolved, from, to, tx),
     convert: (amount: string, from: string, to: string, tx?: unknown) =>
-      convert(resolved, amount, from, to, tx),
+      convert(resolved, { amount, from, to, tx }),
   } satisfies ExchangeRateReader;
 }
 

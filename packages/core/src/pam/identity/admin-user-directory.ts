@@ -1,7 +1,6 @@
 import {
   type AdminUserDirectory,
   type AdminUserListOptions,
-  type ClientMeta,
   type KycStatus,
   type MailRecipientDirectory,
   type McpTokenAutomaticRevokeReason,
@@ -171,11 +170,7 @@ async function lookupUsers(deps: DrizzleAdminUserDirectoryDeps, userIds: readonl
 
 async function update(
   deps: DrizzleAdminUserDirectoryDeps,
-  id: string,
-  patch: AdminUserPatch,
-  actorId: string,
-  meta?: ClientMeta,
-  options: Parameters<AdminUserDirectory['update']>[4] = {},
+  [id, patch, actorId, meta, options = {}]: Parameters<AdminUserDirectory['update']>,
 ) {
   const set: Partial<typeof user.$inferInsert> = {
     ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
@@ -323,13 +318,7 @@ export function createDrizzleAdminUserDirectory(deps: DrizzleAdminUserDirectoryD
     list: (input: AdminUserListOptions) => list(deps, input),
     get: (id: string) => get(deps, id),
     lookupUsers: (userIds: readonly string[]) => lookupUsers(deps, userIds),
-    update: (
-      id: string,
-      patch: AdminUserPatch,
-      actorId: string,
-      meta?: ClientMeta,
-      options?: Parameters<AdminUserDirectory['update']>[4],
-    ) => update(deps, id, patch, actorId, meta, options),
+    update: (...change: Parameters<AdminUserDirectory['update']>) => update(deps, change),
     lookupPlayers: (userIds: readonly string[]) => lookupPlayers(deps, userIds),
     getPlayerByUsername: (username: string) => getPlayerByUsername(deps, username),
     findPlayerIds: (query: string, limit?: number, options?: PlayerIdSearchOptions) =>
@@ -338,8 +327,6 @@ export function createDrizzleAdminUserDirectory(deps: DrizzleAdminUserDirectoryD
       findUserIdsByKycStatus(deps, status, limit),
   } satisfies AdminUserDirectory;
 }
-
-export type DrizzleAdminUserDirectory = ReturnType<typeof createDrizzleAdminUserDirectory>;
 
 type DrizzleMailRecipientDirectoryDeps = {
   drizzle: DrizzleService;
@@ -364,5 +351,3 @@ export function createDrizzleMailRecipientDirectory(deps: DrizzleMailRecipientDi
     getMailRecipient: (userId: string) => getMailRecipient(deps, userId),
   } satisfies MailRecipientDirectory;
 }
-
-export type DrizzleMailRecipientDirectory = ReturnType<typeof createDrizzleMailRecipientDirectory>;

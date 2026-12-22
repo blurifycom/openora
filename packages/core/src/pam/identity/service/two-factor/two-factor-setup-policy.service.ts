@@ -29,8 +29,6 @@ export function createTwoFactorSetupPolicyService(deps: TwoFactorSetupPolicyServ
   } satisfies TwoFactorSetupPolicy;
 }
 
-export type TwoFactorSetupPolicyService = ReturnType<typeof createTwoFactorSetupPolicyService>;
-
 export function isTwoFactorSetupOwed(row: {
   requireTwoFactorOnLogin: boolean;
   twoFactorSetupPending: boolean;

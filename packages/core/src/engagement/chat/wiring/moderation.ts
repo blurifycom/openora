@@ -18,6 +18,7 @@ import {
   playerIdsOf,
   CHAT_MODERATION_EXPIRY_DEFAULT_CRON,
   type ChatModeration,
+  createCell,
 } from '@openora/core/contracts';
 import {
   sweepExpiredModeration,
@@ -92,23 +93,24 @@ export function roomModerationDepsFrom(c: Container) {
 }
 
 export function registerModerationExpiry(ctx: Ctx) {
-  let bound: ModerationExpiryDeps | undefined;
+  const bound = createCell<ModerationExpiryDeps | undefined>(undefined);
   ctx.jobs.worker({
     queue: CHAT_MODERATION_EXPIRY_QUEUE,
     schema: EmptyJobPayloadSchema,
     handler: async () => {
-      if (!bound) {
+      const deps = bound.get();
+      if (!deps) {
         chatLogger.warn('chat-moderation-expiry sweep skipped - service not constructed');
         return;
       }
-      const { mutes, bans, cooldowns } = await sweepExpiredModeration(bound);
+      const { mutes, bans, cooldowns } = await sweepExpiredModeration(deps);
       if (mutes > 0 || bans > 0 || cooldowns > 0) {
         chatLogger.info({ mutes, bans, cooldowns }, 'chat moderation expiry recorded');
       }
     },
   });
   return (c: Container, schedules: boolean) => {
-    bound = { drizzle: c.get(DRIZZLE), audit: c.get(AUDIT_WRITER) };
+    bound.set({ drizzle: c.get(DRIZZLE), audit: c.get(AUDIT_WRITER) });
     const cron =
       optionalPort(c, PLATFORM_CONFIG)?.chat.moderationExpiry?.cron ??
       CHAT_MODERATION_EXPIRY_DEFAULT_CRON;

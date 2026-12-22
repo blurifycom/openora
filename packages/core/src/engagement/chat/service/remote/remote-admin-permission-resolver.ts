@@ -53,5 +53,3 @@ export function createRemoteAdminPermissionResolver(deps: RemoteAdminPermissionR
     isSuperAdmin: (userId: Uuid) => isSuperAdmin(deps, userId),
   } satisfies AdminPermissionResolver;
 }
-
-export type RemoteAdminPermissionResolver = ReturnType<typeof createRemoteAdminPermissionResolver>;

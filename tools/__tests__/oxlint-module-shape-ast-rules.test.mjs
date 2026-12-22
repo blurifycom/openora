@@ -380,11 +380,13 @@ test('no-sleep-in-tests ignores non-test files', () => {
 
 const GROUP = 'packages/core/src/wallet/service/withdrawal';
 
-test('file-matches-export accepts the main export in camelCase, PascalCase or CONSTANT_CASE', () => {
+test('file-matches-export accepts the main export in any case and its create factory', () => {
   const use = 'export const approveWithdrawal = () => 1;\nexport type Input = 1;\n';
   assert.deepEqual(lint('file-matches-export', `${GROUP}/approve-withdrawal.ts`, use), []);
   const port = 'class WithdrawalPort {}\nexport { WithdrawalPort };\n';
   assert.deepEqual(lint('file-matches-export', `${GROUP}/withdrawal-port.ts`, port), []);
+  const factory = 'export function createLockReader() {}\n';
+  assert.deepEqual(lint('file-matches-export', `${GROUP}/lock-reader.ts`, factory), []);
   const constant = 'export const QUEUE_LOCK = 1;\n';
   assert.deepEqual(lint('file-matches-export', `${GROUP}/queue-lock.ts`, constant), []);
   for (const name of ['deps.ts', 'withdrawal.errors.ts', 'withdrawal.types.ts']) {

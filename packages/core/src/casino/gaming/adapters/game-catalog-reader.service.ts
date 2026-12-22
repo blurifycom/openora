@@ -231,5 +231,3 @@ export function createGameCatalogReaderService(deps: GameCatalogReaderServiceDep
     listActiveProviders: (input: PageQuery) => listActiveProviders(deps, input),
   } satisfies GameCatalogReader;
 }
-
-export type GameCatalogReaderService = ReturnType<typeof createGameCatalogReaderService>;

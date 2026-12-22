@@ -19,6 +19,7 @@ import {
   type ResourceMetrics,
 } from '@opentelemetry/sdk-metrics';
 import { createLogger } from '../kernel/logger.js';
+import { once } from '../kernel/once.js';
 import { rebindMeters } from './meter-binding.js';
 
 type Env = Record<string, string | undefined>;
@@ -168,8 +169,7 @@ export function startMetrics(
     rebindMeters();
   }
   const settleTimeoutMs = options.settleTimeoutMs ?? SETTLE_TIMEOUT_MS;
-  const stopped = createCell<Promise<void> | undefined>(undefined);
-  const stop = async () => {
+  const shutdown = once(async () => {
     if (globalOwner.get() === provider) {
       globalOwner.set(undefined);
       metrics.disable();
@@ -178,7 +178,7 @@ export function startMetrics(
       provider.shutdown().catch((err: unknown) => logger.warn({ err }, 'metrics shutdown failed')),
       settleTimeoutMs,
     );
-  };
+  });
   return {
     provider,
     forceFlush: () =>
@@ -186,7 +186,7 @@ export function startMetrics(
         provider.forceFlush().catch((err: unknown) => logger.warn({ err }, 'metrics flush failed')),
         settleTimeoutMs,
       ),
-    shutdown: () => stopped.update((running) => running ?? stop()) as Promise<void>,
+    shutdown,
   };
 }
 

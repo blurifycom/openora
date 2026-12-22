@@ -9,7 +9,12 @@ import {
   type Player,
   ACCOUNTS_BATCH_MAX,
 } from '@openora/core/contracts';
-import { TtlCache, type InternalClient, mapConcurrent } from '@openora/core/server';
+import {
+  createTtlCache,
+  type InternalClient,
+  mapConcurrent,
+  type TtlCache,
+} from '@openora/core/server';
 
 const ACCOUNT_CACHE_TTL_MS = 30_000;
 
@@ -139,5 +144,3 @@ export function createRemoteAccountReader(client: InternalClient, now: () => num
     findUserIdByPlayerId: (playerId: Player['id']) => findUserIdByPlayerId(deps, playerId),
   } satisfies AccountReader;
 }
-
-export type RemoteAccountReader = ReturnType<typeof createRemoteAccountReader>;

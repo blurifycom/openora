@@ -49,5 +49,3 @@ export function createDrizzleMcpTokenAuthenticator(deps: DrizzleMcpTokenAuthenti
     recordCall: (tokenId: McpToken['id']) => recordCall(deps, tokenId),
   } satisfies McpTokenAuthenticator;
 }
-
-export type DrizzleMcpTokenAuthenticator = ReturnType<typeof createDrizzleMcpTokenAuthenticator>;

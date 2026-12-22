@@ -1,13 +1,13 @@
 import {
   DRIZZLE,
   EVENT_BUS,
+  once,
   optionalPort,
   type CoreTokenCatalog,
   type PluginContext,
   type TypedContainer,
 } from '@openora/core/server';
 import {
-  createCell,
   ADMIN_GAME_REPORTING,
   GAME_ADAPTER,
   GAME_CATALOG_READER,
@@ -72,13 +72,8 @@ export function provideCatalogPorts(ctx: PluginContext<CoreTokenCatalog>) {
 }
 
 export function lazyGamingDeps() {
-  const deps = createCell<GamingDeps | null>(null);
-  return (c: TypedContainer<CoreTokenCatalog>): GamingDeps => {
-    const built = deps.get();
-    if (built) {
-      return built;
-    }
-    const made = {
+  return once(
+    (c: TypedContainer<CoreTokenCatalog>): GamingDeps => ({
       drizzle: c.get(DRIZZLE),
       events: c.get(EVENT_BUS),
       provider: c.get(GAME_ADAPTER),
@@ -88,10 +83,8 @@ export function lazyGamingDeps() {
       rgLimits: c.get(RG_LIMITS),
       gameGeoCheck: optionalPort(c, GAME_GEO_CHECK),
       allowedThumbnailHosts: allowedThumbnailHosts(c),
-    };
-    deps.set(made);
-    return made;
-  };
+    }),
+  );
 }
 
 export function provideGamingCommands(

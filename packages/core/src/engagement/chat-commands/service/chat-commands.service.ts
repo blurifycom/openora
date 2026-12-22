@@ -201,7 +201,6 @@ async function searchMentions(
   const onlineAccounts = searchesStaff
     ? await deps.accounts.getAccounts(onlineUserIds)
     : new Map<string, Account>();
-  const loaded = new Map(onlineAccounts);
   const ids = searchesStaff
     ? [...new Set([...baseIds, ...matchingStaffIds(onlineAccounts, query)])]
     : baseIds;
@@ -211,10 +210,8 @@ async function searchMentions(
   if (candidateIds.length === 0) {
     return [];
   }
-  const missing = candidateIds.filter((id) => !loaded.has(id));
-  for (const [id, account] of await deps.accounts.getAccounts(missing)) {
-    loaded.set(id, account);
-  }
+  const missing = candidateIds.filter((id) => !onlineAccounts.has(id));
+  const loaded = new Map([...onlineAccounts, ...(await deps.accounts.getAccounts(missing))]);
   const visibleIn = (accounts: ReadonlyMap<string, Account>, userIds: readonly string[]) =>
     userIds.flatMap((userId) => {
       const account = accounts.get(userId);

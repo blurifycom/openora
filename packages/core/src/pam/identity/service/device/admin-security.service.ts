@@ -278,12 +278,16 @@ async function endSessionsOnDevice(
   }
 }
 
+type TwoFactorReset = {
+  userId: User['id'];
+  actorId: User['id'];
+  reason: string;
+  meta?: ClientMeta;
+};
+
 async function resetTwoFactor(
   deps: AdminSecurityServiceContext,
-  userId: User['id'],
-  actorId: User['id'],
-  reason: string,
-  meta?: ClientMeta,
+  { userId, actorId, reason, meta }: TwoFactorReset,
 ) {
   if (userId === actorId) {
     throw new SelfTwoFactorResetError();
@@ -294,10 +298,7 @@ async function resetTwoFactor(
 
 async function resetPlayerTwoFactor(
   deps: AdminSecurityServiceContext,
-  userId: User['id'],
-  actorId: User['id'],
-  reason: string,
-  meta?: ClientMeta,
+  { userId, actorId, reason, meta }: TwoFactorReset,
 ) {
   const { clearedEnrolmentId } = await clearTwoFactor(deps, {
     userId,
@@ -321,19 +322,7 @@ async function resetPlayerTwoFactor(
 
 async function clearTwoFactor(
   deps: AdminSecurityServiceContext,
-  {
-    userId,
-    actorId,
-    reason,
-    meta,
-    forPlayer,
-  }: {
-    userId: User['id'];
-    actorId: User['id'];
-    reason: string;
-    meta: ClientMeta | undefined;
-    forPlayer: boolean;
-  },
+  { userId, actorId, reason, meta, forPlayer }: TwoFactorReset & { forPlayer: boolean },
 ): Promise<{ clearedEnrolmentId: string | null }> {
   const clearedEnrolmentId = await deps.drizzle.db.transaction(async (tx) => {
     const [account] = await tx
@@ -424,13 +413,13 @@ export function createAdminSecurityService({
       listTrustedDevices(deps, userId, userAgent),
     revokeTrustedDevice: (input: TrustedDeviceRevocation) => revokeTrustedDevice(deps, input),
     resetTwoFactor: (userId: User['id'], actorId: User['id'], reason: string, meta?: ClientMeta) =>
-      resetTwoFactor(deps, userId, actorId, reason, meta),
+      resetTwoFactor(deps, { userId, actorId, reason, meta }),
     resetPlayerTwoFactor: (
       userId: User['id'],
       actorId: User['id'],
       reason: string,
       meta?: ClientMeta,
-    ) => resetPlayerTwoFactor(deps, userId, actorId, reason, meta),
+    ) => resetPlayerTwoFactor(deps, { userId, actorId, reason, meta }),
     isTrustedDevice: (userId: User['id'], userAgent: string | null) =>
       isTrustedDevice(deps, userId, userAgent),
   } satisfies AdminSecurityPolicy & Record<string, unknown>;

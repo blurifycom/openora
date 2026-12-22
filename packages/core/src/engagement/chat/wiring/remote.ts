@@ -13,11 +13,12 @@ import {
   ADMIN_PERMISSION_RESOLVER,
   ACCOUNT_READER,
   REALTIME_TRANSPORT,
+  createCell,
 } from '@openora/core/contracts';
 import { createRemoteAccountReader } from '../service/remote/remote-account-reader.js';
 import { createRemoteAdminPermissionResolver } from '../service/remote/remote-admin-permission-resolver.js';
 import { createRemoteAdminSecurityPolicy } from '../service/remote/remote-admin-security-policy.js';
-import { RemoteSessionResolver } from '../service/remote/remote-session-resolver.js';
+import { createRemoteSessionResolver } from '../service/remote/remote-session-resolver.js';
 import { chatLogger } from '../service/shared/chat-logger.js';
 
 const IDENTITY_CALL_TIMEOUT_MS = 2_000;
@@ -75,8 +76,8 @@ export function registerRemoteIdentity(ctx: PluginContext<CoreTokenCatalog>) {
   ctx.provide(ADMIN_PERMISSION_RESOLVER, () =>
     createRemoteAdminPermissionResolver({ client: identity }),
   );
-  const remoteSessions = new RemoteSessionResolver(identity);
-  let announcePurge: ((userId: string) => void | Promise<void>) | undefined;
+  const remoteSessions = createRemoteSessionResolver(identity);
+  const announcer = createCell<((userId: string) => void | Promise<void>) | undefined>(undefined);
   ctx.provide(REMOTE_SESSION_RESOLVER, (c) => {
     const transport = c.get(REALTIME_TRANSPORT);
     c.onDispose(
@@ -89,11 +90,12 @@ export function registerRemoteIdentity(ctx: PluginContext<CoreTokenCatalog>) {
         }
       }),
     );
-    announcePurge = (userId) => transport.publish<SessionPurge>(SESSION_PURGE_CHANNEL, { userId });
+    announcer.set((userId) => transport.publish<SessionPurge>(SESSION_PURGE_CHANNEL, { userId }));
     return remoteSessions;
   });
   for (const topic of SESSION_ENDING_EVENTS) {
     ctx.events.on(topic, async (payload) => {
+      const announcePurge = announcer.get();
       if (!announcePurge) {
         throw new Error('chat session purge: resolver not constructed yet');
       }

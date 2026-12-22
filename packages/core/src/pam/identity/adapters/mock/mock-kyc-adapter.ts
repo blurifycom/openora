@@ -26,5 +26,3 @@ export function createMockKycAdapter() {
     getStatus,
   } satisfies KycAdapter;
 }
-
-export type MockKycAdapter = ReturnType<typeof createMockKycAdapter>;

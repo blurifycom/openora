@@ -9,5 +9,3 @@ export function createMockSmsAdapter() {
     sendOtp,
   } satisfies SmsAdapter;
 }
-
-export type MockSmsAdapter = ReturnType<typeof createMockSmsAdapter>;

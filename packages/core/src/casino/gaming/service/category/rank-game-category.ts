@@ -68,6 +68,10 @@ async function claimCategoryRank(deps: GameSortRankingDeps, categoryId: GameCate
   return claim;
 }
 
+function isGameIdList(ranked: unknown): ranked is readonly string[] {
+  return Array.isArray(ranked);
+}
+
 async function computeCategoryRank(
   deps: GameSortRankingDeps,
   categoryId: GameCategory['id'],
@@ -93,7 +97,10 @@ async function computeCategoryRank(
     .where(eq(gameCategoryGame.categoryId, categoryId));
   const gameIds = memberRows.map((row) => row.gameId);
 
-  const ranked = await definition.rank({ categoryId, gameIds, direction, params });
+  const ranked: unknown = await definition.rank({ categoryId, gameIds, direction, params });
+  if (!isGameIdList(ranked)) {
+    throw new Error('A custom sort must return the list of game ids');
+  }
 
   const memberIdSet = new Set(gameIds);
   const definedOrder = [...new Set(ranked)].filter((id) => memberIdSet.has(id));

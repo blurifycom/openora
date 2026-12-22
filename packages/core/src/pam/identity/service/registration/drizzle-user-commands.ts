@@ -104,5 +104,3 @@ export function createDrizzleUserCommands(deps: DrizzleUserCommandsDeps) {
       createAdmin(deps, input, tx),
   } satisfies UserCommands;
 }
-
-export type DrizzleUserCommands = ReturnType<typeof createDrizzleUserCommands>;

@@ -1,11 +1,8 @@
-import { CACHE, MONEY_REPORTING, createCell } from '@openora/core/contracts';
-import { ADMIN_GUARD, DRIZZLE } from '@openora/core/server';
+import { CACHE, MONEY_REPORTING } from '@openora/core/contracts';
+import { ADMIN_GUARD, DRIZZLE, once } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import { financialSummaryTool, ggrSummaryTool, paymentsFlowDailyTool } from './contract/index.js';
-import {
-  createFinancialAnalyticsService,
-  type FinancialAnalyticsService,
-} from './service/financial-analytics.service.js';
+import { createFinancialAnalyticsService } from './service/financial-analytics.service.js';
 import { createFunnelAnalyticsService } from './service/funnel-analytics.service.js';
 import { createAnalyticsRouter } from './router/index.js';
 
@@ -14,16 +11,9 @@ export default {
   dependsOn: ['identity', 'profile'],
   requiresPorts: [MONEY_REPORTING],
   register(ctx) {
-    const financialRef = createCell<FinancialAnalyticsService | null>(null);
-    const financialAnalytics = (c: TypedContainer<CoreTokenCatalog>) =>
-      financialRef.update(
-        (current) =>
-          current ??
-          createFinancialAnalyticsService({
-            reporting: c.get(MONEY_REPORTING),
-            cache: c.get(CACHE),
-          }),
-      ) as FinancialAnalyticsService;
+    const financialAnalytics = once((c: TypedContainer<CoreTokenCatalog>) =>
+      createFinancialAnalyticsService({ reporting: c.get(MONEY_REPORTING), cache: c.get(CACHE) }),
+    );
 
     ctx.mcp.tool(ggrSummaryTool, (c) => {
       const financial = financialAnalytics(c);

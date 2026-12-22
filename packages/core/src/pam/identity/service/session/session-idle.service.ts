@@ -181,8 +181,6 @@ export function createSessionIdleService({
   } satisfies SessionIdlePolicy;
 }
 
-export type SessionIdleService = ReturnType<typeof createSessionIdleService>;
-
 export async function stampSessionSeen(
   db: Pick<DrizzleDb, 'update'>,
   { userId, sessionId, seenAt }: { userId: User['id']; sessionId: Session['id']; seenAt: string },

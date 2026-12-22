@@ -133,5 +133,3 @@ export function createDrizzleAdminPlayerActivity(deps: DrizzleAdminPlayerActivit
       getRetentionCohorts(deps, filter, windowDays),
   } satisfies AdminPlayerActivity;
 }
-
-export type DrizzleAdminPlayerActivity = ReturnType<typeof createDrizzleAdminPlayerActivity>;
