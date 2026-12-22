@@ -91,6 +91,18 @@ function withdrawalPinService({
   });
 }
 
+function permissionGuard(
+  drizzle: Parameters<typeof createAdminGuard>[0]['drizzle'],
+  events: Parameters<typeof createAdminGuard>[0]['events'],
+) {
+  return createAdminGuard({
+    drizzle,
+    sessions: undefined,
+    permissionResolver: new DbAdminPermissionResolver(drizzle),
+    events,
+  });
+}
+
 export function walletWorld(
   db: TestDb,
   redis: TestRedis,
@@ -202,12 +214,7 @@ export function walletWorld(
   });
   const router = createWalletRouter({
     wallet: service,
-    adminGuard: createAdminGuard({
-      drizzle,
-      sessions: undefined,
-      permissionResolver: new DbAdminPermissionResolver(drizzle),
-      events,
-    }),
+    adminGuard: permissionGuard(drizzle, events),
     audit,
     withdrawalSecurity,
     paymentProviders,

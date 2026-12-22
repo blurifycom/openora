@@ -286,40 +286,53 @@ async function reportLag(
   }
 }
 
-async function reclaimPending(deps: RedisStreamsBrokerDeps, consumer: Consumer): Promise<void> {
+async function redeliver(
+  deps: RedisStreamsBrokerDeps,
+  consumer: Consumer,
+  message: StreamMessage,
+): Promise<void> {
+  const { reader, key, group } = consumer;
+  const deliveries = await deliveryCount(reader, key, group, message.id);
+  if (streamIdTime(message.id) < Date.now() - EVENT_RETENTION_MS) {
+    await deadLetter(deps, consumer, {
+      message,
+      deliveries,
+      err: new Error('pending past the event retention window'),
+    });
+    return;
+  }
+  await dispatch(deps, consumer, message, deliveries);
+}
+
+async function claimPage(deps: RedisStreamsBrokerDeps, consumer: Consumer): Promise<void> {
   const { reader, key, group, state } = consumer;
+  const claimed = (await reader.xAutoClaim(
+    key,
+    group,
+    deps.consumerId,
+    deps.claimMinIdleMs,
+    state.get().claimCursor,
+    { COUNT: READ_COUNT },
+  )) as StreamClaimReply;
+  if (claimed.deletedMessages.length > 0) {
+    deps.logger.error(
+      { key, group, ids: claimed.deletedMessages },
+      'pending stream entries were trimmed before they were processed',
+    );
+  }
+  for (const message of claimed.messages) {
+    if (message) {
+      await redeliver(deps, consumer, message);
+    }
+  }
+  state.update((current) => ({ ...current, claimCursor: claimed.nextId }));
+}
+
+async function reclaimPending(deps: RedisStreamsBrokerDeps, consumer: Consumer): Promise<void> {
+  const { key, group, state } = consumer;
   try {
     do {
-      const claimed = (await reader.xAutoClaim(
-        key,
-        group,
-        deps.consumerId,
-        deps.claimMinIdleMs,
-        state.get().claimCursor,
-        { COUNT: READ_COUNT },
-      )) as StreamClaimReply;
-      if (claimed.deletedMessages.length > 0) {
-        deps.logger.error(
-          { key, group, ids: claimed.deletedMessages },
-          'pending stream entries were trimmed before they were processed',
-        );
-      }
-      for (const message of claimed.messages) {
-        if (!message) {
-          continue;
-        }
-        const deliveries = await deliveryCount(reader, key, group, message.id);
-        if (streamIdTime(message.id) < Date.now() - EVENT_RETENTION_MS) {
-          await deadLetter(deps, consumer, {
-            message,
-            deliveries,
-            err: new Error('pending past the event retention window'),
-          });
-          continue;
-        }
-        await dispatch(deps, consumer, message, deliveries);
-      }
-      state.update((current) => ({ ...current, claimCursor: claimed.nextId }));
+      await claimPage(deps, consumer);
     } while (state.get().claimCursor !== '0-0');
   } catch (err) {
     deps.logger.error({ err, key, group }, 'stream reclaim failed');
