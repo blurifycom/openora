@@ -1,9 +1,11 @@
 import { ORPCError } from '@orpc/server';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { USER_COMMANDS } from '@openora/core/contracts';
+import { AUDIT_WRITER, USER_COMMANDS, type AuditEntry } from '@openora/core/contracts';
 import { DRIZZLE } from '@openora/core/server';
 import { auditLog } from '@openora/core/audit/schema';
+import { user } from '@openora/core/pam/schema/identity';
+import { player } from '@openora/core/pam/schema/profile';
 import {
   asAdmin,
   asPlayer,
@@ -41,6 +43,41 @@ const auditRows = async (resourceId: string, action: string) => {
     .where(and(eq(auditLog.resourceId, resourceId), eq(auditLog.action, action)));
 };
 
+const userRow = async (userId: string) => {
+  const [row] = await db()
+    .select({ username: user.username, isActive: user.isActive })
+    .from(user)
+    .where(eq(user.id, userId));
+  return row;
+};
+
+const playerStatus = async (playerId: string) => {
+  const [row] = await db()
+    .select({ status: player.status })
+    .from(player)
+    .where(eq(player.id, playerId));
+  return row?.status;
+};
+
+const failAuditWritesOf = (action: string) => {
+  const writer = e2e.app.container.get(AUDIT_WRITER);
+  const refuse = (entry: AuditEntry) => {
+    if (entry.action === action) {
+      throw new Error('audit store is down');
+    }
+  };
+  const record = writer.record.bind(writer);
+  const recordInTransaction = writer.recordInTransaction.bind(writer);
+  vi.spyOn(writer, 'record').mockImplementation(async (entry) => {
+    refuse(entry);
+    return record(entry);
+  });
+  vi.spyOn(writer, 'recordInTransaction').mockImplementation(async (tx, entry) => {
+    refuse(entry);
+    return recordInTransaction(tx, entry);
+  });
+};
+
 describe('the failure record of an admin mutation', () => {
   it.each(['FORBIDDEN', 'UNAUTHORIZED'] as const)(
     'is written when a port refuses with %s after the guard let the caller in',
@@ -70,5 +107,70 @@ describe('the failure record of an admin mutation', () => {
 
     expect(res.status).toBe(403);
     expect(await auditRows(target.userId, 'admin.player.update')).toEqual([]);
+  });
+});
+
+describe('an admin change whose audit record cannot be written', () => {
+  it('keeps the account active', async () => {
+    const { userId } = await newPlayer(e2e.app, 'rollback-user');
+    failAuditWritesOf('admin.user.updated');
+
+    const res = await admin.patch(`/backoffice/users/${userId}`, { isActive: false });
+
+    expect(res.status).toBe(500);
+    expect((await userRow(userId))?.isActive).toBe(true);
+  });
+
+  it('keeps the player as it was', async () => {
+    const { userId, playerId } = await newPlayer(e2e.app, 'rollback-update');
+    const before = await userRow(userId);
+    failAuditWritesOf('admin.player.updated');
+
+    const res = await admin.patch(`/players/${playerId}`, {
+      username: uniqueUsername('rolled'),
+      status: 'suspended',
+    });
+
+    expect(res.status).toBe(500);
+    expect(await userRow(userId)).toEqual(before);
+    expect(await playerStatus(playerId)).toBe('active');
+  });
+
+  it('keeps the player open', async () => {
+    const { playerId } = await newPlayer(e2e.app, 'rollback-remove');
+    failAuditWritesOf('admin.player.removed');
+
+    const res = await admin.del(`/players/${playerId}`);
+
+    expect(res.status).toBe(500);
+    expect(await playerStatus(playerId)).toBe('active');
+  });
+});
+
+describe('the record of an admin change', () => {
+  it('holds the state before and after it, once', async () => {
+    const { userId, playerId } = await newPlayer(e2e.app, 'recorded');
+    const username = uniqueUsername('recorded');
+    const previous = (await userRow(userId))?.username;
+
+    await admin.patch(`/players/${playerId}`, { username, status: 'suspended' });
+    await admin.patch(`/backoffice/users/${userId}`, { isActive: false });
+    await admin.del(`/players/${playerId}`);
+
+    expect(await auditRows(playerId, 'admin.player.updated')).toEqual([
+      expect.objectContaining({
+        before: { username: previous, status: 'active', level: expect.any(Number) },
+        after: { username, status: 'suspended', level: expect.any(Number) },
+      }),
+    ]);
+    expect(await auditRows(userId, 'admin.user.updated')).toEqual([
+      expect.objectContaining({
+        before: { isActive: true, role: 'player' },
+        after: { isActive: false, role: 'player' },
+      }),
+    ]);
+    expect(await auditRows(playerId, 'admin.player.removed')).toEqual([
+      expect.objectContaining({ before: { status: 'suspended' }, after: { status: 'closed' } }),
+    ]);
   });
 });
