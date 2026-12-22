@@ -1,4 +1,4 @@
-import { requireAdmin, type AdminGuard, mapErrors } from '@openora/core/server';
+import { actorFields, requireAdmin, type AdminGuard, mapErrors } from '@openora/core/server';
 import { ChatRoomNotMemberError, ChatRoomNotFoundError } from '../service/shared/shared.errors.js';
 import {
   ChatRoomProtectedError,
@@ -127,22 +127,20 @@ function adminRoomRoutes(os: ChatOs, { chatService }: ChatRouterDeps, adminGuard
     createRoom: os.createRoom
       .use(requireAdmin(adminGuard, 'chat-room', 'create'))
       .handler(async ({ input, context }) => {
-        const { userId, ip, userAgent } = context.admin;
         return mapErrors({ CONFLICT: ChatRoomSlugConflictError }, () =>
-          createRoom(chatService, { ...input, actorId: userId, ip, userAgent }),
+          createRoom(chatService, { ...input, ...actorFields(context.admin) }),
         );
       }),
 
     updateRoom: os.updateRoom
       .use(requireAdmin(adminGuard, 'chat-room', 'update'))
       .handler(async ({ input, context }) => {
-        const { userId, ip, userAgent } = context.admin;
         return mapErrors(
           {
             NOT_FOUND: ChatRoomNotFoundError,
             CONFLICT: [ChatRoomSlugConflictError, ChatRoomProtectedError],
           },
-          () => updateRoom(chatService, { ...input, actorId: userId, ip, userAgent }),
+          () => updateRoom(chatService, { ...input, ...actorFields(context.admin) }),
         );
       }),
 
@@ -155,36 +153,32 @@ function adminRoomRoutes(os: ChatOs, { chatService }: ChatRouterDeps, adminGuard
     adminCreateRoomRule: os.adminCreateRoomRule
       .use(requireAdmin(adminGuard, 'chat-room', 'update'))
       .handler(async ({ input, context }) => {
-        const { userId, ip, userAgent } = context.admin;
         return mapErrors({ NOT_FOUND: ChatRoomNotFoundError }, () =>
-          adminCreateRoomRule(chatService, { ...input, actorId: userId, ip, userAgent }),
+          adminCreateRoomRule(chatService, { ...input, ...actorFields(context.admin) }),
         );
       }),
 
     adminUpdateRoomRule: os.adminUpdateRoomRule
       .use(requireAdmin(adminGuard, 'chat-room', 'update'))
       .handler(async ({ input, context }) => {
-        const { userId, ip, userAgent } = context.admin;
         return mapErrors({ NOT_FOUND: [ChatRoomNotFoundError, ChatRoomRuleNotFoundError] }, () =>
-          adminUpdateRoomRule(chatService, { ...input, actorId: userId, ip, userAgent }),
+          adminUpdateRoomRule(chatService, { ...input, ...actorFields(context.admin) }),
         );
       }),
 
     adminDeleteRoomRule: os.adminDeleteRoomRule
       .use(requireAdmin(adminGuard, 'chat-room', 'update'))
       .handler(async ({ input, context }) => {
-        const { userId, ip, userAgent } = context.admin;
         return mapErrors({ NOT_FOUND: [ChatRoomNotFoundError, ChatRoomRuleNotFoundError] }, () =>
-          adminDeleteRoomRule(chatService, { ...input, actorId: userId, ip, userAgent }),
+          adminDeleteRoomRule(chatService, { ...input, ...actorFields(context.admin) }),
         );
       }),
 
     adminUpdateRoomConfiguration: os.adminUpdateRoomConfiguration
       .use(requireAdmin(adminGuard, 'chat-room', 'update'))
       .handler(async ({ input, context }) => {
-        const { userId, ip, userAgent } = context.admin;
         return mapErrors({ NOT_FOUND: ChatRoomNotFoundError }, () =>
-          adminUpdateRoomConfiguration(chatService, { ...input, actorId: userId, ip, userAgent }),
+          adminUpdateRoomConfiguration(chatService, { ...input, ...actorFields(context.admin) }),
         );
       }),
 
