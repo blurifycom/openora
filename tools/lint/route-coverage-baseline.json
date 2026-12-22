@@ -204,7 +204,6 @@
   "POST /compliance/game-geo-rules/bulk/unrestrict",
   "POST /compliance/geo-rules",
   "POST /compliance/kyc/bulk-approve",
-  "POST /compliance/players/{userId}/kyc/resubmit",
   "POST /gaming/favorites",
   "POST /gaming/rounds/{roundId}/end",
   "POST /iam/assignments",

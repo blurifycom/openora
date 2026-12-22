@@ -168,13 +168,10 @@
     "max-params:ComplianceService.constructor": 8
   },
   "packages/core/src/compliance/service/kyc.service.ts": {
-    "max-lines": 1107,
-    "max-lines-per-function:KycVerificationService.handleDeposit": 99,
+    "max-lines": 1103,
+    "max-lines-per-function:KycVerificationService.handleDeposit": 98,
     "max-lines-per-function:KycVerificationService.reconcile": 158,
     "max-lines-per-function:KycVerificationService.reconcile.this.drizzle.db.transaction()": 138,
-    "max-lines-per-function:KycVerificationService.submit": 103,
-    "max-lines-per-function:KycVerificationService.submit.this.drizzle.db.transaction()": 96,
-    "max-lines-per-function:KycVerificationService.submit.this.drizzle.db.transaction().withAdvisoryXactLock()": 95,
     "max-params:KycVerificationService.overrideStatus": 5,
     "unique-export-name:PlayerNotFoundError": 1
   },

@@ -39,11 +39,11 @@ import {
   LimitOwnershipError,
 } from '../service/compliance.service.js';
 import {
-  KycVerificationInProgressError,
   KycVerificationService,
   PlayerNotFoundError,
   toPlayerSummaryView,
 } from '../service/kyc.service.js';
+import { KycVerificationInProgressError } from '../service/shared/shared.errors.js';
 import {
   RgService,
   ExclusionNotFoundError,
@@ -64,6 +64,7 @@ import {
   LimitChangeExpiredError,
   NoPendingLimitChangeError,
 } from '../service/rg-self-service.service.js';
+import { submitKyc } from './submit-kyc.js';
 
 const GEO_CHECK_RATE_LIMIT = { limit: 60, windowMs: MINUTE_MS };
 
@@ -310,7 +311,7 @@ export function createComplianceRouter({
     ),
 
     submitKyc: os.submitKyc.handler(({ input, context }) => {
-      return kyc.submit(getUserId(context), input, context.clientMeta);
+      return submitKyc(kyc, getUserId(context), input, context.clientMeta);
     }),
 
     streamKycStatus: os.streamKycStatus.handler(({ signal, context }) => {
