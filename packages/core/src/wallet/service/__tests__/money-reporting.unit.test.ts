@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { dayAfter, toBucketKey } from '../money-reporting.service.js';
+import { toBucketKey } from '../reporting/ggr-series.js';
+import { dayAfter } from '../reporting/payments-flow.js';
 
 describe('toBucketKey', () => {
   it.each([

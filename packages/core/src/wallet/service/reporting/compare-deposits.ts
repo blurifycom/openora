@@ -18,6 +18,8 @@ import {
   moneyScaleBy,
   moneyAdd,
   moneySubtract,
+  foldAsync,
+  walkPages,
 } from '@openora/core/server';
 import {
   DEPOSIT_COMPARE_MAX_SEGMENT,
@@ -40,7 +42,7 @@ type PricedPlayer = Omit<PlayerDepositChange, 'changePct'>;
 
 type DepositRow = { userId: User['id']; currency: string; depositsA: string; depositsB: string };
 
-type DepositCompareDeps = {
+export type DepositCompareDeps = {
   drizzle: DrizzleService;
   segments: PlayerSegmentReader;
   identity: IdentityReader;
@@ -64,7 +66,7 @@ export function rankDepositChanges(
   const direction = order === 'largest_drop' ? -1 : 1;
   const moved = players
     .filter((player) => moneyCompare(player.change, '0') === direction)
-    .sort(
+    .toSorted(
       (left, right) =>
         direction * moneyCompare(right.change, left.change) ||
         left.playerId.localeCompare(right.playerId),
@@ -93,28 +95,31 @@ function inWindow({ from, to }: DepositWindow) {
   return sql`${depositedAt()} >= ${startOf(from)}::timestamptz and ${depositedAt()} < ${endOf(to)}::timestamptz`;
 }
 
-export type DepositComparisonDeps = {
-  deps: DepositCompareDeps;
-};
-
 export async function compareDeposits(
-  deps: DepositComparisonDeps,
+  deps: DepositCompareDeps,
   { tag, windowA, windowB, order, limit }: DepositCompareInput,
 ): Promise<DepositCompare> {
-  const [segment] = await deps.deps.segments.describe([tag]);
+  const [segment] = await deps.segments.describe([tag]);
   if ((segment?.playerCount ?? 0) > DEPOSIT_COMPARE_MAX_SEGMENT) {
     throw new SegmentTooLargeError();
   }
-  const rates = deps.deps.rates && withQuoteCache(deps.deps.rates);
-  const priced: PricedPlayer[] = [];
-  let playersInSegment = 0;
-  let unpricedPlayers = 0;
-  for await (const playerIds of segmentPages(deps, tag)) {
-    playersInSegment += playerIds.length;
-    const page = await pricePage(deps, playerIds, { windowA, windowB }, rates);
-    priced.push(...page.priced);
-    unpricedPlayers += page.unpriced;
-  }
+  const rates = deps.rates && withQuoteCache(deps.rates);
+  const nobody: PricedPlayer[] = [];
+  const { playersInSegment, priced, unpricedPlayers } = await foldAsync(segmentPages(deps, tag), {
+    seed: { playersInSegment: 0, priced: nobody, unpricedPlayers: 0 },
+    step: async (read, { playerIds }) => {
+      const playersInSegment = read.playersInSegment + playerIds.length;
+      if (playersInSegment > DEPOSIT_COMPARE_MAX_SEGMENT) {
+        throw new SegmentTooLargeError();
+      }
+      const page = await pricePage(deps, playerIds, { windowA, windowB }, rates);
+      return {
+        playersInSegment,
+        priced: [...read.priced, ...page.priced],
+        unpricedPlayers: read.unpricedPlayers + page.unpriced,
+      };
+    },
+  });
   const totals = priced.reduce(
     (sum, player) => ({
       windowA: moneyAdd(sum.windowA, player.depositsA),
@@ -125,80 +130,72 @@ export async function compareDeposits(
   return {
     tag,
     playersInSegment,
-    pivotCurrency: deps.deps.pivotCurrency,
+    pivotCurrency: deps.pivotCurrency,
     totals,
     ...rankDepositChanges(priced, order, limit),
     unpricedPlayers,
   };
 }
 
-async function* segmentPages(
-  deps: DepositComparisonDeps,
-  tag: TagKey,
-): AsyncGenerator<Player['id'][]> {
-  let after: Player['id'] | undefined;
-  let read = 0;
-  do {
-    const page = await deps.deps.segments.page({
-      tags: [tag],
-      limit: MAX_PLAYER_SEGMENT_PAGE,
-      ...(after === undefined ? {} : { after }),
-    });
-    read += page.playerIds.length;
-    if (read > DEPOSIT_COMPARE_MAX_SEGMENT) {
-      throw new SegmentTooLargeError();
-    }
-    yield page.playerIds;
-    after = page.next ?? undefined;
-  } while (after !== undefined);
+function segmentPages(deps: DepositCompareDeps, tag: TagKey) {
+  return walkPages({
+    read: (after: Player['id'] | null) =>
+      deps.segments.page({
+        tags: [tag],
+        limit: MAX_PLAYER_SEGMENT_PAGE,
+        ...(after === null ? {} : { after }),
+      }),
+    next: (page) => page.next,
+  });
 }
 
 async function pricePage(
-  deps: DepositComparisonDeps,
+  deps: DepositCompareDeps,
   playerIds: readonly Player['id'][],
   windows: { windowA: DepositWindow; windowB: DepositWindow },
   rates: ExchangeRateReader | undefined,
 ) {
-  const userIdByPlayer = await userIdsOfPlayers(deps.deps.identity, playerIds);
+  const userIdByPlayer = await userIdsOfPlayers(deps.identity, playerIds);
   const rowsByUser = groupByUser(await depositsOf(deps, [...userIdByPlayer.values()], windows));
-  const priced: PricedPlayer[] = [];
-  let unpriced = 0;
-  for (const [playerId, userId] of userIdByPlayer) {
-    const rows = rowsByUser.get(userId);
-    if (!rows) {
-      continue;
-    }
-    const [depositsA, depositsB] = await Promise.all([
-      priceInPivot(
-        deps,
-        rows.map((row) => ({ currency: row.currency, total: row.depositsA })),
-        rates,
-      ),
-      priceInPivot(
-        deps,
-        rows.map((row) => ({ currency: row.currency, total: row.depositsB })),
-        rates,
-      ),
-    ]);
-    if (depositsA === null || depositsB === null) {
-      unpriced += 1;
-      continue;
-    }
-    priced.push({ playerId, depositsA, depositsB, change: moneySubtract(depositsB, depositsA) });
-  }
-  return { priced, unpriced };
+  const nobody: PricedPlayer[] = [];
+  return foldAsync(userIdByPlayer, {
+    seed: { priced: nobody, unpriced: 0 },
+    step: async (page, [playerId, userId]) => {
+      const rows = rowsByUser.get(userId);
+      if (!rows) {
+        return page;
+      }
+      const [depositsA, depositsB] = await Promise.all([
+        priceInPivot(
+          deps,
+          rows.map((row) => ({ currency: row.currency, total: row.depositsA })),
+          rates,
+        ),
+        priceInPivot(
+          deps,
+          rows.map((row) => ({ currency: row.currency, total: row.depositsB })),
+          rates,
+        ),
+      ]);
+      if (depositsA === null || depositsB === null) {
+        return { ...page, unpriced: page.unpriced + 1 };
+      }
+      const change = moneySubtract(depositsB, depositsA);
+      return { ...page, priced: [...page.priced, { playerId, depositsA, depositsB, change }] };
+    },
+  });
 }
 
 function priceInPivot(
-  deps: DepositComparisonDeps,
+  deps: DepositCompareDeps,
   rows: readonly { currency: string; total: string }[],
   rates: ExchangeRateReader | undefined,
 ) {
-  return pricedInPivot(rows, deps.deps.pivotCurrency, rates);
+  return pricedInPivot(rows, deps.pivotCurrency, rates);
 }
 
 async function depositsOf(
-  deps: DepositComparisonDeps,
+  deps: DepositCompareDeps,
   userIds: readonly User['id'][],
   { windowA, windowB }: { windowA: DepositWindow; windowB: DepositWindow },
 ): Promise<DepositRow[]> {
@@ -207,7 +204,7 @@ async function depositsOf(
   }
   const sumIn = (window: DepositWindow) =>
     sql<string>`coalesce(sum(${walletTransaction.amount}) filter (where ${inWindow(window)}), 0)`;
-  return deps.deps.drizzle.db
+  return deps.drizzle.db
     .select({
       userId: wallet.userId,
       currency: walletTransaction.currency,

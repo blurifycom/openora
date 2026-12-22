@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resolveGgrRange, toBucketKey } from '../service/money-reporting.service.js';
+import { resolveGgrRange, toBucketKey } from '../service/reporting/ggr-series.js';
 
 describe('money reporting ggr window', () => {
   it('a ggr bucket key is the same for a Date and its ISO string', () => {

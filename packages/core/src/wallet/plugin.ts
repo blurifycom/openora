@@ -96,7 +96,7 @@ import { createLedgerPlayEligibility } from './service/ledger-play-eligibility/c
 import {
   SegmentTooLargeError,
   compareDeposits,
-  type DepositComparisonDeps,
+  type DepositCompareDeps,
 } from './service/reporting/compare-deposits.js';
 import {
   findTransactions,
@@ -111,7 +111,7 @@ import { type CustodySweepDeps } from './service/custody-sweep/deps.js';
 import { createWalletReader } from './service/reader/create-wallet-reader.js';
 import { WalletAssetCatalogService } from './adapters/wallet-asset-catalog.service.js';
 import { DrizzleAdminWalletReporting } from './admin-reporting.js';
-import { MoneyReportingService } from './service/money-reporting.service.js';
+import { createMoneyReporting } from './service/reporting/create-money-reporting.js';
 import { createWalletRouter, walletBalanceChannel } from './router/index.js';
 import { createInternalMoneyPortsRouter } from './router/internal-money-ports.router.js';
 import { MockPaymentAdapter } from './adapters/mock/mock-payment-adapter.js';
@@ -454,16 +454,14 @@ export default {
         };
       }
       const deposits = {
-        deps: {
-          drizzle: c.get(DRIZZLE),
-          segments: c.get(PLAYER_SEGMENT_READER),
-          identity,
-          rates: c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
-          pivotCurrency: resolveExchangeRatePivot(
-            c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).exchangeRate : undefined,
-          ),
-        },
-      } satisfies DepositComparisonDeps;
+        drizzle: c.get(DRIZZLE),
+        segments: c.get(PLAYER_SEGMENT_READER),
+        identity,
+        rates: c.has(EXCHANGE_RATE_READER) ? c.get(EXCHANGE_RATE_READER) : undefined,
+        pivotCurrency: resolveExchangeRatePivot(
+          c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).exchangeRate : undefined,
+        ),
+      } satisfies DepositCompareDeps;
       return (input) => compareDeposits(deposits, input).catch(depositCompareRefusal);
     });
 
@@ -605,7 +603,7 @@ export default {
       }),
     );
     ctx.provide(ADMIN_WALLET_REPORTING, (c) => new DrizzleAdminWalletReporting(c.get(DRIZZLE)));
-    ctx.provide(MONEY_REPORTING, (c) => new MoneyReportingService(c.get(DRIZZLE)));
+    ctx.provide(MONEY_REPORTING, (c) => createMoneyReporting(c.get(DRIZZLE)));
     ctx.provide(WALLET_ASSET_CATALOG, (c) => new WalletAssetCatalogService(c.get(DRIZZLE)));
     ctx.routers.addInternal('money', (c) =>
       createInternalMoneyPortsRouter(
