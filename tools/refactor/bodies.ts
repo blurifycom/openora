@@ -145,11 +145,12 @@ function statementUnits(statement: ts.Statement, naming: Naming): [string, strin
   if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) {
     return [];
   }
-  if (ts.isClassDeclaration(statement) && naming.planByClass.has(statement.name?.text ?? '')) {
+  const plan =
+    ts.isClassDeclaration(statement) && naming.planByClass.get(statement.name?.text ?? '');
+  if (plan) {
     return statement.members.filter(splitMember).map((member) => {
       const name = member.name.getText();
-      const renamed = naming.methods.get(name) ?? naming.getters.get(name) ?? name;
-      return [renamed, functionTokens(member, naming)];
+      return [plan.rename?.[name] ?? name, functionTokens(member, naming)];
     });
   }
   const names = statementNames(statement).join(',');

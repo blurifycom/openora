@@ -302,6 +302,22 @@ test('field reads and receivers keep their own identity in the body comparison',
   assert.deepEqual(changed(moved[0], moved[1], 'deps.cache.get(id)'), ['get']);
 });
 
+test('a rename applies to the class that plans it, not to a method of the same name elsewhere', () => {
+  const plans = [
+    { file: 'a.ts', class: 'Door', deps: 'DoorDeps', rename: { close: 'closeDoor' } },
+    { file: 'b.ts', class: 'Shop', deps: 'ShopDeps' },
+  ];
+  const before = new Map([
+    ['a.ts', 'class Door { close() { return 1; } }'],
+    ['b.ts', 'class Shop { close() { return 2; } }'],
+  ]);
+  const after = new Map([
+    ['a.ts', 'function closeDoor() { return 1; }'],
+    ['b.ts', 'function close() { return 2; }'],
+  ]);
+  assert.deepEqual(compareBodies(before, after, plans), { total: 2, changed: [] });
+});
+
 test('a method passed as a value stops the split before any file is written', () => {
   const demo = workspace({
     ...FILES,
