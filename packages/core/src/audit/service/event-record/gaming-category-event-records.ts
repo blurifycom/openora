@@ -1,6 +1,5 @@
 import type { EventRecordMappers } from './event-record.types.js';
-
-const SYSTEM_ACTOR = '00000000-0000-0000-0000-000000000000';
+import { staffActor } from './staff-actor.js';
 
 export const GAMING_CATEGORY_EVENT_RECORDS = {
   'gaming.category.created': (p) => ({
@@ -57,22 +56,18 @@ export const GAMING_CATEGORY_EVENT_RECORDS = {
     before: { pins: p.before },
     after: { pins: p.after },
   }),
-  'gaming.category.membership_evaluated': (p) => {
-    const actorId = p.actorId;
-    return {
-      actorType: actorId === SYSTEM_ACTOR ? 'system' : 'admin',
-      actorId,
-      resourceType: 'game_category',
-      resourceId: p.categoryId,
-      before: { removedGameIds: p.removedGameIds },
-      after: {
-        trigger: p.trigger,
-        matchedCount: p.matchedCount,
-        relabeledCount: p.relabeledCount,
-        addedGameIds: p.addedGameIds,
-      },
-    };
-  },
+  'gaming.category.membership_evaluated': (p) => ({
+    ...staffActor(p.actorId),
+    resourceType: 'game_category',
+    resourceId: p.categoryId,
+    before: { removedGameIds: p.removedGameIds },
+    after: {
+      trigger: p.trigger,
+      matchedCount: p.matchedCount,
+      relabeledCount: p.relabeledCount,
+      addedGameIds: p.addedGameIds,
+    },
+  }),
   'gaming.category.membership_evaluation.failed': (p) => ({
     actorType: 'admin',
     actorId: p.actorId,

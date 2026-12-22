@@ -1,20 +1,15 @@
 import type { DomainEventPayload } from '@openora/core/contracts';
 import type { EventRecordMappers, EventRecordOverrides } from './event-record.types.js';
-
-const SYSTEM_ACTOR = '00000000-0000-0000-0000-000000000000';
+import { staffActor } from './staff-actor.js';
 
 const playerTagRecord = (
   p: DomainEventPayload<'tag.player.assigned' | 'tag.player.removed'>,
-): EventRecordOverrides => {
-  const actorId = p.actorId;
-  return {
-    actorType: actorId === SYSTEM_ACTOR ? 'system' : 'admin',
-    actorId,
-    resourceType: 'player',
-    resourceId: p.playerId,
-    after: { tagKey: p.tagKey, reason: p.reason },
-  };
-};
+): EventRecordOverrides => ({
+  ...staffActor(p.actorId),
+  resourceType: 'player',
+  resourceId: p.playerId,
+  after: { tagKey: p.tagKey, reason: p.reason },
+});
 
 const tagDefinitionRecord = (
   p: DomainEventPayload<'tag.created' | 'tag.deleted'>,

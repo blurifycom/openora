@@ -59,14 +59,12 @@ export const IDENTITY_EVENT_RECORDS = {
     after: { email: p.email },
   }),
   'identity.user.unauthorized_access': (p) => {
-    const resource = p.resource;
-    const action = p.action;
     const isPlayer = p.role === 'player';
     return {
       actorType: isPlayer ? 'player' : 'admin',
       actorId: isPlayer ? p.playerId : p.userId,
-      resourceType: resource,
-      resourceId: action ? `${resource}:${action}` : null,
+      resourceType: p.resource,
+      resourceId: p.action ? `${p.resource}:${p.action}` : null,
       result: 'failure',
     };
   },
