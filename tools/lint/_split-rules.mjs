@@ -13,6 +13,8 @@ const camelCase = (kebab) => kebab.replace(/[-.](\w)/g, (_, letter) => letter.to
 
 const pascalCase = (kebab) => camelCase(`-${kebab}`);
 
+const constantCase = (kebab) => kebab.replace(/[-.]/g, '_').toUpperCase();
+
 function exportedNames(program) {
   return program.body
     .filter((statement) => statement.type === 'ExportNamedDeclaration')
@@ -56,14 +58,14 @@ export const fileMatchesExport = {
           return;
         }
         const stem = base.replace(/\.ts$/, '');
-        const wanted = [camelCase(stem), pascalCase(stem)];
+        const wanted = [camelCase(stem), pascalCase(stem), constantCase(stem)];
         if (!exportedNames(node).some((name) => wanted.includes(name))) {
           report(
             context,
             'file-matches-export',
             base,
             node,
-            `${base} exports neither ${wanted[0]} nor ${wanted[1]}. Name the file after its main ` +
+            `${base} exports none of ${wanted.join(', ')}. Name the file after its main ` +
               `export in kebab-case, or move the code to the file that carries its name.`,
             DOCS.moduleStructure,
           );

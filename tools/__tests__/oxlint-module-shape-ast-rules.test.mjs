@@ -380,11 +380,13 @@ test('no-sleep-in-tests ignores non-test files', () => {
 
 const GROUP = 'packages/core/src/wallet/service/withdrawal';
 
-test('file-matches-export accepts the main export in camelCase or PascalCase', () => {
+test('file-matches-export accepts the main export in camelCase, PascalCase or CONSTANT_CASE', () => {
   const use = 'export const approveWithdrawal = () => 1;\nexport type Input = 1;\n';
   assert.deepEqual(lint('file-matches-export', `${GROUP}/approve-withdrawal.ts`, use), []);
   const port = 'class WithdrawalPort {}\nexport { WithdrawalPort };\n';
   assert.deepEqual(lint('file-matches-export', `${GROUP}/withdrawal-port.ts`, port), []);
+  const constant = 'export const QUEUE_LOCK = 1;\n';
+  assert.deepEqual(lint('file-matches-export', `${GROUP}/queue-lock.ts`, constant), []);
   for (const name of ['deps.ts', 'withdrawal.errors.ts', 'withdrawal.types.ts']) {
     assert.deepEqual(lint('file-matches-export', `${GROUP}/${name}`, 'export type D = 1;\n'), []);
   }
@@ -395,7 +397,7 @@ test('file-matches-export accepts the main export in camelCase or PascalCase', (
 test('file-matches-export refuses a file named after nothing it exports', () => {
   const source = 'export const rejectWithdrawal = () => 1;\n';
   const [message] = lint('file-matches-export', `${GROUP}/approve-withdrawal.ts`, source);
-  assert.match(message, /exports neither approveWithdrawal nor ApproveWithdrawal/);
+  assert.match(message, /exports none of approveWithdrawal, ApproveWithdrawal, APPROVE_WITHDRAWAL/);
   const [grouped] = lint('file-matches-export', `${GROUP}/deposit.mappers.ts`, source);
   assert.match(grouped, /Rename it to withdrawal\.mappers\.ts/);
 });
