@@ -43,19 +43,16 @@ export function oddsDirection(
   reserved: SportsbookBetLeg[],
   accepted: SportsbookBetLeg[],
 ): number | null {
-  let before = EXACT_ONE;
-  let after = EXACT_ONE;
-  for (const [i, leg] of reserved.entries()) {
+  const moves = reserved.flatMap((leg, i) => {
     const was = leg.odds ?? null;
     const now = accepted[i]?.odds ?? null;
-    if (was === null || now === null) {
-      continue;
-    }
-    if (!DECIMAL_ODDS.test(was) || !DECIMAL_ODDS.test(now)) {
-      return null;
-    }
-    before = timesDecimal(before, was);
-    after = timesDecimal(after, now);
+    return was === null || now === null ? [] : [{ was, now }];
+  });
+  if (moves.some(({ was, now }) => !DECIMAL_ODDS.test(was) || !DECIMAL_ODDS.test(now))) {
+    return null;
   }
-  return compareExact(after, before);
+  return compareExact(
+    moves.reduce((product, { now }) => timesDecimal(product, now), EXACT_ONE),
+    moves.reduce((product, { was }) => timesDecimal(product, was), EXACT_ONE),
+  );
 }

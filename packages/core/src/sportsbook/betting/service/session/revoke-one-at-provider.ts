@@ -4,6 +4,19 @@ import { type SportsbookSessionRow, sportsbookSession } from '../../schema/index
 import { logger } from './logger.js';
 import type { SportsbookSessionDeps } from './session.types.js';
 
+async function sendRevoke(
+  revoke: NonNullable<NonNullable<SportsbookSessionDeps['provider']>['revokeSession']>,
+  input: { sessionId: SportsbookSessionRow['id']; userId: User['id'] },
+) {
+  try {
+    await revoke(input);
+    return true;
+  } catch (err) {
+    logger.warn({ err, sessionId: input.sessionId }, 'sportsbook: provider session revoke failed');
+    return false;
+  }
+}
+
 export async function revokeOneAtProvider(
   deps: SportsbookSessionDeps,
   userId: User['id'],
@@ -17,13 +30,7 @@ export async function revokeOneAtProvider(
     .select({ openedAt: sportsbookSession.providerOpenedAt })
     .from(sportsbookSession)
     .where(eq(sportsbookSession.id, sessionId));
-  let sent = true;
-  try {
-    await revoke({ sessionId, userId });
-  } catch (err) {
-    logger.warn({ err, sessionId }, 'sportsbook: provider session revoke failed');
-    sent = false;
-  }
+  const sent = await sendRevoke(revoke, { sessionId, userId });
   const acknowledged = sent && Boolean(session?.openedAt);
   await deps.drizzle.db
     .update(sportsbookSession)

@@ -16,7 +16,40 @@ type Figures = {
   net: string;
 };
 
+type PromotionRow = Awaited<ReturnType<typeof promotionReportOf>>[number];
+
 const NONE: Figures = { bets: 0, promotionPaid: '0', promotionReversed: '0', net: '0' };
+
+function figuresOf(row: PromotionRow): Figures {
+  return {
+    bets: row.bets,
+    promotionPaid: row.promotionPaid,
+    promotionReversed: row.promotionReversed,
+    net: moneySubtract(row.promotionPaid, row.promotionReversed),
+  };
+}
+
+function addFigures(a: Figures, b: Figures): Figures {
+  return {
+    bets: a.bets + b.bets,
+    promotionPaid: moneyAdd(a.promotionPaid, b.promotionPaid),
+    promotionReversed: moneyAdd(a.promotionReversed, b.promotionReversed),
+    net: moneyAdd(a.net, b.net),
+  };
+}
+
+function currencyReport(
+  currency: string,
+  rows: PromotionRow[],
+): PromotionReport['currencies'][number] {
+  return {
+    currency,
+    ...rows.map(figuresOf).reduce(addFigures, NONE),
+    promotions: rows
+      .slice(0, PROMOTION_REPORT_MAX_ROWS)
+      .map((row) => ({ type: row.type, funder: row.funder, ...figuresOf(row) })),
+  };
+}
 
 export async function promotionReport(
   drizzle: DrizzleService,
@@ -30,32 +63,15 @@ export async function promotionReport(
     dateTo: to.toISOString(),
   });
   const wanted = currency?.toUpperCase();
-  const byCurrency = new Map<string, PromotionReport['currencies'][number]>();
-  for (const row of rows) {
-    if (wanted !== undefined && row.currency !== wanted) {
-      continue;
-    }
-    const figures: Figures = {
-      bets: row.bets,
-      promotionPaid: row.promotionPaid,
-      promotionReversed: row.promotionReversed,
-      net: moneySubtract(row.promotionPaid, row.promotionReversed),
-    };
-    const entry = byCurrency.get(row.currency) ?? {
-      currency: row.currency,
-      ...NONE,
-      promotions: [],
-    };
-    entry.bets += figures.bets;
-    entry.promotionPaid = moneyAdd(entry.promotionPaid, figures.promotionPaid);
-    entry.promotionReversed = moneyAdd(entry.promotionReversed, figures.promotionReversed);
-    entry.net = moneyAdd(entry.net, figures.net);
-    if (entry.promotions.length < PROMOTION_REPORT_MAX_ROWS) {
-      entry.promotions.push({ type: row.type, funder: row.funder, ...figures });
-    }
-    byCurrency.set(row.currency, entry);
-  }
-  const currencies = [...byCurrency.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+  const reported = rows.filter((row) => wanted === undefined || row.currency === wanted);
+  const currencies = [...new Set(reported.map((row) => row.currency))]
+    .map((code) =>
+      currencyReport(
+        code,
+        reported.filter((row) => row.currency === code),
+      ),
+    )
+    .toSorted((a, b) => a.currency.localeCompare(b.currency));
   return {
     ...range,
     currencies: currencies.slice(0, PROMOTION_REPORT_MAX_CURRENCIES),

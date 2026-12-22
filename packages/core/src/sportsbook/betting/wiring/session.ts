@@ -1,4 +1,4 @@
-import type { JobQueueAdapter } from '@openora/core/contracts';
+import { createCell, type JobQueueAdapter } from '@openora/core/contracts';
 import {
   SPORTSBOOK_RG_REVOKE_QUEUE,
   SPORTSBOOK_RG_REVOKE_TRIGGERS,
@@ -11,14 +11,15 @@ import type { SportsbookPluginContext, SportsbookWiring } from './shared.js';
 const RG_REVOKE_RETRY = { attempts: 5, backoff: { type: 'exponential', delayMs: 1000 } } as const;
 
 export function wireRgRevoke(ctx: SportsbookPluginContext, services: SportsbookWiring) {
-  let jobs: JobQueueAdapter | null = null;
+  const jobs = createCell<JobQueueAdapter | null>(null);
 
   for (const topic of SPORTSBOOK_RG_REVOKE_TRIGGERS) {
     ctx.events.on(topic, async ({ userId }, envelope) => {
-      if (!jobs) {
+      const queue = jobs.get();
+      if (!queue) {
         throw new Error('sportsbook RG revoke: job queue not resolved yet');
       }
-      await jobs.enqueue(
+      await queue.enqueue(
         SPORTSBOOK_RG_REVOKE_QUEUE,
         { userId, trigger: topic },
         {
@@ -46,7 +47,7 @@ export function wireRgRevoke(ctx: SportsbookPluginContext, services: SportsbookW
 
   return {
     bindJobs: (queue: JobQueueAdapter) => {
-      jobs = queue;
+      jobs.set(queue);
     },
   };
 }

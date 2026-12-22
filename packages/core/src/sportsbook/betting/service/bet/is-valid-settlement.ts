@@ -124,18 +124,11 @@ export function invalidTerms(
   const payoutFollowsOdds =
     direction === null ? oddsTextChanged || payoutMove === 0 : payoutMove === direction;
   const oddsMoved = direction === null ? oddsTextChanged : direction !== 0;
-  const fields: string[] = [];
-  if (
+  const wrongPayout =
     !isValidPotentialPayout(potentialPayout, bet.cashStake, bet.currencyDecimals) ||
-    (sameLegs && !payoutFollowsOdds)
-  ) {
-    fields.push('potentialPayout');
-  }
-  if (!sameLegs) {
-    fields.push('legs');
-  }
+    (sameLegs && !payoutFollowsOdds);
   const promotionPart = promotionPotential ?? bet.promotionPotential;
-  if (
+  const wrongPromotion =
     (promotionPotential !== undefined &&
       (bet.promotionType === null ||
         (sameLegs &&
@@ -143,9 +136,10 @@ export function invalidTerms(
           (bet.promotionPotential === null ||
             !moneyEquals(promotionPotential, bet.promotionPotential))))) ||
     (promotionPart !== null &&
-      !isValidPromotionPotential(promotionPart, potentialPayout, bet.currencyDecimals))
-  ) {
-    fields.push('promotionPotential');
-  }
-  return fields;
+      !isValidPromotionPotential(promotionPart, potentialPayout, bet.currencyDecimals));
+  return [
+    ...(wrongPayout ? ['potentialPayout'] : []),
+    ...(sameLegs ? [] : ['legs']),
+    ...(wrongPromotion ? ['promotionPotential'] : []),
+  ];
 }

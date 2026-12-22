@@ -5,6 +5,7 @@ import {
   moneyCompare,
   moneyAdd,
   findOneOrThrow,
+  foldAsync,
 } from '@openora/core/server';
 import { type SportsbookPlayerDebtRow, sportsbookPlayerDebt } from '../../schema/index.js';
 import type { DebtMove } from '../shared/shared.types.js';
@@ -26,32 +27,36 @@ export async function collectIntoDebt(
     actor: AdminCaller | null;
   },
 ): Promise<DebtCollection | null> {
-  const moves: DebtMove[] = [];
-  let collected = '0';
-  let newBalance = '0';
-  for (const { amount, type, providerRef } of slices) {
-    const correction = await deps.wallet.correctionDebit(tx, {
-      userId: before.userId,
-      amount,
-      currency: before.currency,
-      type,
-      providerRef,
-    });
-    newBalance = correction.newBalance;
-    if (!correction.moved) {
-      if (moneyCompare(correction.collected, '0') > 0) {
-        throw new Error(
-          'sportsbook debt: the wallet replayed a collection the debt never recorded',
-        );
+  const { moves, collected, newBalance } = await foldAsync(slices, {
+    seed: { moves: [] as DebtMove[], collected: '0', newBalance: '0', exhausted: false },
+    until: (state) => state.exhausted,
+    step: async (state, { amount, type, providerRef }) => {
+      const correction = await deps.wallet.correctionDebit(tx, {
+        userId: before.userId,
+        amount,
+        currency: before.currency,
+        type,
+        providerRef,
+      });
+      if (!correction.moved) {
+        if (moneyCompare(correction.collected, '0') > 0) {
+          throw new Error(
+            'sportsbook debt: the wallet replayed a collection the debt never recorded',
+          );
+        }
+        return { ...state, newBalance: correction.newBalance, exhausted: true };
       }
-      break;
-    }
-    moves.push({ transactionId: correction.transactionId, amount: correction.collected, type });
-    collected = moneyAdd(collected, correction.collected);
-    if (moneyCompare(correction.shortfall, '0') > 0) {
-      break;
-    }
-  }
+      return {
+        moves: [
+          ...state.moves,
+          { transactionId: correction.transactionId, amount: correction.collected, type },
+        ],
+        collected: moneyAdd(state.collected, correction.collected),
+        newBalance: correction.newBalance,
+        exhausted: moneyCompare(correction.shortfall, '0') > 0,
+      };
+    },
+  });
   if (moves.length === 0) {
     return null;
   }

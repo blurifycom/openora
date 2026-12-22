@@ -1,4 +1,4 @@
-import { type SQL, eq, and, desc, count } from 'drizzle-orm';
+import { eq, and, desc, count } from 'drizzle-orm';
 import { pageToOffset } from '@openora/core/server';
 import type { ListSportsbookFindingsInput } from '../../contract/index.js';
 import { sportsbookReconciliationFinding, sportsbookBet } from '../../schema/index.js';
@@ -9,17 +9,11 @@ export async function listSportsbookFindings(
   deps: FindingDeps,
   { page, limit, status, kind, userId }: ListSportsbookFindingsInput,
 ) {
-  const filters: SQL[] = [];
-  if (status) {
-    filters.push(eq(sportsbookReconciliationFinding.status, status));
-  }
-  if (kind) {
-    filters.push(eq(sportsbookReconciliationFinding.kind, kind));
-  }
-  if (userId) {
-    filters.push(eq(sportsbookReconciliationFinding.userId, userId));
-  }
-  const where = filters.length > 0 ? and(...filters) : undefined;
+  const where = and(
+    status ? eq(sportsbookReconciliationFinding.status, status) : undefined,
+    kind ? eq(sportsbookReconciliationFinding.kind, kind) : undefined,
+    userId ? eq(sportsbookReconciliationFinding.userId, userId) : undefined,
+  );
   const [rows, [{ total }]] = await Promise.all([
     deps.drizzle.db
       .select({ finding: sportsbookReconciliationFinding, currency: sportsbookBet.currency })

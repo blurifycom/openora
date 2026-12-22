@@ -7,6 +7,7 @@ import {
   type TypedContainer,
 } from '@openora/core/server';
 import {
+  createCell,
   AUDIT_WRITER,
   EXCHANGE_RATE_READER,
   GEO_CHECK_COMMANDS,
@@ -92,10 +93,18 @@ function makeSportsbookServices(c: SportsbookContainer): SportsbookServices {
 }
 
 export function wireSportsbookServices() {
-  let services: SportsbookServices | null = null;
+  const services = createCell<SportsbookServices | null>(null);
   return {
-    make: (c: SportsbookContainer) => (services ??= makeSportsbookServices(c)),
-    built: () => services,
+    make: (c: SportsbookContainer) => {
+      const built = services.get();
+      if (built) {
+        return built;
+      }
+      const made = makeSportsbookServices(c);
+      services.set(made);
+      return made;
+    },
+    built: () => services.get(),
   };
 }
 

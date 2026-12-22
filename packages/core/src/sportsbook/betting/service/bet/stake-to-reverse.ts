@@ -20,13 +20,13 @@ export async function stakeToReverse(
     .where(and(eq(t.betId, bet.id), inArray(t.kind, ['reserve', 'settle', 'reopen'])));
   const at = (kind: SportsbookTransactionKind, version: number) =>
     rows.find((r) => r.kind === kind && r.version === version);
-  let stake = { id: rows.find((r) => r.kind === 'reserve')?.ids[0], uncollected: '0' };
-  for (let version = 1; version <= bet.version; version++) {
-    const voided = at('settle', version - 1);
-    const reopen = at('reopen', version);
-    if (voided?.result === 'void' && reopen) {
-      stake = { id: reopen.ids[0], uncollected: moneySubtract(voided.amount, reopen.amount) };
-    }
-  }
-  return stake;
+  const reversal = Array.from({ length: bet.version }, (_, index) => bet.version - index)
+    .map((version) => ({ voided: at('settle', version - 1), reopen: at('reopen', version) }))
+    .find(({ voided, reopen }) => voided?.result === 'void' && reopen);
+  return reversal?.voided && reversal.reopen
+    ? {
+        id: reversal.reopen.ids[0],
+        uncollected: moneySubtract(reversal.voided.amount, reversal.reopen.amount),
+      }
+    : { id: rows.find((r) => r.kind === 'reserve')?.ids[0], uncollected: '0' };
 }

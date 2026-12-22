@@ -9,9 +9,8 @@ export async function runLedgerOp(
   deps: LedgerDeps,
   op: () => Promise<LedgerResult>,
 ): Promise<SportsbookLedgerOutcome> {
-  let result: LedgerResult;
   try {
-    result = await op().catch((err: unknown) => {
+    const result = await op().catch((err: unknown) => {
       if (isUniqueConstraintViolation(err) || err instanceof LedgerRaceLost) {
         return op().catch((retryErr: unknown) => {
           throw retryErr instanceof LedgerRaceLost ? retryErr.refusal : retryErr;
@@ -19,6 +18,7 @@ export async function runLedgerOp(
       }
       throw err;
     });
+    return result.outcome;
   } catch (err) {
     if (err instanceof LedgerProjectionStaleError) {
       return { status: 'refused', reason: 'player_blocked' };
@@ -31,7 +31,6 @@ export async function runLedgerOp(
     }
     return { status: 'refused', reason: err.reason };
   }
-  return result.outcome;
 }
 
 export function runLedgerTransaction(

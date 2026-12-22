@@ -1,4 +1,5 @@
 import {
+  createCell,
   type SportsbookProviderBetStatus,
   type SportsbookLedgerOutcome,
   SportsbookConfirmArgsSchema,
@@ -6,7 +7,7 @@ import {
   SportsbookSettleArgsSchema,
   SportsbookReopenArgsSchema,
 } from '@openora/core/contracts';
-import type { AdminCaller, DrizzleTx } from '@openora/core/server';
+import { foldAsync, type AdminCaller, type DrizzleTx } from '@openora/core/server';
 import type { SportsbookTransactionKind } from '../../contract/index.js';
 import type { SportsbookBetRow } from '../../schema/index.js';
 import { fileFinding } from '../shared/file-finding.js';
@@ -119,19 +120,24 @@ export async function applyAlignment(
     });
   }
 
-  const applied: SportsbookTransactionKind[] = [];
-  let before = bet;
-  for (const step of steps) {
-    const outcome = await applyStep(deps.ledger, step, async (tx, after) => {
-      await recordAlignAudit(deps, tx, { actor, before, after, step: step.kind, providerStatus });
-      before = after;
-    });
-    if (outcome.status === 'refused') {
-      throw new SportsbookAlignRefusedError(outcome.reason, applied);
-    }
-    if (outcome.status === 'applied') {
-      applied.push(step.kind);
-    }
-  }
-  return applied;
+  const before = createCell(bet);
+  return foldAsync(steps, {
+    seed: [] as SportsbookTransactionKind[],
+    step: async (applied, step) => {
+      const outcome = await applyStep(deps.ledger, step, async (tx, after) => {
+        await recordAlignAudit(deps, tx, {
+          actor,
+          before: before.get(),
+          after,
+          step: step.kind,
+          providerStatus,
+        });
+        before.set(after);
+      });
+      if (outcome.status === 'refused') {
+        throw new SportsbookAlignRefusedError(outcome.reason, applied);
+      }
+      return outcome.status === 'applied' ? [...applied, step.kind] : applied;
+    },
+  });
 }

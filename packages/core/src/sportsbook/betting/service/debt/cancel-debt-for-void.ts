@@ -9,6 +9,8 @@ import {
 import { SPORTSBOOK_WALLET_PROVIDER_PREFIX } from '../../contract/index.js';
 import {
   type SportsbookBetRow,
+  type SportsbookPlayerDebtRow,
+  type SportsbookDebtShortfallRow,
   sportsbookPlayerDebt,
   sportsbookDebtShortfall,
 } from '../../schema/index.js';
@@ -17,6 +19,32 @@ import { SportsbookDebtNotFoundError } from './debt.errors.js';
 import type { DebtDeps } from './debt.types.js';
 import { listOutstandingShortfalls } from './list-outstanding-shortfalls.js';
 import { releaseHoldIfClear } from './release-hold-if-clear.js';
+
+async function takeBackShortfall(
+  tx: DrizzleTx,
+  before: SportsbookPlayerDebtRow,
+  shortfall: Pick<SportsbookDebtShortfallRow, 'id' | 'amount'>,
+  remaining: string,
+) {
+  if (moneyEquals(remaining, shortfall.amount)) {
+    await tx.delete(sportsbookDebtShortfall).where(eq(sportsbookDebtShortfall.id, shortfall.id));
+  } else {
+    await tx
+      .update(sportsbookDebtShortfall)
+      .set({ amount: moneySubtract(shortfall.amount, remaining) })
+      .where(eq(sportsbookDebtShortfall.id, shortfall.id));
+  }
+  const rows = await tx
+    .update(sportsbookPlayerDebt)
+    .set({
+      owed: sql`${sportsbookPlayerDebt.owed} - ${remaining}`,
+      outstanding: sql`${sportsbookPlayerDebt.outstanding} - ${remaining}`,
+      status: sql`case when ${sportsbookPlayerDebt.outstanding} - ${remaining} = 0 then 'cleared' else 'open' end::sportsbook_debt_status`,
+    })
+    .where(eq(sportsbookPlayerDebt.id, before.id))
+    .returning();
+  return findOneOrThrow(rows, new SportsbookDebtNotFoundError(before.id));
+}
 
 export async function cancelDebtForVoid(
   deps: DebtDeps,
@@ -58,27 +86,9 @@ export async function cancelDebtForVoid(
   if (!isPositiveMoney(remaining) && !isPositiveMoney(collected)) {
     return { change: undefined, collected };
   }
-  let debt = before;
-  if (isPositiveMoney(remaining)) {
-    if (moneyEquals(remaining, shortfall.amount)) {
-      await tx.delete(sportsbookDebtShortfall).where(eq(sportsbookDebtShortfall.id, shortfall.id));
-    } else {
-      await tx
-        .update(sportsbookDebtShortfall)
-        .set({ amount: moneySubtract(shortfall.amount, remaining) })
-        .where(eq(sportsbookDebtShortfall.id, shortfall.id));
-    }
-    const rows = await tx
-      .update(sportsbookPlayerDebt)
-      .set({
-        owed: sql`${sportsbookPlayerDebt.owed} - ${remaining}`,
-        outstanding: sql`${sportsbookPlayerDebt.outstanding} - ${remaining}`,
-        status: sql`case when ${sportsbookPlayerDebt.outstanding} - ${remaining} = 0 then 'cleared' else 'open' end::sportsbook_debt_status`,
-      })
-      .where(eq(sportsbookPlayerDebt.id, before.id))
-      .returning();
-    debt = findOneOrThrow(rows, new SportsbookDebtNotFoundError(before.id));
-  }
+  const debt = isPositiveMoney(remaining)
+    ? await takeBackShortfall(tx, before, shortfall, remaining)
+    : before;
   return {
     change: {
       before,

@@ -1,4 +1,4 @@
-import { type SQL, eq, and, desc, count } from 'drizzle-orm';
+import { eq, and, desc, count } from 'drizzle-orm';
 import { pageToOffset } from '@openora/core/server';
 import type { ListSportsbookDebtsInput } from '../../contract/index.js';
 import { sportsbookPlayerDebt } from '../../schema/index.js';
@@ -10,14 +10,10 @@ export async function listSportsbookDebts(
   deps: DebtDeps,
   { page, limit, status, userId }: ListSportsbookDebtsInput,
 ) {
-  const filters: SQL[] = [];
-  if (status) {
-    filters.push(eq(sportsbookPlayerDebt.status, status));
-  }
-  if (userId) {
-    filters.push(eq(sportsbookPlayerDebt.userId, userId));
-  }
-  const where = filters.length > 0 ? and(...filters) : undefined;
+  const where = and(
+    status ? eq(sportsbookPlayerDebt.status, status) : undefined,
+    userId ? eq(sportsbookPlayerDebt.userId, userId) : undefined,
+  );
   const [rows, [{ total }]] = await Promise.all([
     deps.drizzle.db
       .select({ debt: sportsbookPlayerDebt, holdActive: holdActiveSql })

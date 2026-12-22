@@ -5,15 +5,14 @@ import { LedgerRefusal, LedgerRaceLost } from './bet.errors.js';
 import type { LedgerDeps, ReserveArgs } from './bet.types.js';
 import { walletRef } from './wallet-ref.js';
 
-export async function debitStake(
+async function debitWallet(
   deps: LedgerDeps,
   tx: DrizzleTx,
   bet: SportsbookBetRow,
   args: ReserveArgs,
 ) {
-  let debit;
   try {
-    debit = await deps.wallet.debit(tx, {
+    return await deps.wallet.debit(tx, {
       userId: bet.userId,
       amount: bet.cashStake,
       type: 'bet',
@@ -30,6 +29,15 @@ export async function debitStake(
     }
     throw err;
   }
+}
+
+export async function debitStake(
+  deps: LedgerDeps,
+  tx: DrizzleTx,
+  bet: SportsbookBetRow,
+  args: ReserveArgs,
+) {
+  const debit = await debitWallet(deps, tx, bet, args);
   if (!debit.ok) {
     throw new LedgerRefusal('insufficient_funds');
   }
