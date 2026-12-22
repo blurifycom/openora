@@ -24,10 +24,11 @@ const where = ({ project }: ClassModel, node: ts.Node) => {
 };
 
 function assertOnlyInside({ name, project }: ClassModel) {
-  const pattern = `(new|extends|instanceof|typeof) ${name}\\b|\\b${name}\\.`;
+  const edge = '[^[:alnum:]_$]';
+  const pattern = `(new|extends|instanceof|typeof) ${name}(${edge}|$)|(^|${edge})${name}[.]`;
   const found = spawnSync(
     'git',
-    ['grep', '-lE', pattern, '--', ':/*.ts', ':/*.tsx', ':/*.mts', ':/*.hbs', `:!${project.root}`],
+    ['grep', '--full-name', '-lE', pattern, '--', ':/*.ts', ':/*.tsx', ':/*.mts', ':/*.hbs', ':!.'],
     { cwd: project.root, encoding: 'utf8' },
   );
   const [first] = found.stdout.split('\n').filter((path) => path !== '');

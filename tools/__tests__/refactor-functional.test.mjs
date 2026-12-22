@@ -167,6 +167,35 @@ export const greeting = new Greeter('x').greet();
   });
 });
 
+const OUTSIDE_USES = {
+  'builds it': 'export const shop = new ShopService([], []);',
+  'reads a member of it': 'export const make = ShopService.prototype;',
+};
+
+test('refuses a class another package uses and leaves the file alone', async (t) => {
+  for (const [name, source] of Object.entries(OUTSIDE_USES)) {
+    await t.test(name, () => {
+      withWorkspace({ ...SHOP, 'packages/other/src/use.ts': `${source}\n` }, (demo) => {
+        assert.match(
+          demo.convert(SERVICE).output,
+          /another package uses the class: packages\/other\/src\/use\.ts/,
+        );
+        assert.equal(demo.read(SERVICE), SHOP[SERVICE]);
+      });
+    });
+  }
+});
+
+test('a longer class name in another package is not a use', () => {
+  const files = {
+    ...SHOP,
+    'packages/other/src/use.ts': 'export const shop = new ShopServiceMock(MyShopService.name);\n',
+  };
+  withWorkspace(files, (demo) => {
+    assert.match(demo.convert(HOME).output, /converted 1, refused 0/);
+  });
+});
+
 test('a reserved method name waits for a rename', () => {
   const files = {
     [SERVICE]: `export class Store {
