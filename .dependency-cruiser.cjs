@@ -85,7 +85,7 @@ module.exports = {
         path: '^packages/core/src/',
         pathNot: [
           '^packages/core/src/engagement/(?:chat|chat-commands|social)/',
-          '^packages/core/src/scripts/seed-demo-data[.]ts$',
+          '^packages/core/src/scripts/seed-demo(?:-data|/chat)[.]ts$',
         ],
       },
       to: { path: '^packages/core/src/engagement/(?:chat|chat-commands|social)/schema/' },
