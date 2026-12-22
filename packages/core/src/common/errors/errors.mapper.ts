@@ -2,17 +2,11 @@ import { DatabaseError } from 'pg';
 import { ConflictError, ValidationError } from './errors.classes.js';
 import { AppError } from './errors.base.js';
 
-function databaseErrorOf(err: unknown): DatabaseError | undefined {
-  const seen = new Set<unknown>();
-  let current = err;
-  while (current instanceof Error && !seen.has(current)) {
-    if (current instanceof DatabaseError) {
-      return current;
-    }
-    seen.add(current);
-    current = current.cause;
+function databaseErrorOf(err: unknown, seen = new Set<unknown>()): DatabaseError | undefined {
+  if (!(err instanceof Error) || seen.has(err)) {
+    return undefined;
   }
-  return undefined;
+  return err instanceof DatabaseError ? err : databaseErrorOf(err.cause, seen.add(err));
 }
 
 export function mapDbError(err: unknown): never {
