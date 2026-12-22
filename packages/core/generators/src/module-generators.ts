@@ -232,6 +232,13 @@ export function routeGenerator(plop: PlopTypes.NodePlopAPI): void {
         default: 'none',
         validate: (v: string) => (kebabRe.test(v) ? true : 'use kebab-case'),
       },
+      {
+        type: 'input',
+        name: 'access',
+        message: 'Access (admin or public):',
+        default: 'admin',
+        validate: (v: string) => (v === 'admin' || v === 'public' ? true : 'use admin or public'),
+      },
     ],
     actions: (data?: Answers): PlopTypes.ActionType[] => {
       ossOnly('route');
@@ -245,14 +252,16 @@ export function routeGenerator(plop: PlopTypes.NodePlopAPI): void {
           }
           const method = s(a, 'method').toUpperCase();
           const routePath = s(a, 'path');
-          const touched = appendRoute({
+          const { proc, touched } = appendRoute({
+            coreSrc: coreSrc(),
             moduleDir: dir,
             method,
             routePath,
             group: s(a, 'group') === 'none' ? '' : toKebab(s(a, 'group')),
+            isPublic: s(a, 'access') === 'public',
           });
           format(touched);
-          return `added ${method} ${routePath} to ${name} - implement the handler and its e2e test, then pnpm regen`;
+          return `added ${method} ${routePath} to ${name} as ${proc} - implement the handler and its e2e test, then pnpm regen`;
         },
       ];
     },

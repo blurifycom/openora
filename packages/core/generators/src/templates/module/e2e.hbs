@@ -16,12 +16,14 @@ afterAll(() => closeE2e(fx));
 describe('{{kebabCase name}} routes', () => {
   it('pages the rows and reads one of them', async () => {
     const db = fx.app.container.get(DRIZZLE).db;
-    const inserted = await db.insert({{camelCase name}}).values({}).returning();
+    const inserted = await db.insert({{camelCase name}}).values([{}, {}]).returning();
     const row = findOneOrThrow(inserted, new Error('insert returned no row'));
 
     const list = await fx.admin.get('/{{kebabCase name}}?page=1&limit=1');
     expect(list.status).toBe(200);
-    expect(await readJson(list)).toMatchObject({ total: 1, items: [{ id: row.id }] });
+    const page = await readJson(list);
+    expect(page).toMatchObject({ total: 2 });
+    expect(page).toHaveProperty('items.length', 1);
 
     const one = await fx.admin.get(`/{{kebabCase name}}/${row.id}`);
     expect(one.status).toBe(200);
@@ -29,8 +31,10 @@ describe('{{kebabCase name}} routes', () => {
   });
 
   it('refuses an anonymous caller and an unknown id', async () => {
-    const anonymous = await fx.app.app.request('/{{kebabCase name}}');
-    expect(anonymous.status).toBe(401);
+    for (const path of ['/{{kebabCase name}}', `/{{kebabCase name}}/${randomUUID()}`]) {
+      const anonymous = await fx.app.app.request(path);
+      expect(anonymous.status).toBe(401);
+    }
 
     const unknown = await fx.admin.get(`/{{kebabCase name}}/${randomUUID()}`);
     expect(unknown.status).toBe(404);

@@ -87,7 +87,14 @@ function copyWorkspace(): void {
 
 function assertRoutesInCatalog(): void {
   const catalog = readFileSync(join(copy, 'docs', 'catalog.json'), 'utf8');
-  const missing = ['list', 'get', 'evalFixtureApprovals']
+  const missing = [
+    'list',
+    'get',
+    'evalFixtureApprovals',
+    'evalFixtureApprovalsDelete',
+    'evalFixtureByIdNotes',
+    'evalFixturePublic',
+  ]
     .map((route) => `${MODULE}.${route}`)
     .filter((route) => !catalog.includes(`"${route}"`));
   if (missing.length > 0) {
@@ -100,7 +107,12 @@ try {
 
   gen('module', DOMAIN, MODULE);
   gen('use-case', MODULE, GROUP, USE_CASE);
-  gen('route', DOMAIN, MODULE, 'POST', `/${MODULE}/approvals`, GROUP);
+  const route = (method: string, path: string, ...rest: string[]) =>
+    gen('route', DOMAIN, MODULE, method, path, ...rest);
+  route('POST', `/${MODULE}/approvals`, GROUP);
+  route('DELETE', `/${MODULE}/approvals`, GROUP);
+  route('POST', `/${MODULE}/{id}/notes`, GROUP);
+  route('GET', `/${MODULE}-public`, GROUP, 'public');
   tsx('sync tsconfig paths', ['tools/gen/sync-tsconfig-paths.ts']);
 
   run('lint', rootBin('oxlint'), ['--deny-warnings', moduleRel, e2eRel]);
@@ -126,6 +138,13 @@ try {
     coreBin('vitest'),
     ['run', `src/${DOMAIN}/${MODULE}/__tests__`],
     'packages/core',
+  );
+  run('copy migrations', process.execPath, ['scripts/copy-drizzle.mjs'], 'packages/core');
+  run(
+    'generated e2e test',
+    join(copy, 'packages/testing/node_modules/.bin/vitest'),
+    ['run', `src/__tests__/${MODULE}.e2e.test.ts`],
+    'packages/testing',
   );
   tsx('catalog', ['tools/gen/gen-catalog.ts', copy]);
   assertRoutesInCatalog();

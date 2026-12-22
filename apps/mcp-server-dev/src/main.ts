@@ -294,7 +294,7 @@ function buildPlaybook(kind: IntentKind, ctx: { modules: string[]; tokens: strin
         '',
         '## Playbook',
         '1. Call `list-routes` first to confirm the route does not already exist.',
-        '2. Run `scaffold-route <domain> <module> <METHOD> <path>`.',
+        '2. Run `scaffold-route <domain> <module> <METHOD> <path> [group|none] [public]`.',
         '3. Player routes resolve the caller from the verified better-auth session (getUserId); admin routes use `requireAdmin`.',
         '4. Run `regen` then `run-verify`.',
       ].join('\n');
@@ -515,6 +515,10 @@ server.registerTool(
   },
 );
 
+const reply = ({ ok, output }: ReturnType<typeof run>) => ({
+  content: [{ type: 'text' as const, text: output || (ok ? 'Done.' : 'Failed.') }],
+});
+
 server.registerTool(
   'scaffold-module',
   {
@@ -526,9 +530,7 @@ server.registerTool(
   },
   async ({ domain, name }) => {
     const result = run(`pnpm gen module ${domain} ${name}`);
-    return {
-      content: [{ type: 'text', text: result.output || (result.ok ? 'Done.' : 'Failed.') }],
-    };
+    return reply(result);
   },
 );
 
@@ -540,9 +542,7 @@ server.registerTool(
   },
   async ({ name }) => {
     const result = run(`pnpm gen plugin ${name}`);
-    return {
-      content: [{ type: 'text', text: result.output || (result.ok ? 'Done.' : 'Failed.') }],
-    };
+    return reply(result);
   },
 );
 
@@ -556,13 +556,12 @@ server.registerTool(
       method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
       path: z.string(),
       group: z.string().optional().describe('Folder under service/, for a module that has groups'),
+      access: z.enum(['admin', 'public']).default('admin').describe('public skips requireAdmin'),
     },
   },
-  async ({ domain, module: mod, method, path, group = 'none' }) => {
-    const result = run(`pnpm gen route ${domain} ${mod} ${method} ${path} ${group}`);
-    return {
-      content: [{ type: 'text', text: result.output || (result.ok ? 'Done.' : 'Failed.') }],
-    };
+  async ({ domain, module: mod, method, path, group = 'none', access }) => {
+    const result = run(`pnpm gen route ${domain} ${mod} ${method} ${path} ${group} ${access}`);
+    return reply(result);
   },
 );
 
@@ -583,9 +582,7 @@ server.registerTool(
   async ({ target, name }) => {
     const nameFlag = name ? ` --name ${name}` : '';
     const result = run(`pnpm create:app ${target}${nameFlag}`);
-    return {
-      content: [{ type: 'text', text: result.output || (result.ok ? 'Done.' : 'Failed.') }],
-    };
+    return reply(result);
   },
 );
 

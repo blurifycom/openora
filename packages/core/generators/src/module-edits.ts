@@ -15,19 +15,29 @@ export const toCamel = (v: string): string =>
 
 const toPascal = (v: string): string => toCamel(v).replace(/^./, (c) => c.toUpperCase());
 
-function edit(file: string, pattern: RegExp, replacement: (match: string) => string): void {
-  const src = readFileSync(file, 'utf8');
+type Files = Map<string, string>;
+
+const read = (files: Files, file: string): string => files.get(file) ?? readFileSync(file, 'utf8');
+
+function edit(files: Files, file: string, pattern: RegExp, replace: (match: string) => string) {
+  const src = read(files, file);
   if (!pattern.test(src)) {
     throw new Error(`cannot edit ${file}: expected to find ${pattern}`);
   }
-  writeFileSync(file, src.replace(pattern, replacement));
+  files.set(file, src.replace(pattern, replace));
 }
 
-function addImport(file: string, line: string): void {
-  const src = readFileSync(file, 'utf8');
-  if (!src.includes(line)) {
-    edit(file, /^(?:import [\s\S]*?;\n)+/m, (imports) => `${imports}${line}\n`);
+function addImport(files: Files, file: string, line: string): void {
+  if (!read(files, file).includes(line)) {
+    edit(files, file, /^(?:import [\s\S]*?;\n)+/m, (imports) => `${imports}${line}\n`);
   }
+}
+
+function write(files: Files): string[] {
+  for (const [file, src] of files) {
+    writeFileSync(file, src);
+  }
+  return [...files.keys()];
 }
 
 export function findModuleDir(coreSrc: string, name: string): string {
@@ -59,99 +69,196 @@ function hasGroups(moduleDir: string): boolean {
   );
 }
 
-export function addAdminResource(coreSrc: string, name: string): string {
-  const targets = [
-    ['contracts/schemas/iam.ts', /export const adminStatement = \{\n/, `['view'] as const`],
-    ['server/auth/permissions.ts', /const adminRole = ac\.newRole\(\{\n/, `['view']`],
-  ] as const;
-  for (const [rel, anchor, actions] of targets) {
-    const file = join(coreSrc, rel);
-    if (!readFileSync(file, 'utf8').includes(`'${name}':`)) {
-      edit(file, anchor, (start) => `${start}  '${name}': ${actions},\n`);
-    }
+const ADMIN_LISTS = [
+  ['contracts/schemas/iam.ts', /export const adminStatement = \{[\s\S]*?\n\}/, ' as const'],
+  ['server/auth/permissions.ts', /const adminRole = ac\.newRole\(\{[\s\S]*?\n\}/, ''],
+] as const;
+
+function addAdminAction(files: Files, coreSrc: string, resource: string, action: string): void {
+  for (const [rel, block, suffix] of ADMIN_LISTS) {
+    const quoted = `(?:'${resource}'|(?<![\\w'-])${resource}):\\s*\\[`;
+    const entry = new RegExp(`${quoted}[^\\]]*`);
+    edit(files, join(coreSrc, rel), block, (body) => {
+      const found = entry.exec(body)?.[0];
+      if (found === undefined) {
+        return body.replace('{', `{\n  '${resource}': ['${action}']${suffix},`);
+      }
+      return found.includes(`'${action}'`)
+        ? body
+        : body.replace(found, `${found.replace(/,?\s*$/, '')}, '${action}'`);
+    });
   }
+}
+
+export function addAdminResource(coreSrc: string, name: string): string {
+  const files: Files = new Map();
+  addAdminAction(files, coreSrc, name, 'view');
+  write(files);
   return `added the '${name}' admin resource`;
 }
 
 export function addTestMigration(coreSrc: string, domain: string, name: string): string {
+  const files: Files = new Map();
   const file = join(coreSrc, 'testing', 'migrate-test-db.ts');
   const alias = `migrate${toPascal(domain)}${toPascal(name)}`;
-  addImport(file, `import { migrate as ${alias} } from '@openora/core/${domain}/migrate/${name}';`);
-  if (!readFileSync(file, 'utf8').includes(`await ${alias}(url);`)) {
-    edit(file, /\n\}\s*$/, (end) => `\n  await ${alias}(url);${end}`);
+  addImport(
+    files,
+    file,
+    `import { migrate as ${alias} } from '@openora/core/${domain}/migrate/${name}';`,
+  );
+  if (!read(files, file).includes(`await ${alias}(url);`)) {
+    edit(files, file, /\n\}\s*$/, (end) => `\n  await ${alias}(url);${end}`);
   }
+  write(files);
   return `added ${name} migrations to the test database`;
 }
 
+const ACTIONS: Record<string, string> = {
+  GET: 'view',
+  POST: 'create',
+  PUT: 'update',
+  PATCH: 'update',
+  DELETE: 'delete',
+};
+
+const capitalize = (word: string): string => word.replace(/^./, (c) => c.toUpperCase());
+
 function routeName(routePath: string): string {
-  return toCamel(routePath.replace(/[:{]/g, 'by-').replace(/[/}]/g, '-')).replace(/^./, (c) =>
-    c.toLowerCase(),
-  );
+  const [first = 'root', ...rest] = routePath
+    .replace(/\{/g, ' by ')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean);
+  const name = `${first.toLowerCase()}${rest.map(capitalize).join('')}`;
+  return /^\d/.test(name) ? `route${name}` : name;
 }
 
-type RouteTarget = {
+export type RouteTarget = {
+  coreSrc: string;
   moduleDir: string;
   method: string;
   routePath: string;
   group: string;
+  isPublic: boolean;
 };
 
-function addContractEntry(target: RouteTarget, proc: string): string {
+function contractSources(moduleDir: string): string {
+  return entries(join(moduleDir, 'contract'))
+    .filter((entry) => entry.isFile())
+    .map((entry) => readFileSync(join(moduleDir, 'contract', entry.name), 'utf8'))
+    .join('\n');
+}
+
+function freeName(target: RouteTarget): string {
+  const { moduleDir, method, routePath } = target;
+  const declared = contractSources(moduleDir);
+  const literal = routePath.replace(/[{}.+*]/g, '\\$&');
+  if (new RegExp(`method: '${method}',\\s*path: '${literal}'`).test(declared)) {
+    throw new Error(`${method} ${routePath} already exists in the module contract`);
+  }
+  const base = routeName(routePath);
+  const name = [base, `${base}${capitalize(method.toLowerCase())}`].find(
+    (candidate) => !new RegExp(`\\b${candidate}:`).test(declared),
+  );
+  if (name === undefined) {
+    throw new Error(`procedure name ${base} is taken in the module contract`);
+  }
+  return name;
+}
+
+function addContractEntry(files: Files, target: RouteTarget, proc: string): void {
   const { moduleDir, method, routePath, group } = target;
   const moduleName = moduleDir.split('/').at(-1) as string;
+  const object = /export const \w+Contract = \{/;
   const file = [group, moduleName, 'index']
     .filter(Boolean)
     .map((base) => join(moduleDir, 'contract', `${base}.ts`))
-    .find(
-      (candidate) =>
-        existsSync(candidate) &&
-        /export const \w+Contract = \{/.test(readFileSync(candidate, 'utf8')),
-    );
+    .find((candidate) => existsSync(candidate) && object.test(readFileSync(candidate, 'utf8')));
   if (file === undefined) {
     throw new Error(`no '<name>Contract = {' object under ${moduleDir}/contract/`);
   }
-  if (!new RegExp(`\\b${proc}:`).test(readFileSync(file, 'utf8'))) {
-    const entry = `  ${proc}: oc.route({ method: '${method}', path: '${routePath}' }).output(z.object({})),`;
-    edit(file, /export const \w+Contract = \{/, (start) => `${start}\n${entry}`);
-  }
-  return file;
+  const params = [...routePath.matchAll(/\{(\w+)\}/g)].map(([, name]) => `${name}: z.string()`);
+  const input = params.length > 0 ? `.input(z.object({ ${params.join(', ')} }))` : '';
+  const route = `oc.route({ method: '${method}', path: '${routePath}' })`;
+  edit(
+    files,
+    file,
+    object,
+    (start) => `${start}\n  ${proc}: ${route}${input}.output(z.object({})),`,
+  );
 }
 
-function createGroupRouter(moduleDir: string, group: string): string {
+function createGroupRouter(files: Files, target: RouteTarget): string {
+  const { moduleDir, group, isPublic } = target;
+  const unused = isPublic ? '_' : '';
   const moduleName = moduleDir.split('/').at(-1) as string;
   const file = join(moduleDir, 'router', `${group}.router.ts`);
   if (existsSync(file)) {
     return file;
   }
   const index = join(moduleDir, 'router', 'index.ts');
-  if (!readFileSync(index, 'utf8').includes('implementContract(')) {
+  const source = read(files, index);
+  const deps = /\(\s*deps: (\w+),\s*adminGuard: AdminGuard/.exec(source)?.[1];
+  const depsImport = new RegExp(`import [^;]*\\b${deps}\\b[^;]*from ('[^']+');`).exec(source)?.[1];
+  if (!source.includes('implementContract(') || deps === undefined || depsImport === undefined) {
     throw new Error(
-      `${index} must build its router with implementContract before it can take groups`,
+      `${index} must use implementContract and take (deps, adminGuard) before it can take groups`,
     );
   }
   const factory = `create${toPascal(moduleName)}${toPascal(group)}Routes`;
   const contract = `${toCamel(moduleName)}Contract`;
-  writeFileSync(
+  files.set(
     file,
     [
-      `import type { implementContract } from '@openora/core/server';`,
+      `import type { AdminGuard, implementContract } from '@openora/core/server';`,
       `import type { ${contract} } from '../contract/index.js';`,
+      `import type { ${deps} } from ${depsImport};`,
       '',
-      `export function ${factory}(os: ReturnType<typeof implementContract<typeof ${contract}>>) {`,
+      `export function ${factory}(`,
+      `  os: ReturnType<typeof implementContract<typeof ${contract}>>,`,
+      `  ${unused}deps: ${deps},`,
+      `  ${unused}adminGuard: AdminGuard,`,
+      ') {',
       '  return {',
       '  };',
       '}',
       '',
     ].join('\n'),
   );
-  addImport(index, `import { ${factory} } from './${group}.router.js';`);
-  edit(index, /os\.router\(\{/, (start) => `${start} ...${factory}(os),`);
+  addImport(files, index, `import { ${factory} } from './${group}.router.js';`);
+  edit(files, index, /os\.router\(\{/, (start) => `${start} ...${factory}(os, deps, adminGuard),`);
   return file;
 }
 
-export function appendRoute(target: RouteTarget): string[] {
-  const { moduleDir, routePath, group } = target;
+function addHandler(files: Files, file: string, target: RouteTarget, proc: string): void {
+  const { moduleDir, method, isPublic } = target;
+  let guard = '';
+  if (!isPublic) {
+    files.set(file, read(files, file).replace(/\b_adminGuard\b/, 'adminGuard'));
+    if (!/\badminGuard\b/.test(read(files, file))) {
+      throw new Error(`${file} has no adminGuard in scope: pass it in, or ask for a public route`);
+    }
+    const resource = moduleDir.split('/').at(-1) as string;
+    const action = ACTIONS[method] as string;
+    guard = `.use(requireAdmin(adminGuard, '${resource}', '${action}'))`;
+    addAdminAction(files, target.coreSrc, resource, action);
+    if (!/import \{[^}]*\brequireAdmin\b/.test(read(files, file))) {
+      addImport(files, file, `import { requireAdmin } from '@openora/core/server';`);
+    }
+  }
+  edit(
+    files,
+    file,
+    /\n[ \t]*\}\)?;\s*\n\}\s*$/,
+    (end) => `\n    ${proc}: os.${proc}${guard}.handler(() => ({})),${end}`,
+  );
+}
+
+export function appendRoute(target: RouteTarget): { proc: string; touched: string[] } {
+  const { moduleDir, method, routePath, group } = target;
   const moduleName = moduleDir.split('/').at(-1) as string;
+  if (!(method in ACTIONS) || !/^\/(?:[\w.~+-]+|\{\w+\}|\/)*$/.test(routePath)) {
+    throw new Error(`cannot add ${method} ${routePath}: use a path such as /rooms/{id}`);
+  }
   if (!group && hasGroups(moduleDir)) {
     throw new Error(`${moduleName} has service groups: pass the group this route belongs to`);
   }
@@ -160,23 +267,17 @@ export function appendRoute(target: RouteTarget): string[] {
       `no service/${group}/ in ${moduleName}: run 'gen use-case' for the group first`,
     );
   }
-  const proc = routeName(routePath);
-  const contractFile = addContractEntry(target, proc);
+  const files: Files = new Map();
+  const proc = freeName(target);
+  addContractEntry(files, target, proc);
   const own = join(moduleDir, 'router', `${moduleName}.router.ts`);
   const routerFile = group
-    ? createGroupRouter(moduleDir, group)
+    ? createGroupRouter(files, target)
     : existsSync(own)
       ? own
       : join(moduleDir, 'router', 'index.ts');
-  if (!readFileSync(routerFile, 'utf8').includes(`${proc}: os.${proc}`)) {
-    edit(
-      routerFile,
-      /\n[ \t]*\}\)?;\s*\n\}\s*$/,
-      (end) => `\n    ${proc}: os.${proc}.handler(() => ({})),${end}`,
-    );
-  }
-  const touched = [contractFile, routerFile];
-  return group ? [...touched, join(moduleDir, 'router', 'index.ts')] : touched;
+  addHandler(files, routerFile, target, proc);
+  return { proc, touched: write(files) };
 }
 
 export function addUseCaseError(groupDir: string, group: string, name: string): string {
