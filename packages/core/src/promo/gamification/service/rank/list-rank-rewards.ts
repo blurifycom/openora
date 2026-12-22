@@ -7,7 +7,7 @@ import {
 } from '../../contract/index.js';
 import { promoRankPeriodicReward } from '../../schema/index.js';
 import { cashClaimBlocker } from '../shared/cash-claim-blocker.js';
-import type { RankRewardClaimDeps } from '../shared/deps.js';
+import type { RankRewardClaimDeps } from './rank.types.js';
 import { toReward } from './rank.mappers.js';
 
 export async function listRankRewards(

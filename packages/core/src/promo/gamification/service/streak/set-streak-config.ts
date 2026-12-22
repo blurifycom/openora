@@ -2,8 +2,8 @@ import { sql, gt } from 'drizzle-orm';
 import type { Uuid, ClientMeta } from '@openora/core/contracts';
 import { type StreakConfig, STREAK_CURRENCY } from '../../contract/index.js';
 import { promoStreakConfig, promoPlayerStreak } from '../../schema/index.js';
-import type { StreakAdminDeps } from '../shared/deps.js';
-import { CONFIG_COLUMNS } from './streak.mappers.js';
+import type { StreakAdminDeps } from './streak.types.js';
+import { STREAK_CONFIG_COLUMNS } from './streak.mappers.js';
 
 export async function setStreakConfig(
   deps: StreakAdminDeps,
@@ -16,7 +16,7 @@ export async function setStreakConfig(
     eligibleProducts: [...new Set(input.eligibleProducts)],
   };
   return deps.drizzle.db.transaction(async (tx) => {
-    const [before] = await tx.select(CONFIG_COLUMNS).from(promoStreakConfig).for('update');
+    const [before] = await tx.select(STREAK_CONFIG_COLUMNS).from(promoStreakConfig).for('update');
     await tx
       .insert(promoStreakConfig)
       .values({ ...config, currency: STREAK_CURRENCY, updatedBy: adminId })

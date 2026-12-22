@@ -124,27 +124,27 @@ export const AUDIT_COVERAGE_GAPS = {
   'promo.streak.milestone.reached': {
     kind: 'exempt',
     reason:
-      'an invitation to claim, no money moves; the claim is audited by StreakPayoutService (promo.streak.milestone.claimed)',
+      'an invitation to claim, no money moves; the claim is audited by claimStreakMilestone (promo.streak.milestone.claimed)',
   },
   'promo.rakeback.claimable': {
     kind: 'exempt',
     reason:
-      'an invitation to claim, no money moves; the payout is audited by RakebackClaimService (promo.rakeback.claimed / promo.rakeback.auto_paid)',
+      'an invitation to claim, no money moves; the payout is audited by settleRakebackClaim (promo.rakeback.claimed / promo.rakeback.auto_paid)',
   },
   'promo.rank.reward.claimable': {
     kind: 'exempt',
     reason:
-      'an invitation to claim, no money moves; the reward row is the record and the payout is audited by RankRewardClaimService (promo.rank_reward.claimed / promo.rank_reward.auto_paid)',
+      'an invitation to claim, no money moves; the reward row is the record and the payout is audited by payRankReward (promo.rank_reward.claimed / promo.rank_reward.auto_paid)',
   },
   'promo.rank.reward.claimed': {
     kind: 'atSource',
     writer:
-      'RankRewardClaimService via recordInTransaction (promo.rank_reward.claimed / promo.rank_reward.auto_paid)',
+      'payRankReward via recordInTransaction (promo.rank_reward.claimed / promo.rank_reward.auto_paid)',
     reason: 'joins the cash credit and the reward row flip; this topic is the announcement',
   },
   'promo.rank.changed': {
     kind: 'atSource',
-    writer: 'RankService via recordInTransaction',
+    writer: 'recordRankWager via recordInTransaction',
     reason: 'the tier move is audited when it happens; this topic only announces it later',
   },
   'promo.race.settled': {

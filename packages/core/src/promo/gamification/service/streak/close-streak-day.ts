@@ -1,7 +1,7 @@
 import { lt, sql, and, gt } from 'drizzle-orm';
 import { promoStreakRoundWager, promoStreakConfig, promoPlayerStreak } from '../../schema/index.js';
 import { yesterdayOf } from '../shared/yesterday-of.js';
-import type { StreakServiceDeps } from '../shared/deps.js';
+import type { StreakServiceDeps } from './streak.types.js';
 
 export async function closeStreakDay(deps: StreakServiceDeps, now: Date): Promise<number> {
   const yesterday = yesterdayOf(now);

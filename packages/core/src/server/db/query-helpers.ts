@@ -110,6 +110,10 @@ export function moneyCompare(a: string, b: string): -1 | 0 | 1 {
   return diff < 0n ? -1 : diff > 0n ? 1 : 0;
 }
 
+export function moneyIsPositive(amount: string): boolean {
+  return moneyCompare(amount, MONEY_ZERO) > 0;
+}
+
 export function moneyMin(a: string, b: string): string {
   return moneyCompare(a, b) <= 0 ? a : b;
 }

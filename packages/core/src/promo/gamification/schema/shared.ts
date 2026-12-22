@@ -6,7 +6,7 @@ import {
   CONTRIBUTION_PERCENT_SCALE,
 } from '@openora/core/contracts';
 
-export const money = () => decimal({ precision: MONEY_PRECISION, scale: MONEY_SCALE });
+export const moneyColumn = () => decimal({ precision: MONEY_PRECISION, scale: MONEY_SCALE });
 
 export const percent = () =>
   decimal({ precision: CONTRIBUTION_PERCENT_PRECISION, scale: CONTRIBUTION_PERCENT_SCALE });

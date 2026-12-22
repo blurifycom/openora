@@ -3,16 +3,42 @@ import type { DrizzleTx } from '@openora/core/server';
 import { RANK_PERIODIC_REWARD_PROVIDER_NAME } from '../../contract/index.js';
 import { type PromoRankPeriodicReward, promoRankPeriodicReward } from '../../schema/index.js';
 import { announceCashCredit } from '../shared/announce-cash-credit.js';
-import type { RankRewardClaimDeps } from '../shared/deps.js';
+import type { RankRewardClaimDeps, PaidOutcome, Claimed } from './rank.types.js';
 import { RankRewardAlreadyClaimedError } from './rank.errors.js';
-import type { PaidOutcome, Claimed } from './rank.types.js';
+
+async function auditRankRewardPaid(
+  deps: RankRewardClaimDeps,
+  tx: DrizzleTx,
+  row: PromoRankPeriodicReward,
+  { outcome, transactionId }: Pick<Claimed, 'outcome' | 'transactionId'>,
+) {
+  const claimed = outcome === 'claimed';
+  await deps.audit.recordInTransaction(tx, {
+    actorId: claimed
+      ? ((await deps.identity.getPlayerIdByUserId(row.userId, tx)) ?? row.userId)
+      : null,
+    actorType: claimed ? 'player' : 'system',
+    action: claimed ? 'promo.rank_reward.claimed' : 'promo.rank_reward.auto_paid',
+    resourceType: 'promo_rank_periodic_reward',
+    resourceId: row.id,
+    before: { status: 'claimable' },
+    after: {
+      status: outcome,
+      userId: row.userId,
+      kind: row.kind,
+      periodKey: row.periodKey,
+      currency: row.currency,
+      amount: row.amount,
+      transactionId,
+    },
+  });
+}
 
 export async function payRankReward(
   deps: RankRewardClaimDeps,
   tx: DrizzleTx,
   row: PromoRankPeriodicReward,
-  idempotencyKey: string | null,
-  outcome: PaidOutcome,
+  { idempotencyKey, outcome }: { idempotencyKey: string | null; outcome: PaidOutcome },
 ): Promise<Claimed> {
   const wallet = deps.wallet;
   if (!wallet) {
@@ -51,26 +77,7 @@ export async function payRankReward(
   if (!flipped) {
     throw new RankRewardAlreadyClaimedError();
   }
-  const claimed = outcome === 'claimed';
-  await deps.audit.recordInTransaction(tx, {
-    actorId: claimed
-      ? ((await deps.identity.getPlayerIdByUserId(row.userId, tx)) ?? row.userId)
-      : null,
-    actorType: claimed ? 'player' : 'system',
-    action: claimed ? 'promo.rank_reward.claimed' : 'promo.rank_reward.auto_paid',
-    resourceType: 'promo_rank_periodic_reward',
-    resourceId: row.id,
-    before: { status: 'claimable' },
-    after: {
-      status: outcome,
-      userId: row.userId,
-      kind: row.kind,
-      periodKey: row.periodKey,
-      currency: row.currency,
-      amount: row.amount,
-      transactionId: credited.transactionId,
-    },
-  });
+  await auditRankRewardPaid(deps, tx, row, { outcome, transactionId: credited.transactionId });
   await announceCashCredit(tx, deps, {
     userId: row.userId,
     amount: row.amount,

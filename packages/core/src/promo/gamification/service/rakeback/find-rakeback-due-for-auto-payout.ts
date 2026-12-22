@@ -4,7 +4,7 @@ import { mapConcurrent } from '@openora/core/server';
 import { promoRakebackAccrual } from '../../schema/index.js';
 import { autoPayoutCandidates } from '../shared/auto-payout-candidates.js';
 import { isDueForAutoPayout } from '../shared/is-due-for-auto-payout.js';
-import type { RakebackClaimDeps } from '../shared/deps.js';
+import type { RakebackClaimDeps } from './rakeback.types.js';
 
 const AUTO_PAYOUT_CHECK_CONCURRENCY = 10;
 

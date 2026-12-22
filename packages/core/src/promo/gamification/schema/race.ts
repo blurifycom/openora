@@ -11,7 +11,7 @@ import {
   integer,
 } from 'drizzle-orm/pg-core';
 import type { RacePositions, RaceEligibleProducts } from '../contract/index.js';
-import { money } from './shared.js';
+import { moneyColumn } from './shared.js';
 
 export const promoRace = pgTable(
   'promo_race',
@@ -21,7 +21,7 @@ export const promoRace = pgTable(
     currency: text().notNull(),
     startAt: timestamp({ withTimezone: true }).notNull(),
     endAt: timestamp({ withTimezone: true }).notNull(),
-    prizePool: money().notNull(),
+    prizePool: moneyColumn().notNull(),
     positions: jsonb().$type<RacePositions>().notNull(),
     eligibleProducts: text().array().notNull().$type<RaceEligibleProducts>(),
     closedAt: timestamp({ withTimezone: true }),
@@ -54,7 +54,7 @@ export const promoRaceWager = pgTable(
       .references(() => promoRace.id),
     userId: uuid().notNull(),
     currency: text().notNull(),
-    wagered: money().notNull().default('0'),
+    wagered: moneyColumn().notNull().default('0'),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
       .defaultNow()
@@ -80,8 +80,8 @@ export const promoRaceRoundWager = pgTable(
     providerName: text().notNull(),
     currency: text().notNull(),
     externalRoundId: text().notNull(),
-    stake: money().notNull(),
-    wagered: money().notNull(),
+    stake: moneyColumn().notNull(),
+    wagered: moneyColumn().notNull(),
   },
   (t) => [
     uniqueIndex('promo_race_round_wager_round_idx').on(
@@ -105,7 +105,7 @@ export const promoRacePayout = pgTable(
       .references(() => promoRace.id),
     userId: uuid().notNull(),
     position: integer().notNull(),
-    amount: money().notNull(),
+    amount: moneyColumn().notNull(),
     currency: text().notNull(),
     settledAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     grantId: uuid(),

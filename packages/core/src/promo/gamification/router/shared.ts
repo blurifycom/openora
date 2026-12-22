@@ -1,20 +1,18 @@
-import { type RateLimiterAdapter, type RateLimitKey } from '@openora/core/contracts';
+import type { RateLimiterAdapter, RateLimitKey } from '@openora/core/contracts';
 import { implementContract } from '@openora/core/server';
 import { gamificationContract } from '../contract/index.js';
+import type { RankAdminDeps, RankDeps, RankRewardClaimDeps } from '../service/rank/rank.types.js';
 import type {
-  RankAdminDeps,
-  RankDeps,
   StreakAdminDeps,
   StreakServiceDeps,
   StreakPayoutDeps,
-  RaceDeps,
-  RaceAdminDeps,
+} from '../service/streak/streak.types.js';
+import type { RaceDeps, RaceAdminDeps } from '../service/race/race.types.js';
+import type {
   RankChallengeDeps,
   RankChallengeAdminDeps,
-  RakebackClaimDeps,
-  RankRewardClaimDeps,
-  RakebackAdminDeps,
-} from '../service/shared/deps.js';
+} from '../service/rank-challenge/rank-challenge.types.js';
+import type { RakebackClaimDeps, RakebackAdminDeps } from '../service/rakeback/rakeback.types.js';
 
 export type GamificationRouterDeps = {
   ranks: RankDeps;

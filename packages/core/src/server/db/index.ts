@@ -23,6 +23,7 @@ export {
   moneyEquals,
   MONEY_ZERO,
   moneyCompare,
+  moneyIsPositive,
   moneyMin,
   moneyMax,
   isPositiveMoney,

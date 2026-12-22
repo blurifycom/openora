@@ -8,7 +8,7 @@ import { createCasinoLedger, seedCasinoRound } from '../../../testing/casino-led
 import { rewardDependencies } from '../../../testing/gamification-reward-harness.js';
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
 import { promoPlayerRank, promoRankConfig, promoRankTier } from '../schema/index.js';
-import { createRankDeps, type RankDeps } from '../service/shared/deps.js';
+import type { RankDeps } from '../service/rank/rank.types.js';
 import { rankWagerPort } from '../wiring/rank.js';
 
 let testDb: TestDb;
@@ -38,7 +38,7 @@ beforeAll(async () => {
     eligibleProducts: ['casino', 'sportsbook'],
     rewards: { daily: terms, weekly: terms, monthly: terms },
   });
-  rank = createRankDeps(drizzle, rates, audit, logger, 'flat', 'real');
+  rank = { drizzle, rates, audit, logger, periodicBasis: 'flat', progressBasis: 'real' };
   ledger = createCasinoLedger(testDb, { wagerTracking: rankWagerPort(rank) });
 });
 

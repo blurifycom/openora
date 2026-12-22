@@ -2,9 +2,8 @@ import { and, eq, asc } from 'drizzle-orm';
 import type { Uuid } from '@openora/core/contracts';
 import { promoRankPeriodicReward } from '../../schema/index.js';
 import { isDueForAutoPayoutLocked } from '../shared/is-due-for-auto-payout-locked.js';
-import type { RankRewardClaimDeps } from '../shared/deps.js';
+import type { RankRewardClaimDeps, Claimed } from './rank.types.js';
 import { payRankReward } from './pay-rank-reward.js';
-import type { Claimed } from './rank.types.js';
 
 export async function autoPayRankRewards(
   deps: RankRewardClaimDeps,
@@ -27,7 +26,7 @@ export async function autoPayRankRewards(
       .for('update');
     const paid: Claimed[] = [];
     for (const row of rows) {
-      paid.push(await payRankReward(deps, tx, row, null, 'auto_paid'));
+      paid.push(await payRankReward(deps, tx, row, { idempotencyKey: null, outcome: 'auto_paid' }));
     }
     return paid;
   });

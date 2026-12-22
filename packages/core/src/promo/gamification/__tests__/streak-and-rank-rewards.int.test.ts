@@ -1,3 +1,4 @@
+import type { RankDeps, RankPayoutDeps } from '../service/rank/rank.types.js';
 import { randomUUID } from 'node:crypto';
 import type { WagerTrackingArgs } from '@openora/core/contracts';
 import { auditOutbox, findOneOrThrow } from '@openora/core/server';
@@ -20,7 +21,6 @@ import {
   promoStreakDailyWager,
   promoStreakMilestoneGrant,
 } from '../schema/index.js';
-import { createRankPayoutDeps, createRankDeps } from '../service/shared/deps.js';
 import { settleLevelUps } from '../service/rank/settle-level-ups.js';
 import { recordRankWager } from '../service/rank/record-rank-wager.js';
 import { reverseRankWager } from '../service/rank/reverse-rank-wager.js';
@@ -183,16 +183,24 @@ describe('gamification rewards', () => {
       eligibleProducts: ['casino'],
       rewards: { levelUp: { wageringMultiplier: '2', expiryDays: 7 } },
     });
-    const rank = createRankDeps(drizzle, rates, audit, logger);
-    const payout = createRankPayoutDeps(
+    const rank: RankDeps = {
+      drizzle,
+      rates,
+      audit,
+      logger,
+      periodicBasis: 'flat',
+      progressBasis: 'total',
+    };
+    const payout: RankPayoutDeps = {
       drizzle,
       grants,
-      ledgerEligibility,
+      eligibility: ledgerEligibility,
       rates,
-      walletReader,
+      wallet: walletReader,
       events,
       logger,
-    );
+      periodicBasis: 'flat',
+    };
     const record = (args: WagerTrackingArgs) =>
       db.transaction((tx) => recordRankWager(rank, tx, args));
     const rankRows = () =>

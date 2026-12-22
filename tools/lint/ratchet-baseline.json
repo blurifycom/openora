@@ -455,81 +455,20 @@
   "packages/core/src/promo/bonus/seed/index.ts": {
     "index-is-barrel": 1
   },
-  "packages/core/src/promo/gamification/contract/index.ts": {
-    "index-is-barrel": 107,
-    "max-lines": 786
-  },
-  "packages/core/src/promo/gamification/plugin.ts": {
-    "max-lines": 669,
-    "max-lines-per-function:register": 473,
-    "max-lines-per-function:register.ctx.routers.add()": 187
-  },
-  "packages/core/src/promo/gamification/router/index.ts": {
-    "index-is-barrel": 3,
-    "max-lines-per-function:createGamificationRouter": 265
-  },
-  "packages/core/src/promo/gamification/schema/index.ts": {
-    "index-is-barrel": 50,
-    "max-lines": 711
-  },
   "packages/core/src/promo/gamification/seed/index.ts": {
     "index-is-barrel": 8
   },
-  "packages/core/src/promo/gamification/service/race/race-payout.service.ts": {
-    "max-lines-per-function:RacePayoutService.settleOne": 128
-  },
-  "packages/core/src/promo/gamification/service/rakeback.service.ts": {
-    "max-lines-per-function:RakebackService.pay": 84
-  },
-  "packages/core/src/promo/gamification/service/rakeback/notify-claimable-rakeback.ts": {
-    "max-lines-per-function:notifyClaimableRakeback": 86
-  },
-  "packages/core/src/promo/gamification/service/rakeback/settle-rakeback-claim.ts": {
-    "max-lines-per-function:settleRakebackClaim": 110
-  },
-  "packages/core/src/promo/gamification/service/rank-challenge.service.ts": {
-    "max-lines-per-function:RankChallengeService.recordWager": 82
-  },
   "packages/core/src/promo/gamification/service/rank-challenge/rank-challenge-payout.service.ts": {
-    "max-lines-per-function:RankChallengePayoutService.settleOne": 106,
     "max-params:RankChallengePayoutService.constructor": 9
   },
-  "packages/core/src/promo/gamification/service/rank-payout.service.ts": {
-    "max-lines": 633,
-    "max-lines-per-function:RankPayoutService.payPeriodic": 85,
-    "max-params:RankPayoutService.grant": 5,
-    "max-params:RankPayoutService.playersOwed": 5
-  },
-  "packages/core/src/promo/gamification/service/rank.service.ts": {
-    "max-lines-per-function:RankService.recordWager": 172
-  },
   "packages/core/src/promo/gamification/service/rank/announce-rank-changes.ts": {
-    "max-depth:announceRankChanges": 4,
-    "max-lines-per-function:announceRankChanges": 81
+    "max-depth:announceRankChanges": 4
   },
   "packages/core/src/promo/gamification/service/rank/pay-periodic-rank-rewards.ts": {
     "max-depth:payPeriodicRankRewards": 4
   },
-  "packages/core/src/promo/gamification/service/rank/pay-rank-reward.ts": {
-    "max-lines-per-function:payRankReward": 83
-  },
-  "packages/core/src/promo/gamification/service/shared/deps.ts": {
-    "max-params:createRakebackDeps": 5,
-    "max-params:createRankDeps": 6,
-    "max-params:createRankPayoutDeps": 8
-  },
   "packages/core/src/promo/gamification/service/shared/price-for-payout.ts": {
     "max-params:priceForPayout": 5
-  },
-  "packages/core/src/promo/gamification/service/streak.service.ts": {
-    "max-lines-per-function:StreakService.getForPlayer": 88,
-    "max-lines-per-function:StreakService.recordWager": 116
-  },
-  "packages/core/src/promo/gamification/shared/rank-challenge-ladder.ts": {
-    "unique-export-name:TIER_COLUMNS": 1
-  },
-  "packages/core/src/promo/gamification/shared/rank-ladder.ts": {
-    "unique-export-name:TIER_COLUMNS": 1
   },
   "packages/core/src/react/context/sse-realtime-client.ts": {
     "max-lines-per-function:createSseRealtimeClientAdapter": 152

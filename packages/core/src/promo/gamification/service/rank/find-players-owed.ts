@@ -2,15 +2,17 @@ import { gt, isNotNull, or, sql, eq, and, asc, gte } from 'drizzle-orm';
 import { promoPlayerRank, promoRankTier, promoRankPeriodWager } from '../../schema/index.js';
 import type { RankPeriodKind } from './rank-period-kinds.js';
 import type { RankPeriod } from './last-complete-period.js';
-import type { RankPayoutDeps } from '../shared/deps.js';
-import { BATCH } from './batch.js';
+import type { RankPayoutDeps } from './rank.types.js';
+import { BATCH } from '../shared/batch.js';
 import { PERIOD_BONUS } from './period-bonus.js';
 
 export function findPlayersOwed(
   deps: RankPayoutDeps,
-  kind: RankPeriodKind,
-  period: RankPeriod,
-  bonus: (typeof PERIOD_BONUS)[RankPeriodKind],
+  {
+    kind,
+    period,
+    bonus,
+  }: { kind: RankPeriodKind; period: RankPeriod; bonus: (typeof PERIOD_BONUS)[RankPeriodKind] },
   after: string,
   activity: { requiresActivity: boolean; minimumWager: string | null },
 ) {

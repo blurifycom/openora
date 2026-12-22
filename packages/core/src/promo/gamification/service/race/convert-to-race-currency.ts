@@ -1,7 +1,6 @@
 import type { SettledWagerArgs } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
-import type { RaceDeps } from '../shared/deps.js';
-import type { OpenRace } from './race.types.js';
+import type { RaceDeps, OpenRace } from './race.types.js';
 
 export async function convertToRaceCurrency(
   deps: RaceDeps,

@@ -3,8 +3,8 @@ import type { Uuid } from '@openora/core/contracts';
 import { type DrizzleTx, uniqueConstraintName } from '@openora/core/server';
 import type { SetRankLadderInput } from '../../contract/index.js';
 import { promoRankTier, promoPlayerRank } from '../../schema/index.js';
-import { TIER_COLUMNS, readPeriodicPayout, toLadder } from './rank.mappers.js';
-import type { RankAdminDeps } from '../shared/deps.js';
+import { RANK_TIER_COLUMNS, readPeriodicPayout, toRankLadder } from './rank.mappers.js';
+import type { RankAdminDeps } from './rank.types.js';
 import { assertKnownTiers } from './assert-known-tiers.js';
 import { assertLadderHolds } from './assert-ladder-holds.js';
 import {
@@ -17,13 +17,13 @@ import {
 export async function setRankLadder(deps: RankAdminDeps, adminId: Uuid, input: SetRankLadderInput) {
   return deps.drizzle.db.transaction(async (tx) => {
     const locked = await tx
-      .select({ ...TIER_COLUMNS, currency: promoRankTier.currency })
+      .select({ ...RANK_TIER_COLUMNS, currency: promoRankTier.currency })
       .from(promoRankTier)
       .orderBy(asc(promoRankTier.position))
       .for('update');
     const [lowest] = locked;
     const periodicPayout = await readPeriodicPayout(tx);
-    const before = toLadder(
+    const before = toRankLadder(
       lowest?.currency ?? input.currency,
       locked,
       deps.periodicBasis,
@@ -46,10 +46,10 @@ export async function setRankLadder(deps: RankAdminDeps, adminId: Uuid, input: S
     await writeTiers(tx, input);
 
     const saved = await tx
-      .select({ ...TIER_COLUMNS, currency: promoRankTier.currency })
+      .select({ ...RANK_TIER_COLUMNS, currency: promoRankTier.currency })
       .from(promoRankTier)
       .orderBy(asc(promoRankTier.position));
-    const ladder = toLadder(input.currency, saved, deps.periodicBasis, periodicPayout);
+    const ladder = toRankLadder(input.currency, saved, deps.periodicBasis, periodicPayout);
     await deps.audit.recordInTransaction(tx, {
       actorId: adminId,
       actorType: 'admin',

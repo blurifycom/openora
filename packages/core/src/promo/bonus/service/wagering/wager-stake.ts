@@ -1,5 +1,6 @@
 import type { BonusWagerArgs, BonusWagerOutcome } from '@openora/core/contracts';
 import {
+  moneyIsPositive,
   type DrizzleTx,
   moneyCompare,
   MONEY_ZERO,
@@ -13,7 +14,6 @@ import {
   attributeStake,
   planGrant,
   strictestMaxBet,
-  isPositive,
   splitAcrossGrants,
   sumAllowed,
   EMPTY_GRANT_SPEND,
@@ -81,7 +81,7 @@ export async function wagerStake(
     (sum, share) => moneyAdd(sum, share.progress),
     MONEY_ZERO,
   );
-  if (!isPositive(ownTotal) && !isPositive(progressTotal)) {
+  if (!moneyIsPositive(ownTotal) && !moneyIsPositive(progressTotal)) {
     return recordUnattributedStake(deps, tx, args);
   }
 
@@ -118,7 +118,7 @@ async function checkMaxBet(
   args: BonusWagerArgs,
   maxBet: string | null,
 ): Promise<BonusWagerOutcome | null> {
-  if (maxBet === null || !isPositive(args.stake)) {
+  if (maxBet === null || !moneyIsPositive(args.stake)) {
     return null;
   }
   const roundStake = moneyAdd(await sumOutstandingRoundStake(tx, args), args.stake);
@@ -128,7 +128,7 @@ async function checkMaxBet(
 }
 
 function clampGrantCounters(grants: PlannedGrant[], realAvailable: string) {
-  let realLeft = isPositive(realAvailable) ? realAvailable : MONEY_ZERO;
+  let realLeft = moneyIsPositive(realAvailable) ? realAvailable : MONEY_ZERO;
   const counters = grants.map(({ grant }) => {
     const clamped = clampCounters({
       real: realLeft,
@@ -185,7 +185,7 @@ async function attributeShares(tx: DrizzleTx, grants: PlannedGrant[], spent: Sta
       );
       return {
         id: plan.grant.id,
-        headroom: isPositive(room) ? room : MONEY_ZERO,
+        headroom: moneyIsPositive(room) ? room : MONEY_ZERO,
         percent: plan.percent,
         bonusStake: sumOf(own.bonus, sumOf(own.unlinked, own.linked)),
       };
@@ -214,7 +214,9 @@ async function spendShares(
       weightedStake(sumOf(share.bonusStake, share.realStake), plan.percent),
     );
     const touched =
-      isPositive(share.bonusStake) || isPositive(share.realStake) || isPositive(share.progress);
+      moneyIsPositive(share.bonusStake) ||
+      moneyIsPositive(share.realStake) ||
+      moneyIsPositive(share.progress);
     if (!touched) {
       continue;
     }

@@ -1,5 +1,11 @@
 import { inArray, asc, and, or, isNull, gt, sql, eq } from 'drizzle-orm';
-import { type DrizzleTx, MONEY_ZERO, moneySubtract, moneyCompare } from '@openora/core/server';
+import {
+  moneyIsPositive,
+  type DrizzleTx,
+  MONEY_ZERO,
+  moneySubtract,
+  moneyCompare,
+} from '@openora/core/server';
 import {
   type PromoGrant,
   promoGrantRound,
@@ -8,7 +14,6 @@ import {
 } from '../../schema/index.js';
 import type { RoundKey } from '../shared/bonus-locks.js';
 import { roundWhere } from './read-round-stakes.js';
-import { isPositive } from './split-across-grants.js';
 
 export async function lockRoundGrants(tx: DrizzleTx, args: RoundKey): Promise<PromoGrant['id'][]> {
   const rows = await tx
@@ -68,7 +73,7 @@ export async function settleGrantRounds(
       ),
     );
   for (const round of rounds) {
-    if (isPositive(round.progressPending)) {
+    if (moneyIsPositive(round.progressPending)) {
       await creditWageringProgress(tx, args, {
         grantId: round.grantId,
         pending: round.progressPending,
@@ -96,7 +101,7 @@ async function creditWageringProgress(
   }
   const headroom = moneySubtract(grant.wageringRequired, grant.wageringProgress);
   const credited = moneyCompare(pending, headroom) < 0 ? pending : headroom;
-  if (!isPositive(credited)) {
+  if (!moneyIsPositive(credited)) {
     return;
   }
   await tx

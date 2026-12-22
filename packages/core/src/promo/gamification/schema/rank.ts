@@ -27,7 +27,7 @@ import {
   RANK_PERIODIC_REWARD_STATUSES,
   type RankPeriodicRewardTerms,
 } from '../contract/index.js';
-import { money, percent } from './shared.js';
+import { moneyColumn, percent } from './shared.js';
 
 export const promoRankTier = pgTable(
   'promo_rank_tier',
@@ -37,15 +37,15 @@ export const promoRankTier = pgTable(
     name: text().notNull(),
     position: integer().notNull(),
     currency: text().notNull(),
-    wagerThreshold: money().notNull(),
+    wagerThreshold: moneyColumn().notNull(),
     rakebackPercent: decimal({
       precision: CONTRIBUTION_PERCENT_PRECISION,
       scale: CONTRIBUTION_PERCENT_SCALE,
     }).notNull(),
-    dailyBonus: money(),
-    weeklyBonus: money(),
-    monthlyBonus: money(),
-    levelUpBonus: money(),
+    dailyBonus: moneyColumn(),
+    weeklyBonus: moneyColumn(),
+    monthlyBonus: moneyColumn(),
+    levelUpBonus: moneyColumn(),
     dailyBonusPercent: percent(),
     weeklyBonusPercent: percent(),
     monthlyBonusPercent: percent(),
@@ -96,7 +96,7 @@ export const promoPlayerRank = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     userId: uuid().notNull().unique(),
     currency: text().notNull(),
-    lifetimeWagered: money().notNull().default('0'),
+    lifetimeWagered: moneyColumn().notNull().default('0'),
     tierId: uuid().references(() => promoRankTier.id),
     announcedTierId: uuid(),
     lastWageredAt: timestamp({ withTimezone: true }),
@@ -143,7 +143,7 @@ export const promoRankConfig = pgTable('promo_rank_config', {
   payoutCurrency: text(),
   payInPlayerCurrency: boolean().notNull().default(false),
   periodicRequiresActivity: boolean().notNull().default(true),
-  periodicMinimumWager: money(),
+  periodicMinimumWager: moneyColumn(),
   payoutAnchors: jsonb()
     .$type<RankPayoutAnchors>()
     .notNull()
@@ -167,9 +167,9 @@ export const promoRankPeriodWager = pgTable(
     kind: text().$type<RankPayoutKind>().notNull(),
     periodKey: text().notNull(),
     currency: text().notNull(),
-    wagered: money().notNull().default('0'),
-    margin: money().notNull().default('0'),
-    netLoss: money().notNull().default('0'),
+    wagered: moneyColumn().notNull().default('0'),
+    margin: moneyColumn().notNull().default('0'),
+    netLoss: moneyColumn().notNull().default('0'),
     staked: boolean().notNull().default(true),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
@@ -200,10 +200,10 @@ export const promoRankRoundWager = pgTable(
     externalRoundId: text().notNull(),
     currency: text().notNull(),
     ladderCurrency: text().notNull(),
-    stake: money().notNull(),
-    margin: money().notNull(),
-    ladderStake: money().notNull().default('0'),
-    ladderWin: money().notNull().default('0'),
+    stake: moneyColumn().notNull(),
+    margin: moneyColumn().notNull(),
+    ladderStake: moneyColumn().notNull().default('0'),
+    ladderWin: moneyColumn().notNull().default('0'),
     netLossCounted: boolean().notNull().default(false),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -230,7 +230,7 @@ export const promoRankLevelUp = pgTable(
     userId: uuid().notNull(),
     tierId: uuid().notNull(),
     currency: text().notNull(),
-    amount: money().notNull(),
+    amount: moneyColumn().notNull(),
     reachedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     settledAt: timestamp({ withTimezone: true }),
     outcome: text(),
@@ -268,9 +268,9 @@ export const promoRankPeriodicReward = pgTable(
     periodEnd: timestamp({ withTimezone: true }).notNull(),
     tierId: uuid().notNull(),
     ladderCurrency: text().notNull(),
-    ladderAmount: money().notNull(),
+    ladderAmount: moneyColumn().notNull(),
     currency: text().notNull(),
-    amount: money().notNull(),
+    amount: moneyColumn().notNull(),
     status: promoRankPeriodicRewardStatusEnum().notNull().default('claimable'),
     idempotencyKey: text(),
     transactionId: uuid(),

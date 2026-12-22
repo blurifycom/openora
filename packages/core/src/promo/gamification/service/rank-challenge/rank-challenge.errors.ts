@@ -5,22 +5,22 @@ import {
 } from '../../contract/index.js';
 
 export const RankChallengeLadderCurrencyHeldError = createDomainError(
-  'RankChallengeLadderCurrencyHeldError',
+  { name: 'RankChallengeLadderCurrencyHeldError', code: 'CONFLICT' },
   () => 'the ladder currency cannot change once a tier is claimed',
   { reason: RankChallengeLadderErrorReasonSchema.enum.currency_held },
 );
 
 export const RankChallengeLadderVersionConflictError = createDomainError(
-  'RankChallengeLadderVersionConflictError',
+  { name: 'RankChallengeLadderVersionConflictError', code: 'CONFLICT' },
   () => 'the ladder changed since it was loaded; reload it and apply the edit again',
   { reason: RankChallengeLadderErrorReasonSchema.enum.stale_version },
 );
 
-export class RankChallengeLadderTierClaimedError extends Error {
-  readonly data: RankChallengeLadderTierClaimedData;
-  constructor(tierKeys: string[]) {
-    super(`a claimed tier cannot be removed from the ladder: ${tierKeys.join(', ')}`);
-    this.name = 'RankChallengeLadderTierClaimedError';
-    this.data = { reason: RankChallengeLadderErrorReasonSchema.enum.tier_claimed, tierKeys };
-  }
-}
+export const RankChallengeLadderTierClaimedError = createDomainError<
+  [tierKeys: string[]],
+  RankChallengeLadderTierClaimedData
+>(
+  { name: 'RankChallengeLadderTierClaimedError', code: 'CONFLICT' },
+  (tierKeys) => `a claimed tier cannot be removed from the ladder: ${tierKeys.join(', ')}`,
+  (tierKeys) => ({ reason: RankChallengeLadderErrorReasonSchema.enum.tier_claimed, tierKeys }),
+);

@@ -1,9 +1,14 @@
 import { sql, and, eq, inArray, asc } from 'drizzle-orm';
 import type { BonusWagerArgs } from '@openora/core/contracts';
-import { type DrizzleTx, moneyAdd, moneySubtract, MONEY_ZERO } from '@openora/core/server';
+import {
+  moneyIsPositive,
+  type DrizzleTx,
+  moneyAdd,
+  moneySubtract,
+  MONEY_ZERO,
+} from '@openora/core/server';
 import { type PromoGrant, promoGrantEntry, promoGrantRound } from '../../schema/index.js';
 import type { RoundKey } from '../shared/bonus-locks.js';
-import { isPositive } from './split-across-grants.js';
 
 type RoundStake = {
   grantId: PromoGrant['id'];
@@ -97,7 +102,7 @@ export function outstandingOf(stake: RoundStake) {
     bonus: moneySubtract(stake.bonusStake, stake.bonusReturned),
     unlinked,
     linked,
-    free: isPositive(free) ? free : MONEY_ZERO,
+    free: moneyIsPositive(free) ? free : MONEY_ZERO,
     realTotal,
   };
 }

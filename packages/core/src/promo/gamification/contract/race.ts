@@ -5,7 +5,7 @@ import {
   TimestampSchema,
   UuidSchema,
 } from '@openora/core/contracts';
-import { isAbsentOrPositive, EligibleProductsInputSchema } from './shared.js';
+import { isAbsentOrPositive, eligibleProductsInput } from './shared.js';
 import { oc } from '@orpc/contract';
 
 const MAX_RACE_POSITIONS = 100;
@@ -42,7 +42,7 @@ const RaceFieldsShape = {
   eligibleProducts: RaceEligibleProductsSchema,
 } as const;
 
-const RaceInputShape = { ...RaceFieldsShape, eligibleProducts: EligibleProductsInputSchema };
+const RaceInputShape = { ...RaceFieldsShape, eligibleProducts: eligibleProductsInput };
 
 const raceDatesOrdered = (v: { startAt: string; endAt: string }) =>
   new Date(v.endAt).getTime() > new Date(v.startAt).getTime();

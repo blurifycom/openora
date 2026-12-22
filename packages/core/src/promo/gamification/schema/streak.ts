@@ -20,14 +20,14 @@ import {
   type StreakGrantOutcome,
   STREAK_RAKEBACK_MODES,
 } from '../contract/index.js';
-import { money } from './shared.js';
+import { moneyColumn } from './shared.js';
 
 export const promoStreakConfig = pgTable('promo_streak_config', {
   id: uuid().primaryKey().defaultRandom(),
   singletonKey: text().notNull().unique().default('global'),
   enabled: boolean().notNull().default(false),
   currency: text().notNull().default(STREAK_CURRENCY),
-  dailyMinWager: money().notNull(),
+  dailyMinWager: moneyColumn().notNull(),
   eligibleProducts: text().array().notNull(),
   rakebackMilestones: jsonb().$type<StreakRakebackMilestone[]>().notNull().default([]),
   fixedRewards: jsonb().$type<StreakFixedReward[]>().notNull().default([]),
@@ -74,7 +74,7 @@ export const promoStreakDailyWager = pgTable(
     userId: uuid().notNull(),
     day: date().notNull(),
     currency: text().notNull(),
-    wagered: money().notNull().default('0'),
+    wagered: moneyColumn().notNull().default('0'),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
       .defaultNow()
@@ -97,8 +97,8 @@ export const promoStreakRoundWager = pgTable(
     currency: text().notNull(),
     externalRoundId: text().notNull(),
     day: date().notNull(),
-    stake: money().notNull(),
-    wagered: money().notNull(),
+    stake: moneyColumn().notNull(),
+    wagered: moneyColumn().notNull(),
   },
   (t) => [
     uniqueIndex('promo_streak_round_wager_round_idx').on(
@@ -123,10 +123,10 @@ export const promoStreakMilestoneGrant = pgTable(
     settledAt: timestamp({ withTimezone: true }),
     outcome: text().$type<StreakGrantOutcome>(),
     announcedAt: timestamp({ withTimezone: true }),
-    amount: money(),
-    rolloverMultiplier: money(),
+    amount: moneyColumn(),
+    rolloverMultiplier: moneyColumn(),
     claimExpiryDays: integer(),
-    maxBet: money(),
+    maxBet: moneyColumn(),
     expiresAt: timestamp({ withTimezone: true }),
   },
   (t) => [

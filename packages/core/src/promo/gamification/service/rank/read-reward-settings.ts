@@ -1,5 +1,5 @@
 import { type RankRewards, promoRankConfig } from '../../schema/index.js';
-import type { RankPayoutDeps } from '../shared/deps.js';
+import type { RankPayoutDeps } from './rank.types.js';
 
 export async function readRewardSettings<Kind extends keyof RankRewards>(
   deps: RankPayoutDeps,

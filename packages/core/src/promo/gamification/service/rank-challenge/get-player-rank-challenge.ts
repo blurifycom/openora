@@ -4,7 +4,7 @@ import { moneyCompare } from '@openora/core/server';
 import type { PlayerRankChallenge } from '../../contract/index.js';
 import { promoRankChallengeClaim, promoRankChallengeWager } from '../../schema/index.js';
 import { withUsernames } from '../shared/with-usernames.js';
-import type { RankChallengeDeps } from '../shared/deps.js';
+import type { RankChallengeDeps } from './rank-challenge.types.js';
 import { readChallengeTiers } from './read-challenge-tiers.js';
 
 export async function getPlayerRankChallenge(

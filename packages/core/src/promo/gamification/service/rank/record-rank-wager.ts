@@ -1,6 +1,7 @@
 import { asc, sql, eq } from 'drizzle-orm';
-import type { WagerTrackingArgs, WagerTrackingWalletCredit } from '@openora/core/contracts';
+import type { Uuid, WagerTrackingArgs, WagerTrackingWalletCredit } from '@openora/core/contracts';
 import {
+  moneyIsPositive,
   type DrizzleTx,
   moneyCompare,
   MONEY_ZERO,
@@ -18,18 +19,10 @@ import {
 import { countsToward } from '../shared/counts-toward.js';
 import { RANK_PERIOD_KINDS } from './rank-period-kinds.js';
 import { openPeriodKey } from './open-period-key.js';
-import type { RankDeps } from '../shared/deps.js';
-import { isPositive } from './is-positive.js';
+import type { RankDeps } from './rank.types.js';
 import { tierFor } from './tier-for.js';
 
-export async function recordRankWager(
-  deps: RankDeps,
-  tx: DrizzleTx,
-  args: WagerTrackingArgs,
-): Promise<WagerTrackingWalletCredit[]> {
-  if (moneyCompare(args.amount, MONEY_ZERO) <= 0) {
-    return [];
-  }
+async function readRankSetup(tx: DrizzleTx) {
   const [config] = await tx
     .select({
       eligibleProducts: promoRankConfig.eligibleProducts,
@@ -37,7 +30,7 @@ export async function recordRankWager(
     })
     .from(promoRankConfig);
   if (!config) {
-    return [];
+    return null;
   }
   const ladder = await tx
     .select({
@@ -50,9 +43,17 @@ export async function recordRankWager(
     .from(promoRankTier)
     .orderBy(asc(promoRankTier.position));
   const [lowest] = ladder;
-  if (!lowest) {
-    return [];
-  }
+  return lowest ? { config, ladder, lowest } : null;
+}
+
+type RankSetup = NonNullable<Awaited<ReturnType<typeof readRankSetup>>>;
+
+async function priceRankWager(
+  deps: RankDeps,
+  tx: DrizzleTx,
+  args: WagerTrackingArgs,
+  { config, lowest }: RankSetup,
+) {
   const eligible = countsToward(config.eligibleProducts, args.context.product);
   const amount = !eligible
     ? MONEY_ZERO
@@ -69,7 +70,7 @@ export async function recordRankWager(
       },
       'rank wager skipped - no exchange rate',
     );
-    return [];
+    return null;
   }
 
   const wagered =
@@ -88,43 +89,58 @@ export async function recordRankWager(
       : args.currency === lowest.currency
         ? args.realAmount
         : moneyMultiplyDivide(amount, args.realAmount, args.amount);
+  return { eligible, wagered, margin, ladderStake };
+}
 
-  if (args.round && isPositive(args.realAmount)) {
-    await tx
-      .insert(promoRankRoundWager)
-      .values({
-        userId: args.userId,
-        ...args.round,
-        currency: args.currency,
-        ladderCurrency: lowest.currency,
-        stake: args.realAmount,
-        margin,
-        ladderStake,
-      })
-      .onConflictDoUpdate({
-        target: [
-          promoRankRoundWager.userId,
-          promoRankRoundWager.providerName,
-          promoRankRoundWager.currency,
-          promoRankRoundWager.externalRoundId,
-          promoRankRoundWager.ladderCurrency,
-        ],
-        set: {
-          stake: sql`${promoRankRoundWager.stake} + ${args.realAmount}::numeric`,
-          margin: sql`${promoRankRoundWager.margin} + ${margin}::numeric`,
-          ladderStake: sql`${promoRankRoundWager.ladderStake} + ${ladderStake}::numeric`,
-        },
-      });
-  }
-  if (!eligible) {
-    return [];
-  }
+type PricedRankWager = NonNullable<Awaited<ReturnType<typeof priceRankWager>>>;
 
+async function addRankRoundWager(
+  tx: DrizzleTx,
+  args: WagerTrackingArgs,
+  ladderCurrency: string,
+  { margin, ladderStake }: PricedRankWager,
+) {
+  if (!args.round || !moneyIsPositive(args.realAmount)) {
+    return;
+  }
+  await tx
+    .insert(promoRankRoundWager)
+    .values({
+      userId: args.userId,
+      ...args.round,
+      currency: args.currency,
+      ladderCurrency,
+      stake: args.realAmount,
+      margin,
+      ladderStake,
+    })
+    .onConflictDoUpdate({
+      target: [
+        promoRankRoundWager.userId,
+        promoRankRoundWager.providerName,
+        promoRankRoundWager.currency,
+        promoRankRoundWager.externalRoundId,
+        promoRankRoundWager.ladderCurrency,
+      ],
+      set: {
+        stake: sql`${promoRankRoundWager.stake} + ${args.realAmount}::numeric`,
+        margin: sql`${promoRankRoundWager.margin} + ${margin}::numeric`,
+        ladderStake: sql`${promoRankRoundWager.ladderStake} + ${ladderStake}::numeric`,
+      },
+    });
+}
+
+async function addRankPeriodWagers(
+  tx: DrizzleTx,
+  userId: Uuid,
+  { config, lowest }: RankSetup,
+  { wagered, margin }: PricedRankWager,
+) {
   await tx
     .insert(promoRankPeriodWager)
     .values(
       RANK_PERIOD_KINDS.map((kind) => ({
-        userId: args.userId,
+        userId,
         kind,
         periodKey: openPeriodKey(kind, new Date(), config.payoutAnchors),
         currency: lowest.currency,
@@ -146,15 +162,12 @@ export async function recordRankWager(
         updatedAt: sql`now()`,
       },
     });
+}
 
+async function addLifetimeWagered(tx: DrizzleTx, userId: Uuid, currency: string, wagered: string) {
   const [rank] = await tx
     .insert(promoPlayerRank)
-    .values({
-      userId: args.userId,
-      currency: lowest.currency,
-      lifetimeWagered: wagered,
-      lastWageredAt: sql`now()`,
-    })
+    .values({ userId, currency, lifetimeWagered: wagered, lastWageredAt: sql`now()` })
     .onConflictDoUpdate({
       target: promoPlayerRank.userId,
       set: {
@@ -167,41 +180,68 @@ export async function recordRankWager(
       lifetimeWagered: promoPlayerRank.lifetimeWagered,
       tierId: promoPlayerRank.tierId,
     });
+  return rank;
+}
+
+async function raiseRankTier(
+  { audit }: RankDeps,
+  tx: DrizzleTx,
+  { userId, rank }: { userId: Uuid; rank: Awaited<ReturnType<typeof addLifetimeWagered>> },
+  { ladder, lowest }: RankSetup,
+) {
   const reached = rank && tierFor(ladder, rank.lifetimeWagered);
   const current = ladder.find((tier) => tier.id === rank?.tierId);
   if (!reached || (current && reached.position <= current.position)) {
-    return [];
+    return;
   }
   await tx
     .update(promoPlayerRank)
     .set({ tierId: reached.id })
-    .where(eq(promoPlayerRank.userId, args.userId));
+    .where(eq(promoPlayerRank.userId, userId));
 
   const earned = ladder.flatMap((tier) =>
     tier.position > (current?.position ?? -1) &&
     tier.position <= reached.position &&
     tier.levelUpBonus !== null
-      ? [
-          {
-            userId: args.userId,
-            tierId: tier.id,
-            currency: lowest.currency,
-            amount: tier.levelUpBonus,
-          },
-        ]
+      ? [{ userId, tierId: tier.id, currency: lowest.currency, amount: tier.levelUpBonus }]
       : [],
   );
   if (earned.length > 0) {
     await tx.insert(promoRankLevelUp).values(earned).onConflictDoNothing();
   }
 
-  await deps.audit.recordInTransaction(tx, {
+  await audit.recordInTransaction(tx, {
     actorType: 'system',
     action: 'promo.rank.changed',
     resourceType: 'promo_player_rank',
-    resourceId: args.userId,
+    resourceId: userId,
     before: { tierId: current?.id ?? null },
     after: { tierId: reached.id },
   });
+}
+
+export async function recordRankWager(
+  deps: RankDeps,
+  tx: DrizzleTx,
+  args: WagerTrackingArgs,
+): Promise<WagerTrackingWalletCredit[]> {
+  if (moneyCompare(args.amount, MONEY_ZERO) <= 0) {
+    return [];
+  }
+  const setup = await readRankSetup(tx);
+  if (!setup) {
+    return [];
+  }
+  const priced = await priceRankWager(deps, tx, args, setup);
+  if (!priced) {
+    return [];
+  }
+  await addRankRoundWager(tx, args, setup.lowest.currency, priced);
+  if (!priced.eligible) {
+    return [];
+  }
+  await addRankPeriodWagers(tx, args.userId, setup, priced);
+  const rank = await addLifetimeWagered(tx, args.userId, setup.lowest.currency, priced.wagered);
+  await raiseRankTier(deps, tx, { userId: args.userId, rank }, setup);
   return [];
 }

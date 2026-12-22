@@ -1,7 +1,7 @@
 import type { RankChallengeLadder } from '../../contract/index.js';
 import { nameWinners } from './name-winners.js';
 import { withWinners } from './with-winners.js';
-import type { RankChallengeDeps } from '../shared/deps.js';
+import type { RankChallengeDeps } from './rank-challenge.types.js';
 import { readChallengeTiers } from './read-challenge-tiers.js';
 
 export async function getRankChallengeLadder(

@@ -9,7 +9,7 @@ import {
   uniqueIndex,
   index,
 } from 'drizzle-orm/pg-core';
-import { money } from './shared.js';
+import { moneyColumn } from './shared.js';
 
 export const promoRankChallengeTier = pgTable(
   'promo_rank_challenge_tier',
@@ -19,8 +19,8 @@ export const promoRankChallengeTier = pgTable(
     name: text().notNull(),
     position: integer().notNull().unique(),
     currency: text().notNull(),
-    wagerThreshold: money().notNull(),
-    cashAmount: money(),
+    wagerThreshold: moneyColumn().notNull(),
+    cashAmount: moneyColumn(),
     physicalItem: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
@@ -46,7 +46,7 @@ export const promoRankChallengeWager = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     userId: uuid().notNull().unique(),
     currency: text().notNull(),
-    lifetimeWagered: money().notNull().default('0'),
+    lifetimeWagered: moneyColumn().notNull().default('0'),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
       .defaultNow()
@@ -64,7 +64,7 @@ export const promoRankChallengeClaim = pgTable(
     tierId: uuid().notNull(),
     userId: uuid().notNull(),
     currency: text().notNull(),
-    cashAmount: money(),
+    cashAmount: moneyColumn(),
     physicalItem: text(),
     claimedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     settledAt: timestamp({ withTimezone: true }),

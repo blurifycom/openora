@@ -18,12 +18,7 @@ import {
   type PromoRankConfig,
   type PromoRankTier,
 } from '../schema/index.js';
-import {
-  createRankPayoutDeps,
-  type RankPayoutDeps,
-  createRankDeps,
-  type RankDeps,
-} from '../service/shared/deps.js';
+import type { RankPayoutDeps, RankDeps } from '../service/rank/rank.types.js';
 import { payPeriodicRankRewards } from '../service/rank/pay-periodic-rank-rewards.js';
 import { recordRankWager } from '../service/rank/record-rank-wager.js';
 import { recordRankWin } from '../service/rank/record-rank-win.js';
@@ -76,27 +71,27 @@ beforeAll(async () => {
       .returning({ anchors: promoRankConfig.payoutAnchors }),
     new Error('Missing rank config'),
   ));
-  rank = createRankDeps(drizzle, rates, audit, logger, 'margin');
-  payout = createRankPayoutDeps(
+  rank = { drizzle, rates, audit, logger, periodicBasis: 'margin', progressBasis: 'total' };
+  payout = {
     drizzle,
     grants,
-    ledgerEligibility,
+    eligibility: ledgerEligibility,
     rates,
-    walletReader,
+    wallet: walletReader,
     events,
     logger,
-    'margin',
-  );
-  flatPayout = createRankPayoutDeps(
+    periodicBasis: 'margin',
+  };
+  flatPayout = {
     drizzle,
     grants,
-    ledgerEligibility,
+    eligibility: ledgerEligibility,
     rates,
-    walletReader,
+    wallet: walletReader,
     events,
     logger,
-    'flat',
-  );
+    periodicBasis: 'flat',
+  };
   ledger = createCasinoLedger(testDb, { wagerTracking: rankWagerPort(rank) });
 });
 
@@ -439,7 +434,14 @@ describe('rank periodic bonus on the net loss', () => {
   it('tracks no net loss under the flat basis', async () => {
     const { account } = await seedPlayerWithUser(testDb);
     const { drizzle, rates, audit, logger } = rewardDependencies(testDb);
-    const flatRank = createRankDeps(drizzle, rates, audit, logger, 'flat');
+    const flatRank: RankDeps = {
+      drizzle,
+      rates,
+      audit,
+      logger,
+      periodicBasis: 'flat',
+      progressBasis: 'total',
+    };
     const round = { providerName: 'flat:test', externalRoundId: randomUUID() };
     const key = { userId: account.id, currency: 'USD', round };
     await drizzle.db.transaction((tx) =>

@@ -1,13 +1,13 @@
 import { createDomainError, makeConflictError, makeNotFoundError } from '@openora/core/server';
 
-export const RaceNotFoundError = makeNotFoundError('Race');
+export const RaceNotFoundError = makeNotFoundError('Race', 'NOT_FOUND');
 
 export const RacePositionsInvalidError = createDomainError<[reason: string]>(
-  'RacePositionsInvalidError',
+  { name: 'RacePositionsInvalidError', code: 'BAD_REQUEST' },
   (reason) => `the race's positions would be invalid: ${reason}`,
 );
 
 export const RaceClosedError = makeConflictError(
-  'RaceClosedError',
+  { name: 'RaceClosedError', code: 'CONFLICT' },
   'a closed race cannot be edited - standings are already frozen',
 );

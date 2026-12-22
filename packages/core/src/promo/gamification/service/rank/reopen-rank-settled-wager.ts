@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { WagerReversalArgs } from '@openora/core/contracts';
 import { type DrizzleTx, MONEY_ZERO, moneySubtract } from '@openora/core/server';
 import { promoRankRoundWager } from '../../schema/index.js';
-import type { RankDeps } from '../shared/deps.js';
+import type { RankDeps } from './rank.types.js';
 import { findNetLossPeriods } from './find-net-loss-periods.js';
 import { lockRankRounds } from './lock-rank-rounds.js';
 import { readPayoutAnchors } from './read-payout-anchors.js';

@@ -12,7 +12,7 @@ import {
   TimestampSchema,
 } from '@openora/core/contracts';
 import { PageQuerySchema, paginated } from '@openora/core/contracts/kit';
-import { isAbsentOrPositive, EligibleProductsInputSchema } from './shared.js';
+import { isAbsentOrPositive, eligibleProductsInput } from './shared.js';
 import { oc } from '@orpc/contract';
 
 export const RankTierSchema = z.object({
@@ -227,9 +227,9 @@ export const RankConfigSchema = z.object({
 export type RankConfig = z.infer<typeof RankConfigSchema>;
 
 export const SetRankConfigInputSchema = RankConfigSchema.extend({
-  eligibleProducts: EligibleProductsInputSchema,
-  rakebackEligibleProducts: EligibleProductsInputSchema.optional(),
-  rankChallengeEligibleProducts: EligibleProductsInputSchema.optional(),
+  eligibleProducts: eligibleProductsInput,
+  rakebackEligibleProducts: eligibleProductsInput.optional(),
+  rankChallengeEligibleProducts: eligibleProductsInput.optional(),
 });
 
 export type SetRankConfigInput = z.infer<typeof SetRankConfigInputSchema>;

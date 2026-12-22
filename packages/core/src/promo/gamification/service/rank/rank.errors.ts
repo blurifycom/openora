@@ -1,36 +1,36 @@
 import { makeNotFoundError, makeConflictError, createDomainError } from '@openora/core/server';
 
-export const RankLadderNotConfiguredError = makeNotFoundError('RankLadder');
+export const RankLadderNotConfiguredError = makeNotFoundError('RankLadder', 'NOT_FOUND');
 
 export const RankLadderMismatchError = createDomainError<[detail: string]>(
-  'RankLadderMismatchError',
+  { name: 'RankLadderMismatchError', code: 'BAD_REQUEST' },
   (detail) => `the tiers sent do not match the ladder: ${detail}`,
 );
 
 export const RankLadderInvalidError = createDomainError<[reason: string]>(
-  'RankLadderInvalidError',
+  { name: 'RankLadderInvalidError', code: 'BAD_REQUEST' },
   (reason) => `the ladder would be invalid: ${reason}`,
 );
 
-export const RankConfigNotSetError = makeNotFoundError('RankConfig');
+export const RankConfigNotSetError = makeNotFoundError('RankConfig', 'NOT_FOUND');
 
 export const RankConfigInvalidError = createDomainError<[reason: string]>(
-  'RankConfigInvalidError',
+  { name: 'RankConfigInvalidError', code: 'BAD_REQUEST' },
   (reason) => `the rank config would be invalid: ${reason}`,
 );
 
 export const RankTierHeldError = makeConflictError(
-  'RankTierHeldError',
+  { name: 'RankTierHeldError', code: 'CONFLICT' },
   'a tier players already hold cannot be removed',
 );
 
 export const RankLadderCurrencyHeldError = makeConflictError(
-  'RankLadderCurrencyHeldError',
+  { name: 'RankLadderCurrencyHeldError', code: 'CONFLICT' },
   'the ladder currency cannot change once a player has wagered toward it',
 );
 
 export const RankTierKeyTakenError = makeConflictError(
-  'RankTierKeyTakenError',
+  { name: 'RankTierKeyTakenError', code: 'CONFLICT' },
   'another tier already goes by that key',
 );
 
@@ -40,10 +40,10 @@ export class GrantRefusedError extends Error {
   }
 }
 
-export const RankRewardNotFoundError = makeNotFoundError('RankPeriodicReward');
+export const RankRewardNotFoundError = makeNotFoundError('RankPeriodicReward', 'NOT_FOUND');
 
 export const RankRewardAlreadyClaimedError = makeConflictError(
-  'RankRewardAlreadyClaimedError',
+  { name: 'RankRewardAlreadyClaimedError', code: 'CONFLICT' },
   'This reward has already been paid',
   { reason: 'already_claimed' },
 );
@@ -61,7 +61,7 @@ export const RankRewardClaimRestrictedError = makeConflictError(
 );
 
 export const RankRewardAccountBlockedError = makeConflictError(
-  'RankRewardAccountBlockedError',
+  { name: 'RankRewardAccountBlockedError', code: 'FORBIDDEN' },
   'Rank rewards cannot be claimed on a suspended or closed account',
   { reason: 'account_blocked' },
 );

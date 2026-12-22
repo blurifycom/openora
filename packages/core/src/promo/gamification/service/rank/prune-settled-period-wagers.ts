@@ -1,7 +1,7 @@
 import { and, eq, lt } from 'drizzle-orm';
 import { promoRankConfig, promoRankPeriodWager } from '../../schema/index.js';
 import { RANK_PERIOD_KINDS } from './rank-period-kinds.js';
-import type { RankPayoutDeps } from '../shared/deps.js';
+import type { RankPayoutDeps } from './rank.types.js';
 import { SETTLED_COUNTER_AGE_MS } from './settled-counter-age-ms.js';
 
 export async function pruneSettledPeriodWagers(deps: RankPayoutDeps): Promise<number> {

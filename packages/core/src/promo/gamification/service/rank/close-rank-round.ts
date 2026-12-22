@@ -1,10 +1,9 @@
 import { eq } from 'drizzle-orm';
 import type { WagerCloseArgs } from '@openora/core/contracts';
-import { type DrizzleTx, moneySubtract } from '@openora/core/server';
+import { moneyIsPositive, type DrizzleTx, moneySubtract } from '@openora/core/server';
 import { promoRankRoundWager } from '../../schema/index.js';
-import type { RankDeps } from '../shared/deps.js';
+import type { RankDeps } from './rank.types.js';
 import { findNetLossPeriods } from './find-net-loss-periods.js';
-import { isPositive } from './is-positive.js';
 import { lockRankRounds } from './lock-rank-rounds.js';
 import { readPayoutAnchors } from './read-payout-anchors.js';
 import { shiftNetLoss } from './shift-net-loss.js';
@@ -23,7 +22,10 @@ export async function closeRankRound(
   }
   const now = new Date();
   for (const round of await lockRankRounds(tx, args)) {
-    if (round.netLossCounted || (!isPositive(round.ladderStake) && !isPositive(round.ladderWin))) {
+    if (
+      round.netLossCounted ||
+      (!moneyIsPositive(round.ladderStake) && !moneyIsPositive(round.ladderWin))
+    ) {
       continue;
     }
     await tx

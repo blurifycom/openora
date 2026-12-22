@@ -6,7 +6,7 @@ import {
   TimestampSchema,
   CurrencyTickerSchema,
 } from '@openora/core/contracts';
-import { isAbsentOrPositive, EligibleProductsInputSchema } from './shared.js';
+import { isAbsentOrPositive, eligibleProductsInput } from './shared.js';
 import { oc } from '@orpc/contract';
 
 export const STREAK_CURRENCY = 'USD';
@@ -96,7 +96,7 @@ export type StreakConfig = z.infer<typeof StreakConfigSchema>;
 
 export const SetStreakConfigInputSchema = StreakConfigSchema.extend({
   dailyMinWager: MoneyAmountSchema.refine(isAbsentOrPositive, 'must be above zero'),
-  eligibleProducts: EligibleProductsInputSchema,
+  eligibleProducts: eligibleProductsInput,
 });
 
 export type StreakConfigInput = z.input<typeof SetStreakConfigInputSchema>;

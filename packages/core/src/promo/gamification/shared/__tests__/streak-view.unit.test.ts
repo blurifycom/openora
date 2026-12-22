@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { fixedRewardViews } from '../../service/streak/fixed-reward-views.js';
 import { nextMilestoneAfter } from '../../service/streak/next-milestone-after.js';
-import { type StreakGrantView } from '../../service/streak/streak.types.js';
+import type { StreakGrantView } from '../../service/streak/streak.types.js';
 
 type Reward = Parameters<typeof fixedRewardViews>[0][number];
 type Milestone = Parameters<typeof nextMilestoneAfter>[0]['rakebackMilestones'][number];

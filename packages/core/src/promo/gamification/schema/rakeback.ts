@@ -12,7 +12,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { RAKEBACK_BASES } from '@openora/core/contracts';
 import { RAKEBACK_ACCRUAL_STATUSES, RAKEBACK_CLAIM_OUTCOMES } from '../contract/index.js';
-import { money, percent } from './shared.js';
+import { moneyColumn, percent } from './shared.js';
 import { promoStreakRakebackModeEnum } from './streak.js';
 
 export const promoRakebackBasisEnum = pgEnum('promo_rakeback_basis', RAKEBACK_BASES);
@@ -33,9 +33,9 @@ export const promoRakebackAccrual = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     userId: uuid().notNull(),
     currency: text().notNull(),
-    amount: money().notNull(),
-    stake: money().notNull(),
-    rolledBackStake: money().notNull().default('0'),
+    amount: moneyColumn().notNull(),
+    stake: moneyColumn().notNull(),
+    rolledBackStake: moneyColumn().notNull().default('0'),
     basis: promoRakebackBasisEnum().notNull(),
     rtp: decimal({ precision: 19, scale: 18 }),
     ratePercent: percent().notNull(),
@@ -112,7 +112,7 @@ export const promoRakebackClaimPayout = pgTable(
       .references(() => promoRakebackClaim.id),
     userId: uuid().notNull(),
     currency: text().notNull(),
-    amount: money().notNull(),
+    amount: moneyColumn().notNull(),
     transactionId: uuid().notNull(),
   },
   (t) => [

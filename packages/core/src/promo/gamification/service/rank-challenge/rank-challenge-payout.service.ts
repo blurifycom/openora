@@ -19,6 +19,25 @@ type Logger = {
   error: (context: object, message: string) => void;
 };
 
+async function lockPendingClaim(tx: DrizzleTx, claimId: Uuid) {
+  const [claim] = await tx
+    .select({
+      id: promoRankChallengeClaim.id,
+      tierId: promoRankChallengeClaim.tierId,
+      userId: promoRankChallengeClaim.userId,
+      currency: promoRankChallengeClaim.currency,
+      cashAmount: promoRankChallengeClaim.cashAmount,
+      physicalItem: promoRankChallengeClaim.physicalItem,
+      settledAt: promoRankChallengeClaim.settledAt,
+    })
+    .from(promoRankChallengeClaim)
+    .where(eq(promoRankChallengeClaim.id, claimId))
+    .for('update', { skipLocked: true });
+  return claim && claim.settledAt === null ? claim : null;
+}
+
+type PendingClaim = NonNullable<Awaited<ReturnType<typeof lockPendingClaim>>>;
+
 export class RankChallengePayoutService {
   private readonly failures = new Map<Uuid, number>();
 
@@ -62,20 +81,8 @@ export class RankChallengePayoutService {
   }
 
   private async settleOne(tx: DrizzleTx, claimId: Uuid): Promise<RankChallengeWon | null> {
-    const [claim] = await tx
-      .select({
-        id: promoRankChallengeClaim.id,
-        tierId: promoRankChallengeClaim.tierId,
-        userId: promoRankChallengeClaim.userId,
-        currency: promoRankChallengeClaim.currency,
-        cashAmount: promoRankChallengeClaim.cashAmount,
-        physicalItem: promoRankChallengeClaim.physicalItem,
-        settledAt: promoRankChallengeClaim.settledAt,
-      })
-      .from(promoRankChallengeClaim)
-      .where(eq(promoRankChallengeClaim.id, claimId))
-      .for('update', { skipLocked: true });
-    if (!claim || claim.settledAt !== null) {
+    const claim = await lockPendingClaim(tx, claimId);
+    if (!claim) {
       return null;
     }
     const [tier] = await tx
@@ -90,59 +97,12 @@ export class RankChallengePayoutService {
         'rank challenge cash withheld - player restricted',
       );
     }
+    const paid =
+      claim.cashAmount !== null && !restricted
+        ? await this.payCash(tx, claim, claim.cashAmount)
+        : { cashAmount: claim.cashAmount, currency: claim.currency, transactionId: null };
 
-    let paidCashAmount = claim.cashAmount;
-    let paidCurrency = claim.currency;
-    let transactionId: string | null = null;
-    if (claim.cashAmount !== null && !restricted) {
-      if (!this.wallet) {
-        throw new Error('WALLET_COMMANDS is not bound');
-      }
-      const priced = await priceForPayout(
-        tx,
-        this.rates,
-        claim.cashAmount,
-        claim.currency,
-        this.payoutCurrency,
-      );
-      const sourceRef = `rank-challenge-payout:${claim.tierId}:${claim.userId}`;
-      const credited = await this.wallet.credit(tx, {
-        userId: claim.userId,
-        amount: priced.amount,
-        currency: priced.currency,
-        type: 'cashback',
-        allowNewCurrency: true,
-        allowNewWallet: true,
-        providerRef: { providerName: 'promo-rank-challenge', providerRefId: sourceRef },
-      });
-      if (!credited.ok) {
-        throw new Error(`rank challenge cash credit failed: ${credited.reason}`);
-      }
-      paidCashAmount = priced.amount;
-      paidCurrency = priced.currency;
-      transactionId = credited.moved ? credited.transactionId : null;
-    }
-
-    await tx
-      .update(promoRankChallengeClaim)
-      .set({
-        settledAt: new Date(),
-        outcome: restricted ? 'restricted' : 'granted',
-        cashGrantId: null,
-      })
-      .where(eq(promoRankChallengeClaim.id, claimId));
-
-    await this.audit.recordInTransaction(tx, {
-      actorType: 'system',
-      action: 'promo.rankChallenge.settled',
-      resourceType: 'promo_rank_challenge_claim',
-      resourceId: claimId,
-      before: { settledAt: null },
-      after: {
-        settledAt: new Date().toISOString(),
-        outcome: restricted ? 'restricted' : 'granted',
-      },
-    });
+    await this.markSettled(tx, claimId, restricted ? 'restricted' : 'granted');
 
     if (restricted) {
       return null;
@@ -152,24 +112,75 @@ export class RankChallengePayoutService {
       tierId: claim.tierId,
       tierKey: tier?.key ?? '',
       tierName: tier?.name ?? '',
-      cashAmount: paidCashAmount,
+      cashAmount: paid.cashAmount,
       physicalItem: claim.physicalItem,
-      currency: paidCurrency,
-      transactionId,
+      currency: paid.currency,
+      transactionId: paid.transactionId,
     };
+    await this.announceWin(tx, won);
+    return won;
+  }
+
+  private async payCash(tx: DrizzleTx, claim: PendingClaim, cashAmount: string) {
+    if (!this.wallet) {
+      throw new Error('WALLET_COMMANDS is not bound');
+    }
+    const priced = await priceForPayout(
+      tx,
+      this.rates,
+      cashAmount,
+      claim.currency,
+      this.payoutCurrency,
+    );
+    const sourceRef = `rank-challenge-payout:${claim.tierId}:${claim.userId}`;
+    const credited = await this.wallet.credit(tx, {
+      userId: claim.userId,
+      amount: priced.amount,
+      currency: priced.currency,
+      type: 'cashback',
+      allowNewCurrency: true,
+      allowNewWallet: true,
+      providerRef: { providerName: 'promo-rank-challenge', providerRefId: sourceRef },
+    });
+    if (!credited.ok) {
+      throw new Error(`rank challenge cash credit failed: ${credited.reason}`);
+    }
+    return {
+      cashAmount: priced.amount,
+      currency: priced.currency,
+      transactionId: credited.moved ? credited.transactionId : null,
+    };
+  }
+
+  private async markSettled(tx: DrizzleTx, claimId: Uuid, outcome: 'restricted' | 'granted') {
+    await tx
+      .update(promoRankChallengeClaim)
+      .set({ settledAt: new Date(), outcome, cashGrantId: null })
+      .where(eq(promoRankChallengeClaim.id, claimId));
+
+    await this.audit.recordInTransaction(tx, {
+      actorType: 'system',
+      action: 'promo.rankChallenge.settled',
+      resourceType: 'promo_rank_challenge_claim',
+      resourceId: claimId,
+      before: { settledAt: null },
+      after: { settledAt: new Date().toISOString(), outcome },
+    });
+  }
+
+  private async announceWin(tx: DrizzleTx, won: RankChallengeWon) {
     await this.events.emitInTransaction(tx, 'promo.rank-challenge.won', won);
-    if (paidCashAmount !== null) {
+    if (won.cashAmount !== null) {
       await announceCashCredit(
         tx,
         { events: this.events, identity: this.identity },
         {
-          userId: claim.userId,
-          amount: paidCashAmount,
-          currency: paidCurrency,
-          transactionId,
+          userId: won.userId,
+          amount: won.cashAmount,
+          currency: won.currency,
+          transactionId: won.transactionId,
         },
       );
     }
-    return won;
   }
 }

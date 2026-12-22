@@ -1,6 +1,6 @@
 import type { SettledWagerArgs, WagerTrackingWalletCredit } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
-import type { RankDeps } from '../shared/deps.js';
+import type { RankDeps } from './rank.types.js';
 import { closeRankRound } from './close-rank-round.js';
 
 export async function recordRankSettledWager(

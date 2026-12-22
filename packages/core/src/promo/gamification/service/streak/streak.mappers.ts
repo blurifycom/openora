@@ -1,6 +1,6 @@
 import { promoStreakConfig } from '../../schema/index.js';
 
-export const CONFIG_COLUMNS = {
+export const STREAK_CONFIG_COLUMNS = {
   enabled: promoStreakConfig.enabled,
   dailyMinWager: promoStreakConfig.dailyMinWager,
   eligibleProducts: promoStreakConfig.eligibleProducts,

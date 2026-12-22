@@ -1,3 +1,4 @@
+import type { DrizzleDb } from '@openora/core/server';
 import { eq, and } from 'drizzle-orm';
 import { type Uuid, isoDay } from '@openora/core/contracts';
 import { type PlayerStreak, STREAK_CURRENCY } from '../../contract/index.js';
@@ -12,42 +13,25 @@ import { isStreakLive } from '../shared/is-streak-live.js';
 import { activeRakebackRate } from '../shared/active-rakeback-rate.js';
 import { nextMilestoneAfter } from './next-milestone-after.js';
 import { fixedRewardViews } from './fixed-reward-views.js';
-import type { StreakServiceDeps } from '../shared/deps.js';
+import type { StreakServiceDeps } from './streak.types.js';
 
-export async function getPlayerStreak(
-  deps: StreakServiceDeps,
-  userId: Uuid,
-): Promise<PlayerStreak> {
-  const db = deps.drizzle.db;
-  const now = new Date();
-  const [config] = await db
-    .select({
-      enabled: promoStreakConfig.enabled,
-      dailyMinWager: promoStreakConfig.dailyMinWager,
-      rakebackMilestones: promoStreakConfig.rakebackMilestones,
-      fixedRewards: promoStreakConfig.fixedRewards,
-    })
-    .from(promoStreakConfig);
-  const [rank] = await db
-    .select({ tierId: promoPlayerRank.tierId })
-    .from(promoPlayerRank)
-    .where(eq(promoPlayerRank.userId, userId));
-  const isRanked = (rank?.tierId ?? null) !== null;
-  if (!config) {
-    return {
-      enabled: false,
-      current: 0,
-      best: 0,
-      todayWagered: '0',
-      dailyMinWager: '0',
-      currency: STREAK_CURRENCY,
-      isRanked,
-      activeRate: null,
-      nextMilestone: null,
-      rakebackMilestones: [],
-      fixedRewards: [],
-    };
-  }
+function unconfiguredStreak(isRanked: boolean): PlayerStreak {
+  return {
+    enabled: false,
+    current: 0,
+    best: 0,
+    todayWagered: '0',
+    dailyMinWager: '0',
+    currency: STREAK_CURRENCY,
+    isRanked,
+    activeRate: null,
+    nextMilestone: null,
+    rakebackMilestones: [],
+    fixedRewards: [],
+  };
+}
+
+async function readStreakProgress(db: DrizzleDb, userId: Uuid, now: Date) {
   const [streak] = await db
     .select({
       current: promoPlayerStreak.current,
@@ -77,6 +61,32 @@ export async function getPlayerStreak(
     })
     .from(promoStreakMilestoneGrant)
     .where(eq(promoStreakMilestoneGrant.userId, userId));
+  return { streak, wagered, grants };
+}
+
+export async function getPlayerStreak(
+  deps: StreakServiceDeps,
+  userId: Uuid,
+): Promise<PlayerStreak> {
+  const db = deps.drizzle.db;
+  const now = new Date();
+  const [config] = await db
+    .select({
+      enabled: promoStreakConfig.enabled,
+      dailyMinWager: promoStreakConfig.dailyMinWager,
+      rakebackMilestones: promoStreakConfig.rakebackMilestones,
+      fixedRewards: promoStreakConfig.fixedRewards,
+    })
+    .from(promoStreakConfig);
+  const [rank] = await db
+    .select({ tierId: promoPlayerRank.tierId })
+    .from(promoPlayerRank)
+    .where(eq(promoPlayerRank.userId, userId));
+  const isRanked = (rank?.tierId ?? null) !== null;
+  if (!config) {
+    return unconfiguredStreak(isRanked);
+  }
+  const { streak, wagered, grants } = await readStreakProgress(db, userId, now);
   const counting = config.enabled && isStreakLive(streak?.lastQualifyingDay ?? null, now);
   const current = counting ? (streak?.current ?? 0) : 0;
   const rate = counting ? activeRakebackRate(config.rakebackMilestones, current) : null;

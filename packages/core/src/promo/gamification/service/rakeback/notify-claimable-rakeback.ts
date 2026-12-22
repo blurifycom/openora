@@ -5,18 +5,13 @@ import type { RakebackCurrencyAmount } from '../../contract/index.js';
 import { promoRakebackAccrual, promoPlayerRank } from '../../schema/index.js';
 import { claimBlockerOf } from '../shared/claim-blocker-of.js';
 import { priceRakeback } from './price-rakeback.js';
-import type { RakebackClaimDeps } from '../shared/deps.js';
+import type { Db, RakebackClaimDeps } from './rakeback.types.js';
 import { findRakebackBlocker } from './find-rakeback-blocker.js';
 
 const NOTIFY_INTERVAL_MS = DAY_MS;
 
-export async function notifyClaimableRakeback(
-  deps: RakebackClaimDeps,
-  announce: (claimable: DomainEventPayload<'promo.rakeback.claimable'>) => void,
-  now = new Date(),
-): Promise<number> {
+async function findReminderCandidates(deps: RakebackClaimDeps, now: Date, cutoff: Date) {
   const db = deps.drizzle.db;
-  const cutoff = new Date(now.getTime() - NOTIFY_INTERVAL_MS);
   const accrued = await db
     .selectDistinct({ userId: promoRakebackAccrual.userId })
     .from(promoRakebackAccrual)
@@ -38,9 +33,10 @@ export async function notifyClaimableRakeback(
   const candidates = accrued
     .map((row) => row.userId)
     .filter((userId) => claimBlockerOf(states.get(userId) ?? null, now) === null);
-  if (candidates.length === 0) {
-    return 0;
-  }
+  return candidates;
+}
+
+async function readAccruedByUser(db: Db, candidates: Uuid[]) {
   const rows = await db
     .select({
       userId: promoRakebackAccrual.userId,
@@ -62,33 +58,59 @@ export async function notifyClaimableRakeback(
     amounts.push({ currency, amount });
     byUser.set(userId, amounts);
   }
+  return byUser;
+}
+
+async function claimReminder(
+  deps: RakebackClaimDeps,
+  { userId, amounts }: { userId: Uuid; amounts: RakebackCurrencyAmount[] },
+  now: Date,
+  cutoff: Date,
+) {
+  const db = deps.drizzle.db;
+  const totals = await priceRakeback(db, deps.rates, deps.referenceCurrency, amounts);
+  if (moneyCompare(totals.referenceTotal, deps.claimMinimum) < 0) {
+    await db
+      .update(promoPlayerRank)
+      .set({ rakebackReminderCheckedAt: now })
+      .where(eq(promoPlayerRank.userId, userId));
+    return null;
+  }
+  if ((await findRakebackBlocker(deps, userId, totals)) !== null) {
+    return null;
+  }
+  const [claimed] = await db
+    .update(promoPlayerRank)
+    .set({ lastClaimableNotifiedAt: now })
+    .where(
+      and(
+        eq(promoPlayerRank.userId, userId),
+        or(
+          isNull(promoPlayerRank.lastClaimableNotifiedAt),
+          lt(promoPlayerRank.lastClaimableNotifiedAt, cutoff),
+        ),
+      ),
+    )
+    .returning({ userId: promoPlayerRank.userId });
+  return claimed ? totals : null;
+}
+
+export async function notifyClaimableRakeback(
+  deps: RakebackClaimDeps,
+  announce: (claimable: DomainEventPayload<'promo.rakeback.claimable'>) => void,
+  now = new Date(),
+): Promise<number> {
+  const db = deps.drizzle.db;
+  const cutoff = new Date(now.getTime() - NOTIFY_INTERVAL_MS);
+  const candidates = await findReminderCandidates(deps, now, cutoff);
+  if (candidates.length === 0) {
+    return 0;
+  }
+  const byUser = await readAccruedByUser(db, candidates);
   let notified = 0;
   for (const [userId, amounts] of byUser) {
-    const totals = await priceRakeback(db, deps.rates, deps.referenceCurrency, amounts);
-    if (moneyCompare(totals.referenceTotal, deps.claimMinimum) < 0) {
-      await db
-        .update(promoPlayerRank)
-        .set({ rakebackReminderCheckedAt: now })
-        .where(eq(promoPlayerRank.userId, userId));
-      continue;
-    }
-    if ((await findRakebackBlocker(deps, userId, totals)) !== null) {
-      continue;
-    }
-    const [claimed] = await db
-      .update(promoPlayerRank)
-      .set({ lastClaimableNotifiedAt: now })
-      .where(
-        and(
-          eq(promoPlayerRank.userId, userId),
-          or(
-            isNull(promoPlayerRank.lastClaimableNotifiedAt),
-            lt(promoPlayerRank.lastClaimableNotifiedAt, cutoff),
-          ),
-        ),
-      )
-      .returning({ userId: promoPlayerRank.userId });
-    if (!claimed) {
+    const totals = await claimReminder(deps, { userId, amounts }, now, cutoff);
+    if (!totals) {
       continue;
     }
     announce({ userId, amount: totals.referenceTotal, currency: totals.referenceCurrency });

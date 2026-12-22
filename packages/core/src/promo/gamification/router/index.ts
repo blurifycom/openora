@@ -1,4 +1,4 @@
-import { type AdminGuard } from '@openora/core/server';
+import type { AdminGuard } from '@openora/core/server';
 import { rankRouter, rankAdminRouter } from './rank.router.js';
 import { streakRouter, streakAdminRouter } from './streak.router.js';
 import { raceRouter, raceAdminRouter } from './race.router.js';

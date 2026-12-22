@@ -1,5 +1,5 @@
 import type { RankChallengeAdminLadder } from '../../contract/index.js';
-import type { RankChallengeAdminDeps } from '../shared/deps.js';
+import type { RankChallengeAdminDeps } from './rank-challenge.types.js';
 import { nameAdminLadder } from './name-admin-ladder.js';
 import { toLadder } from './rank-challenge.mappers.js';
 

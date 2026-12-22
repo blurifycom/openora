@@ -15,7 +15,7 @@ import {
 } from '../../schema/index.js';
 import { RANK_PERIOD_KINDS } from './rank-period-kinds.js';
 
-export const CONFIG_COLUMNS = {
+export const RANK_CONFIG_COLUMNS = {
   eligibleProducts: promoRankConfig.eligibleProducts,
   rakebackEligibleProducts: promoRankConfig.rakebackEligibleProducts,
   rankChallengeEligibleProducts: promoRankConfig.rankChallengeEligibleProducts,
@@ -56,7 +56,7 @@ export const toResult = (row: PromoRankPeriodicReward): RankPeriodicRewardClaimR
   amount: row.amount,
 });
 
-export const TIER_COLUMNS = {
+export const RANK_TIER_COLUMNS = {
   id: promoRankTier.id,
   key: promoRankTier.key,
   name: promoRankTier.name,
@@ -75,7 +75,7 @@ export const TIER_COLUMNS = {
   monthlyNetLossPercent: promoRankTier.monthlyNetLossPercent,
 };
 
-type LadderRow = Pick<PromoRankTier, keyof typeof TIER_COLUMNS | 'currency'>;
+type LadderRow = Pick<PromoRankTier, keyof typeof RANK_TIER_COLUMNS | 'currency'>;
 
 export async function readPeriodicPayout(db: DrizzleDb | DrizzleTx): Promise<RankPeriodicPayout> {
   const [config] = await db.select({ rewards: promoRankConfig.rewards }).from(promoRankConfig);
@@ -84,7 +84,7 @@ export async function readPeriodicPayout(db: DrizzleDb | DrizzleTx): Promise<Ran
   return { daily: modeOf('daily'), weekly: modeOf('weekly'), monthly: modeOf('monthly') };
 }
 
-export const toLadder = (
+export const toRankLadder = (
   currency: string,
   tiers: readonly LadderRow[],
   periodicBasis: RankPeriodicBasis,

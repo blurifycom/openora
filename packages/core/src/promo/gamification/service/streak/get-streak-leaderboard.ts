@@ -3,7 +3,7 @@ import type { Uuid } from '@openora/core/contracts';
 import type { StreakLeaderboard } from '../../contract/index.js';
 import { promoPlayerStreak } from '../../schema/index.js';
 import { withUsernames } from '../shared/with-usernames.js';
-import type { StreakServiceDeps } from '../shared/deps.js';
+import type { StreakServiceDeps } from './streak.types.js';
 
 export async function getStreakLeaderboard(
   deps: StreakServiceDeps,

@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import type { WagerReversalArgs } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import { promoRakebackAccrual } from '../../schema/index.js';
-import type { RakebackDeps } from '../shared/deps.js';
+import type { RakebackDeps } from './rakeback.types.js';
 import { roundMatch } from './round-match.js';
 
 export async function reverseRakebackSettledWager(

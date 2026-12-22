@@ -1,6 +1,7 @@
 import { eq, sql, and } from 'drizzle-orm';
 import type { WagerReversalArgs } from '@openora/core/contracts';
 import {
+  moneyIsPositive,
   type DrizzleTx,
   moneyCompare,
   moneyMultiplyDivide,
@@ -11,13 +12,12 @@ import { promoRankRoundWager, promoRankPeriodWager } from '../../schema/index.js
 import { RANK_PERIOD_KINDS } from './rank-period-kinds.js';
 import { openPeriodKey } from './open-period-key.js';
 import { findNetLossPeriods } from './find-net-loss-periods.js';
-import { isPositive } from './is-positive.js';
 import { lockRankRounds } from './lock-rank-rounds.js';
 import { readPayoutAnchors } from './read-payout-anchors.js';
 import { shiftNetLoss } from './shift-net-loss.js';
 
 export async function reverseRankWager(tx: DrizzleTx, args: WagerReversalArgs): Promise<void> {
-  if (!isPositive(args.realAmount)) {
+  if (!moneyIsPositive(args.realAmount)) {
     return;
   }
   const anchors = await readPayoutAnchors(tx);
@@ -28,14 +28,14 @@ export async function reverseRankWager(tx: DrizzleTx, args: WagerReversalArgs): 
   const now = new Date();
   let remaining = args.realAmount;
   for (const round of rounds) {
-    if (!isPositive(round.stake) || !isPositive(remaining)) {
+    if (!moneyIsPositive(round.stake) || !moneyIsPositive(remaining)) {
       continue;
     }
     const stake = moneyCompare(remaining, round.stake) >= 0 ? round.stake : remaining;
     const margin = moneyMultiplyDivide(round.margin, stake, round.stake);
     const ladderStake = moneyMultiplyDivide(round.ladderStake, stake, round.stake);
     remaining = moneySubtract(remaining, stake);
-    if (moneyCompare(stake, round.stake) === 0 && !isPositive(round.ladderWin)) {
+    if (moneyCompare(stake, round.stake) === 0 && !moneyIsPositive(round.ladderWin)) {
       await tx.delete(promoRankRoundWager).where(eq(promoRankRoundWager.id, round.id));
     } else {
       await tx
@@ -47,7 +47,7 @@ export async function reverseRankWager(tx: DrizzleTx, args: WagerReversalArgs): 
         })
         .where(eq(promoRankRoundWager.id, round.id));
     }
-    if (round.netLossCounted && isPositive(ladderStake)) {
+    if (round.netLossCounted && moneyIsPositive(ladderStake)) {
       await shiftNetLoss(tx, {
         userId: args.userId,
         currency: round.ladderCurrency,
@@ -55,7 +55,7 @@ export async function reverseRankWager(tx: DrizzleTx, args: WagerReversalArgs): 
         periods: await findNetLossPeriods(tx, round.createdAt, anchors, now),
       });
     }
-    if (!isPositive(margin)) {
+    if (!moneyIsPositive(margin)) {
       continue;
     }
     for (const kind of RANK_PERIOD_KINDS) {

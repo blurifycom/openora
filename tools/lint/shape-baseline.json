@@ -5,9 +5,6 @@
   "packages/core/src/engagement/chat/service": {
     "files-in-layer": 27
   },
-  "packages/core/src/promo/gamification/service": {
-    "files-in-layer": 18
-  },
   "packages/core/src/wallet/service": {
     "files-in-layer": 17
   }

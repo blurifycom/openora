@@ -2,7 +2,7 @@ import { type SQL, eq, and, desc, count } from 'drizzle-orm';
 import { pageToOffset } from '@openora/core/server';
 import type { ListRankPeriodicRewardsInput } from '../../contract/index.js';
 import { promoRankPeriodicReward } from '../../schema/index.js';
-import type { RankRewardClaimDeps } from '../shared/deps.js';
+import type { RankRewardClaimDeps } from './rank.types.js';
 import { toAdminReward } from './rank.mappers.js';
 
 export async function listRankRewardsForAdmin(

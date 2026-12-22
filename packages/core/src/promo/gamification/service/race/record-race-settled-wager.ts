@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import type { SettledWagerArgs, WagerTrackingWalletCredit } from '@openora/core/contracts';
 import { type DrizzleTx, moneyCompare } from '@openora/core/server';
 import { promoRaceRoundWager } from '../../schema/index.js';
-import type { RaceDeps } from '../shared/deps.js';
+import type { RaceDeps } from './race.types.js';
 import { addToRaceStanding } from './add-to-race-standing.js';
 import { convertToRaceCurrency } from './convert-to-race-currency.js';
 import { countsProduct } from './counts-product.js';

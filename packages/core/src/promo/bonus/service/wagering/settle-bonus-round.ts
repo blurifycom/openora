@@ -5,6 +5,7 @@ import type {
   BonusCompletion,
 } from '@openora/core/contracts';
 import {
+  moneyIsPositive,
   type DrizzleTx,
   withAdvisoryXactLock,
   MONEY_ZERO,
@@ -25,7 +26,6 @@ import {
   readGrantBalance,
 } from './reverse-grant-round.js';
 import { settleGrantRounds, lockRoundGrants } from './settle-grant-rounds.js';
-import { isPositive } from './split-across-grants.js';
 
 async function reverseWagerTracking(
   deps: WageringDeps,
@@ -33,7 +33,7 @@ async function reverseWagerTracking(
   args: BonusSettleArgs,
   realAmount: string,
 ) {
-  if (!isPositive(realAmount)) {
+  if (!moneyIsPositive(realAmount)) {
     return;
   }
   await deps.wagerTracking?.reverseWager?.(tx, {
@@ -58,7 +58,7 @@ async function recordWinTracking(
   args: BonusSettleArgs,
   realAmount: string,
 ) {
-  if (!isPositive(realAmount)) {
+  if (!moneyIsPositive(realAmount)) {
     return;
   }
   await deps.wagerTracking?.recordWin?.(tx, {
@@ -115,7 +115,7 @@ async function settleLockedRound(
     MONEY_ZERO,
   );
 
-  if (!isPositive(totalStake)) {
+  if (!moneyIsPositive(totalStake)) {
     await settleGrantRounds(tx, args, lockedGrantIds);
     return { bonusShare: MONEY_ZERO, realShare: MONEY_ZERO, completed: [] };
   }
@@ -128,7 +128,7 @@ async function settleLockedRound(
   const { settled, forfeited } = await applySlices(tx, args, slices);
 
   const realShareOut = moneySubtract(moneySubtract(applyAmount, settled), forfeited);
-  const realShare = isPositive(realShareOut) ? realShareOut : MONEY_ZERO;
+  const realShare = moneyIsPositive(realShareOut) ? realShareOut : MONEY_ZERO;
 
   if (!args.final && !(reversal && moneyCompare(applyAmount, totalStake) >= 0)) {
     return { bonusShare: settled, realShare, completed: [] };
@@ -179,7 +179,7 @@ async function applySlices(
   let forfeited = MONEY_ZERO;
   for (const { row, slice } of slices) {
     const realSlice = realOf(slice);
-    if (!isPositive(slice.bonus) && !isPositive(realSlice)) {
+    if (!moneyIsPositive(slice.bonus) && !moneyIsPositive(realSlice)) {
       continue;
     }
 
@@ -219,7 +219,7 @@ async function recordForfeitedSlice(
   { grantId, bonus }: { grantId: PromoGrant['id']; bonus: string },
 ): Promise<boolean> {
   const status = await readGrantStatus(tx, grantId);
-  if (status === 'completed' || !isPositive(bonus)) {
+  if (status === 'completed' || !moneyIsPositive(bonus)) {
     return false;
   }
   await tx.insert(promoGrantEntry).values({

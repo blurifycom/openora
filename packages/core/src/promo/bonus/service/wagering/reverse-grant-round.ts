@@ -1,10 +1,15 @@
 import { eq, and, sql } from 'drizzle-orm';
-import { type DrizzleTx, MONEY_ZERO, moneyAdd, moneyMultiplyDivide } from '@openora/core/server';
+import {
+  moneyIsPositive,
+  type DrizzleTx,
+  MONEY_ZERO,
+  moneyAdd,
+  moneyMultiplyDivide,
+} from '@openora/core/server';
 import { type PromoGrant, promoGrant, promoGrantRound } from '../../schema/index.js';
 import type { FundSplit } from '../shared/fund-bucket.js';
 import type { RoundKey } from '../shared/bonus-locks.js';
 import { type Outstanding, roundWhere } from './read-round-stakes.js';
-import { isPositive } from './split-across-grants.js';
 
 export async function readGrantStatus(tx: DrizzleTx, grantId: PromoGrant['id']) {
   const [row] = await tx
@@ -43,7 +48,7 @@ export async function reverseGrantRound(
     moneyAdd(slice.unlinked, slice.linked),
   );
   const shareOf = (amount: string) =>
-    isPositive(total) && isPositive(amount)
+    moneyIsPositive(total) && moneyIsPositive(amount)
       ? moneyMultiplyDivide(amount, returned, total)
       : MONEY_ZERO;
   const progressReversed = shareOf(stake.credited);
@@ -64,7 +69,7 @@ export async function reverseGrantRound(
     .where(and(roundWhere(args), eq(promoGrantRound.grantId, stake.grantId)))
     .for('update');
   const pendingReversed = round ? shareOf(round.progressPending) : MONEY_ZERO;
-  if (round && isPositive(pendingReversed)) {
+  if (round && moneyIsPositive(pendingReversed)) {
     await tx
       .update(promoGrantRound)
       .set({

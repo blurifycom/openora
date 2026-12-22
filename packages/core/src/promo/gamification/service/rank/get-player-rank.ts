@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { MONEY_ZERO } from '@openora/core/server';
 import type { PlayerRank } from '../../contract/index.js';
 import { type PromoPlayerRank, promoPlayerRank } from '../../schema/index.js';
-import type { RankDeps } from '../shared/deps.js';
+import type { RankDeps } from './rank.types.js';
 import { getRankLadder } from './get-rank-ladder.js';
 import { tierFor } from './tier-for.js';
 

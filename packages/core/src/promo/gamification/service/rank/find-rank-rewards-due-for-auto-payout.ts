@@ -4,7 +4,7 @@ import { mapConcurrent } from '@openora/core/server';
 import { promoRankPeriodicReward } from '../../schema/index.js';
 import { autoPayoutCandidates } from '../shared/auto-payout-candidates.js';
 import { isDueForAutoPayout } from '../shared/is-due-for-auto-payout.js';
-import type { RankRewardClaimDeps } from '../shared/deps.js';
+import type { RankRewardClaimDeps } from './rank.types.js';
 
 const AUTO_PAYOUT_CHECK_CONCURRENCY = 10;
 

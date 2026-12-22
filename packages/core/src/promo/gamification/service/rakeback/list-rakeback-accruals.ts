@@ -2,7 +2,7 @@ import { type SQL, eq, and, desc, count } from 'drizzle-orm';
 import { pageToOffset } from '@openora/core/server';
 import type { ListRakebackAccrualsInput } from '../../contract/index.js';
 import { promoRakebackAccrual } from '../../schema/index.js';
-import type { RakebackAdminDeps } from '../shared/deps.js';
+import type { RakebackAdminDeps } from './rakeback.types.js';
 import { toAccrual } from './rakeback.mappers.js';
 
 export async function listRakebackAccruals(

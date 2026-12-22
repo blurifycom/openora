@@ -5,6 +5,7 @@ import {
   MONEY_SCALE,
 } from '@openora/core/contracts';
 import {
+  moneyIsPositive,
   moneyCompare,
   MONEY_ZERO,
   moneyAdd,
@@ -23,8 +24,6 @@ import {
   allowedBuckets,
 } from '../shared/fund-bucket.js';
 import { effectiveContribution, weightedStake } from './weighted-stake.js';
-
-export const isPositive = (amount: string) => moneyCompare(amount, MONEY_ZERO) > 0;
 
 export function sumAllowed(available: FundSplit, allowed: ReadonlySet<FundBucket>): string {
   return [...allowed].reduce((sum, bucket) => moneyAdd(sum, available[bucket]), MONEY_ZERO);
@@ -123,7 +122,7 @@ export function splitAcrossGrants(args: {
   let remaining = args.stake;
   const take = (available: string) => {
     const taken = moneyCompare(remaining, available) <= 0 ? remaining : available;
-    if (!isPositive(taken)) {
+    if (!moneyIsPositive(taken)) {
       return MONEY_ZERO;
     }
     remaining = moneySubtract(remaining, taken);
@@ -140,7 +139,7 @@ export function splitAcrossGrants(args: {
     return spend;
   });
   const free = args.order === 'first' ? fromFree : take(args.free);
-  return isPositive(remaining) ? null : { free, grants };
+  return moneyIsPositive(remaining) ? null : { free, grants };
 }
 
 const MINOR_UNIT = `0.${'1'.padStart(MONEY_SCALE, '0')}`;

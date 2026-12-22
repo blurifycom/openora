@@ -3,7 +3,7 @@ import { type Uuid, leaderboardNamesOf } from '@openora/core/contracts';
 import type { RaceForPlayer, RaceLeaderboardEntry } from '../../contract/index.js';
 import { promoRace, promoRaceWager } from '../../schema/index.js';
 import { RACE_COLUMNS, toRace } from './race.mappers.js';
-import type { RaceDeps } from '../shared/deps.js';
+import type { RaceDeps } from './race.types.js';
 import { amountToNextPaidPosition } from './amount-to-next-paid-position.js';
 import { maskUsername } from './mask-username.js';
 import { RACE_STANDING_ORDER } from './race-standing-order.js';

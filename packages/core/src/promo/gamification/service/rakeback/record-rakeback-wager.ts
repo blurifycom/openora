@@ -1,6 +1,6 @@
 import type { WagerTrackingArgs, WagerTrackingWalletCredit } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
-import type { RakebackDeps } from '../shared/deps.js';
+import type { RakebackDeps } from './rakeback.types.js';
 import { payRakeback } from './pay-rakeback.js';
 
 const SETTLED_PRODUCT = 'sportsbook';

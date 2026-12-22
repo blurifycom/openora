@@ -1,7 +1,7 @@
 import { and, isNull, or, lte, asc, inArray } from 'drizzle-orm';
 import { promoStreakMilestoneGrant } from '../../schema/index.js';
-import type { StreakPayoutDeps } from '../shared/deps.js';
-import { BATCH } from './batch.js';
+import type { StreakPayoutDeps } from './streak.types.js';
+import { BATCH } from '../shared/batch.js';
 
 export async function expireDueStreakGrants(deps: StreakPayoutDeps, now: Date): Promise<number> {
   let expired = 0;

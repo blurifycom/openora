@@ -1,6 +1,12 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { BonusCompletion } from '@openora/core/contracts';
-import { type DrizzleTx, moneyCompare, moneyAdd, MONEY_ZERO } from '@openora/core/server';
+import {
+  moneyIsPositive,
+  type DrizzleTx,
+  moneyCompare,
+  moneyAdd,
+  MONEY_ZERO,
+} from '@openora/core/server';
 import {
   type PromoGrant,
   promoGrant,
@@ -10,7 +16,6 @@ import {
 import { completeGrant } from '../shared/complete-grant.js';
 import { clampCounters, isDepleted } from '../shared/fund-bucket.js';
 import type { WageringDeps } from '../shared/deps.js';
-import { isPositive } from './split-across-grants.js';
 
 export async function resolveGrants(
   deps: WageringDeps,
@@ -78,7 +83,7 @@ async function depleteGrant(deps: WageringDeps, tx: DrizzleTx, grant: PromoGrant
       closedAt: sql`now()`,
     })
     .where(eq(promoGrant.id, grant.id));
-  if (isPositive(grant.bonusBalance)) {
+  if (moneyIsPositive(grant.bonusBalance)) {
     await tx.insert(promoGrantEntry).values({
       grantId: grant.id,
       userId: grant.userId,

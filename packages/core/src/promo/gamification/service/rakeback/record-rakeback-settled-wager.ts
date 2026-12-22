@@ -2,7 +2,7 @@ import { and, inArray } from 'drizzle-orm';
 import type { SettledWagerArgs, WagerTrackingWalletCredit } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import { promoRakebackAccrual } from '../../schema/index.js';
-import type { RakebackDeps } from '../shared/deps.js';
+import type { RakebackDeps } from './rakeback.types.js';
 import { payRakeback } from './pay-rakeback.js';
 import { roundMatch } from './round-match.js';
 

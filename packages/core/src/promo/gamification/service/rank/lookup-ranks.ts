@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import type { RankLookupEntry } from '../../contract/index.js';
 import { type PromoPlayerRank, promoPlayerRank, promoRankTier } from '../../schema/index.js';
-import type { RankDeps } from '../shared/deps.js';
+import type { RankDeps } from './rank.types.js';
 
 export async function lookupRanks(
   deps: RankDeps,

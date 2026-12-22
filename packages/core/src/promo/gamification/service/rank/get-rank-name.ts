@@ -2,7 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Uuid } from '@openora/core/contracts';
 import { promoRankTier, promoPlayerRank } from '../../schema/index.js';
-import type { PlayerRankReaderDeps } from '../shared/deps.js';
+import type { PlayerRankReaderDeps } from './rank.types.js';
 
 const lowestTier = alias(promoRankTier, 'lowest_tier');
 

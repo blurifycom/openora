@@ -2,8 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { Uuid } from '@openora/core/contracts';
 import type { StreakForfeitReason } from '../../contract/index.js';
 import { promoStreakMilestoneGrant } from '../../schema/index.js';
-import type { StreakPayoutDeps } from '../shared/deps.js';
-import type { StreakForfeitActor } from './streak.types.js';
+import type { StreakPayoutDeps, StreakForfeitActor } from './streak.types.js';
 
 export async function forfeitUnclaimedStreakGrants(
   deps: StreakPayoutDeps,

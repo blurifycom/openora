@@ -10,9 +10,9 @@ import { promoRankConfig, promoRankPeriodPayout } from '../../schema/index.js';
 import { RANK_PERIOD_KINDS } from './rank-period-kinds.js';
 import { lastCompletePeriod } from './last-complete-period.js';
 import { periodLockKey } from './period-lock-key.js';
-import type { RankAdminDeps } from '../shared/deps.js';
+import type { RankAdminDeps } from './rank.types.js';
 import { RankConfigInvalidError } from './rank.errors.js';
-import { CONFIG_COLUMNS } from './rank.mappers.js';
+import { RANK_CONFIG_COLUMNS } from './rank.mappers.js';
 
 const MAX_WAGERING_MULTIPLIER = '1000';
 
@@ -45,7 +45,7 @@ export async function setRankConfig(
     periodicMinimumWager: input.periodicMinimumWager,
   };
   return deps.drizzle.db.transaction(async (tx) => {
-    const [before] = await tx.select(CONFIG_COLUMNS).from(promoRankConfig).for('update');
+    const [before] = await tx.select(RANK_CONFIG_COLUMNS).from(promoRankConfig).for('update');
     if (before) {
       const [{ paidThrough } = { paidThrough: {} }] = await tx
         .select({ paidThrough: promoRankConfig.paidThrough })
@@ -60,7 +60,7 @@ export async function setRankConfig(
           target: promoRankConfig.singletonKey,
           set: { ...config, updatedBy: adminId },
         })
-        .returning(CONFIG_COLUMNS),
+        .returning(RANK_CONFIG_COLUMNS),
       new Error('rank config upsert returned no row'),
     );
     await deps.audit.recordInTransaction(tx, {

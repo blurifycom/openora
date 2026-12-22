@@ -378,7 +378,7 @@ the ladder stays as it was. Saves are also refused when the ladder changed since
 it, and a change of currency is refused once any tier is claimed.
 
 A save and a claim are serialized on one advisory lock, `LADDER_LOCK_KEY` in
-`packages/core/src/promo/gamification/shared/rank-challenge-ladder.ts`. The save holds it
+`packages/core/src/promo/gamification/service/rank-challenge/ladder-lock-key.ts`. The save holds it
 exclusively for its whole transaction. A wager takes it shared only when it crosses a tier nobody
 has claimed yet, so a bet that crosses no unclaimed tier never touches it. Claimers do
 not block each other on the lock, though two claims on the same tier still serialize on its unique

@@ -1,13 +1,13 @@
 import { makeNotFoundError, makeConflictError } from '@openora/core/server';
 
 export const RakebackNothingToClaimError = makeConflictError(
-  'RakebackNothingToClaimError',
+  { name: 'RakebackNothingToClaimError', code: 'CONFLICT' },
   'There is no unclaimed rakeback',
   { reason: 'nothing_to_claim' },
 );
 
 export const RakebackBelowMinimumError = makeConflictError(
-  'RakebackBelowMinimumError',
+  { name: 'RakebackBelowMinimumError', code: 'CONFLICT' },
   'Unclaimed rakeback is below the claim minimum',
   { reason: 'below_minimum' },
 );
@@ -19,20 +19,20 @@ export const RakebackClaimRestrictedError = makeConflictError(
 );
 
 export const RakebackAccountBlockedError = makeConflictError(
-  'RakebackAccountBlockedError',
+  { name: 'RakebackAccountBlockedError', code: 'FORBIDDEN' },
   'Rakeback cannot be claimed on a suspended or closed account',
   { reason: 'account_blocked' },
 );
 
 export const RakebackClaimConflictError = makeConflictError(
-  'RakebackClaimConflictError',
+  { name: 'RakebackClaimConflictError', code: 'CONFLICT' },
   'Unclaimed rakeback changed during the claim - retry',
   { reason: 'claim_conflict' },
 );
 
-export const RakebackAccrualNotFoundError = makeNotFoundError('RakebackAccrual');
+export const RakebackAccrualNotFoundError = makeNotFoundError('RakebackAccrual', 'NOT_FOUND');
 
 export const RakebackAccrualNotVoidableError = makeConflictError(
-  'RakebackAccrualNotVoidableError',
+  { name: 'RakebackAccrualNotVoidableError', code: 'CONFLICT' },
   'Only accrued rakeback can be voided',
 );

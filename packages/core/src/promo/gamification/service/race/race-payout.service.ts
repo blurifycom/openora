@@ -53,6 +53,75 @@ export type RacePayoutDeps = {
   identity: IdentityReader;
 };
 
+async function lockOpenRace(tx: DrizzleTx, raceId: Uuid) {
+  const [race] = await tx
+    .select({
+      id: promoRace.id,
+      name: promoRace.name,
+      currency: promoRace.currency,
+      positions: promoRace.positions,
+      closedAt: promoRace.closedAt,
+    })
+    .from(promoRace)
+    .where(eq(promoRace.id, raceId))
+    .for('update', { skipLocked: true });
+  return race && race.closedAt === null ? race : null;
+}
+
+type OpenPayoutRace = NonNullable<Awaited<ReturnType<typeof lockOpenRace>>>;
+
+type PlacedStanding = { userId: Uuid; position: number; prize: string };
+
+async function readUnsettledPlaces(tx: DrizzleTx, race: OpenPayoutRace): Promise<PlacedStanding[]> {
+  const paidPositions = race.positions.length;
+  const standings =
+    paidPositions === 0
+      ? []
+      : await tx
+          .select({ userId: promoRaceWager.userId, wagered: promoRaceWager.wagered })
+          .from(promoRaceWager)
+          .where(eq(promoRaceWager.raceId, race.id))
+          .orderBy(...RACE_STANDING_ORDER)
+          .limit(paidPositions);
+
+  const already = await tx
+    .select({ userId: promoRacePayout.userId })
+    .from(promoRacePayout)
+    .where(eq(promoRacePayout.raceId, race.id));
+  const settled = new Set(already.map((row) => row.userId));
+
+  return standings.flatMap(({ userId }, index) => {
+    const position = race.positions[index];
+    return position && !settled.has(userId)
+      ? [{ userId, position: index + 1, prize: position.prize }]
+      : [];
+  });
+}
+
+async function recordRestrictedPrize(
+  tx: DrizzleTx,
+  race: OpenPayoutRace,
+  { userId, position, prize }: PlacedStanding,
+): Promise<AuditEntry> {
+  await tx.insert(promoRacePayout).values({
+    raceId: race.id,
+    userId,
+    position,
+    amount: prize,
+    currency: race.currency,
+    grantId: null,
+    outcome: 'restricted',
+  });
+  return payoutAudit(race.id, {
+    userId,
+    position,
+    amount: prize,
+    currency: race.currency,
+    outcome: 'restricted',
+    transactionId: null,
+  });
+}
+
 export class RacePayoutService {
   private readonly failures = new Map<Uuid, number>();
 
@@ -82,123 +151,30 @@ export class RacePayoutService {
   }
 
   private async settleOne(tx: DrizzleTx, raceId: Uuid, settledAt: Date): Promise<RaceWon[]> {
-    const [race] = await tx
-      .select({
-        id: promoRace.id,
-        name: promoRace.name,
-        currency: promoRace.currency,
-        positions: promoRace.positions,
-        closedAt: promoRace.closedAt,
-      })
-      .from(promoRace)
-      .where(eq(promoRace.id, raceId))
-      .for('update', { skipLocked: true });
-    if (!race || race.closedAt !== null) {
+    const race = await lockOpenRace(tx, raceId);
+    if (!race) {
       return [];
     }
-
-    const paidPositions = race.positions.length;
-    const standings =
-      paidPositions === 0
-        ? []
-        : await tx
-            .select({ userId: promoRaceWager.userId, wagered: promoRaceWager.wagered })
-            .from(promoRaceWager)
-            .where(eq(promoRaceWager.raceId, raceId))
-            .orderBy(...RACE_STANDING_ORDER)
-            .limit(paidPositions);
-
-    const already = await tx
-      .select({ userId: promoRacePayout.userId })
-      .from(promoRacePayout)
-      .where(eq(promoRacePayout.raceId, raceId));
-    const settled = new Set(already.map((row) => row.userId));
-
     const won: RaceWon[] = [];
     const audits: AuditEntry[] = [];
-    for (const [index, standing] of standings.entries()) {
-      if (settled.has(standing.userId)) {
-        continue;
-      }
-      const position = race.positions[index];
-      if (!position) {
-        continue;
-      }
-      const restricted = (await this.deps.eligibility?.isRestricted(standing.userId, tx)) ?? true;
+    for (const placed of await readUnsettledPlaces(tx, race)) {
+      const restricted = (await this.deps.eligibility?.isRestricted(placed.userId, tx)) ?? true;
       if (restricted) {
-        await tx.insert(promoRacePayout).values({
-          raceId,
-          userId: standing.userId,
-          position: index + 1,
-          amount: position.prize,
-          currency: race.currency,
-          grantId: null,
-          outcome: 'restricted',
-        });
-        audits.push(
-          payoutAudit(raceId, {
-            userId: standing.userId,
-            position: index + 1,
-            amount: position.prize,
-            currency: race.currency,
-            outcome: 'restricted',
-            transactionId: null,
-          }),
-        );
+        audits.push(await recordRestrictedPrize(tx, race, placed));
         continue;
       }
-      if (!this.deps.wallet) {
-        throw new Error('WALLET_COMMANDS is not bound');
-      }
-      const priced = await priceForPayout(
-        tx,
-        this.deps.rates,
-        position.prize,
-        race.currency,
-        this.deps.payoutCurrency,
-      );
-      const sourceRef = `race-payout:${raceId}:${standing.userId}`;
-      const credited = await this.deps.wallet.credit(tx, {
-        userId: standing.userId,
-        amount: priced.amount,
-        currency: priced.currency,
-        type: 'cashback',
-        allowNewCurrency: true,
-        allowNewWallet: true,
-        providerRef: { providerName: 'promo-race', providerRefId: sourceRef },
-      });
-      if (!credited.ok) {
-        throw new Error(`race prize credit failed: ${credited.reason}`);
-      }
-      await tx.insert(promoRacePayout).values({
-        raceId,
-        userId: standing.userId,
-        position: index + 1,
-        amount: priced.amount,
-        currency: priced.currency,
-        grantId: null,
-        outcome: 'granted',
-      });
-      const transactionId = credited.moved ? credited.transactionId : null;
+      const win = await this.payPrize(tx, race, placed);
       audits.push(
         payoutAudit(raceId, {
-          userId: standing.userId,
-          position: index + 1,
-          amount: priced.amount,
-          currency: priced.currency,
+          userId: win.userId,
+          position: win.position,
+          amount: win.amount,
+          currency: win.currency,
           outcome: 'granted',
-          transactionId,
+          transactionId: win.transactionId,
         }),
       );
-      won.push({
-        userId: standing.userId,
-        raceId,
-        raceName: race.name,
-        position: index + 1,
-        amount: priced.amount,
-        currency: priced.currency,
-        transactionId,
-      });
+      won.push(win);
     }
 
     await tx
@@ -212,5 +188,53 @@ export class RacePayoutService {
     }
     await tx.delete(promoRaceRoundWager).where(eq(promoRaceRoundWager.raceId, raceId));
     return won;
+  }
+
+  private async payPrize(
+    tx: DrizzleTx,
+    race: OpenPayoutRace,
+    { userId, position, prize }: PlacedStanding,
+  ): Promise<RaceWon> {
+    if (!this.deps.wallet) {
+      throw new Error('WALLET_COMMANDS is not bound');
+    }
+    const priced = await priceForPayout(
+      tx,
+      this.deps.rates,
+      prize,
+      race.currency,
+      this.deps.payoutCurrency,
+    );
+    const sourceRef = `race-payout:${race.id}:${userId}`;
+    const credited = await this.deps.wallet.credit(tx, {
+      userId,
+      amount: priced.amount,
+      currency: priced.currency,
+      type: 'cashback',
+      allowNewCurrency: true,
+      allowNewWallet: true,
+      providerRef: { providerName: 'promo-race', providerRefId: sourceRef },
+    });
+    if (!credited.ok) {
+      throw new Error(`race prize credit failed: ${credited.reason}`);
+    }
+    await tx.insert(promoRacePayout).values({
+      raceId: race.id,
+      userId,
+      position,
+      amount: priced.amount,
+      currency: priced.currency,
+      grantId: null,
+      outcome: 'granted',
+    });
+    return {
+      userId,
+      raceId: race.id,
+      raceName: race.name,
+      position,
+      amount: priced.amount,
+      currency: priced.currency,
+      transactionId: credited.moved ? credited.transactionId : null,
+    };
   }
 }

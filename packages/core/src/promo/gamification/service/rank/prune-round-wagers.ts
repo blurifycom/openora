@@ -1,6 +1,6 @@
 import { lt } from 'drizzle-orm';
 import { promoRankRoundWager } from '../../schema/index.js';
-import type { RankPayoutDeps } from '../shared/deps.js';
+import type { RankPayoutDeps } from './rank.types.js';
 import { SETTLED_COUNTER_AGE_MS } from './settled-counter-age-ms.js';
 
 export async function pruneRoundWagers(deps: RankPayoutDeps, now: Date): Promise<number> {

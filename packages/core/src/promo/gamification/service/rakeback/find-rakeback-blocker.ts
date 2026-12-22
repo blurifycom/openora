@@ -2,7 +2,7 @@ import type { Uuid } from '@openora/core/contracts';
 import { moneyCompare } from '@openora/core/server';
 import type { RakebackClaimBlocker } from '../../contract/index.js';
 import { cashClaimBlocker } from '../shared/cash-claim-blocker.js';
-import type { RakebackClaimDeps } from '../shared/deps.js';
+import type { RakebackClaimDeps } from './rakeback.types.js';
 
 export async function findRakebackBlocker(
   deps: RakebackClaimDeps,

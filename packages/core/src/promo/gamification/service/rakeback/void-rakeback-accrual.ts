@@ -1,13 +1,12 @@
 import { and, eq } from 'drizzle-orm';
 import type { RakebackAccrual } from '../../contract/index.js';
 import { promoRakebackAccrual } from '../../schema/index.js';
-import type { RakebackAdminDeps } from '../shared/deps.js';
+import type { RakebackAdminDeps, VoidRakebackArgs } from './rakeback.types.js';
 import {
   RakebackAccrualNotVoidableError,
   RakebackAccrualNotFoundError,
 } from './rakeback.errors.js';
 import { toAccrual } from './rakeback.mappers.js';
-import type { VoidRakebackArgs } from './rakeback.types.js';
 
 export async function voidRakebackAccrual(
   deps: RakebackAdminDeps,

@@ -1,5 +1,5 @@
 import { and, eq, asc, sql } from 'drizzle-orm';
-import type { Uuid } from '@openora/core/contracts';
+import type { Uuid, WalletCommands } from '@openora/core/contracts';
 import {
   type DrizzleTx,
   MONEY_ZERO,
@@ -14,25 +14,167 @@ import {
   promoRakebackClaimPayout,
 } from '../../schema/index.js';
 import { priceRakeback } from './price-rakeback.js';
-import type { RakebackClaimDeps } from '../shared/deps.js';
-import { announceRakebackCredits } from './announce-rakeback-credits.js';
-import { assertMayClaimRakeback } from './assert-may-claim-rakeback.js';
+import type { RakebackClaimDeps, RakebackClaimed, RakebackPaid } from './rakeback.types.js';
 import {
   RakebackNothingToClaimError,
   RakebackBelowMinimumError,
   RakebackClaimConflictError,
+  RakebackClaimRestrictedError,
+  RakebackAccountBlockedError,
 } from './rakeback.errors.js';
-import type { RakebackClaimed, RakebackPaid } from './rakeback.types.js';
-import { replayRakebackClaim } from './replay-rakeback-claim.js';
+import { announceCashCredits } from '../shared/announce-cash-credits.js';
+import { cashClaimBlocker } from '../shared/cash-claim-blocker.js';
+
+async function replayRakebackClaim(tx: DrizzleTx, userId: Uuid, idempotencyKey: string) {
+  const [claim] = await tx
+    .select({ id: promoRakebackClaim.id })
+    .from(promoRakebackClaim)
+    .where(
+      and(
+        eq(promoRakebackClaim.userId, userId),
+        eq(promoRakebackClaim.idempotencyKey, idempotencyKey),
+      ),
+    );
+  if (!claim) {
+    throw new Error('rakeback claim vanished after its idempotency conflict');
+  }
+  const paid = await tx
+    .select({
+      currency: promoRakebackClaimPayout.currency,
+      amount: promoRakebackClaimPayout.amount,
+    })
+    .from(promoRakebackClaimPayout)
+    .where(eq(promoRakebackClaimPayout.claimId, claim.id))
+    .orderBy(asc(promoRakebackClaimPayout.currency));
+  return {
+    userId,
+    claimId: claim.id,
+    paid: paid.map((row) => ({ ...row, transactionId: null })),
+  };
+}
+
+async function assertMayClaimRakeback(deps: RakebackClaimDeps, tx: DrizzleTx, userId: Uuid) {
+  if (!deps.eligibility) {
+    throw new Error('rakeback claim needs LEDGER_PLAY_ELIGIBILITY bound');
+  }
+  const blocker = await cashClaimBlocker(tx, deps.eligibility, userId, { lock: true });
+  if (blocker === 'restricted') {
+    throw new RakebackClaimRestrictedError();
+  }
+  if (blocker === 'account_blocked') {
+    throw new RakebackAccountBlockedError();
+  }
+}
+
+async function announceRakebackCredits(
+  deps: RakebackClaimDeps,
+  tx: DrizzleTx,
+  userId: Uuid,
+  paid: readonly RakebackPaid[],
+) {
+  const events = deps.events;
+  if (!events) {
+    return;
+  }
+  await announceCashCredits(tx, { events, identity: deps.identity }, userId, paid);
+}
 
 const PROVIDER_NAME = 'rakeback-claim';
+
+type AccruedByCurrency = Map<string, { ids: string[]; amount: string }>;
+
+async function readAccruedByCurrency(tx: DrizzleTx, userId: Uuid): Promise<AccruedByCurrency> {
+  const rows = await tx
+    .select({
+      id: promoRakebackAccrual.id,
+      currency: promoRakebackAccrual.currency,
+      amount: promoRakebackAccrual.amount,
+    })
+    .from(promoRakebackAccrual)
+    .where(and(eq(promoRakebackAccrual.userId, userId), eq(promoRakebackAccrual.status, 'accrued')))
+    .orderBy(asc(promoRakebackAccrual.currency), asc(promoRakebackAccrual.id));
+  if (rows.length === 0) {
+    throw new RakebackNothingToClaimError();
+  }
+  const byCurrency: AccruedByCurrency = new Map();
+  for (const row of rows) {
+    const entry = byCurrency.get(row.currency) ?? { ids: [], amount: MONEY_ZERO };
+    entry.ids.push(row.id);
+    entry.amount = moneyAdd(entry.amount, row.amount);
+    byCurrency.set(row.currency, entry);
+  }
+  return byCurrency;
+}
+
+async function assertClaimMinimum(
+  deps: RakebackClaimDeps,
+  tx: DrizzleTx,
+  byCurrency: AccruedByCurrency,
+) {
+  const totals = await priceRakeback(
+    tx,
+    deps.rates,
+    deps.referenceCurrency,
+    [...byCurrency].map(([currency, { amount }]) => ({ currency, amount })),
+  );
+  if (moneyCompare(totals.referenceTotal, deps.claimMinimum) < 0) {
+    throw new RakebackBelowMinimumError();
+  }
+}
+
+async function payClaimedCurrency(
+  wallet: WalletCommands,
+  tx: DrizzleTx,
+  { claimId, userId }: { claimId: Uuid; userId: Uuid },
+  { currency, ids, amount }: { currency: string; ids: string[]; amount: string },
+): Promise<RakebackPaid> {
+  const credited = await wallet.credit(tx, {
+    userId,
+    amount,
+    currency,
+    type: 'cashback',
+    allowNewWallet: true,
+    allowNewCurrency: true,
+    providerRef: {
+      providerName: PROVIDER_NAME,
+      providerRefId: `${claimId}:${currency}`,
+      responseSnapshot: { claimId },
+    },
+  });
+  if (!credited.ok || !credited.moved) {
+    throw new Error(
+      `rakeback claim credit failed: ${credited.ok ? 'already credited' : credited.reason}`,
+    );
+  }
+  const flipped = await tx
+    .update(promoRakebackAccrual)
+    .set({ status: 'claimed', claimId, settledAt: new Date() })
+    .where(
+      and(
+        sql`${promoRakebackAccrual.id} = any(${sql.param(ids)}::uuid[])`,
+        eq(promoRakebackAccrual.status, 'accrued'),
+      ),
+    )
+    .returning({ amount: promoRakebackAccrual.amount });
+  const flippedTotal = flipped.reduce((sum, row) => moneyAdd(sum, row.amount), MONEY_ZERO);
+  if (flipped.length !== ids.length || !moneyEquals(flippedTotal, amount)) {
+    throw new RakebackClaimConflictError();
+  }
+  await tx.insert(promoRakebackClaimPayout).values({
+    claimId,
+    userId,
+    currency,
+    amount,
+    transactionId: credited.transactionId,
+  });
+  return { currency, amount, transactionId: credited.transactionId };
+}
 
 export async function settleRakebackClaim(
   deps: RakebackClaimDeps,
   tx: DrizzleTx,
   userId: Uuid,
-  idempotencyKey: string,
-  outcome: RakebackClaimOutcome,
+  { idempotencyKey, outcome }: { idempotencyKey: string; outcome: RakebackClaimOutcome },
 ): Promise<RakebackClaimed> {
   const wallet = deps.wallet;
   if (!wallet) {
@@ -49,79 +191,16 @@ export async function settleRakebackClaim(
   if (outcome === 'claimed') {
     await assertMayClaimRakeback(deps, tx, userId);
   }
-  const rows = await tx
-    .select({
-      id: promoRakebackAccrual.id,
-      currency: promoRakebackAccrual.currency,
-      amount: promoRakebackAccrual.amount,
-    })
-    .from(promoRakebackAccrual)
-    .where(and(eq(promoRakebackAccrual.userId, userId), eq(promoRakebackAccrual.status, 'accrued')))
-    .orderBy(asc(promoRakebackAccrual.currency), asc(promoRakebackAccrual.id));
-  if (rows.length === 0) {
-    throw new RakebackNothingToClaimError();
-  }
-  const byCurrency = new Map<string, { ids: string[]; amount: string }>();
-  for (const row of rows) {
-    const entry = byCurrency.get(row.currency) ?? { ids: [], amount: MONEY_ZERO };
-    entry.ids.push(row.id);
-    entry.amount = moneyAdd(entry.amount, row.amount);
-    byCurrency.set(row.currency, entry);
-  }
+  const byCurrency = await readAccruedByCurrency(tx, userId);
   if (outcome === 'claimed') {
-    const totals = await priceRakeback(
-      tx,
-      deps.rates,
-      deps.referenceCurrency,
-      [...byCurrency].map(([currency, { amount }]) => ({ currency, amount })),
-    );
-    if (moneyCompare(totals.referenceTotal, deps.claimMinimum) < 0) {
-      throw new RakebackBelowMinimumError();
-    }
+    await assertClaimMinimum(deps, tx, byCurrency);
   }
 
   const paid: RakebackPaid[] = [];
-  for (const [currency, { ids, amount }] of byCurrency) {
-    const credited = await wallet.credit(tx, {
-      userId,
-      amount,
-      currency,
-      type: 'cashback',
-      allowNewWallet: true,
-      allowNewCurrency: true,
-      providerRef: {
-        providerName: PROVIDER_NAME,
-        providerRefId: `${claim.id}:${currency}`,
-        responseSnapshot: { claimId: claim.id },
-      },
-    });
-    if (!credited.ok || !credited.moved) {
-      throw new Error(
-        `rakeback claim credit failed: ${credited.ok ? 'already credited' : credited.reason}`,
-      );
-    }
-    const flipped = await tx
-      .update(promoRakebackAccrual)
-      .set({ status: 'claimed', claimId: claim.id, settledAt: new Date() })
-      .where(
-        and(
-          sql`${promoRakebackAccrual.id} = any(${sql.param(ids)}::uuid[])`,
-          eq(promoRakebackAccrual.status, 'accrued'),
-        ),
-      )
-      .returning({ amount: promoRakebackAccrual.amount });
-    const flippedTotal = flipped.reduce((sum, row) => moneyAdd(sum, row.amount), MONEY_ZERO);
-    if (flipped.length !== ids.length || !moneyEquals(flippedTotal, amount)) {
-      throw new RakebackClaimConflictError();
-    }
-    await tx.insert(promoRakebackClaimPayout).values({
-      claimId: claim.id,
-      userId,
-      currency,
-      amount,
-      transactionId: credited.transactionId,
-    });
-    paid.push({ currency, amount, transactionId: credited.transactionId });
+  for (const [currency, accrued] of byCurrency) {
+    paid.push(
+      await payClaimedCurrency(wallet, tx, { claimId: claim.id, userId }, { currency, ...accrued }),
+    );
   }
   await deps.audit.recordInTransaction(tx, {
     actorId:
