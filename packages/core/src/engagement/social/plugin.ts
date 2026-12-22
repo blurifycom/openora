@@ -1,4 +1,4 @@
-import { ACCOUNT_READER, SOCIAL_COMMANDS } from '@openora/core/contracts';
+import { ACCOUNT_READER, SOCIAL_COMMANDS, createCell } from '@openora/core/contracts';
 import {
   EVENT_BUS,
   DRIZZLE,
@@ -14,9 +14,16 @@ export default {
   id: 'social',
   dependsOn: ['chat', 'identity'],
   register(ctx) {
-    let svc: SocialDeps | null = null;
-    const socialService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (svc ??= createSocialDeps(c.get(DRIZZLE), c.get(EVENT_BUS), c.get(ACCOUNT_READER)));
+    const service = createCell<SocialDeps | null>(null);
+    const socialService = (c: TypedContainer<CoreTokenCatalog>) => {
+      const existing = service.get();
+      if (existing) {
+        return existing;
+      }
+      const created = createSocialDeps(c.get(DRIZZLE), c.get(EVENT_BUS), c.get(ACCOUNT_READER));
+      service.set(created);
+      return created;
+    };
 
     ctx.provide(SOCIAL_COMMANDS, () => ({ dissolveFriendshipOnBlock }));
 
