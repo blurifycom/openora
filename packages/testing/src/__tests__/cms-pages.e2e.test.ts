@@ -70,7 +70,7 @@ it('refuses page writes without a session or the content grant and leaves the pa
     e2e.app.app.request(path, {
       method,
       headers: { 'content-type': 'application/json' },
-      body: body && JSON.stringify(body),
+      ...(body && { body: JSON.stringify(body) }),
     });
 
   expect((await anonymous(pages, 'POST', newPage())).status).toBe(401);
