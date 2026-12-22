@@ -959,8 +959,7 @@ export function createWalletRouter({
               DepositAlreadyRefundedError,
             ],
           },
-          () =>
-            resolveFinding(reconciliation, adminId, input.id, input.resolution, { ip, userAgent }),
+          () => resolveFinding(reconciliation, { ...input, adminId, meta: { ip, userAgent } }),
         );
       }),
 
