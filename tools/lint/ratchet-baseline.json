@@ -286,10 +286,6 @@
     "index-is-barrel": 15,
     "unique-export-name:Notification": 1
   },
-  "packages/core/src/engagement/notifications/plugin.ts": {
-    "max-lines": 933,
-    "max-lines-per-function:register": 385
-  },
   "packages/core/src/engagement/notifications/router/index.ts": {
     "index-is-barrel": 4
   },
