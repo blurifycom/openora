@@ -4,13 +4,13 @@ Read this in full before editing a schema, Drizzle query, migration configuratio
 
 ## Enums - pgEnum derives from the contract tuple
 
-Never an inline value array (lint error `oss-module-shape/no-inline-pg-enum`). Declare the set once on the contract surface as a tuple + `z.enum` + inferred type (see `docs/standards/types.md`), then `pgEnum('x_status', X_STATUSES)` - the DB enum can never drift from the contract, and consumers import the same values. Reference: `wallet/schema/index.ts`.
+Never an inline value array (lint error `oss-module-shape/no-inline-pg-enum`). Declare the set once on the contract surface as a tuple + `z.enum` + inferred type (see `docs/standards/types.md`), then `pgEnum('x_status', X_STATUSES)` - the DB enum can never drift from the contract, and consumers import the same values. Reference: `wallet/schema/shared.ts`.
 
 ## Identifiers - snake_case everywhere
 
 Every Drizzle instance and drizzle-kit config sets snake_case casing, so the SQL name derives from the camelCase key. Pass an explicit name only where casing cannot derive it: table names, `pgEnum` types, and index/constraint names.
 
-A table is a snake_case name with camelCase keys, an `id` UUID key, a decimal amount and a timestamptz `createdAt`, with the index named `<table>_<cols>_idx`; a PascalCase table name or an explicit camelCase column name violates the rule. Canonical schema to copy: `packages/core/src/wallet/schema/index.ts`.
+A table is a snake_case name with camelCase keys, an `id` UUID key, a decimal amount and a timestamptz `createdAt`, with the index named `<table>_<cols>_idx`; a PascalCase table name or an explicit camelCase column name violates the rule. Canonical schema to copy: `packages/core/src/wallet/schema/shared.ts`.
 
 Lint error `oss-module-shape/drizzle-snake-case` rejects a non-snake table, enum, or index name and an explicit camelCase column name. Row type is `typeof walletTransaction.$inferSelect`; never hand-write it.
 

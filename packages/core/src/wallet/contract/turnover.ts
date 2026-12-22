@@ -18,7 +18,7 @@ export const TurnoverEntriesQuerySchema = z.object({
 
 export type TurnoverEntriesQuery = z.infer<typeof TurnoverEntriesQuerySchema>;
 
-export const TurnoverPlayerKeySchema = z.object({ userId: UuidSchema });
+const TurnoverPlayerKeySchema = z.object({ userId: UuidSchema });
 
 export const AdminTurnoverEntriesQuerySchema = TurnoverEntriesQuerySchema.extend(
   TurnoverPlayerKeySchema.shape,

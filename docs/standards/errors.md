@@ -7,7 +7,7 @@ Detail for the "typed errors at the edge" line in `conventions`. Read this when 
 
 - **Typed, named error classes mapped to transport at the edge.** Use the shared factories (`makeNotFoundError`/`makeOwnershipError`/`makeConflictError`); the router's `mapErrors` keys off the exported class. `WalletNotFoundError` in `packages/core/src/wallet/service/shared/shared.errors.ts` is the pattern.
 - **Error factories keep the SAME exported const identifier** (`WalletNotFoundError` above) - routers import the class and `mapErrors` keys off it. A router never hand-rolls transport mapping or forwards a raw error message in an `ORPCError`: the service throws its typed class and the router maps it with `mapErrors`.
-  Canonical router to copy: `packages/core/src/wallet/router/index.ts`.
+  Canonical router to copy: `packages/core/src/wallet/router/withdrawal/withdrawal-queue.router.ts`.
 
 - **An error can carry its own oRPC code.** Give the code to the factory (`makeNotFoundError(entity, code)`, or `{ name, code }` as the first argument of `createDomainError` and `makeConflictError`) and build the router with `implementContract(contract)`: its middleware answers with the same `ORPCError` that `mapErrors` builds. An error without a code still ends as a 500, and an explicit `mapErrors` map wins over the code. Give a code only when every route that can throw the error may show its message and `data` to that caller. Router to copy: `packages/core/src/pam/player-note/router/index.ts`.
 

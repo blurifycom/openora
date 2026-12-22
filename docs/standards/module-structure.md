@@ -33,7 +33,7 @@ A module's agent surface keeps the same split: tool and action-type contracts (`
 - Use cases take their dependencies as a typed `deps` object and never touch the container; `plugin.ts` resolves the ports and passes them to the router factory.
 - A dep captured in a closure is a smell: make it a port and token (`MAIL_DISPATCH` in mail).
 
-Canonical wiring to copy: `packages/core/src/wallet/plugin.ts` (provides `PAYMENT_ADAPTER`, `WALLET_COMMANDS`, `ADMIN_WALLET_REPORTING`, then builds the router).
+Canonical wiring to copy: `packages/core/src/wallet/plugin.ts`, which declares the ports and composes `wallet/wiring/` (`ports.ts` provides `PAYMENT_ADAPTER`, `WALLET_COMMANDS`, `ADMIN_WALLET_REPORTING`; `router.ts` builds the router).
 
 ## Ports & adapters (hexagonal)
 
