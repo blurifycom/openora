@@ -57,12 +57,13 @@ export function createCasinoLedger(
   });
   const identity = new IdentityReaderService(db.drizzle);
   const audit = auditOutboxWriter(db.drizzle);
+  const playEligibility = new PlayEligibilityService(db.drizzle);
   const container = new Container<CoreTokenCatalog>();
   container.register(DRIZZLE, () => db.drizzle);
   container.register(EVENT_BUS, () => events);
   container.register(AUDIT_WRITER, () => audit);
   container.register(IDENTITY_READER, () => identity);
-  container.register(PLAY_ELIGIBILITY, () => new PlayEligibilityService(db.drizzle));
+  container.register(PLAY_ELIGIBILITY, () => playEligibility);
   if (wagerTracking) {
     container.register(WAGER_TRACKING, () => wagerTracking);
   }
@@ -78,6 +79,8 @@ export function createCasinoLedger(
     reporting: container.get(MONEY_REPORTING),
     events,
     audit,
+    identity,
+    playEligibility,
   };
 }
 

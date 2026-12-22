@@ -301,6 +301,13 @@ is `SPORTSBOOK_LEDGER` unchanged.
   withdrawal with no provider also goes back to the queue as `pending` with reason
   `never_dispatched`, so a person approves it again; a dispatch still running for it never
   reaches the vendor.
+- **A game launch nobody confirmed is reported, never refunded.** Gaming files
+  `round_launch_unconfirmed` through `WALLET_COMMANDS.reportUnconfirmedLaunch` when a provider
+  neither launches a staked round nor refuses it, or when the refund of a refused launch fails. It
+  carries the stake's transaction, amount and currency, with the round id as `externalId`, and is
+  filed once per round. Nothing closes it: a person asks the provider, then resolves it as
+  `credited` against a manual credit, or dismisses it. The round stays `active`, so it can still be
+  ended and pay a win after a manual credit.
 - **The staff list of reconciliation findings names the player each one is about.** Each item of
   `reconciliation.list` carries `playerId`: the player who owns the wallet of the finding's
   transaction; otherwise the single owner of the issued deposit address matching the finding's

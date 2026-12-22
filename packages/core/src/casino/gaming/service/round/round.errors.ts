@@ -33,6 +33,22 @@ export const WinCreditFailedError = createDomainError<[roundId: string, reason: 
   (roundId, reason) => `win credit failed for round ${roundId}: ${reason}`,
 );
 
+export const GameLaunchRefusedError = makeConflictError(
+  'GameLaunchRefusedError',
+  'The game provider refused to launch the game',
+  { reason: 'launch_refused' },
+);
+
+export const StakeNotDebitedError = createDomainError<[roundId: string]>(
+  'StakeNotDebitedError',
+  (roundId) => `the stake of round ${roundId} moved no money`,
+);
+
+export const StakeRefundFailedError = createDomainError<[roundId: string, reason: string]>(
+  'StakeRefundFailedError',
+  (roundId, reason) => `stake refund failed for round ${roundId}: ${reason}`,
+);
+
 export const WinAmountInvalidError = createDomainError<[roundId: string, winAmount: string]>(
   'WinAmountInvalidError',
   (roundId, winAmount) =>

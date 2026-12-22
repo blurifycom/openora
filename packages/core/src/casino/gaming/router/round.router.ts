@@ -6,6 +6,7 @@ import {
   LedgerProjectionStaleError,
 } from '@openora/core/contracts';
 import {
+  GameLaunchRefusedError,
   GameRoundNotFoundError,
   RgRestrictedError,
   InsufficientBalanceError,
@@ -22,7 +23,12 @@ export function roundRouter(os: GamingOs, { gaming }: GamingRouterDeps) {
       mapErrors(
         {
           NOT_FOUND: GamingUnknownGameError,
-          CONFLICT: [RgRestrictedError, RgLimitExceededError, GameGeoRestrictedError],
+          CONFLICT: [
+            RgRestrictedError,
+            RgLimitExceededError,
+            GameGeoRestrictedError,
+            GameLaunchRefusedError,
+          ],
           BAD_REQUEST: [InsufficientBalanceError, MaxBetExceededError],
           SERVICE_UNAVAILABLE: LedgerProjectionStaleError,
         },

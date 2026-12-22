@@ -79,8 +79,9 @@ per-`game_round` GGR remain blocked on that, not on anything in this change.
   none), though `WALLET_COMMANDS` is exactly the sanctioned command-port seam for this
   (ADR-0017).
 - A round whose `GameAdapter.launchGame` call fails after the stake is already debited
-  and the round row committed has no compensation/refund path here - an accepted gap
-  for a mock provider that never fails; a real provider integration would need one.
+  and the round row committed had no compensation path when this was decided. It has one
+  now: an explicit refusal refunds the stake, any other failure is filed for staff. See
+  `docs/modules/gaming.md`.
 
 **Neutral:**
 
