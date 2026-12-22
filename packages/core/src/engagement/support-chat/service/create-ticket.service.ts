@@ -16,13 +16,27 @@ import {
   SupportChatUnavailableError,
 } from './support-chat.errors.js';
 
+async function requestTicket(
+  createTicket: NonNullable<SupportChatDeps['provider']['createTicket']>,
+  playerId: Player['id'],
+  ticket: Parameters<NonNullable<SupportChatDeps['provider']['createTicket']>>[0],
+): Promise<unknown> {
+  try {
+    return await createTicket(ticket);
+  } catch (err) {
+    supportChatLogger.warn({ playerId, reason: reasonOf(err) }, 'support ticket not created');
+    throw new SupportChatUnavailableError();
+  }
+}
+
 export async function createSupportTicket(
   deps: SupportChatDeps,
   userId: User['id'],
   { subject, message }: Pick<SupportTicketRequest, 'subject' | 'message'>,
   clientMeta: ClientMeta,
 ): Promise<void> {
-  if (!deps.provider.createTicket) {
+  const createTicket = deps.provider.createTicket?.bind(deps.provider);
+  if (!createTicket) {
     throw new SupportChatNotConfiguredError();
   }
   const [account] = await deps.drizzle.db
@@ -44,18 +58,12 @@ export async function createSupportTicket(
   if (!account.emailVerified) {
     throw new SupportTicketEmailNotVerifiedError();
   }
-  let answer: unknown;
-  try {
-    answer = await deps.provider.createTicket({
-      requester: { name: account.username, email: account.email },
-      language: account.language,
-      subject,
-      message,
-    });
-  } catch (err) {
-    supportChatLogger.warn({ playerId, reason: reasonOf(err) }, 'support ticket not created');
-    throw new SupportChatUnavailableError();
-  }
+  const answer = await requestTicket(createTicket, playerId, {
+    requester: { name: account.username, email: account.email },
+    language: account.language,
+    subject,
+    message,
+  });
   const ticketId = readTicketId(playerId, answer);
   await deps.audit
     .record({

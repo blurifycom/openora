@@ -47,40 +47,49 @@ export function buildEmailWindows({
   if (!currentEmail) {
     return { windows: [], complete: rows.length === 0, broken: rows.length > 0 };
   }
-  const floors: number[] = [];
-  let latest = registeredAt.getTime();
-  for (const { at } of rows) {
-    floors.push(latest);
-    latest = Math.max(latest, at.getTime());
-  }
-  const found: SupportHistoryEmailWindow[] = [];
-  let email = currentEmail;
-  let to: string | null = null;
-  let broken = false;
-  for (let k = rows.length - 1; k >= 0; k--) {
-    const { before, after, at, writtenAt } = rows[k];
+  const floorBefore = new Map<number, number>();
+  rows.reduce((latest, { at }, index) => {
+    floorBefore.set(index, latest);
+    return Math.max(latest, at.getTime());
+  }, registeredAt.getTime());
+  const newestFirst = rows.toReversed();
+  const steps = newestFirst.map((row, position) => {
+    const newer = newestFirst[position - 1];
+    const email = newer ? newer.before : currentEmail;
+    const floor = floorBefore.get(rows.length - 1 - position) ?? registeredAt.getTime();
     const wrongTime =
-      at.getTime() <= floors[k] || at.getTime() > writtenAt.getTime() + MAX_CLOCK_SKEW_MS;
-    if (after !== email || wrongTime) {
-      broken = true;
-      break;
-    }
-    found.push({ email, from: at.toISOString(), to });
-    if (!before) {
-      broken = true;
-      break;
-    }
-    email = before;
-    to = at.toISOString();
-  }
-  if (!broken && registeredEmail && registeredEmail.toLowerCase() !== email.toLowerCase()) {
-    broken = true;
-  }
-  if (!broken) {
-    found.push({ email, from: registeredAt.toISOString(), to });
-  }
+      row.at.getTime() <= floor || row.at.getTime() > row.writtenAt.getTime() + MAX_CLOCK_SKEW_MS;
+    return {
+      ...row,
+      email,
+      to: newer ? newer.at.toISOString() : null,
+      isLinked: row.after === email && !wrongTime,
+    };
+  });
+  const failedAt = steps.findIndex((step) => !step.isLinked || !step.before);
+  const linked =
+    failedAt === -1 ? steps : steps.slice(0, steps[failedAt].isLinked ? failedAt + 1 : failedAt);
+  const oldest = newestFirst.at(-1);
+  const firstEmail = oldest?.before ?? currentEmail;
+  const broken =
+    failedAt !== -1 ||
+    Boolean(registeredEmail && registeredEmail.toLowerCase() !== firstEmail.toLowerCase());
+  const found: SupportHistoryEmailWindow[] = [
+    ...linked.flatMap(({ email, at, to }) =>
+      email ? [{ email, from: at.toISOString(), to }] : [],
+    ),
+    ...(broken
+      ? []
+      : [
+          {
+            email: firstEmail,
+            from: registeredAt.toISOString(),
+            to: oldest?.at.toISOString() ?? null,
+          },
+        ]),
+  ];
   return {
-    windows: found.slice(0, MAX_PREVIOUS_EMAILS + 1).reverse(),
+    windows: found.slice(0, MAX_PREVIOUS_EMAILS + 1).toReversed(),
     complete: !broken && found.length <= MAX_PREVIOUS_EMAILS + 1,
     broken,
   };
@@ -97,18 +106,13 @@ export function boundFirstWindow(
   }
   const email = first.email.toLowerCase();
   const until = first.to === null ? Infinity : Date.parse(first.to);
-  let latest: { at: Date; took: boolean } | null = null;
-  for (const { before, after, at } of others) {
-    const took = after?.toLowerCase() === email;
-    const inside = at.getTime() > registeredAt.getTime() && at.getTime() < until;
-    if (
-      inside &&
-      (took || before?.toLowerCase() === email) &&
-      (!latest || at > latest.at || (at.getTime() === latest.at.getTime() && took))
-    ) {
-      latest = { at, took };
-    }
-  }
+  const [latest] = others
+    .flatMap(({ before, after, at }) => {
+      const took = after?.toLowerCase() === email;
+      const inside = at.getTime() > registeredAt.getTime() && at.getTime() < until;
+      return inside && (took || before?.toLowerCase() === email) ? [{ at, took }] : [];
+    })
+    .toSorted((a, b) => b.at.getTime() - a.at.getTime() || Number(b.took) - Number(a.took));
   if (!latest) {
     return built;
   }

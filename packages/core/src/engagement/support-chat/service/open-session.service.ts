@@ -112,6 +112,14 @@ async function linkNewCustomer(
   return linked === created.customerId ? created : issueCustomerToken(deps, playerId, linked);
 }
 
+function parseToken(answer: unknown) {
+  try {
+    return SupportChatCustomerTokenSchema.safeParse(answer);
+  } catch {
+    return { success: false as const };
+  }
+}
+
 async function issueCustomerToken(
   deps: SupportChatDeps,
   playerId: Player['id'],
@@ -126,18 +134,14 @@ async function issueCustomerToken(
     supportChatLogger.warn({ playerId, reason }, 'support-chat customer token not issued');
     return new SupportChatUnavailableError();
   };
-  let answer: unknown;
-  try {
-    answer = await deps.provider.issueCustomerToken(customerId ? { customerId } : {});
-  } catch (err) {
-    throw refuse(reasonOf(err));
-  }
-  let parsed: ReturnType<typeof SupportChatCustomerTokenSchema.safeParse>;
-  try {
-    parsed = SupportChatCustomerTokenSchema.safeParse(answer);
-  } catch {
-    throw refuse('malformed token answer');
-  }
+  const requestToken = async (): Promise<unknown> => {
+    try {
+      return await deps.provider.issueCustomerToken(customerId ? { customerId } : {});
+    } catch (err) {
+      throw refuse(reasonOf(err));
+    }
+  };
+  const parsed = parseToken(await requestToken());
   if (!parsed.success) {
     throw refuse('malformed token answer');
   }

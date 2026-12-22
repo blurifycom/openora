@@ -21,6 +21,22 @@ export type Section = {
   reason: SupportHistoryUnavailableReason | null;
 };
 
+async function readAnswer(read: () => Promise<unknown>) {
+  try {
+    return { answer: await read() };
+  } catch (err) {
+    return { cause: reasonOf(err) };
+  }
+}
+
+function parseItems(answer: unknown) {
+  try {
+    return SupportHistoryItemsSchema.safeParse(answer);
+  } catch {
+    return { success: false as const };
+  }
+}
+
 export async function readSection(
   kind: SupportHistoryItem['kind'],
   read: () => Promise<unknown>,
@@ -30,18 +46,11 @@ export async function readSection(
     onUnavailable(cause);
     return { state: 'unavailable', items: [], reason: unavailableReasonOf(cause) };
   };
-  let answer: unknown;
-  try {
-    answer = await read();
-  } catch (err) {
-    return unavailable(reasonOf(err));
+  const result = await readAnswer(read);
+  if (result.cause !== undefined) {
+    return unavailable(result.cause);
   }
-  let parsed: ReturnType<typeof SupportHistoryItemsSchema.safeParse>;
-  try {
-    parsed = SupportHistoryItemsSchema.safeParse(answer);
-  } catch {
-    return unavailable('malformed answer');
-  }
+  const parsed = parseItems(result.answer);
   if (!parsed.success) {
     return unavailable('malformed answer');
   }
@@ -52,6 +61,6 @@ export async function readSection(
   return {
     state: 'ok',
     reason: null,
-    items: parsed.data.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
+    items: parsed.data.toSorted((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
   };
 }

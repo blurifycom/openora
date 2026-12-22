@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import {
   MINUTE_MS,
+  createCell,
   type CacheAdapter,
   type SupportHistoryReader,
   type AuditReader,
@@ -31,17 +32,17 @@ export async function getSupportHistory(
   includeResolved: boolean,
 ) {
   const id = userId.toLowerCase();
-  let lagging = false;
+  const lagging = createCell(false);
   return cached(
     deps.cache,
     `support-chat-history:v3:${id}:${includeResolved}`,
     HISTORY_CACHE_TTL_MS,
     async () => {
       const { lagging: lags, ...history } = await loadSupportHistory(deps, id, includeResolved);
-      lagging = lags;
+      lagging.set(lags);
       return history;
     },
-    () => !lagging,
+    () => !lagging.get(),
   );
 }
 

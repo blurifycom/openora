@@ -11,6 +11,7 @@ import {
   UuidSchema,
   WALLET_READER,
   queue,
+  createCell,
   type DomainEventName,
   type JobQueueAdapter,
   type Uuid,
@@ -131,11 +132,12 @@ function buildSessionDeps(
 }
 
 export function registerSupportSync(ctx: PluginContext) {
-  let jobQueue: JobQueueAdapter | null = null;
-  let drizzle: DrizzleService | null = null;
-  let session: SupportChatDeps | null = null;
+  const boundQueue = createCell<JobQueueAdapter | null>(null);
+  const boundDrizzle = createCell<DrizzleService | null>(null);
+  const boundSession = createCell<SupportChatDeps | null>(null);
 
   const scheduleSync = async (userId: Uuid) => {
+    const jobQueue = boundQueue.get();
     if (!jobQueue) {
       throw new Error('support-chat job queue not bound yet');
     }
@@ -143,6 +145,7 @@ export function registerSupportSync(ctx: PluginContext) {
   };
 
   const scheduleResync = async (userId: Uuid) => {
+    const jobQueue = boundQueue.get();
     if (!jobQueue) {
       throw new Error('support-chat job queue not bound yet');
     }
@@ -158,11 +161,12 @@ export function registerSupportSync(ctx: PluginContext) {
     );
   };
 
-  registerSyncWorker(ctx, () => session, scheduleResync);
+  registerSyncWorker(ctx, boundSession.get, scheduleResync);
 
   for (const topic of SYNC_TOPICS) {
     ctx.events.on(topic, async ({ userId }) => {
-      if (!jobQueue || !drizzle) {
+      const drizzle = boundDrizzle.get();
+      if (!boundQueue.get() || !drizzle) {
         throw new Error(`support-chat refresh for '${topic}' - job queue not bound yet`);
       }
       if (!(await hasLinkedCustomer(drizzle, userId))) {
@@ -173,9 +177,11 @@ export function registerSupportSync(ctx: PluginContext) {
   }
 
   return (c: TypedContainer<CoreTokenCatalog>) => {
-    jobQueue = c.get(JOB_QUEUE);
-    drizzle = c.get(DRIZZLE);
-    session = buildSessionDeps(c, drizzle, scheduleSync);
+    boundQueue.set(c.get(JOB_QUEUE));
+    const drizzle = c.get(DRIZZLE);
+    boundDrizzle.set(drizzle);
+    const session = buildSessionDeps(c, drizzle, scheduleSync);
+    boundSession.set(session);
     return session;
   };
 }

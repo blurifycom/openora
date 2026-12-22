@@ -54,23 +54,26 @@ const MAX_EXTRA_SYNC_ROUNDS = 2;
 const withoutSyncedAt = (context: SupportCustomerContext) =>
   JSON.stringify({ ...context, syncedAt: null });
 
-async function syncUntilSettled(
-  first: SupportCustomerContext,
-  read: () => Promise<SupportCustomerContext | null>,
-  write: (context: SupportCustomerContext) => Promise<void>,
-): Promise<void> {
-  let context = first;
-  for (let round = 0; ; round++) {
-    await write(context);
-    const current = await read();
-    if (!current || withoutSyncedAt(current) === withoutSyncedAt(context)) {
-      return;
-    }
-    if (round === MAX_EXTRA_SYNC_ROUNDS) {
-      throw new SupportContextNotSettledError(MAX_EXTRA_SYNC_ROUNDS);
-    }
-    context = current;
+async function syncUntilSettled({
+  context,
+  read,
+  write,
+  round = 0,
+}: {
+  context: SupportCustomerContext;
+  read: () => Promise<SupportCustomerContext | null>;
+  write: (context: SupportCustomerContext) => Promise<void>;
+  round?: number;
+}): Promise<void> {
+  await write(context);
+  const current = await read();
+  if (!current || withoutSyncedAt(current) === withoutSyncedAt(context)) {
+    return;
   }
+  if (round === MAX_EXTRA_SYNC_ROUNDS) {
+    throw new SupportContextNotSettledError(MAX_EXTRA_SYNC_ROUNDS);
+  }
+  await syncUntilSettled({ context: current, read, write, round: round + 1 });
 }
 
 export async function hasLinkedCustomer(
@@ -94,17 +97,17 @@ export async function syncSupportCustomer(
   if (!linked) {
     return;
   }
-  await syncUntilSettled(
-    linked.context,
-    async () => (await readLinkedContext(deps, userId))?.context ?? null,
-    async (context) => {
+  await syncUntilSettled({
+    context: linked.context,
+    read: async () => (await readLinkedContext(deps, userId))?.context ?? null,
+    write: async (context) => {
       try {
         await deps.provider.syncCustomer(linked.customerId, context);
       } catch (err) {
         throw new SupportChatSyncFailedError(reasonOf(err));
       }
     },
-  );
+  });
 }
 
 async function readLinkedContext(
