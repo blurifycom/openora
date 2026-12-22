@@ -77,6 +77,14 @@ test('--moved with a manifest follows a method to its new name', () => {
   });
 });
 
+test('--moved follows a method to the function that replaced it in the same file', () => {
+  const { code, output, written } = run({ [SERVICE]: useCase }, methodRecord, '--moved');
+  assert.equal(code, 0, output);
+  assert.deepEqual(written, {
+    'no-adapter-call-in-tx': [`${SERVICE}:submitOrder:deps.payAdapter.submit`],
+  });
+});
+
 test('--moved refuses a use case that gained a second violation', () => {
   const grown = useCase.replace(
     'await deps.payAdapter.submit();',

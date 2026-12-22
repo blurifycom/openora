@@ -108,7 +108,7 @@ export function planMoves(
       targets: fresh.filter(
         (to) =>
           to.rule === from.rule &&
-          to.file !== from.file &&
+          show(to) !== show(from) &&
           isSameSymbol(from.symbol, to.symbol, renames),
       ),
     }))
