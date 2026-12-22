@@ -9,7 +9,7 @@ import {
   findByIdempotencyKey,
   namespacedIdempotencyKey,
   insertIdempotentTransaction,
-  assertReplayMatches,
+  assertSameIdempotentRequest,
 } from '../shared/insert-idempotent-transaction.js';
 import { toReferenceDto, toPivotAmount } from '../shared/reference-snapshot.js';
 import {
@@ -212,5 +212,5 @@ function assertManualAdjustmentReplayMatches(
   ) {
     throw new IdempotencyKeyReuseError();
   }
-  assertReplayMatches(existing, amount, currency);
+  assertSameIdempotentRequest(existing, amount, currency);
 }

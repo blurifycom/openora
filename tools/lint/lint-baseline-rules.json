@@ -258,7 +258,7 @@
     "packages/core/src/wallet/service/reporting/compare-deposits.ts:compareDeposits:priced.push",
     "packages/core/src/wallet/service/reporting/compare-deposits.ts:pricePage:priced.push",
     "packages/core/src/wallet/service/reporting/compare-deposits.ts:rankDepositChanges:expression.sort",
-    "packages/core/src/wallet/service/turnover/price-pending.ts:priceAllPending:priceable.push",
+    "packages/core/src/wallet/service/turnover/price-pending-now.ts:priceAllPending:priceable.push",
     "packages/core/src/wallet/service/withdrawal-queue/summarize-withdrawals.ts:summarizeWithdrawals:conditions.push",
     "packages/core/src/wallet/service/withdrawal-queue/summarize-withdrawals.ts:summarizeWithdrawals:expression.sort",
     "packages/core/src/wallet/service/withdrawal-queue/withdrawal-conditions.ts:withdrawalConditions:conditions.push",
@@ -776,7 +776,7 @@
     "packages/core/src/wallet/service/reporting/compare-deposits.ts:segmentPages:read",
     "packages/core/src/wallet/service/swap/swap-currency.ts:swapCurrency:execution",
     "packages/core/src/wallet/service/turnover-round/reverse-stake.ts:reverseStake:share",
-    "packages/core/src/wallet/service/turnover/price-pending.ts:priceAllPending:after",
+    "packages/core/src/wallet/service/turnover/price-pending-now.ts:priceAllPending:after",
     "packages/core/src/wallet/service/withdrawal-approval/settle-approved.ts:settleApproved:result",
     "packages/core/src/wallet/service/withdrawal-queue/summarize-withdrawals.ts:summarizeWithdrawals:kycUserIds"
   ],

@@ -40,7 +40,7 @@ type PricedPlayer = Omit<PlayerDepositChange, 'changePct'>;
 
 type DepositRow = { userId: User['id']; currency: string; depositsA: string; depositsB: string };
 
-export type DepositCompareDeps = {
+type DepositCompareDeps = {
   drizzle: DrizzleService;
   segments: PlayerSegmentReader;
   identity: IdentityReader;

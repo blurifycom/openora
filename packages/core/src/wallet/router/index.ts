@@ -168,7 +168,7 @@ import {
   getTurnoverConfig,
   updateTurnoverConfig,
 } from '../service/turnover/get-turnover-config.js';
-import { type TurnoverDeps } from '../service/turnover/deps.js';
+import { type WalletTurnoverDeps } from '../service/turnover/deps.js';
 
 const WALLET_WEBHOOK_RATE_LIMIT = { limit: 120, windowMs: MINUTE_MS };
 
@@ -230,7 +230,7 @@ export type WalletRouterDeps = {
   jobQueue: JobQueueAdapter;
   reconciliationQueue: QueueName;
   realtime: RealtimeTransport;
-  turnover: TurnoverDeps;
+  turnover: WalletTurnoverDeps;
   limiter?: RateLimiterAdapter<RateLimitKey>;
   swap?: SwapDeps;
   swapWebhook?: SwapWebhookPort;

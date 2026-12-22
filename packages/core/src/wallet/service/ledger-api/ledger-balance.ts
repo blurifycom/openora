@@ -12,11 +12,11 @@ import {
 import type { DrizzleTx } from '@openora/core/server';
 import { wallet } from '../../schema/index.js';
 import { readWalletBalance } from '../shared/read-wallet-balance.js';
-import type { LedgerDeps } from './deps.js';
+import type { LedgerApiContext } from './deps.js';
 import { LedgerRefusal, WalletLevelReplay } from './ledger-refusal.js';
 
 export async function ledgerBalance(
-  deps: LedgerDeps,
+  deps: LedgerApiContext,
   input: LedgerV1BalanceArgs,
 ): Promise<LedgerV1BalanceOutcome> {
   const { userId, currency } = LedgerV1BalanceArgsSchema.parse(input);

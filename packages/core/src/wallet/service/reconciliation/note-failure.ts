@@ -1,4 +1,4 @@
-import { logger } from './deps.js';
+import { reconciliationLogger } from './deps.js';
 
 export function noteFailure(
   counts: { failedChecks: string[] },
@@ -8,5 +8,8 @@ export function noteFailure(
   if (!counts.failedChecks.includes(check)) {
     counts.failedChecks.push(check);
   }
-  logger.error({ ...context, check }, 'reconciliation: a check failed, the run goes on');
+  reconciliationLogger.error(
+    { ...context, check },
+    'reconciliation: a check failed, the run goes on',
+  );
 }

@@ -1,7 +1,7 @@
 import type { Uuid } from '@openora/core/contracts';
 import { mapConcurrent } from '@openora/core/server';
 import { claimSweepRun, finishSweepRun } from './claim-sweep-run.js';
-import { type CustodySweepDeps, type SweepCycleSummary, logger } from './deps.js';
+import { type CustodySweepDeps, type SweepCycleSummary, custodySweepLogger } from './deps.js';
 import { processBalance } from './process-balance.js';
 import { resolveInFlightSweeps } from './resolve-in-flight-sweeps.js';
 
@@ -41,7 +41,7 @@ export async function runCustodySweep(
         continue;
       }
       if (!adapter.sweepToPool) {
-        logger.error(
+        custodySweepLogger.error(
           { providerName },
           'provider lists sweepable balances but cannot sweep them; skipping',
         );

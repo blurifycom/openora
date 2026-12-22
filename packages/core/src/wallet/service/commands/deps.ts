@@ -11,7 +11,7 @@ import {
   resolveWalletTurnoverConfig,
 } from '@openora/core/contracts';
 import { balanceKey } from '../shared/balance-key.js';
-import type { TurnoverDeps } from '../turnover/deps.js';
+import type { WalletTurnoverDeps } from '../turnover/deps.js';
 
 export type WalletCommandsPorts = {
   platformConfig?: PlatformConfig;
@@ -20,7 +20,7 @@ export type WalletCommandsPorts = {
   bonusGrants?: BonusGrantCommands;
   bonusFundLocks?: BonusFundLockCommands;
   identityReader?: IdentityReader;
-  turnover?: () => TurnoverDeps;
+  turnover?: () => WalletTurnoverDeps;
 };
 
 export type WalletCommandsDeps = {
@@ -49,6 +49,6 @@ export function createWalletCommandsDeps(
   };
 }
 
-export function activeTurnover(deps: WalletCommandsDeps): TurnoverDeps | undefined {
+export function activeTurnover(deps: WalletCommandsDeps): WalletTurnoverDeps | undefined {
   return deps.turnoverOn ? deps.ports.turnover?.() : undefined;
 }

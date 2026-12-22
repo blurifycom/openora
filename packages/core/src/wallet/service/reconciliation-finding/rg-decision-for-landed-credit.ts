@@ -1,6 +1,6 @@
 import type { RgLimitsPort, User, RgLimitDecision } from '@openora/core/contracts';
 import type { DrizzleDb } from '@openora/core/server';
-import { logger } from './insert-finding.js';
+import { findingLogger } from './insert-finding.js';
 
 export async function rgDecisionForLandedCredit(
   db: DrizzleDb,
@@ -15,7 +15,7 @@ export async function rgDecisionForLandedCredit(
   try {
     decision = await rgLimits.checkDeposit(db, move.userId, move.attempted, move.currency);
   } catch (err) {
-    logger.error(
+    findingLogger.error(
       { err, ...move, ...context },
       'RG limit check failed for money already credited - leaving the credit unchecked',
     );

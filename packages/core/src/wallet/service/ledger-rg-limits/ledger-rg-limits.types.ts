@@ -9,9 +9,9 @@ import { ledgerUserLimit, ledgerSessionLimit } from '../../schema/index.js';
 
 export type GatedType = RgLimitsSnapshot['limits'][number]['type'];
 
-export type LimitRow = typeof ledgerUserLimit.$inferSelect;
+export type RgLimitRow = typeof ledgerUserLimit.$inferSelect;
 
-export type SessionRow = typeof ledgerSessionLimit.$inferSelect;
+export type LedgerSessionLimitRow = typeof ledgerSessionLimit.$inferSelect;
 
 export type Refusal = Extract<RgLimitDecision, { allowed: false }>;
 

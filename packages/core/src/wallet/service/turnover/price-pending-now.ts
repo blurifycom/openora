@@ -3,7 +3,7 @@ import { and, eq, sql, type SQL, gt } from 'drizzle-orm';
 import { queue, type User } from '@openora/core/contracts';
 import { moneyScaleBy, type DrizzleDb, moneyAdd } from '@openora/core/server';
 import { walletTurnoverEntry, walletTurnover } from '../../schema/index.js';
-import { type TurnoverDeps, turnoverOn } from './deps.js';
+import { type WalletTurnoverDeps, turnoverOn } from './deps.js';
 import { readTurnoverRow, lockTurnoverRow, writeTurnoverRow } from './lock-turnover-row.js';
 import type { PendingRates } from './turnover.types.js';
 
@@ -17,7 +17,7 @@ const rateKey = (currency: string, pivotCurrency: string): string =>
   `${currency.toUpperCase()}>${pivotCurrency}`;
 
 export async function price(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   {
     amount,
     currency,
@@ -35,7 +35,7 @@ export async function price(
 }
 
 async function rateTo(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   currency: string,
   pivotCurrency: string,
   tx: unknown,
@@ -46,8 +46,8 @@ async function rateTo(
   return (await deps.deps.rates?.getRate(currency, pivotCurrency, tx))?.rate ?? null;
 }
 
-export async function pricePending(
-  deps: TurnoverDeps,
+async function pricePending(
+  deps: WalletTurnoverDeps,
   tx: unknown,
   userId: User['id'],
   rates?: PendingRates,
@@ -106,7 +106,7 @@ export async function pricePending(
   return priced.length;
 }
 
-export async function pricePendingNow(deps: TurnoverDeps, userId: User['id']): Promise<void> {
+export async function pricePendingNow(deps: WalletTurnoverDeps, userId: User['id']): Promise<void> {
   if (!turnoverOn(deps)) {
     return;
   }
@@ -117,7 +117,7 @@ export async function pricePendingNow(deps: TurnoverDeps, userId: User['id']): P
   await deps.deps.drizzle.db.transaction((tx) => pricePending(deps, tx, userId));
 }
 
-export async function priceAllPending(deps: TurnoverDeps): Promise<void> {
+export async function priceAllPending(deps: WalletTurnoverDeps): Promise<void> {
   if (!turnoverOn(deps) || !deps.deps.rates) {
     return;
   }

@@ -6,7 +6,7 @@ import type {
   AdminTurnoverEntriesPage,
 } from '../../contract/index.js';
 import { walletTurnoverEntry } from '../../schema/index.js';
-import { type TurnoverDeps, turnoverOn } from './deps.js';
+import { type WalletTurnoverDeps, turnoverOn } from './deps.js';
 import type { EntryRow } from './turnover.types.js';
 
 function toEntry(row: EntryRow): TurnoverEntry {
@@ -30,7 +30,7 @@ function toAdminEntry(row: EntryRow): AdminTurnoverEntry {
 }
 
 async function entryRows(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   userId: User['id'],
   { cursor, limit }: TurnoverEntriesQuery,
   { whileOff }: { whileOff: boolean },
@@ -56,7 +56,7 @@ async function entryRows(
 }
 
 export async function listTurnoverEntries(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   userId: User['id'],
   query: TurnoverEntriesQuery,
 ): Promise<TurnoverEntriesPage> {
@@ -65,7 +65,7 @@ export async function listTurnoverEntries(
 }
 
 export async function listTurnoverEntriesForAdmin(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   userId: User['id'],
   query: TurnoverEntriesQuery,
 ): Promise<AdminTurnoverEntriesPage> {

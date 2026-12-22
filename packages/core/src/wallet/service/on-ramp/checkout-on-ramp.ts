@@ -15,7 +15,7 @@ import { depositSlotKey } from '../deposit/deposit-hold-reason.js';
 import { IdempotencyKeyReuseError } from '../shared/shared.errors.js';
 import { admitOnRamp } from './admit-on-ramp.js';
 import { assertPurchasable, assertAboveDepositMinimum } from './assert-purchasable.js';
-import { type OnRampDeps, type OnRampPurchase, logger } from './deps.js';
+import { type OnRampDeps, type OnRampPurchase, onRampLogger } from './deps.js';
 import { OnRampRestrictedError } from './on-ramp.errors.js';
 
 export async function checkoutOnRamp(
@@ -180,7 +180,7 @@ async function failCheckout(
   purchaseId: WalletOnRampOrder['id'],
   err: unknown,
 ) {
-  logger.warn({ err, purchaseId }, 'on-ramp checkout failed at the vendor');
+  onRampLogger.warn({ err, purchaseId }, 'on-ramp checkout failed at the vendor');
   await deps.drizzle.db.transaction(async (tx) => {
     await tx
       .update(walletOnRampOrder)

@@ -8,11 +8,11 @@ import {
 import type { DrizzleTx } from '@openora/core/server';
 import { walletTransaction, wallet } from '../../schema/index.js';
 import { answer } from './answer.js';
-import type { LedgerDeps } from './deps.js';
+import type { LedgerApiContext } from './deps.js';
 import { announceRound, emitCompleted } from './emit-move.js';
 
 export function closeLedgerRound(
-  deps: LedgerDeps,
+  deps: LedgerApiContext,
   input: LedgerV1CloseRoundArgs,
 ): Promise<LedgerV1CloseRoundOutcome> {
   return answer(async () => {
@@ -23,7 +23,7 @@ export function closeLedgerRound(
         .gamingCommands()
         .accumulateExternalRound(tx, { ...args, isFinal: true });
       await announceRound(deps, tx, round, args.userId, playerId);
-      await closeBonusRound(
+      await closeLedgerBonusRound(
         deps,
         tx,
         args.userId,
@@ -62,8 +62,8 @@ async function betProviders(
   return rows.flatMap((row) => (row.providerName ? [row.providerName] : []));
 }
 
-export async function closeBonusRound(
-  deps: LedgerDeps,
+export async function closeLedgerBonusRound(
+  deps: LedgerApiContext,
   tx: DrizzleTx,
   userId: Uuid,
   currency: string,

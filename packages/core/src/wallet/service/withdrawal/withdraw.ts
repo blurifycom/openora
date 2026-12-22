@@ -13,13 +13,13 @@ import { type WalletDeps, rateLimit } from '../shared/deps.js';
 import {
   findByIdempotencyKey,
   namespacedIdempotencyKey,
-  assertReplayMatches,
+  assertSameIdempotentRequest,
   insertIdempotentTransaction,
 } from '../shared/insert-idempotent-transaction.js';
 import { resolveRail } from '../shared/payment-adapter-for.js';
 import { readWalletBalance } from '../shared/read-wallet-balance.js';
 import { WalletNotFoundError, InsufficientBalanceError } from '../shared/shared.errors.js';
-import { pricePendingNow } from '../turnover/price-pending.js';
+import { pricePendingNow } from '../turnover/price-pending-now.js';
 import { assertOutflow } from '../turnover/assert-outflow.js';
 import { assertDestinationAddressMatured } from './assert-destination-address-matured.js';
 import { assertWithdrawalPin } from './assert-withdrawal-pin.js';
@@ -68,7 +68,7 @@ async function findCommittedWithdrawal(
   if (!existing) {
     return null;
   }
-  assertReplayMatches(existing, amount, currency);
+  assertSameIdempotentRequest(existing, amount, currency);
   return { transactionId: existing.id, status: existing.status };
 }
 
@@ -163,7 +163,7 @@ export async function withdraw(
         namespacedIdempotencyKey(WITHDRAW_IDEMPOTENCY_NAMESPACE, idempotencyKey),
       );
       if (existing) {
-        assertReplayMatches(existing, amount, currency);
+        assertSameIdempotentRequest(existing, amount, currency);
         return { transactionId: existing.id, status: existing.status };
       }
     }

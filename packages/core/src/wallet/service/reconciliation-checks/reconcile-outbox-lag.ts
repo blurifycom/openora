@@ -1,7 +1,7 @@
 import { MINUTE_MS } from '@openora/core/contracts';
 import { oldestUnrelayedEvent } from '@openora/core/server';
 import type { WalletJobRun } from '../../schema/index.js';
-import { type ReconciliationDeps, logger } from '../reconciliation/deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 import { trackIncident } from './track-incident.js';
 
 export async function reconcileOutboxLag(
@@ -16,7 +16,10 @@ export async function reconcileOutboxLag(
       ? oldest
       : undefined;
   if (lagged) {
-    logger.error({ runId, oldest: lagged }, 'reconciliation: the event outbox is not relaying');
+    reconciliationLogger.error(
+      { runId, oldest: lagged },
+      'reconciliation: the event outbox is not relaying',
+    );
   }
   counts.deliveryIncidents += await trackIncident(
     deps,

@@ -6,7 +6,7 @@ import {
   resolveExchangeRatePivot,
 } from '@openora/core/contracts';
 import type { WalletTransaction } from '../../schema/index.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import { toPivotAmount } from '../shared/reference-snapshot.js';
 import { KycRequiredError } from './withdrawal.errors.js';
 
@@ -38,7 +38,7 @@ export async function assertKycForWithdrawal(
       ...meta,
     });
   } catch (err) {
-    logger.error({ err, userId }, 'KYC withdrawal refusal audit write failed');
+    walletLogger.error({ err, userId }, 'KYC withdrawal refusal audit write failed');
   }
   throw new KycRequiredError();
 }

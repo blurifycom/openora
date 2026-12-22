@@ -22,7 +22,7 @@ export function namespacedIdempotencyKey(namespace: string, rawKey: string): str
   ].join('-');
 }
 
-export function assertReplayMatches(
+export function assertSameIdempotentRequest(
   existing: WalletTransaction,
   amount: string,
   currency: string,
@@ -86,7 +86,7 @@ export async function insertIdempotentTransaction(
       `wallet ${namespace}: idempotency conflict but no row found (key=${rawIdempotencyKey})`,
     );
   }
-  assertReplayMatches(winner, amount, currency);
+  assertSameIdempotentRequest(winner, amount, currency);
   return { row: winner, replayed: true };
 }
 

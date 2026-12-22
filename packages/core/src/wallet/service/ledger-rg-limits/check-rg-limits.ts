@@ -17,10 +17,10 @@ import { ledgerSessionLimit, ledgerUserLimit } from '../../schema/index.js';
 import { databaseClock } from '../shared/assert-fresh.js';
 import type { RgLimitsDeps } from './deps.js';
 import type {
-  LimitRow,
+  RgLimitRow,
   CurrencyTotal,
   Refusal,
-  SessionRow,
+  LedgerSessionLimitRow,
   GatedType,
   StakeCheck,
 } from './ledger-rg-limits.types.js';
@@ -29,7 +29,7 @@ import { sessionSlotKey, sessionRefusalOf } from './session-refusal-of.js';
 import { withSpend } from './with-spend.js';
 
 async function refusalOf(
-  { type, period, amount, currency, spent }: LimitRow & { spent: CurrencyTotal[] },
+  { type, period, amount, currency, spent }: RgLimitRow & { spent: CurrencyTotal[] },
   stake: CurrencyTotal,
   rates: ExchangeRateReader | undefined,
   db: DrizzleTx,
@@ -45,7 +45,10 @@ async function refusalOf(
     : null;
 }
 
-async function readSession(db: DrizzleTx, userId: User['id']): Promise<SessionRow | null> {
+async function readSession(
+  db: DrizzleTx,
+  userId: User['id'],
+): Promise<LedgerSessionLimitRow | null> {
   const [row] = await db
     .select()
     .from(ledgerSessionLimit)

@@ -10,7 +10,7 @@ import {
 import { assertRateLimit } from '@openora/core/server';
 import type { OnRampOrder } from '../../contract/index.js';
 import { type WalletOnRampOrder, walletOnRampOrder } from '../../schema/index.js';
-import { type OnRampDeps, logger } from './deps.js';
+import { type OnRampDeps, onRampLogger } from './deps.js';
 import { OnRampOrderNotFoundError } from './on-ramp.errors.js';
 import { transitionOnRampOrder, statusCacheKey } from './transition-on-ramp-order.js';
 
@@ -48,7 +48,10 @@ export async function getOnRampOrder(
         });
       }
     } catch (err) {
-      logger.warn({ err, purchaseId }, 'on-ramp status refresh failed - answering stored status');
+      onRampLogger.warn(
+        { err, purchaseId },
+        'on-ramp status refresh failed - answering stored status',
+      );
     }
   }
   return {
@@ -74,7 +77,7 @@ async function vendorStatus(
   const reported: unknown = await deps.adapter.getStatus(externalId);
   const parsed = OnRampStatusSchema.nullable().safeParse(reported);
   if (!parsed.success) {
-    logger.warn({ purchaseId }, 'on-ramp vendor answered an unknown status - ignored');
+    onRampLogger.warn({ purchaseId }, 'on-ramp vendor answered an unknown status - ignored');
   }
   const status = parsed.success ? parsed.data : null;
   await deps.cache?.set(key, { status }, { ttlMs: STATUS_TTL_MS });

@@ -1,13 +1,13 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { type DrizzleDb, moneyAdd, isPositiveMoney, moneySubtract } from '@openora/core/server';
 import { walletTransaction } from '../../schema/index.js';
-import { type TurnoverDeps, turnoverOn } from '../turnover/deps.js';
+import { type WalletTurnoverDeps, turnoverOn } from '../turnover/deps.js';
 import { lockTurnoverRow, maxZero, moveProgress } from '../turnover/lock-turnover-row.js';
 import type { TurnoverRound } from '../turnover/turnover.types.js';
 import { roundScope, afterLastClear, roundSums } from './round-sums.js';
 
 export async function settleRound(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   tx: unknown,
   round: TurnoverRound,
 ): Promise<void> {

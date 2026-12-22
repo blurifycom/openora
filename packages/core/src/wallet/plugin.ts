@@ -132,8 +132,12 @@ import {
   TURNOVER_PRICING_QUEUE,
   TurnoverPricingJobSchema,
   priceAllPending,
-} from './service/turnover/price-pending.js';
-import { createTurnoverDeps, turnoverOn, type TurnoverDeps } from './service/turnover/deps.js';
+} from './service/turnover/price-pending-now.js';
+import {
+  createTurnoverDeps,
+  turnoverOn,
+  type WalletTurnoverDeps,
+} from './service/turnover/deps.js';
 import { createOnRampDeps } from './service/on-ramp/deps.js';
 
 const logger = createLogger('wallet');
@@ -360,7 +364,7 @@ export default {
         c.has(BONUS_FUND_LOCKS) ? c.get(BONUS_FUND_LOCKS) : undefined,
       );
 
-    let turnoverSvc: TurnoverDeps | null = null;
+    let turnoverSvc: WalletTurnoverDeps | null = null;
     const turnoverService = (c: TypedContainer<CoreTokenCatalog>) => {
       const platformConfig = c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined;
       return (turnoverSvc ??= createTurnoverDeps({

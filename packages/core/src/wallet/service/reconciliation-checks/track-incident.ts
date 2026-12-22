@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { WalletReconciliationFindingKind } from '@openora/core/contracts';
 import { type WalletJobRun, walletReconciliationFinding } from '../../schema/index.js';
-import { type ReconciliationDeps, logger } from '../reconciliation/deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 import { closeFindings } from './close-findings.js';
 import { fileAndAlert, countOpenFindings } from './file-and-alert.js';
 
@@ -43,7 +43,7 @@ export async function trackIncident(
         threshold: 0,
       });
     } catch (err) {
-      logger.error({ err, runId, kind }, 'reconciliation: the direct alert failed');
+      reconciliationLogger.error({ err, runId, kind }, 'reconciliation: the direct alert failed');
     }
   }
   return filed;

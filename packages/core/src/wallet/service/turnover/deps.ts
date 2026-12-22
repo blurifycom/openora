@@ -21,19 +21,19 @@ export type TurnoverServiceDeps = {
   logger?: ReturnType<typeof createLogger>;
 };
 
-export type TurnoverDeps = {
+export type WalletTurnoverDeps = {
   deps: TurnoverServiceDeps;
   logger: ReturnType<typeof createLogger>;
 };
 
-export function createTurnoverDeps(deps: TurnoverServiceDeps): TurnoverDeps {
+export function createTurnoverDeps(deps: TurnoverServiceDeps): WalletTurnoverDeps {
   return { deps, logger: deps.logger ?? createLogger('wallet') };
 }
 
-export function turnoverOn(deps: TurnoverDeps): boolean {
+export function turnoverOn(deps: WalletTurnoverDeps): boolean {
   return isTurnoverEnabled(deps.deps.config);
 }
 
-export function turnoverDb(deps: TurnoverDeps, tx?: unknown): DrizzleDb {
+export function turnoverDb(deps: WalletTurnoverDeps, tx?: unknown): DrizzleDb {
   return tx === undefined ? deps.deps.drizzle.db : (tx as DrizzleDb);
 }

@@ -8,13 +8,13 @@ import {
   moneyCompare,
 } from '@openora/core/server';
 import { walletTransaction } from '../../schema/index.js';
-import { type TurnoverDeps, turnoverOn } from '../turnover/deps.js';
+import { type WalletTurnoverDeps, turnoverOn } from '../turnover/deps.js';
 import { lockSinceClear, minMoney, maxZero, moveProgress } from '../turnover/lock-turnover-row.js';
 import type { TurnoverReversal } from '../turnover/turnover.types.js';
 import { roundScope, roundSums, afterLastClear } from './round-sums.js';
 
 export async function reverseStake(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   tx: unknown,
   reversal: TurnoverReversal,
 ): Promise<void> {

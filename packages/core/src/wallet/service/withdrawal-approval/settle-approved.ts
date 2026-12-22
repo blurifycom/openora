@@ -3,7 +3,7 @@ import { type User, type PaymentAdapter, PaymentRejectedError } from '@openora/c
 import { moneySubtract } from '@openora/core/server';
 import type { TransactionResult } from '../../contract/index.js';
 import { type WalletTransaction, walletTransaction } from '../../schema/index.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import { paymentAdapterFor } from '../shared/payment-adapter-for.js';
 import { userIdForWallet } from '../shared/user-id-for-wallet.js';
 import { isWithdrawalHeldLocked } from '../withdrawal/is-withdrawal-held.js';
@@ -49,7 +49,10 @@ export async function settleApproved(
     throw new WithdrawalHeldError();
   }
   if (dispatch === 'gone') {
-    logger.warn({ transactionId: tx.id }, 'withdrawal left processing before dispatch, not paid');
+    walletLogger.warn(
+      { transactionId: tx.id },
+      'withdrawal left processing before dispatch, not paid',
+    );
     return withdrawalResult(deps, tx.id);
   }
 
@@ -76,7 +79,7 @@ export async function settleApproved(
       });
       throw err;
     }
-    logger.error(
+    walletLogger.error(
       { err, transactionId: tx.id, providerName },
       'withdrawal outcome unknown - held in processing for reconciliation',
     );
@@ -89,7 +92,10 @@ export async function settleApproved(
         after: { userId, transactionId: tx.id, amount, currency: tx.currency, providerName },
       });
     } catch (auditErr) {
-      logger.error({ err: auditErr, transactionId: tx.id }, 'outcome_unknown audit write failed');
+      walletLogger.error(
+        { err: auditErr, transactionId: tx.id },
+        'outcome_unknown audit write failed',
+      );
     }
     return { transactionId: tx.id, status: 'processing' };
   }

@@ -6,14 +6,17 @@ import {
 } from '@openora/core/contracts';
 import { isPositiveMoney } from '@openora/core/server';
 import { answer, parseArgs, keyed } from './answer.js';
-import type { LedgerDeps } from './deps.js';
+import type { LedgerApiContext } from './deps.js';
 import { announceRound, emitDebit } from './emit-move.js';
 import { isReversed, findRequest, storeRequest } from './find-request.js';
 import { fingerprint, uuid, canonicalDecimal, reverseFingerprint } from './fingerprint.js';
 import { LedgerRefusal, WalletLevelReplay } from './ledger-refusal.js';
 import { returnStake } from './ledger-reverse.js';
 
-export function ledgerBet(deps: LedgerDeps, input: LedgerV1BetArgs): Promise<LedgerV1MoveOutcome> {
+export function ledgerBet(
+  deps: LedgerApiContext,
+  input: LedgerV1BetArgs,
+): Promise<LedgerV1MoveOutcome> {
   return answer(async () => {
     const args = parseArgs(LedgerV1BetArgsSchema, input);
     if (!isPositiveMoney(args.amount)) {

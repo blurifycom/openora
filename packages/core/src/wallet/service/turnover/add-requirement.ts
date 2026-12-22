@@ -14,9 +14,9 @@ import {
   isPositiveMoney,
 } from '@openora/core/server';
 import { walletTurnoverEntry, walletTurnover } from '../../schema/index.js';
-import { type TurnoverDeps, turnoverOn } from './deps.js';
+import { type WalletTurnoverDeps, turnoverOn } from './deps.js';
 import { readTurnoverRow, lockTurnoverRow, isMet, writeTurnoverRow } from './lock-turnover-row.js';
-import { price } from './price-pending.js';
+import { price } from './price-pending-now.js';
 import type { NewEntry, TurnoverCredit } from './turnover.types.js';
 
 async function findReplay(
@@ -46,7 +46,7 @@ async function findReplay(
 }
 
 async function addEntry(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   tx: unknown,
   entry: NewEntry,
 ): Promise<AddTurnoverRequirementResult> {
@@ -108,7 +108,7 @@ async function addEntry(
 }
 
 export async function addRequirement(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   tx: unknown,
   { userId, currency, requiredInCurrency, source, sourceRef }: AddTurnoverRequirementArgs,
 ): Promise<AddTurnoverRequirementResult> {
@@ -129,7 +129,7 @@ export async function addRequirement(
 }
 
 export async function addCredit(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   tx: unknown,
   { kind, ...credit }: TurnoverCredit,
 ): Promise<AddTurnoverRequirementResult | null> {

@@ -1,4 +1,4 @@
-import { asc, or, eq, and } from 'drizzle-orm';
+import { asc, or, eq } from 'drizzle-orm';
 import type { WalletAsset, PublicWalletAsset } from '../../contract/index.js';
 import { walletAsset } from '../../schema/index.js';
 import type { WalletDeps } from '../shared/deps.js';
@@ -28,16 +28,4 @@ export function listEnabledWalletAssets(deps: WalletDeps): Promise<PublicWalletA
     .from(walletAsset)
     .where(or(eq(walletAsset.depositEnabled, true), eq(walletAsset.withdrawalEnabled, true)))
     .orderBy(asc(walletAsset.currency), asc(walletAsset.network));
-}
-
-export async function getWalletAsset(
-  deps: WalletDeps,
-  currency: string,
-  network: string,
-): Promise<WalletAsset | null> {
-  const [row] = await deps.drizzle.db
-    .select()
-    .from(walletAsset)
-    .where(and(eq(walletAsset.currency, currency), eq(walletAsset.network, network)));
-  return row ? toWalletAssetDto(row) : null;
 }

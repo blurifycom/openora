@@ -17,9 +17,9 @@ import {
   assertRateLimit,
 } from '@openora/core/server';
 import type { WalletTransaction } from '../../schema/index.js';
-import type { TurnoverDeps } from '../turnover/deps.js';
+import type { WalletTurnoverDeps } from '../turnover/deps.js';
 
-export const logger = createLogger('wallet-swap');
+export const swapLogger = createLogger('wallet-swap');
 
 const SWAP_RATE_LIMIT = { limit: 30, windowMs: MINUTE_MS };
 
@@ -37,7 +37,7 @@ export type SwapDeps = {
   platformConfig?: PlatformConfig;
   limiter?: RateLimiterAdapter<RateLimitKey>;
   bonusFundLocks?: BonusFundLockCommands;
-  turnover?: TurnoverDeps;
+  turnover?: WalletTurnoverDeps;
 };
 
 export function createSwapDeps(deps: {
@@ -48,7 +48,7 @@ export function createSwapDeps(deps: {
   platformConfig?: PlatformConfig;
   limiter?: RateLimiterAdapter<RateLimitKey>;
   bonusFundLocks?: BonusFundLockCommands;
-  turnover?: TurnoverDeps;
+  turnover?: WalletTurnoverDeps;
 }): SwapDeps {
   return {
     drizzle: deps.drizzle,

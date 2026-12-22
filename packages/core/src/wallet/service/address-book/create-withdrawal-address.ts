@@ -3,7 +3,7 @@ import type { Uuid, ClientMeta } from '@openora/core/contracts';
 import { withAdvisoryXactLock } from '@openora/core/server';
 import type { CreateWithdrawalAddressInput, WithdrawalAddress } from '../../contract/index.js';
 import { walletWithdrawalAddress } from '../../schema/index.js';
-import { type WalletDeps, rateLimit, logger } from '../shared/deps.js';
+import { type WalletDeps, rateLimit, walletLogger } from '../shared/deps.js';
 import { withdrawalAddressWaitMs } from '../withdrawal/assert-destination-address-matured.js';
 import {
   WithdrawalAddressLimitReachedError,
@@ -84,7 +84,10 @@ export async function createWithdrawalAddress(
       idempotencyKey: `withdrawal-address-added:${row.id}`,
     });
   } catch (err) {
-    logger.error({ err, withdrawalAddressId: row.id }, 'new withdrawal address notice failed');
+    walletLogger.error(
+      { err, withdrawalAddressId: row.id },
+      'new withdrawal address notice failed',
+    );
   }
   return toWithdrawalAddressDto(row, withdrawalAddressWaitMs(deps));
 }
@@ -96,6 +99,6 @@ async function releaseWithdrawalAddressSlot(
   try {
     await deps.drizzle.db.delete(walletWithdrawalAddress).where(eq(walletWithdrawalAddress.id, id));
   } catch (err) {
-    logger.error({ err, withdrawalAddressId: id }, 'withdrawal address slot release failed');
+    walletLogger.error({ err, withdrawalAddressId: id }, 'withdrawal address slot release failed');
   }
 }

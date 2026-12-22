@@ -1,7 +1,7 @@
 import type { ExchangeRateReader } from '@openora/core/contracts';
 import { DrizzleService, type DrizzleDb } from '@openora/core/server';
 import { pricedInPivot } from '../shared/priced-in-pivot.js';
-import type { TurnoverDeps } from '../turnover/deps.js';
+import type { WalletTurnoverDeps } from '../turnover/deps.js';
 
 type CurrencyTotal = { currency: string; total: string | null };
 
@@ -10,7 +10,7 @@ export type WalletReaderServiceDeps = {
   defaultCurrency?: string;
   exchangeRateReader?: ExchangeRateReader;
   pivotCurrency: string;
-  turnover?: () => TurnoverDeps;
+  turnover?: () => WalletTurnoverDeps;
 };
 
 export type WalletReaderDeps = {
@@ -18,7 +18,7 @@ export type WalletReaderDeps = {
   defaultCurrency: string | undefined;
   exchangeRateReader: ExchangeRateReader | undefined;
   pivotCurrency: string;
-  turnover: (() => TurnoverDeps) | undefined;
+  turnover: (() => WalletTurnoverDeps) | undefined;
 };
 
 export function createWalletReaderDeps(deps: WalletReaderServiceDeps): WalletReaderDeps {

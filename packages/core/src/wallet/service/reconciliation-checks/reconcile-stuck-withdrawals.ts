@@ -7,7 +7,7 @@ import {
   type WalletTransaction,
 } from '../../schema/index.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
-import { type ReconciliationDeps, logger } from '../reconciliation/deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 import { reconcileWithdrawalStatus } from '../withdrawal-approval/reconcile-withdrawal-status.js';
 import { requeueNeverDispatched } from '../withdrawal-approval/restore-queued.js';
 
@@ -58,7 +58,10 @@ export async function reconcileStuckWithdrawals(
         await requeueNeverDispatched(deps.wallet, tx.id, cutoff);
       }
     } catch (err) {
-      logger.error({ err, transactionId: tx.id }, 'reconciliation: stuck withdrawal check failed');
+      reconciliationLogger.error(
+        { err, transactionId: tx.id },
+        'reconciliation: stuck withdrawal check failed',
+      );
       await reportStuckWithdrawal(deps, runId, tx, 'status check failed', counts);
     }
   }
@@ -91,7 +94,10 @@ async function reportStuckWithdrawal(
       counts.stuckWithdrawals += 1;
     }
   } catch (err) {
-    logger.error({ err, transactionId: tx.id }, 'reconciliation: stuck withdrawal not filed');
+    reconciliationLogger.error(
+      { err, transactionId: tx.id },
+      'reconciliation: stuck withdrawal not filed',
+    );
   }
 }
 
@@ -231,7 +237,7 @@ export async function reportStuckRequestedWithdrawals(
         counts.stuckWithdrawals += 1;
       }
     } catch (err) {
-      logger.error(
+      reconciliationLogger.error(
         { err, transactionId: tx.id },
         'reconciliation: stuck requested withdrawal not filed',
       );

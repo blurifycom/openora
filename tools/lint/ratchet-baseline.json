@@ -463,8 +463,7 @@
     "max-lines-per-function:manualAdjust.deps.drizzle.db.transaction()": 114
   },
   "packages/core/src/wallet/service/custody-sweep.service.ts": {
-    "max-lines-per-function:CustodySweepService.processBalance": 116,
-    "max-params:CustodySweepService.finishRun": 5
+    "max-lines-per-function:CustodySweepService.processBalance": 116
   },
   "packages/core/src/wallet/service/deposit/deposit.ts": {
     "max-lines-per-function:deposit": 109
@@ -513,6 +512,9 @@
     "max-params:ReconciliationService.reconcileLedgerRequests": 5,
     "max-params:ReconciliationService.reconcileProvider": 5,
     "max-params:ReconciliationService.reportUnrequestedLedgerMoves": 5
+  },
+  "packages/core/src/wallet/service/reconciliation/claim-run.ts": {
+    "max-params:finishRun": 5
   },
   "packages/core/src/wallet/service/reconciliation/resolve-finding.ts": {
     "max-depth:resolveFinding.deps.drizzle.db.transaction()": 4,

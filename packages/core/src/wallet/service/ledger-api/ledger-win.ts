@@ -5,13 +5,16 @@ import {
 } from '@openora/core/contracts';
 import { isPositiveMoney } from '@openora/core/server';
 import { answer, parseArgs, keyed } from './answer.js';
-import { closeBonusRound } from './close-ledger-round.js';
-import type { LedgerDeps } from './deps.js';
+import { closeLedgerBonusRound } from './close-ledger-round.js';
+import type { LedgerApiContext } from './deps.js';
 import { announceRound, emitMove, emitCompleted } from './emit-move.js';
 import { fingerprint, uuid, canonicalDecimal } from './fingerprint.js';
 import { readLedgerBalance, assertCredited } from './ledger-balance.js';
 
-export function ledgerWin(deps: LedgerDeps, input: LedgerV1WinArgs): Promise<LedgerV1MoveOutcome> {
+export function ledgerWin(
+  deps: LedgerApiContext,
+  input: LedgerV1WinArgs,
+): Promise<LedgerV1MoveOutcome> {
   return answer(async () => {
     const args = parseArgs(LedgerV1WinArgsSchema, input);
     const { providerName, providerRefId, userId, gameId, externalRoundId, currency } = args;
@@ -41,7 +44,7 @@ export function ledgerWin(deps: LedgerDeps, input: LedgerV1WinArgs): Promise<Led
       const recorded = { userId, amount: args.amount };
       if (!isPositiveMoney(args.amount)) {
         if (args.isFinal) {
-          await closeBonusRound(deps, tx, userId, currency, externalRoundId, [providerName]);
+          await closeLedgerBonusRound(deps, tx, userId, currency, externalRoundId, [providerName]);
         }
         return {
           ...recorded,

@@ -35,7 +35,7 @@ export async function fileAndAlert(
   return filed.length;
 }
 
-export async function fileFinding(
+export async function fileCheckFinding(
   deps: ReconciliationDeps,
   runId: WalletJobRun['runId'],
   findings: readonly ReconciliationFindingInput[],

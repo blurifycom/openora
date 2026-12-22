@@ -12,7 +12,7 @@ import type { DrizzleTx } from '@openora/core/server';
 import { walletTransaction, wallet } from '../../schema/index.js';
 import { providerRefCondition } from '../shared/provider-ref-condition.js';
 import { answer, parseArgs, keyed } from './answer.js';
-import { type LedgerDeps, log } from './deps.js';
+import { type LedgerApiContext, ledgerApiLogger } from './deps.js';
 import { announceRound, emitMove, emitCompleted } from './emit-move.js';
 import { isReversed, holdsProviderRef, findRequest, type LedgerKey } from './find-request.js';
 import { reverseFingerprint } from './fingerprint.js';
@@ -20,7 +20,7 @@ import { assertCredited } from './ledger-balance.js';
 import { LedgerRefusal } from './ledger-refusal.js';
 
 export function ledgerReverse(
-  deps: LedgerDeps,
+  deps: LedgerApiContext,
   input: LedgerV1ReverseArgs,
 ): Promise<LedgerV1MoveOutcome> {
   return answer(async () => {
@@ -68,7 +68,7 @@ export function ledgerReverse(
         });
         const namedRound = placedHere ? undefined : args.externalRoundId;
         if (placedHere && args.externalRoundId && args.externalRoundId !== bet.externalRoundId) {
-          log.warn(
+          ledgerApiLogger.warn(
             { providerName, providerRefId, targetRefId, named: args.externalRoundId },
             "ledger api: a reverse named another round than its bet's; using the bet's round",
           );
@@ -97,7 +97,7 @@ export function ledgerReverse(
 }
 
 export async function returnStake(
-  deps: LedgerDeps,
+  deps: LedgerApiContext,
   tx: DrizzleTx,
   args: {
     userId: Uuid;

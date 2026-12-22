@@ -12,7 +12,7 @@ import {
 import { lockVendorDeposit, isRefundedDeposit } from '../reconciliation-finding/insert-finding.js';
 import { rgDecisionForLandedCredit } from '../reconciliation-finding/rg-decision-for-landed-credit.js';
 import { creditAndStampBalance } from '../shared/credit-wallet-balance.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import { openWallet } from '../shared/open-wallet.js';
 import { resolveRail } from '../shared/payment-adapter-for.js';
 import { referenceSnapshot } from '../shared/reference-snapshot.js';
@@ -30,7 +30,7 @@ export async function creditDepositByAddress(
   assertRecordableDeposit(event);
   const depositAddress = await findDepositAddressByAddress(deps, event);
   if (!depositAddress) {
-    logger.warn(
+    walletLogger.warn(
       { address: event.address, network: event.network, tag: event.tag },
       'payment webhook: no wallet_deposit_address for inbound deposit',
     );
@@ -55,7 +55,7 @@ export async function creditDepositByAddress(
     return;
   }
   if (isAddressCurrencyMismatch(event, depositAddress)) {
-    logger.warn(
+    walletLogger.warn(
       {
         address: event.address,
         eventCurrency: event.currency,
@@ -203,7 +203,7 @@ export async function creditDepositByAddress(
     return;
   }
   if (credit === null) {
-    logger.warn(
+    walletLogger.warn(
       { userId: depositAddress.userId, externalId: event.externalId },
       'payment webhook: deposit was already refunded on chain, not credited',
     );
@@ -212,7 +212,7 @@ export async function creditDepositByAddress(
   const { transactionId, holdReason, refunded } = credit;
 
   if (refunded) {
-    logger.warn(
+    walletLogger.warn(
       { userId: depositAddress.userId, transactionId, externalId: event.externalId },
       'payment webhook: redelivered deposit was already refunded, not credited',
     );
@@ -220,7 +220,7 @@ export async function creditDepositByAddress(
   }
 
   if (holdReason !== null) {
-    logger.warn(
+    walletLogger.warn(
       { userId: depositAddress.userId, transactionId, externalId: event.externalId },
       'payment webhook: on-chain deposit held for review, not credited',
     );

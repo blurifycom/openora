@@ -9,11 +9,11 @@ import {
   type WalletTransaction,
 } from '../../schema/index.js';
 import { creditAndStampBalance } from '../shared/credit-wallet-balance.js';
-import { type WalletDeps, rateLimit, logger } from '../shared/deps.js';
+import { type WalletDeps, rateLimit, walletLogger } from '../shared/deps.js';
 import {
   namespacedIdempotencyKey,
   findByIdempotencyKey,
-  assertReplayMatches,
+  assertSameIdempotentRequest,
   insertIdempotentTransaction,
 } from '../shared/insert-idempotent-transaction.js';
 import { openWallet } from '../shared/open-wallet.js';
@@ -77,7 +77,7 @@ export async function deposit(
         ? await findByIdempotencyKey(txn, holder.id, namespacedKey)
         : undefined;
       if (existing) {
-        assertReplayMatches(existing, amount, currency);
+        assertSameIdempotentRequest(existing, amount, currency);
         return { walletRecord: holder, row: existing, replay: true };
       }
 
@@ -154,7 +154,7 @@ async function releaseDepositReservation(
       .set({ status: 'failed' })
       .where(and(eq(walletTransaction.id, transactionId), eq(walletTransaction.status, 'pending')));
   } catch (err) {
-    logger.error({ err, transactionId }, 'deposit reservation release failed');
+    walletLogger.error({ err, transactionId }, 'deposit reservation release failed');
   }
 }
 
@@ -187,6 +187,6 @@ async function findDepositReplay(
   if (!existing) {
     return { walletRecord, replay: undefined };
   }
-  assertReplayMatches(existing, amount, currency);
+  assertSameIdempotentRequest(existing, amount, currency);
   return { walletRecord, replay: { transactionId: existing.id, status: existing.status } };
 }

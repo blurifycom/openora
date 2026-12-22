@@ -3,7 +3,7 @@ import { type User, type WalletRail, PaymentRejectedError } from '@openora/core/
 import { withAdvisoryXactLock } from '@openora/core/server';
 import type { TransactionResult } from '../../contract/index.js';
 import { type WalletTransaction, type Wallet, walletTransaction } from '../../schema/index.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import {
   flipToProcessing,
   revertFlipIfBlocked,
@@ -47,14 +47,14 @@ export async function maybeAutoApprove(
           txn,
         );
         if (caps.exceeded) {
-          logger.info(
+          walletLogger.info(
             { userId: args.userId, walletId: args.walletId, gate: 'daily_cap' },
             'auto-withdrawal skipped',
           );
           return null;
         }
         if (await isWithdrawalHeldLocked(deps, txn, args.userId)) {
-          logger.info(
+          walletLogger.info(
             { userId: args.userId, walletId: args.walletId, gate: 'withdrawal_hold' },
             'auto-withdrawal skipped',
           );
@@ -76,7 +76,7 @@ export async function maybeAutoApprove(
     }
     const blocked = await revertFlipIfBlocked(deps, args.userId, decided.queued);
     if (blocked) {
-      logger.info(
+      walletLogger.info(
         { userId: args.userId, walletId: args.walletId, gate: blocked.reason },
         'auto-withdrawal skipped',
       );
@@ -129,7 +129,7 @@ export async function maybeAutoApprove(
         return { transactionId: args.transactionId, status: 'failed' };
       }
       if (err instanceof WithdrawalHeldError) {
-        logger.info(
+        walletLogger.info(
           { userId: args.userId, walletId: args.walletId, gate: 'withdrawal_hold' },
           'auto-withdrawal skipped',
         );
@@ -138,7 +138,10 @@ export async function maybeAutoApprove(
       throw err;
     }
   } catch (err) {
-    logger.error({ err, transactionId: args.transactionId }, 'auto-withdrawal evaluation failed');
+    walletLogger.error(
+      { err, transactionId: args.transactionId },
+      'auto-withdrawal evaluation failed',
+    );
     return undefined;
   }
 }

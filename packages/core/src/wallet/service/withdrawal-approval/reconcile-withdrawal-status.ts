@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { type PaymentWebhookEvent, DEFAULT_PAYMENT_PROVIDER } from '@openora/core/contracts';
 import { walletTransaction } from '../../schema/index.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import { userIdForWallet } from '../shared/user-id-for-wallet.js';
 import { finalizeFailedWithdrawal } from './finalize-failed-withdrawal.js';
 
@@ -21,7 +21,7 @@ export async function reconcileWithdrawalStatus(
       ),
     );
   if (!tx || tx.type !== 'withdrawal') {
-    logger.warn(
+    walletLogger.warn(
       { externalId, providerName },
       'payment webhook: no matching withdrawal for providerRefId',
     );

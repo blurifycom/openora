@@ -25,9 +25,9 @@ import {
   type User,
 } from '@openora/core/contracts';
 import { createLogger, DrizzleService, type EventBus, assertRateLimit } from '@openora/core/server';
-import type { TurnoverDeps } from '../turnover/deps.js';
+import type { WalletTurnoverDeps } from '../turnover/deps.js';
 
-export const logger = createLogger('wallet');
+export const walletLogger = createLogger('wallet');
 
 const WALLET_MUTATION_RATE_LIMIT = { limit: 30, windowMs: MINUTE_MS };
 
@@ -55,7 +55,7 @@ export type WalletServiceDeps = {
   bonusFundLocks?: BonusFundLockCommands;
   bonusLifecycle?: BonusLifecycleCommands;
   depositBonus?: BonusDepositCommands;
-  turnover?: TurnoverDeps;
+  turnover?: WalletTurnoverDeps;
 };
 
 export type WalletDeps = {
@@ -82,7 +82,7 @@ export type WalletDeps = {
   bonusFundLocks?: BonusFundLockCommands;
   bonusLifecycle?: BonusLifecycleCommands;
   depositBonus?: BonusDepositCommands;
-  turnover?: TurnoverDeps;
+  turnover?: WalletTurnoverDeps;
 };
 
 export function rateLimit(deps: WalletDeps, userId: User['id']) {

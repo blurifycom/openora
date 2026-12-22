@@ -2,11 +2,11 @@ import { eq } from 'drizzle-orm';
 import type { TurnoverSummary, User } from '@openora/core/contracts';
 import { moneySubtract } from '@openora/core/server';
 import { walletTurnover } from '../../schema/index.js';
-import { type TurnoverDeps, turnoverOn, turnoverDb } from './deps.js';
+import { type WalletTurnoverDeps, turnoverOn, turnoverDb } from './deps.js';
 import { maxZero, isMet, readTurnoverRow } from './lock-turnover-row.js';
 import type { TurnoverRow } from './turnover.types.js';
 
-export function emptySummary(deps: TurnoverDeps, enabled: boolean): TurnoverSummary {
+export function emptySummary(deps: WalletTurnoverDeps, enabled: boolean): TurnoverSummary {
   return {
     enabled,
     pivotCurrency: deps.deps.pivotCurrency,
@@ -20,7 +20,7 @@ export function emptySummary(deps: TurnoverDeps, enabled: boolean): TurnoverSumm
   };
 }
 
-export function toSummary(deps: TurnoverDeps, row: TurnoverRow): TurnoverSummary {
+export function toSummary(deps: WalletTurnoverDeps, row: TurnoverRow): TurnoverSummary {
   const remaining = maxZero(moneySubtract(row.required, row.progress));
   return {
     enabled: true,
@@ -36,7 +36,7 @@ export function toSummary(deps: TurnoverDeps, row: TurnoverRow): TurnoverSummary
 }
 
 export async function turnoverSummary(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   userId: User['id'],
   tx?: unknown,
 ): Promise<TurnoverSummary> {
@@ -51,7 +51,7 @@ export async function turnoverSummary(
 }
 
 export async function turnoverSummaryForAdmin(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   userId: User['id'],
 ): Promise<TurnoverSummary> {
   const row = await readTurnoverRow(deps.deps.drizzle.db, userId);

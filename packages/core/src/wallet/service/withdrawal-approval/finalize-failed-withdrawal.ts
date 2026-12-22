@@ -3,7 +3,7 @@ import type { User, Player, ProviderWithdrawalFailure } from '@openora/core/cont
 import { type DrizzleTx, findOneOrThrow } from '@openora/core/server';
 import { type WalletTransaction, walletTransaction } from '../../schema/index.js';
 import { creditWalletBalance } from '../shared/credit-wallet-balance.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import { lockWallet } from '../shared/lock-wallet.js';
 import { recordedFailureReason, recordedVendorStatus } from '../shared/recorded-failure-reason.js';
 import { withdrawalAuditSubject } from '../withdrawal/withdrawal-audit-subject.js';
@@ -85,7 +85,7 @@ export async function finalizeFailedWithdrawal(
     return true;
   });
   if (failed) {
-    logger.warn(
+    walletLogger.warn(
       { transactionId: tx.id, reasonCode: reason?.code ?? null, vendorStatus },
       'withdrawal failed at the payment provider, funds returned',
     );

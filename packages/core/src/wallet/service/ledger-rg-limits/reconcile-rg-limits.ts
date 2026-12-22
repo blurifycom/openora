@@ -4,8 +4,8 @@ import { type DrizzleTx, withAdvisoryXactLocks } from '@openora/core/server';
 import { ledgerUserLimitVersion, ledgerUserLimit, ledgerSessionLimit } from '../../schema/index.js';
 import type { ProjectionComparison } from '../ledger-play-eligibility/reconcile-eligibility.js';
 import { beat } from '../shared/assert-fresh.js';
-import { type RgLimitsDeps, log } from './deps.js';
-import type { LimitRow } from './ledger-rg-limits.types.js';
+import { type RgLimitsDeps, rgLimitsLogger } from './deps.js';
+import type { RgLimitRow } from './ledger-rg-limits.types.js';
 import {
   replaceProjection,
   projectionKey,
@@ -28,7 +28,7 @@ export async function writeRgLimits(snapshot: RgLimitsSnapshot, tx: unknown): Pr
     .where(eq(ledgerUserLimitVersion.userId, parsed.userId))
     .for('update');
   if (held && held.version > parsed.version) {
-    log.error(
+    rgLimitsLogger.error(
       { userId: parsed.userId, heldVersion: held.version, version: parsed.version },
       'ledger_user_limit held a version ahead of compliance; overwritten',
     );
@@ -70,7 +70,7 @@ function newestPerUser(snapshots: readonly RgLimitsSnapshot[]): Map<User['id'], 
   for (const candidate of snapshots) {
     const parsed = RgLimitsSnapshotSchema.safeParse(candidate);
     if (!parsed.success) {
-      log.error({ issues: parsed.error.issues }, 'invalid rg limits snapshot skipped');
+      rgLimitsLogger.error({ issues: parsed.error.issues }, 'invalid rg limits snapshot skipped');
       continue;
     }
     const snapshot = parsed.data;
@@ -89,7 +89,7 @@ async function heldRgLimits(deps: RgLimitsDeps, userIds: User['id'][]) {
     db.select().from(ledgerSessionLimit).where(inArray(ledgerSessionLimit.userId, userIds)),
   ]);
   const sessionOfUser = new Map(sessions.map((row) => [row.userId, row]));
-  const rowsOfUser = new Map<User['id'], LimitRow[]>();
+  const rowsOfUser = new Map<User['id'], RgLimitRow[]>();
   for (const row of rows) {
     rowsOfUser.set(row.userId, [...(rowsOfUser.get(row.userId) ?? []), row]);
   }

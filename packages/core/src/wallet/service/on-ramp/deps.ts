@@ -12,7 +12,7 @@ import type {
 import { createLogger, type DrizzleService } from '@openora/core/server';
 import type { WalletDeps } from '../shared/deps.js';
 
-export const logger = createLogger('wallet-on-ramp');
+export const onRampLogger = createLogger('wallet-on-ramp');
 
 export type OnRampPurchase = {
   userId: User['id'];

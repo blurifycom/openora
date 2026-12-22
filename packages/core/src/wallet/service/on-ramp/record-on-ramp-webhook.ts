@@ -5,7 +5,7 @@ import {
   UuidSchema,
 } from '@openora/core/contracts';
 import { walletOnRampOrder, type WalletOnRampOrder } from '../../schema/index.js';
-import { type OnRampDeps, logger } from './deps.js';
+import { type OnRampDeps, onRampLogger } from './deps.js';
 import { transitionOnRampOrder } from './transition-on-ramp-order.js';
 
 export async function recordOnRampWebhook(
@@ -14,13 +14,16 @@ export async function recordOnRampWebhook(
 ): Promise<void> {
   const valid = OnRampWebhookEventSchema.safeParse(parsed);
   if (!valid.success) {
-    logger.warn({ issues: valid.error.issues }, 'on-ramp webhook event is malformed - ignored');
+    onRampLogger.warn(
+      { issues: valid.error.issues },
+      'on-ramp webhook event is malformed - ignored',
+    );
     return;
   }
   const event = valid.data;
   const order = await findWebhookOrder(deps, event);
   if (!order) {
-    logger.warn(
+    onRampLogger.warn(
       { externalId: event.externalId, status: event.status },
       'on-ramp webhook for an unknown order - ignored',
     );
@@ -30,7 +33,7 @@ export async function recordOnRampWebhook(
     ? 'order'
     : webhookMismatch(order, event);
   if (mismatch) {
-    logger.warn(
+    onRampLogger.warn(
       { purchaseId: order.id, externalId: event.externalId, mismatch },
       'on-ramp webhook disagrees with its order - ignored',
     );

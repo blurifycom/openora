@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { OnRampStatus, OnRampWebhookEvent } from '@openora/core/contracts';
 import { type WalletOnRampOrder, walletOnRampOrder } from '../../schema/index.js';
-import { type OnRampDeps, logger } from './deps.js';
+import { type OnRampDeps, onRampLogger } from './deps.js';
 import { OnRampOrderNotFoundError } from './on-ramp.errors.js';
 
 const DELIVERY_DETAILS = ['txHash', 'gatewayId', 'cryptoAmount'] as const;
@@ -32,14 +32,17 @@ export async function transitionOnRampOrder(
     }
     const moves = NEXT_STATUSES[locked.status].includes(next.status);
     if (!moves && next.status !== locked.status) {
-      logger.warn(
+      onRampLogger.warn(
         { purchaseId, from: locked.status, to: next.status },
         'on-ramp status change out of order - ignored',
       );
       return { status: locked.status, written: false };
     }
     if (!moves && !fillsDeliveryDetails(locked, next)) {
-      logger.info({ purchaseId, status: locked.status }, 'on-ramp status redelivered - ignored');
+      onRampLogger.info(
+        { purchaseId, status: locked.status },
+        'on-ramp status redelivered - ignored',
+      );
       return { status: locked.status, written: false };
     }
     const pick = <K extends (typeof DELIVERY_DETAILS)[number]>(detail: K) =>

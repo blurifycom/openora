@@ -11,9 +11,9 @@ import {
   lateAlertClock,
 } from '../shared/assert-fresh.js';
 
-export const log = createLogger('wallet:rg-limits');
+export const rgLimitsLogger = createLogger('wallet:rg-limits');
 
-export type Db = DrizzleDb | DrizzleTx;
+export type RgLimitsDb = DrizzleDb | DrizzleTx;
 
 export type RgLimitsDeps = {
   drizzle: Pick<DrizzleService, 'db'>;

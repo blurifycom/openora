@@ -2,7 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { MINUTE_MS, type WalletJobRunStatus } from '@openora/core/contracts';
 import type { DrizzleDb, DrizzleTx } from '@openora/core/server';
 import { type WalletJobRun, walletJobRun } from '../../schema/index.js';
-import { type ReconciliationDeps, logger } from './deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from './deps.js';
 
 const DEFAULT_STALE_RUN_AFTER_MINUTES = 30;
 
@@ -69,7 +69,7 @@ export async function finishRun(
     .where(and(eq(walletJobRun.id, jobRunId), eq(walletJobRun.status, 'running')))
     .returning({ id: walletJobRun.id });
   if (finished.length === 0) {
-    logger.warn(
+    reconciliationLogger.warn(
       { jobRunId, status },
       'wallet job run was taken over as stale before it finished; its abandoned verdict stands',
     );

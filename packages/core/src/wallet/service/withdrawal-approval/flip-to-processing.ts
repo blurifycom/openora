@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
 import { type DrizzleTx, findOneOrThrow } from '@openora/core/server';
 import { type WalletTransaction, walletTransaction } from '../../schema/index.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import {
   WithdrawalNotPendingError,
   WithdrawalNotFoundError,
@@ -66,7 +66,10 @@ export async function revertFlipIfBlocked(
   queued: WalletTransaction,
 ) {
   const blocked = await approvalBlock(deps, userId, queued).catch((err: unknown) => {
-    logger.error({ err, transactionId: queued.id }, 'withdrawal control check failed after flip');
+    walletLogger.error(
+      { err, transactionId: queued.id },
+      'withdrawal control check failed after flip',
+    );
     return {
       reason: 'control_check_failed' as const,
       error: err instanceof Error ? err : new Error(String(err)),

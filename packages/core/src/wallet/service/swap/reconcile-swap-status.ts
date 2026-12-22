@@ -14,7 +14,7 @@ import { railFor } from '../shared/payment-adapter-for.js';
 import { WalletNotFoundError } from '../shared/shared.errors.js';
 import { addCredit } from '../turnover/add-requirement.js';
 import { recordHoldRefund } from '../withdrawal-approval/finalize-failed-withdrawal.js';
-import { type SwapDeps, logger, type SwapResult } from './deps.js';
+import { type SwapDeps, swapLogger, type SwapResult } from './deps.js';
 import { SwapFillAmountMissingError } from './swap.errors.js';
 
 const SwapLegMetadataSchema = z.object({
@@ -28,7 +28,10 @@ export async function reconcileSwapStatus(deps: SwapDeps, event: SwapWebhookEven
     .from(walletTransaction)
     .where(eq(walletTransaction.providerRefId, event.externalId));
   if (!row || row.type !== 'swap_out') {
-    logger.warn({ externalId: event.externalId }, 'swap webhook: no matching swap for externalId');
+    swapLogger.warn(
+      { externalId: event.externalId },
+      'swap webhook: no matching swap for externalId',
+    );
     return;
   }
   if (row.status !== 'processing') {

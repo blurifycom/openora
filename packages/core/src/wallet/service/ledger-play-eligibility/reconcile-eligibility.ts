@@ -3,7 +3,7 @@ import type { User, PlayEligibilitySnapshot } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import { ledgerPlayEligibility } from '../../schema/index.js';
 import { beat } from '../shared/assert-fresh.js';
-import { log, type PlayEligibilityDeps } from './deps.js';
+import { playEligibilityLogger, type PlayEligibilityDeps } from './deps.js';
 import { rowOf, fromExcluded, type ProjectionRow, sameState, isStale } from './is-stale.js';
 
 export type ProjectionComparison = {
@@ -24,7 +24,7 @@ export async function writeEligibility(
     .where(eq(ledgerPlayEligibility.userId, row.userId))
     .limit(1);
   if (held && held.version > row.version) {
-    log.error(
+    playEligibilityLogger.error(
       { userId: row.userId, heldVersion: held.version, version: row.version },
       'ledger_play_eligibility held a version ahead of identity; overwritten',
     );

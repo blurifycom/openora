@@ -11,7 +11,7 @@ import { DEFAULT_LEDGER_BASELINE_GRACE_SECONDS } from '../ledger-invariant/defau
 import type { WalletDeps } from '../shared/deps.js';
 import type { ProjectionDriftCheck } from './projection-drift-check.js';
 
-export const logger = createLogger('wallet-reconciliation');
+export const reconciliationLogger = createLogger('wallet-reconciliation');
 
 export type ReconciliationServiceDeps = {
   drizzle: DrizzleService;

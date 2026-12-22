@@ -7,7 +7,7 @@ import {
   moneyAdd,
 } from '@openora/core/server';
 import { walletTurnover, walletTurnoverConfig } from '../../schema/index.js';
-import { type TurnoverDeps, turnoverOn } from '../turnover/deps.js';
+import { type WalletTurnoverDeps, turnoverOn } from '../turnover/deps.js';
 import { CONFIG_KEY } from '../turnover/get-turnover-config.js';
 import {
   readTurnoverRow,
@@ -16,7 +16,7 @@ import {
   countable,
   writeTurnoverRow,
 } from '../turnover/lock-turnover-row.js';
-import { price } from '../turnover/price-pending.js';
+import { price } from '../turnover/price-pending-now.js';
 import type { TurnoverStake, TurnoverStakeStamp, TurnoverRow } from '../turnover/turnover.types.js';
 
 export async function tracks(tx: unknown, userId: User['id']): Promise<boolean> {
@@ -24,7 +24,7 @@ export async function tracks(tx: unknown, userId: User['id']): Promise<boolean> 
 }
 
 export async function stakeStamp(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   tx: unknown,
   { userId, product, currency, realPart }: TurnoverStake,
 ): Promise<(TurnoverStakeStamp & { row: TurnoverRow }) | null> {
@@ -72,7 +72,7 @@ export async function stakeStamp(
 }
 
 export async function countStake(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   tx: unknown,
   { row, contribution }: { row: TurnoverRow; contribution: string },
 ): Promise<void> {

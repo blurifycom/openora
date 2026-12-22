@@ -4,7 +4,7 @@ import type { DrizzleTx } from '@openora/core/server';
 import { type WalletDepositStatusEvent, walletDepositStatusEvent } from '../../schema/index.js';
 import type { DepositStatusEvent, DepositOutcome } from '../deposit/deposit.types.js';
 import { lockVendorDeposit } from '../reconciliation-finding/insert-finding.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import { assertRecordableDeposit } from './assert-recordable-deposit.js';
 import { findAttributableDepositAddress } from './deposit-address-owner.js';
 import { isDepositSettled } from './find-deposit-by-provider-ref.js';
@@ -27,7 +27,7 @@ export async function recordDepositStatus(
   assertRecordableDeposit(event);
   const depositAddress = await findAttributableDepositAddress(deps, event);
   if (!depositAddress || isAddressCurrencyMismatch(event, depositAddress)) {
-    logger.warn(
+    walletLogger.warn(
       { externalId: event.externalId, network: event.network, status: event.status },
       'payment webhook: deposit status event names no single player or its address is in another currency, ignored',
     );

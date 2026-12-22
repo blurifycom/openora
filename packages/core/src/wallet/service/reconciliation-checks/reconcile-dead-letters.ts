@@ -1,5 +1,5 @@
 import type { WalletJobRun } from '../../schema/index.js';
-import { type ReconciliationDeps, logger } from '../reconciliation/deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 import { trackIncident } from './track-incident.js';
 
 export async function reconcileDeadLetters(
@@ -14,7 +14,7 @@ export async function reconcileDeadLetters(
   }
   const overflowing = deadLetters.count > threshold;
   if (overflowing) {
-    logger.error({ runId, deadLetters }, 'reconciliation: events are dead-lettered');
+    reconciliationLogger.error({ runId, deadLetters }, 'reconciliation: events are dead-lettered');
   }
   counts.deliveryIncidents += await trackIncident(
     deps,

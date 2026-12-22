@@ -8,10 +8,10 @@ import type {
   DomainEventPayload,
 } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
-import type { LedgerDeps } from './deps.js';
+import type { LedgerApiContext } from './deps.js';
 
 export async function announceRound(
-  deps: LedgerDeps,
+  deps: LedgerApiContext,
   tx: DrizzleTx,
   round: Pick<GamingAccumulateExternalRoundOutcome, 'roundId' | 'announce'>,
   userId: Uuid,
@@ -23,7 +23,7 @@ export async function announceRound(
 }
 
 export async function emitDebit(
-  deps: LedgerDeps,
+  deps: LedgerApiContext,
   tx: DrizzleTx,
   userId: Uuid,
   playerId: string | null,
@@ -49,7 +49,7 @@ export async function emitDebit(
 }
 
 export async function emitCompleted(
-  deps: LedgerDeps,
+  deps: LedgerApiContext,
   tx: DrizzleTx,
   userId: Uuid,
   currency: string,
@@ -61,7 +61,7 @@ export async function emitCompleted(
 }
 
 export function emitMove(
-  deps: LedgerDeps,
+  deps: LedgerApiContext,
   tx: DrizzleTx,
   userId: Uuid,
   playerId: string | null,
@@ -77,7 +77,7 @@ export function emitMove(
 }
 
 async function emit<E extends DomainEventName>(
-  deps: LedgerDeps,
+  deps: LedgerApiContext,
   tx: DrizzleTx,
   event: E,
   payload: DomainEventPayload<E>,

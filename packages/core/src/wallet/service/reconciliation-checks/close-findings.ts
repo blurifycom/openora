@@ -2,7 +2,7 @@ import { type SQL, sql, and, eq } from 'drizzle-orm';
 import type { WalletReconciliationFindingKind } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import { walletTransaction, walletReconciliationFinding } from '../../schema/index.js';
-import { type ReconciliationDeps, logger } from '../reconciliation/deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 
 export async function resolveFindingsLeftBehind(
   deps: ReconciliationDeps,
@@ -21,7 +21,7 @@ export async function resolveFindingsLeftBehind(
       closeFindings(deps, txn, kind, left, outcome, resolutionNote),
     );
   } catch (err) {
-    logger.error({ err, kind }, 'reconciliation: closing findings failed');
+    reconciliationLogger.error({ err, kind }, 'reconciliation: closing findings failed');
     return 0;
   }
 }

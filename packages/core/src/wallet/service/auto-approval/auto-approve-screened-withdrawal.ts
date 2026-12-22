@@ -7,7 +7,7 @@ import {
   wallet,
   type Wallet,
 } from '../../schema/index.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import { withdrawalAuditSubject } from '../withdrawal/withdrawal-audit-subject.js';
 import { maybeAutoApprove } from './maybe-auto-approve.js';
 
@@ -55,7 +55,10 @@ export async function autoApproveScreenedWithdrawal(
     return undefined;
   }
   if (screenerReviewRequired === undefined) {
-    logger.info({ userId, transactionId, gate: 'screener_unknown' }, 'auto-withdrawal skipped');
+    walletLogger.info(
+      { userId, transactionId, gate: 'screener_unknown' },
+      'auto-withdrawal skipped',
+    );
     return undefined;
   }
   return maybeAutoApprove(deps, { userId, transactionId, reviewRequired, ...row, rail: row.rail });
@@ -101,7 +104,7 @@ async function holdScreenedWithdrawal(
 }
 
 function warnScreenerHoldUnapplied(userId: User['id'], transactionId: WalletTransaction['id']) {
-  logger.warn(
+  walletLogger.warn(
     { userId, transactionId },
     'withdrawal screener asked for a review of a withdrawal no longer pending',
   );

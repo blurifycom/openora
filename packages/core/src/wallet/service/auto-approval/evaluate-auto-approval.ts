@@ -9,7 +9,7 @@ import {
 import { moneyCompare, MONEY_ZERO } from '@openora/core/server';
 import type { WalletAutoWithdrawalConfig } from '../../contract/index.js';
 import { type WalletTransaction, type Wallet, autoWithdrawalRule } from '../../schema/index.js';
-import { type WalletDeps, logger } from '../shared/deps.js';
+import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import { toPivotAmount } from '../shared/reference-snapshot.js';
 import { destinationIsUnmatured } from '../withdrawal/assert-destination-address-matured.js';
 import {
@@ -45,7 +45,7 @@ export async function evaluateAutoApproval(
   },
 ): Promise<AutoApprovalGates | null> {
   const skip = (gate: string): null => {
-    logger.info({ userId, walletId, gate }, 'auto-withdrawal skipped');
+    walletLogger.info({ userId, walletId, gate }, 'auto-withdrawal skipped');
     return null;
   };
   const cfg = deps.platformConfig?.autoWithdrawal;

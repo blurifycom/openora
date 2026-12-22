@@ -2,12 +2,12 @@ import { eq } from 'drizzle-orm';
 import { type User, type ClientMeta, WAGER_PRODUCTS } from '@openora/core/contracts';
 import type { TurnoverConfigView, UpdateTurnoverConfigInput } from '../../contract/index.js';
 import { walletTurnoverConfig } from '../../schema/index.js';
-import { type TurnoverDeps, turnoverDb } from './deps.js';
+import { type WalletTurnoverDeps, turnoverDb } from './deps.js';
 import type { ProductOverrides } from './turnover.types.js';
 
 export const CONFIG_KEY = 'global';
 
-async function overrides(deps: TurnoverDeps, tx?: unknown): Promise<ProductOverrides> {
+async function overrides(deps: WalletTurnoverDeps, tx?: unknown): Promise<ProductOverrides> {
   const [row] = await turnoverDb(deps, tx)
     .select({ productPercent: walletTurnoverConfig.productPercent })
     .from(walletTurnoverConfig)
@@ -15,7 +15,7 @@ async function overrides(deps: TurnoverDeps, tx?: unknown): Promise<ProductOverr
   return row?.productPercent ?? {};
 }
 
-function configView(deps: TurnoverDeps, overrides: ProductOverrides): TurnoverConfigView {
+function configView(deps: WalletTurnoverDeps, overrides: ProductOverrides): TurnoverConfigView {
   const { multiplier, creditTypes, countAtSettle, dustThreshold, productPercent } =
     deps.deps.config;
   return {
@@ -29,12 +29,12 @@ function configView(deps: TurnoverDeps, overrides: ProductOverrides): TurnoverCo
   };
 }
 
-export async function getTurnoverConfig(deps: TurnoverDeps): Promise<TurnoverConfigView> {
+export async function getTurnoverConfig(deps: WalletTurnoverDeps): Promise<TurnoverConfigView> {
   return configView(deps, await overrides(deps));
 }
 
 export async function updateTurnoverConfig(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   adminId: User['id'],
   { productPercent }: UpdateTurnoverConfigInput,
   meta?: ClientMeta,

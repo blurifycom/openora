@@ -7,7 +7,7 @@ import {
   IN_FLIGHT_STATUSES,
   type SweepConfig,
   type SweepCycleSummary,
-  logger,
+  custodySweepLogger,
 } from './deps.js';
 import { gateSweepBalance } from './gate-sweep-balance.js';
 
@@ -178,7 +178,10 @@ export async function processBalance(
       .where(eq(walletCustodySweep.id, claimed.id));
     summary.swept += 1;
   } catch (err) {
-    logger.warn({ err, sweepId: claimed.id }, 'sweepToPool threw; parking sweep as unknown');
+    custodySweepLogger.warn(
+      { err, sweepId: claimed.id },
+      'sweepToPool threw; parking sweep as unknown',
+    );
     await deps.drizzle.db
       .update(walletCustodySweep)
       .set({ status: 'unknown' })

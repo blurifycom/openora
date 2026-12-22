@@ -14,7 +14,7 @@ import {
 } from '../../schema/index.js';
 import { type ReconciliationFindingInput, findingValues } from './finding-values.js';
 
-export const logger = createLogger('wallet-finding');
+export const findingLogger = createLogger('wallet-finding');
 
 export const DEPOSIT_FINDING_KINDS: ReadonlySet<WalletReconciliationFindingKind> = new Set([
   'missing_deposit',
@@ -83,7 +83,7 @@ export async function insertFinding(db: DrizzleDb | DrizzleTx, input: Reconcilia
     input.externalId &&
     (await isRefundedDeposit(db, input.providerName, input.externalId))
   ) {
-    logger.warn(
+    findingLogger.warn(
       { kind: input.kind, providerName: input.providerName, externalId: input.externalId },
       'reconciliation finding not filed: the deposit was already refunded on chain',
     );

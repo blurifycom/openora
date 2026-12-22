@@ -14,13 +14,13 @@ import {
   WAGER_LEGS,
 } from '../../schema/index.js';
 import { depositedAt } from '../shared/deposited-at.js';
-import type { Db, RgLimitsDeps } from './deps.js';
+import type { RgLimitsDb, RgLimitsDeps } from './deps.js';
 import type { SpendWindow, WindowTotals } from './ledger-rg-limits.types.js';
 
 const earliestOf = (windows: readonly SpendWindow[]) =>
   new Date(Math.min(...windows.map(({ from }) => from.getTime())));
 
-async function depositTotals(db: Db, userId: User['id'], windows: readonly SpendWindow[]) {
+async function depositTotals(db: RgLimitsDb, userId: User['id'], windows: readonly SpendWindow[]) {
   const totals = windows.map(
     ({ from }) =>
       sql`coalesce(sum(${walletTransaction.amount}) filter (where ${depositedAt()} >= ${from}), 0)::text`,
@@ -65,7 +65,7 @@ function playTotal({ type, from }: SpendWindow, index: number) {
   ), 0)::text`;
 }
 
-async function playTotals(db: Db, userId: User['id'], windows: readonly SpendWindow[]) {
+async function playTotals(db: RgLimitsDb, userId: User['id'], windows: readonly SpendWindow[]) {
   const legs: readonly PlayLeg[] = windows.some(({ type }) => type === 'loss')
     ? LOSS_LEGS
     : WAGER_LEGS;
@@ -113,7 +113,7 @@ async function playTotals(db: Db, userId: User['id'], windows: readonly SpendWin
 }
 
 export async function withSpend<W extends SpendWindow>(
-  db: Db,
+  db: RgLimitsDb,
   userId: User['id'],
   windows: readonly W[],
 ) {
@@ -140,7 +140,7 @@ export async function spendFor(
   from: Date,
   limitCurrency: string,
 ): Promise<string> {
-  const conn = db as Db;
+  const conn = db as RgLimitsDb;
   const [{ spent }] = await withSpend(conn, userId, [{ type, period, from }]);
   let used = '0';
   for (const row of spent) {

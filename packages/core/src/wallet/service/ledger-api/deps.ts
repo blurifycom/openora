@@ -7,7 +7,7 @@ import type {
 } from '@openora/core/contracts';
 import { createLogger, type DrizzleService, type EventBus } from '@openora/core/server';
 
-export const log = createLogger('wallet:ledger-api');
+export const ledgerApiLogger = createLogger('wallet:ledger-api');
 
 export type LedgerApiDeps = {
   drizzle: DrizzleService;
@@ -18,12 +18,12 @@ export type LedgerApiDeps = {
   sportsbookLedger: () => SportsbookLedger;
 };
 
-export type LedgerDeps = {
+export type LedgerApiContext = {
   deps: LedgerApiDeps;
   sportsbook: LedgerApiV1['sportsbook'];
 };
 
-export function createLedgerDeps(deps: LedgerApiDeps): LedgerDeps {
+export function createLedgerDeps(deps: LedgerApiDeps): LedgerApiContext {
   return {
     deps,
     sportsbook: {

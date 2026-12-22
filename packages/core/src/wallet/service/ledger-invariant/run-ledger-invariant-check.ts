@@ -6,7 +6,7 @@ import type { WalletJobRun } from '../../schema/index.js';
 import type { ReconciliationFindingInput } from '../reconciliation-finding/finding-values.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
 import { claimRun, finishRun } from '../reconciliation/claim-run.js';
-import { type ReconciliationDeps, logger } from '../reconciliation/deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 import { DEFAULT_BATCH_SIZE } from '../reconciliation/run-reconciliation-cycle.js';
 import { backfillBaselinePage } from './backfill-baseline-page.js';
 import { checkLedgerPage } from './check-ledger-page.js';
@@ -52,7 +52,7 @@ async function ledgerCut(
   const { cutBefore, oldest } = await readOpenTransactionBound(deps.drizzle.db);
   const firstPage = afterId === null;
   if (firstPage && oldest && oldest.ageSeconds > deps.ledgerBaselineGraceSeconds) {
-    logger.warn(
+    reconciliationLogger.warn(
       {
         runId,
         pid: oldest.pid,
@@ -136,13 +136,13 @@ export async function runLedgerInvariantCheck(
     throw err;
   }
   if (counts.newBreaches > 0) {
-    logger.error(
+    reconciliationLogger.error(
       { runId, newBreaches: counts.newBreaches },
       'ledger invariant: wallet balances off their ledger',
     );
   }
   if (counts.needsBaseline > 0) {
-    logger.warn(
+    reconciliationLogger.warn(
       { runId, needsBaseline: counts.needsBaseline },
       'ledger invariant: wallets hold legacy rows and no baseline, run the baseline backfill',
     );
@@ -235,7 +235,10 @@ async function checkWalletBalances(
         continue;
       }
       counts.balanceBreaches += 1;
-      logger.error({ runId, ...pair, drift }, 'ledger invariant: wallet balance off its ledger');
+      reconciliationLogger.error(
+        { runId, ...pair, drift },
+        'ledger invariant: wallet balance off its ledger',
+      );
       const amount = drift.replace(/^-/, '');
       findings.push({
         runId,

@@ -2,14 +2,14 @@ import { eq, sql } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
 import { moneyCompare, moneySubtract, type DrizzleDb, moneyAdd } from '@openora/core/server';
 import { walletTurnover } from '../../schema/index.js';
-import type { TurnoverDeps } from './deps.js';
+import type { WalletTurnoverDeps } from './deps.js';
 import type { TurnoverRow } from './turnover.types.js';
 
 export const maxZero = (amount: string): string => (moneyCompare(amount, '0') > 0 ? amount : '0');
 
 export const minMoney = (a: string, b: string): string => (moneyCompare(a, b) <= 0 ? a : b);
 
-export function isMet(deps: TurnoverDeps, row: TurnoverRow): boolean {
+export function isMet(deps: WalletTurnoverDeps, row: TurnoverRow): boolean {
   const remaining = maxZero(moneySubtract(row.required, row.progress));
   return moneyCompare(remaining, deps.deps.config.dustThreshold) <= 0 && row.pendingCount === 0;
 }
@@ -50,7 +50,7 @@ export async function readTurnoverRow(
 }
 
 export async function writeTurnoverRow(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   db: DrizzleDb,
   row: TurnoverRow,
   values: Partial<Pick<TurnoverRow, 'required' | 'progress' | 'pendingCount'>>,
@@ -77,7 +77,7 @@ export function countable(row: TurnoverRow, contribution: string): string {
 }
 
 export async function moveProgress(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   db: DrizzleDb,
   userId: User['id'],
   delta: string,

@@ -1,7 +1,7 @@
 import { sql, and, eq, inArray } from 'drizzle-orm';
 import { type WalletJobRun, walletReconciliationFinding } from '../../schema/index.js';
 import type { ReconciliationFindingInput } from '../reconciliation-finding/finding-values.js';
-import { type ReconciliationDeps, logger } from '../reconciliation/deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 import { noteFailure } from '../reconciliation/note-failure.js';
 import type { ProjectionDriftCheck } from '../reconciliation/projection-drift-check.js';
 import { closeFindings } from './close-findings.js';
@@ -51,7 +51,7 @@ export async function reconcileProjection(
       .filter((userId) => reported.has(userId) && !isDrifting.has(userId));
     const fresh = drifting.filter((userId) => !reported.has(userId));
     if (fresh.length > 0) {
-      logger.error(
+      reconciliationLogger.error(
         { runId, kind: check.kind, players: fresh.length, behind: behind.length },
         'reconciliation: a ledger projection drifted from its owner; repairing',
       );
@@ -112,7 +112,7 @@ export async function reconcileProjection(
   }
   if (deferred > 0) {
     counts.projectionRepairsDeferred += deferred;
-    logger.warn(
+    reconciliationLogger.warn(
       { runId, kind: check.kind, deferred },
       'reconciliation: owner re-publishes capped, the rest wait for the next cycle',
     );

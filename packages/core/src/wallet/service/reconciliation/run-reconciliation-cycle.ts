@@ -25,7 +25,7 @@ import {
   reportStuckRequestedWithdrawals,
 } from '../reconciliation-checks/reconcile-stuck-withdrawals.js';
 import { JOB_NAME, claimRun, finishRun } from './claim-run.js';
-import { type ReconciliationDeps, logger } from './deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from './deps.js';
 import { noteFailure } from './note-failure.js';
 
 const DEFAULT_UNKNOWN_AFTER_MINUTES = 60;
@@ -99,7 +99,7 @@ export async function runReconciliationCycle(
       const { since, unreconciledHours } = await resolveWindow(deps, until, cfg.lookbackHours);
       counts.unreconciledHours = unreconciledHours;
       if (unreconciledHours > 0) {
-        logger.error(
+        reconciliationLogger.error(
           { runId, unreconciledHours, since },
           'wallet reconciliation: catch-up window capped, an earlier span stays unreconciled',
         );
@@ -206,7 +206,7 @@ export async function runReconciliationCycle(
   }
 
   if (cfg && openFindings > cfg.alertThreshold) {
-    logger.error(
+    reconciliationLogger.error(
       { runId, openFindings, threshold: cfg.alertThreshold },
       'wallet reconciliation: open findings exceed threshold',
     );

@@ -4,7 +4,7 @@ import type { WalletTransaction, WalletJobRun } from '../../schema/index.js';
 import { isRecordableDeposit } from '../deposit-address/assert-recordable-deposit.js';
 import { recordDepositIfBelowMinimum } from '../deposit-address/refuse-if-below-minimum.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
-import { logger, type ReconciliationDeps } from '../reconciliation/deps.js';
+import { reconciliationLogger, type ReconciliationDeps } from '../reconciliation/deps.js';
 
 export const sameAddress = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -35,7 +35,7 @@ export function keepRecordable(
     if (isRecordableDeposit(event)) {
       return true;
     }
-    logger.error(
+    reconciliationLogger.error(
       { providerName, externalId: event.externalId },
       'wallet reconciliation: malformed deposit status event skipped',
     );
@@ -90,9 +90,12 @@ export async function reconcileDeposits(
   for (const event of deposits) {
     if (!isRecordableDeposit(event)) {
       if (event.externalId.trim() === '') {
-        logger.error({ providerName }, 'wallet reconciliation: deposit with no id skipped');
+        reconciliationLogger.error(
+          { providerName },
+          'wallet reconciliation: deposit with no id skipped',
+        );
       } else if (ledger.has(event.externalId) || seen.get(event.externalId)?.has('below_minimum')) {
-        logger.error(
+        reconciliationLogger.error(
           { providerName, externalId: event.externalId },
           'wallet reconciliation: unreadable amount reported for a settled deposit, skipped',
         );

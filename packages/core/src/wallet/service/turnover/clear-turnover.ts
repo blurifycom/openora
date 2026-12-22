@@ -2,14 +2,14 @@ import { sql, eq, and, inArray } from 'drizzle-orm';
 import type { User, ClientMeta, TurnoverSummary } from '@openora/core/contracts';
 import { moneyCompare } from '@openora/core/server';
 import { walletTurnover, walletTurnoverEntry } from '../../schema/index.js';
-import { type TurnoverDeps, turnoverOn } from './deps.js';
+import { type WalletTurnoverDeps, turnoverOn } from './deps.js';
 import { lockTurnoverRow } from './lock-turnover-row.js';
 import { turnoverSummary, toSummary, emptySummary } from './turnover-summary.js';
 
 const AUDITED_ENTRY_IDS = 100;
 
 export async function clearTurnover(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   adminId: User['id'],
   { userId, reason }: { userId: User['id']; reason: string },
   meta?: ClientMeta,

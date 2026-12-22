@@ -1,11 +1,11 @@
 import { type User, type TurnoverOutflow, TurnoverLockedError } from '@openora/core/contracts';
 import type { DrizzleDb } from '@openora/core/server';
-import { type TurnoverDeps, turnoverOn } from './deps.js';
+import { type WalletTurnoverDeps, turnoverOn } from './deps.js';
 import { lockTurnoverRow, isMet } from './lock-turnover-row.js';
 import { toSummary } from './turnover-summary.js';
 
 export async function refusal(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   tx: unknown,
   { userId, outflow }: { userId: User['id']; outflow: TurnoverOutflow },
 ): Promise<TurnoverLockedError | null> {
@@ -28,7 +28,7 @@ export async function refusal(
 }
 
 export async function assertOutflow(
-  deps: TurnoverDeps,
+  deps: WalletTurnoverDeps,
   tx: unknown,
   args: { userId: User['id']; outflow: TurnoverOutflow },
 ): Promise<void> {

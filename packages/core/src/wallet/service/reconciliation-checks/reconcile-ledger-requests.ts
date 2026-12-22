@@ -8,7 +8,7 @@ import {
 } from '../../schema/index.js';
 import type { ReconciliationFindingInput } from '../reconciliation-finding/finding-values.js';
 import type { ReconciliationDeps } from '../reconciliation/deps.js';
-import { fileFinding } from './file-and-alert.js';
+import { fileCheckFinding } from './file-and-alert.js';
 
 export async function reconcileLedgerRequests(
   deps: ReconciliationDeps,
@@ -64,7 +64,7 @@ export async function reconcileLedgerRequests(
       )
       .orderBy(asc(request.createdAt), asc(request.providerName), asc(request.providerRefId))
       .limit(batchSize);
-    counts.ledgerRequestMismatches += await fileFinding(
+    counts.ledgerRequestMismatches += await fileCheckFinding(
       deps,
       runId,
       rows.map((row): ReconciliationFindingInput => {
@@ -141,7 +141,7 @@ export async function reportUnrequestedLedgerMoves(
       )
       .orderBy(asc(tx.createdAt), asc(tx.id))
       .limit(batchSize);
-    counts.unrequestedLedgerMoves += await fileFinding(
+    counts.unrequestedLedgerMoves += await fileCheckFinding(
       deps,
       runId,
       rows.map(

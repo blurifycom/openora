@@ -15,7 +15,7 @@ import {
   OUT_OF_CYCLE_RUN_ID,
 } from '../reconciliation-finding/record-reconciliation-finding.js';
 import { rgDecisionForLandedCredit } from '../reconciliation-finding/rg-decision-for-landed-credit.js';
-import { type ReconciliationDeps, logger } from './deps.js';
+import { type ReconciliationDeps, reconciliationLogger } from './deps.js';
 import {
   ReconciliationCreditMismatchError,
   DepositAlreadyRefundedError,
@@ -141,7 +141,7 @@ export async function recordRgBreachForHandCredit(
       deps.audit,
     );
   } catch (err) {
-    logger.error(
+    reconciliationLogger.error(
       { err, findingId: finding.id, transactionId: deposit.transactionId },
       'RG breach finding for a hand-credited deposit could not be recorded',
     );

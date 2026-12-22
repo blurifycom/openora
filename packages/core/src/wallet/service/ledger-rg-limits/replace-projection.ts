@@ -2,11 +2,11 @@ import { eq, and, notInArray, sql } from 'drizzle-orm';
 import { type RgLimitsSnapshot, type User, limitSlotKey } from '@openora/core/contracts';
 import { moneyCompare } from '@openora/core/server';
 import { ledgerSessionLimit, ledgerUserLimit } from '../../schema/index.js';
-import type { Db } from './deps.js';
-import type { LimitRow, SessionRow } from './ledger-rg-limits.types.js';
+import type { RgLimitsDb } from './deps.js';
+import type { RgLimitRow, LedgerSessionLimitRow } from './ledger-rg-limits.types.js';
 import { sessionSlotKey, sessionOf } from './session-refusal-of.js';
 
-export function rowsOf(snapshot: RgLimitsSnapshot): LimitRow[] {
+export function rowsOf(snapshot: RgLimitsSnapshot): RgLimitRow[] {
   return snapshot.limits.map((limit) => ({
     limitId: limit.limitId,
     userId: snapshot.userId,
@@ -27,7 +27,11 @@ export const slotsOf = (snapshot: RgLimitsSnapshot) => [
   ]),
 ];
 
-async function replaceSession(db: Db, userId: User['id'], row: SessionRow | null | undefined) {
+async function replaceSession(
+  db: RgLimitsDb,
+  userId: User['id'],
+  row: LedgerSessionLimitRow | null | undefined,
+) {
   if (row === undefined) {
     return;
   }
@@ -49,12 +53,12 @@ async function replaceSession(db: Db, userId: User['id'], row: SessionRow | null
     });
 }
 
-export async function replaceProjection(db: Db, snapshot: RgLimitsSnapshot) {
+export async function replaceProjection(db: RgLimitsDb, snapshot: RgLimitsSnapshot) {
   await replaceRows(db, snapshot.userId, rowsOf(snapshot));
   await replaceSession(db, snapshot.userId, sessionOf(snapshot));
 }
 
-export function sameRows(held: readonly LimitRow[], wanted: readonly LimitRow[]): boolean {
+export function sameRows(held: readonly RgLimitRow[], wanted: readonly RgLimitRow[]): boolean {
   const heldById = new Map(held.map((row) => [row.limitId, row]));
   return (
     held.length === wanted.length &&
@@ -72,7 +76,7 @@ export function sameRows(held: readonly LimitRow[], wanted: readonly LimitRow[])
   );
 }
 
-async function replaceRows(db: Db, userId: User['id'], rows: readonly LimitRow[]) {
+async function replaceRows(db: RgLimitsDb, userId: User['id'], rows: readonly RgLimitRow[]) {
   const ids = rows.map((row) => row.limitId);
   await db
     .delete(ledgerUserLimit)
