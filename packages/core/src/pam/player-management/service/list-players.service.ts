@@ -1,36 +1,67 @@
 import { sql, eq, and, isNull, inArray, or, ilike, asc, desc, count } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
-  type TagKey,
-  type AdminUserDirectory,
+  normalizeKycStatus,
   type AdminGameReporting,
+  type AdminUserDirectory,
   type ChatBlockReader,
+  type ExchangeRateReader,
+  type KycStatus,
+  type PaginationOptions,
+  type Player,
+  type PlayerSortBy,
+  type PlayerStatus,
   type SessionCommands,
+  type TagKey,
+  type User,
   type UserCommands,
   type WalletReader,
-  type ExchangeRateReader,
-  type PaginationOptions,
-  type PlayerStatus,
-  type KycStatus,
-  type User,
-  type PlayerSortBy,
-  normalizeKycStatus,
-  type Player,
 } from '@openora/core/contracts';
 import { user } from '@openora/core/pam/schema/identity';
 import { player } from '@openora/core/pam/schema/profile';
 import { tag, playerTag } from '@openora/core/pam/schema/tag';
 import {
-  type DrizzleDb,
-  DrizzleService,
-  type EventBus,
-  pageToOffset,
   findOneOrThrow,
+  pageToOffset,
+  type DrizzleDb,
+  type DrizzleService,
+  type EventBus,
 } from '@openora/core/server';
 import { toPlayer, fetchIdentityByUserId } from '../../shared/player-mapper.js';
 import { PlayerNotFoundError } from './player-management.errors.js';
 
+export type PlayerDeps = {
+  drizzle: DrizzleService;
+  events: EventBus;
+  userDirectory: AdminUserDirectory;
+  gameReporting: AdminGameReporting;
+  blockReader: ChatBlockReader;
+  sessionCommands: SessionCommands;
+  userCommands: UserCommands;
+  walletReader: WalletReader;
+  rates?: ExchangeRateReader;
+};
+
+type PlayerListFilters = {
+  search?: string;
+  status?: PlayerStatus;
+  kycStatus?: KycStatus;
+  tags?: TagKey[];
+  accountManagerId?: User['id'];
+};
+
 const accountManager = alias(user, 'account_manager');
+
+const PLAYER_SORT_COLUMNS = {
+  createdAt: player.createdAt,
+  username: sql`lower(${user.username})`,
+  status: player.status,
+  kycStatus: player.kycStatus,
+  totalWagered: player.totalWagered,
+  totalDeposits: player.totalDeposits,
+  lastSeenAt: player.lastSeenAt,
+  level: player.level,
+};
 
 const playersWithTags = (db: DrizzleDb) =>
   db
@@ -67,42 +98,10 @@ const toTaggedPlayer = (row: Awaited<ReturnType<typeof playersWithTags>>[number]
   accountManager: row.accountManager,
 });
 
-export type PlayerDeps = {
-  drizzle: DrizzleService;
-  events: EventBus;
-  userDirectory: AdminUserDirectory;
-  gameReporting: AdminGameReporting;
-  blockReader: ChatBlockReader;
-  sessionCommands: SessionCommands;
-  userCommands: UserCommands;
-  walletReader: WalletReader;
-  rates?: ExchangeRateReader;
-};
-
-export async function listPlayers(
-  deps: PlayerDeps,
-  {
-    page,
-    limit,
-    search,
-    status,
-    kycStatus,
-    tags,
-    accountManagerId,
-    sortBy,
-    sortOrder,
-  }: PaginationOptions<
-    {
-      search?: string;
-      status?: PlayerStatus;
-      kycStatus?: KycStatus;
-      tags?: TagKey[];
-      accountManagerId?: User['id'];
-    },
-    PlayerSortBy
-  >,
+function toPlayerListWhere(
+  db: DrizzleDb,
+  { search, status, kycStatus, tags, accountManagerId }: PlayerListFilters,
 ) {
-  const db = deps.drizzle.db;
   const conditions = [];
   if (status) {
     conditions.push(eq(player.status, status));
@@ -139,32 +138,31 @@ export async function listPlayers(
       ),
     );
   }
-  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  return conditions.length > 0 ? and(...conditions) : undefined;
+}
+
+export async function listPlayers(
+  deps: PlayerDeps,
+  {
+    page,
+    limit,
+    sortBy,
+    sortOrder,
+    ...filters
+  }: PaginationOptions<PlayerListFilters, PlayerSortBy>,
+) {
+  const db = deps.drizzle.db;
+  const where = toPlayerListWhere(db, filters);
   const [rows, [{ n }]] = await Promise.all([
     playersWithTags(db)
-      .where(whereClause)
+      .where(where)
       .orderBy(
-        ((sortOrder ?? 'desc') === 'asc' ? asc : desc)(
-          {
-            createdAt: player.createdAt,
-            username: sql`lower(${user.username})`,
-            status: player.status,
-            kycStatus: player.kycStatus,
-            totalWagered: player.totalWagered,
-            totalDeposits: player.totalDeposits,
-            lastSeenAt: player.lastSeenAt,
-            level: player.level,
-          }[sortBy ?? 'createdAt'],
-        ),
+        ((sortOrder ?? 'desc') === 'asc' ? asc : desc)(PLAYER_SORT_COLUMNS[sortBy ?? 'createdAt']),
         desc(player.id),
       )
       .limit(limit)
       .offset(pageToOffset(page, limit)),
-    db
-      .select({ n: count() })
-      .from(player)
-      .leftJoin(user, eq(user.id, player.userId))
-      .where(whereClause),
+    db.select({ n: count() }).from(player).leftJoin(user, eq(user.id, player.userId)).where(where),
   ]);
   return { items: rows.map(toTaggedPlayer), total: Number(n), page, limit };
 }

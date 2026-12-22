@@ -27,8 +27,8 @@ export type PlayersFindDeps = {
   drizzle: DrizzleService;
 };
 
-export async function findPlayers(
-  deps: PlayersFindDeps,
+function playersFindWhere(
+  db: DrizzleService['db'],
   {
     status,
     kycStatus,
@@ -40,14 +40,10 @@ export async function findPlayers(
     lastSeenFrom,
     lastSeenTo,
     minTotalDeposits,
-    sortBy,
-    sortDir,
-    limit,
   }: PlayersFindInput,
-): Promise<PlayersFind> {
-  const db = deps.drizzle.db;
+) {
   const requiredTags = [...new Set(tagKeys)];
-  const where = and(
+  return and(
     status?.length ? inArray(player.status, status) : undefined,
     kycStatus?.length ? inArray(player.kycStatus, kycStatusesMatching(kycStatus)) : undefined,
     country ? sql`upper(${player.country}) = ${country.toUpperCase()}` : undefined,
@@ -70,6 +66,15 @@ export async function findPlayers(
     lastSeenTo ? lte(player.lastSeenAt, dayEnd(lastSeenTo)) : undefined,
     minTotalDeposits ? gte(player.totalDeposits, minTotalDeposits) : undefined,
   );
+}
+
+export async function findPlayers(
+  deps: PlayersFindDeps,
+  input: PlayersFindInput,
+): Promise<PlayersFind> {
+  const { sortBy, sortDir, limit } = input;
+  const db = deps.drizzle.db;
+  const where = playersFindWhere(db, input);
   const direction = sql.raw(sortDir);
   const [rows, totals] = await Promise.all([
     db

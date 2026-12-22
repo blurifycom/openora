@@ -10,7 +10,10 @@ import type { DrizzleService } from '@openora/core/server';
 import { supportChatCustomer, type SupportChatCustomer } from '../schema/index.js';
 import type { SupportChatDeps } from './open-session.service.js';
 import { reasonOf } from './provider-reason.service.js';
-import { SupportChatSyncFailedError } from './support-chat.errors.js';
+import {
+  SupportChatSyncFailedError,
+  SupportContextNotSettledError,
+} from './support-chat.errors.js';
 
 type SupportCustomerReading = Omit<SupportCustomerContext, 'accountStatus' | 'syncedAt'> & {
   playerStatus: PlayerStatus;
@@ -48,13 +51,6 @@ function toSupportCustomerContext(
 
 const MAX_EXTRA_SYNC_ROUNDS = 2;
 
-class SupportContextNotSettledError extends Error {
-  constructor() {
-    super(`support context still changing after ${MAX_EXTRA_SYNC_ROUNDS} extra sync rounds`);
-    this.name = 'SupportContextNotSettledError';
-  }
-}
-
 const withoutSyncedAt = (context: SupportCustomerContext) =>
   JSON.stringify({ ...context, syncedAt: null });
 
@@ -71,7 +67,7 @@ async function syncUntilSettled(
       return;
     }
     if (round === MAX_EXTRA_SYNC_ROUNDS) {
-      throw new SupportContextNotSettledError();
+      throw new SupportContextNotSettledError(MAX_EXTRA_SYNC_ROUNDS);
     }
     context = current;
   }

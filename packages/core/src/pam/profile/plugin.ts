@@ -1,5 +1,6 @@
 import {
   DRIZZLE,
+  optionalPort,
   type CoreTokenCatalog,
   type Plugin,
   type TypedContainer,
@@ -23,7 +24,7 @@ import {
 } from './service/create-player.service.js';
 import { createProfileRouter } from './router/index.js';
 
-const makeProfileService = (c: TypedContainer<CoreTokenCatalog>) => ({
+const makeProfileDeps = (c: TypedContainer<CoreTokenCatalog>) => ({
   drizzle: c.get(DRIZZLE),
   walletReader: c.get(WALLET_READER),
   exchangeRateReader: c.get(EXCHANGE_RATE_READER),
@@ -32,7 +33,7 @@ const makeProfileService = (c: TypedContainer<CoreTokenCatalog>) => ({
   limiter: c.get(RATE_LIMITER),
   supportedDisplayCurrencies: resolveDisplayCurrencies(c.get(PLATFORM_CONFIG).displayCurrencies),
   minPlayerAge: resolveMinPlayerAge(c.get(PLATFORM_CONFIG)),
-  updatePolicy: c.has(PROFILE_UPDATE_POLICY) ? c.get(PROFILE_UPDATE_POLICY) : null,
+  updatePolicy: optionalPort(c, PROFILE_UPDATE_POLICY),
   reservedUsernames: c.get(PLATFORM_CONFIG).reservedUsernames,
 });
 
@@ -45,13 +46,13 @@ export default {
   ],
   register(ctx) {
     ctx.provide(PLAYER_PROVISIONING, (c) => {
-      const deps = makeProfileService(c);
+      const deps = makeProfileDeps(c);
       return {
         createForRegistration: (record, onCreated) =>
           createPlayerForRegistration(deps, record, onCreated),
         recordTimezone: (userId, timezone) => recordPlayerTimezone(deps, userId, timezone),
       };
     });
-    ctx.routers.add('profile', (c) => createProfileRouter(makeProfileService(c)));
+    ctx.routers.add('profile', (c) => createProfileRouter(makeProfileDeps(c)));
   },
 } as const satisfies Plugin<CoreTokenCatalog>;

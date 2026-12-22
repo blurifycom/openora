@@ -1,34 +1,26 @@
-import { implement } from '@orpc/server';
 import {
-  AdminGuard,
-  mapErrors,
   getUserId,
+  implementContract,
+  mapErrors,
+  requireAdmin,
   STAFF_ALLOWED,
-  type OssContext,
 } from '@openora/core/server';
+import type { AdminGuard } from '@openora/core/server';
 import type { AuditWritePort } from '@openora/core/contracts';
 import { playerContract } from '../contract/index.js';
-import { UsernameBlockedError } from '../../shared/username.js';
+import { PlayerNotFoundError } from '../service/player-management.errors.js';
+import { getPlayer, getPlayerByUserId, listPlayers } from '../service/list-players.service.js';
+import type { PlayerDeps } from '../service/list-players.service.js';
+import { removePlayer, updatePlayer } from '../service/update-player.service.js';
 import {
-  PlayerNotFoundError,
-  AccountManagerIneligibleError,
-} from '../service/player-management.errors.js';
-import {
-  listPlayers,
-  getPlayer,
-  getPlayerByUserId,
-  type PlayerDeps,
-} from '../service/list-players.service.js';
-import { updatePlayer, removePlayer } from '../service/update-player.service.js';
-import {
-  getPlayerRegistrationsOverTime,
   getPlayerCounts,
+  getPlayerRegistrationsOverTime,
 } from '../service/player-stats.service.js';
-import { searchPlayers, getPlayerProfile } from '../service/player-profile.service.js';
+import { getPlayerProfile, searchPlayers } from '../service/player-profile.service.js';
 import {
-  setAccountManager,
   listAccountManagerCandidates,
   listAssignedAccountManagers,
+  setAccountManager,
   type AccountManagerDeps,
 } from '../service/account-manager.service.js';
 
@@ -43,67 +35,50 @@ export function createPlayerRouter({
   adminGuard: AdminGuard;
   audit: AuditWritePort;
 }) {
-  const os = implement(playerContract).$context<OssContext>();
+  const os = implementContract(playerContract).use(({ next }) =>
+    mapErrors({ NOT_FOUND: PlayerNotFoundError }, async () => next()),
+  );
 
   return os.router({
-    list: os.list.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'player', 'view');
-      return listPlayers(player, input);
-    }),
+    list: os.list
+      .use(requireAdmin(adminGuard, 'player', 'view'))
+      .handler(({ input }) => listPlayers(player, input)),
 
-    get: os.get.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'player', 'view');
-      return mapErrors({ NOT_FOUND: PlayerNotFoundError }, () => getPlayer(player, input.playerId));
-    }),
+    get: os.get
+      .use(requireAdmin(adminGuard, 'player', 'view'))
+      .handler(({ input }) => getPlayer(player, input.playerId)),
 
-    getByUserId: os.getByUserId.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'player', 'view');
-      return mapErrors({ NOT_FOUND: PlayerNotFoundError }, () =>
-        getPlayerByUserId(player, input.userId),
-      );
-    }),
+    getByUserId: os.getByUserId
+      .use(requireAdmin(adminGuard, 'player', 'view'))
+      .handler(({ input }) => getPlayerByUserId(player, input.userId)),
 
-    update: os.update.handler(async ({ input, context }) => {
-      const { userId: adminId } = await adminGuard.assert(context, 'player', 'update');
-      return mapErrors(
-        { NOT_FOUND: PlayerNotFoundError, BAD_REQUEST: UsernameBlockedError },
-        async () => {
-          const before = await getPlayer(player, input.playerId);
-          const updated = await updatePlayer(
-            player,
-            input.playerId,
-            {
-              username: input.username,
-              status: input.status,
-              level: input.level,
-            },
-            adminId,
-          );
-          await audit.record({
-            actorId: adminId,
-            actorType: 'admin',
-            action: 'admin.player.updated',
-            resourceType: 'player',
-            resourceId: input.playerId,
-            before: {
-              username: before.username,
-              status: before.status,
-              level: before.level,
-            },
-            after: {
-              username: updated.username,
-              status: updated.status,
-              level: updated.level,
-            },
-          });
-          return updated;
-        },
-      );
-    }),
+    update: os.update
+      .use(requireAdmin(adminGuard, 'player', 'update'))
+      .handler(async ({ input, context }) => {
+        const adminId = context.admin.userId;
+        const before = await getPlayer(player, input.playerId);
+        const updated = await updatePlayer(
+          player,
+          input.playerId,
+          { username: input.username, status: input.status, level: input.level },
+          adminId,
+        );
+        await audit.record({
+          actorId: adminId,
+          actorType: 'admin',
+          action: 'admin.player.updated',
+          resourceType: 'player',
+          resourceId: input.playerId,
+          before: { username: before.username, status: before.status, level: before.level },
+          after: { username: updated.username, status: updated.status, level: updated.level },
+        });
+        return updated;
+      }),
 
-    remove: os.remove.handler(async ({ input, context }) => {
-      const { userId: adminId } = await adminGuard.assert(context, 'player', 'ban');
-      return mapErrors({ NOT_FOUND: PlayerNotFoundError }, async () => {
+    remove: os.remove
+      .use(requireAdmin(adminGuard, 'player', 'ban'))
+      .handler(async ({ input, context }) => {
+        const adminId = context.admin.userId;
         const before = await getPlayer(player, input.playerId);
         const result = await removePlayer(player, input.playerId, adminId);
         await audit.record({
@@ -116,47 +91,38 @@ export function createPlayerRouter({
           after: { status: 'closed' },
         });
         return result;
-      });
-    }),
+      }),
 
-    setAccountManager: os.setAccountManager.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context, 'player', 'update');
-      return mapErrors(
-        { NOT_FOUND: PlayerNotFoundError, UNPROCESSABLE_CONTENT: AccountManagerIneligibleError },
-        () => setAccountManager(accountManagers, input.playerId, input.accountManagerId, caller),
-      );
-    }),
+    setAccountManager: os.setAccountManager
+      .use(requireAdmin(adminGuard, 'player', 'update'))
+      .handler(({ input, context }) =>
+        setAccountManager(accountManagers, input.playerId, input.accountManagerId, context.admin),
+      ),
 
-    accountManagerCandidates: os.accountManagerCandidates.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'player', 'view');
-      return listAccountManagerCandidates(accountManagers, input.search, input.limit);
-    }),
+    accountManagerCandidates: os.accountManagerCandidates
+      .use(requireAdmin(adminGuard, 'player', 'view'))
+      .handler(({ input }) =>
+        listAccountManagerCandidates(accountManagers, input.search, input.limit),
+      ),
 
-    assignedAccountManagers: os.assignedAccountManagers.handler(async ({ context }) => {
-      await adminGuard.assert(context, 'player', 'view');
-      return listAssignedAccountManagers(accountManagers);
-    }),
+    assignedAccountManagers: os.assignedAccountManagers
+      .use(requireAdmin(adminGuard, 'player', 'view'))
+      .handler(() => listAssignedAccountManagers(accountManagers)),
 
-    registrationsOverTime: os.registrationsOverTime.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'analytics', 'view');
-      return getPlayerRegistrationsOverTime(player, input.days ?? 30);
-    }),
+    registrationsOverTime: os.registrationsOverTime
+      .use(requireAdmin(adminGuard, 'analytics', 'view'))
+      .handler(({ input }) => getPlayerRegistrationsOverTime(player, input.days ?? 30)),
 
-    summary: os.summary.handler(async ({ context }) => {
-      await adminGuard.assert(context, 'analytics', 'view');
-      return getPlayerCounts(player);
-    }),
+    summary: os.summary
+      .use(requireAdmin(adminGuard, 'analytics', 'view'))
+      .handler(() => getPlayerCounts(player)),
 
-    playerSearch: os.playerSearch.handler(({ input, context }) => {
-      const viewerId = getUserId(context);
-      return searchPlayers(player, { ...input, viewerId });
-    }),
+    playerSearch: os.playerSearch.handler(({ input, context }) =>
+      searchPlayers(player, { ...input, viewerId: getUserId(context) }),
+    ),
 
-    playerProfile: os.playerProfile.handler(({ input, context }) => {
-      const viewerId = getUserId(context, STAFF_ALLOWED);
-      return mapErrors({ NOT_FOUND: PlayerNotFoundError }, () =>
-        getPlayerProfile(player, input.userId, viewerId),
-      );
-    }),
+    playerProfile: os.playerProfile.handler(({ input, context }) =>
+      getPlayerProfile(player, input.userId, getUserId(context, STAFF_ALLOWED)),
+    ),
   });
 }

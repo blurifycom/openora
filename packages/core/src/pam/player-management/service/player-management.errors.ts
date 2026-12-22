@@ -1,15 +1,13 @@
 import type { AccountManagerIneligibleReason } from '@openora/core/contracts';
-
-import { makeNotFoundError } from '@openora/core/server';
+import { createDomainError, makeNotFoundError } from '@openora/core/server';
 
 export const PlayerNotFoundError = makeNotFoundError('Player');
 
-export class AccountManagerIneligibleError extends Error {
-  readonly data: { reason: AccountManagerIneligibleReason };
-
-  constructor(reason: AccountManagerIneligibleReason) {
-    super(`The user cannot be an account manager: ${reason}`);
-    this.name = 'AccountManagerIneligibleError';
-    this.data = { reason };
-  }
-}
+export const AccountManagerIneligibleError = createDomainError<
+  [reason: AccountManagerIneligibleReason],
+  { reason: AccountManagerIneligibleReason }
+>(
+  { name: 'AccountManagerIneligibleError', code: 'UNPROCESSABLE_CONTENT' },
+  (reason) => `The user cannot be an account manager: ${reason}`,
+  (reason) => ({ reason }),
+);

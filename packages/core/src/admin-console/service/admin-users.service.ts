@@ -60,8 +60,7 @@ export async function getUser(deps: BackofficeDeps, userId: User['id']) {
 
 export async function updateUser(
   deps: BackofficeDeps,
-  userId: User['id'],
-  data: { isActive?: boolean; role?: UserRole },
+  { userId, ...data }: { userId: User['id']; isActive?: boolean; role?: UserRole },
   actorId: User['id'],
   meta?: ClientMeta,
 ) {

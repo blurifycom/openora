@@ -15,11 +15,9 @@
     "unique-export-name:PlayerActivityFilter": 1
   },
   "packages/core/src/admin-console/router/index.ts": {
-    "index-is-barrel": 1,
-    "max-lines-per-function:createBackofficeRouter": 92
+    "index-is-barrel": 1
   },
-  "packages/core/src/admin-console/service/backoffice.service.ts": {
-    "max-params:BackofficeService.constructor": 5,
+  "packages/core/src/admin-console/service/backoffice.errors.ts": {
     "unique-export-name:GameNotFoundError": 1,
     "unique-export-name:UserNotFoundError": 1
   },
@@ -316,9 +314,6 @@
   "packages/core/src/engagement/support-chat/contract/index.ts": {
     "index-is-barrel": 4
   },
-  "packages/core/src/engagement/support-chat/plugin.ts": {
-    "max-lines-per-function:register": 129
-  },
   "packages/core/src/engagement/support-chat/router/index.ts": {
     "index-is-barrel": 4
   },
@@ -378,16 +373,11 @@
   "packages/core/src/pam/player-management/contract/index.ts": {
     "index-is-barrel": 8
   },
-  "packages/core/src/pam/player-management/plugin.ts": {
-    "max-lines-per-function:register": 81
-  },
   "packages/core/src/pam/player-management/router/index.ts": {
     "index-is-barrel": 1,
-    "max-lines-per-function:createPlayerRouter": 113
+    "max-lines-per-function:createPlayerRouter": 90
   },
-  "packages/core/src/pam/player-management/service/player.service.ts": {
-    "max-lines-per-function:PlayerService.list": 86,
-    "max-params:PlayerService.constructor": 9,
+  "packages/core/src/pam/player-management/service/player-management.errors.ts": {
     "unique-export-name:PlayerNotFoundError": 1
   },
   "packages/core/src/pam/player-note/contract/index.ts": {
@@ -411,10 +401,6 @@
   "packages/core/src/pam/profile/schema/index.ts": {
     "index-is-barrel": 6,
     "unique-export-name:Player": 1
-  },
-  "packages/core/src/pam/profile/service/profile.service.ts": {
-    "max-lines-per-function:ProfileService.updateMyProfile": 118,
-    "max-lines-per-function:ProfileService.updateMyProfile.this.drizzle.db.transaction()": 96
   },
   "packages/core/src/pam/tag/contract/index.ts": {
     "index-is-barrel": 6,

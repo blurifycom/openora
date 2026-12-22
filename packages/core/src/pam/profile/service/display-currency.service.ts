@@ -12,16 +12,24 @@ import { UnsupportedDisplayCurrencyError, ProfileUserNotFoundError } from './pro
 
 const VALUE_COMPARISON_CURRENCY = 'USD';
 
+function toDisplayCurrencyInfo(
+  { supportedDisplayCurrencies }: ProfileDeps,
+  currency: string,
+  decimalPlaces: DisplayCurrencyInfo['decimalPlaces'],
+): DisplayCurrencyInfo {
+  return { currency, supported: [...supportedDisplayCurrencies], decimalPlaces };
+}
+
 export async function getMyDisplayCurrency(
   deps: ProfileDeps,
   userId: User['id'],
 ): Promise<DisplayCurrencyInfo> {
   const { row } = await ensureProfileRow(deps, userId);
-  return {
-    currency: await resolveEffectiveDisplayCurrency(deps, userId, row),
-    supported: [...deps.supportedDisplayCurrencies],
-    decimalPlaces: row.displayDecimalPlaces,
-  };
+  return toDisplayCurrencyInfo(
+    deps,
+    await resolveEffectiveDisplayCurrency(deps, userId, row),
+    row.displayDecimalPlaces,
+  );
 }
 
 export async function setMyDisplayCurrency(
@@ -53,11 +61,7 @@ export async function setMyDisplayCurrency(
     });
   });
 
-  return {
-    currency: input.currency,
-    supported: [...deps.supportedDisplayCurrencies],
-    decimalPlaces: row.displayDecimalPlaces,
-  };
+  return toDisplayCurrencyInfo(deps, input.currency, row.displayDecimalPlaces);
 }
 
 export async function setMyDisplayDecimalPlaces(
@@ -95,11 +99,11 @@ export async function setMyDisplayDecimalPlaces(
     return { ...locked, displayDecimalPlaces: input.decimalPlaces };
   });
 
-  return {
-    currency: await resolveEffectiveDisplayCurrency(deps, userId, row),
-    supported: [...deps.supportedDisplayCurrencies],
-    decimalPlaces: row.displayDecimalPlaces,
-  };
+  return toDisplayCurrencyInfo(
+    deps,
+    await resolveEffectiveDisplayCurrency(deps, userId, row),
+    row.displayDecimalPlaces,
+  );
 }
 
 async function resolveEffectiveDisplayCurrency(

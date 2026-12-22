@@ -32,7 +32,7 @@ export type SupportChatDeps = {
   walletReader: WalletReader;
   rankReader: PlayerRankReader;
   rgExclusionReader: RgExclusionReader;
-  accountManagerReader: PlayerAccountManagerReader | null;
+  accountManagerReader?: PlayerAccountManagerReader;
   provider: SupportChatProvider;
   scheduleSync: (userId: User['id']) => Promise<void>;
 };

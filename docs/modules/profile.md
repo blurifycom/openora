@@ -8,7 +8,7 @@ and events; this file does not repeat it.
 
 An operator that keeps player state outside core can bind the `PROFILE_UPDATE_POLICY` port
 (`packages/core/src/contracts/adapters/profile-update-policy.ts`) to veto a player's own profile
-update. `ProfileService.updateMyProfile` calls it inside the update transaction, after the player
+update. `updateMyProfile` calls it inside the update transaction, after the player
 row is locked and the changed fields are worked out, and before anything is written. The policy
 receives the same transaction, the player's user id and only the fields that actually change, so a
 rule can read or write the operator's own tables atomically with the profile write.

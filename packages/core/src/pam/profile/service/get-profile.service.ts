@@ -23,7 +23,7 @@ export type ProfileDeps = {
   limiter: RateLimiterAdapter<RateLimitKey>;
   supportedDisplayCurrencies: readonly string[];
   minPlayerAge: number;
-  updatePolicy: ProfileUpdatePolicy | null;
+  updatePolicy?: ProfileUpdatePolicy;
   reservedUsernames?: readonly string[];
 };
 
