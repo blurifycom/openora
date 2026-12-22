@@ -11,9 +11,18 @@ export async function rgDecisionForLandedCredit(
   if (!rgLimits) {
     return null;
   }
-  let decision: RgLimitDecision;
+  const decision = await checkedDecision(db, rgLimits, move, context);
+  return !decision || decision.allowed ? null : decision;
+}
+
+async function checkedDecision(
+  db: DrizzleDb,
+  rgLimits: RgLimitsPort,
+  move: { userId: User['id']; attempted: string; currency: string },
+  context: { externalId?: string | null; txHash?: string | null },
+): Promise<RgLimitDecision | null> {
   try {
-    decision = await rgLimits.checkDeposit(db, move.userId, move.attempted, move.currency);
+    return await rgLimits.checkDeposit(db, move.userId, move.attempted, move.currency);
   } catch (err) {
     findingLogger.error(
       { err, ...move, ...context },
@@ -21,5 +30,4 @@ export async function rgDecisionForLandedCredit(
     );
     return null;
   }
-  return decision.allowed ? null : decision;
 }

@@ -24,17 +24,13 @@ export async function listFindings(
   filter: ListReconciliationFindingsInput,
 ) {
   const db = deps.drizzle.db;
-  const conditions = [];
-  if (filter.status) {
-    conditions.push(eq(walletReconciliationFinding.status, filter.status));
-  }
-  if (filter.kind) {
-    conditions.push(eq(walletReconciliationFinding.kind, filter.kind));
-  }
-  if (filter.providerName) {
-    conditions.push(eq(walletReconciliationFinding.providerName, filter.providerName));
-  }
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = and(
+    filter.status ? eq(walletReconciliationFinding.status, filter.status) : undefined,
+    filter.kind ? eq(walletReconciliationFinding.kind, filter.kind) : undefined,
+    filter.providerName
+      ? eq(walletReconciliationFinding.providerName, filter.providerName)
+      : undefined,
+  );
 
   const [rows, [{ n } = { n: 0 }]] = await Promise.all([
     db

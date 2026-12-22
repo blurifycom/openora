@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { AuditWritePort, WalletReconciliationFindingKind } from '@openora/core/contracts';
-import type { DrizzleDb, DrizzleTx } from '@openora/core/server';
+import { foldAsync, type DrizzleDb, type DrizzleTx } from '@openora/core/server';
 import { walletReconciliationFinding } from '../../schema/index.js';
 import { fillUnreadableFinding } from './fill-unreadable-finding.js';
 import {
@@ -62,15 +62,18 @@ export async function recordReconciliationFindingsInTransaction(
       providerName: walletReconciliationFinding.providerName,
       externalId: walletReconciliationFinding.externalId,
     });
-  const recorded: ReconciliationFindingInput[] = [];
-  for (const row of filed) {
-    const input = byKey.get(keyOf(row));
-    if (input) {
+  const none: ReconciliationFindingInput[] = [];
+  return foldAsync(filed, {
+    seed: none,
+    step: async (recorded, row) => {
+      const input = byKey.get(keyOf(row));
+      if (!input) {
+        return recorded;
+      }
       await audit.recordInTransaction(txn, findingRecordedAudit(row.id, input));
-      recorded.push(input);
-    }
-  }
-  return recorded;
+      return [...recorded, input];
+    },
+  });
 }
 
 const REFILED_WHEN_STUCK_AGAIN: ReadonlySet<WalletReconciliationFindingKind> = new Set([

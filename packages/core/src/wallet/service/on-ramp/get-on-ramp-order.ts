@@ -37,23 +37,7 @@ export async function getOnRampOrder(
   if (!order) {
     throw new OnRampOrderNotFoundError(purchaseId);
   }
-  let status = order.status;
-  if (OPEN_STATUSES.includes(status) && order.externalId !== null) {
-    try {
-      const reported = await vendorStatus(deps, order.id, order.externalId);
-      if (reported !== null) {
-        status = await transitionOnRampOrder(deps, order.id, {
-          status: reported,
-          externalId: order.externalId,
-        });
-      }
-    } catch (err) {
-      onRampLogger.warn(
-        { err, purchaseId },
-        'on-ramp status refresh failed - answering stored status',
-      );
-    }
-  }
+  const status = await refreshedStatus(deps, order);
   return {
     purchaseId: order.id,
     status,
@@ -62,6 +46,28 @@ export async function getOnRampOrder(
     currency: order.currency,
     network: order.network,
   };
+}
+
+async function refreshedStatus(deps: OnRampDeps, order: WalletOnRampOrder): Promise<OnRampStatus> {
+  if (!OPEN_STATUSES.includes(order.status) || order.externalId === null) {
+    return order.status;
+  }
+  try {
+    const reported = await vendorStatus(deps, order.id, order.externalId);
+    if (reported === null) {
+      return order.status;
+    }
+    return await transitionOnRampOrder(deps, order.id, {
+      status: reported,
+      externalId: order.externalId,
+    });
+  } catch (err) {
+    onRampLogger.warn(
+      { err, purchaseId: order.id },
+      'on-ramp status refresh failed - answering stored status',
+    );
+    return order.status;
+  }
 }
 
 async function vendorStatus(

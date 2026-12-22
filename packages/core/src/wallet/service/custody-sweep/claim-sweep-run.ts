@@ -4,7 +4,7 @@ import { type Uuid, MINUTE_MS } from '@openora/core/contracts';
 import { errorMessage } from '@openora/core/server';
 import { type WalletJobRun, walletJobRun, walletCustodySweep } from '../../schema/index.js';
 import { CUSTODY_SWEEP_JOB_NAME } from './custody-sweep-queue.js';
-import type { CustodySweepDeps, SweepCycleSummary } from './deps.js';
+import type { CustodySweepDeps, SweepSummaryCell } from './deps.js';
 
 export async function claimSweepRun(
   deps: CustodySweepDeps,
@@ -51,11 +51,19 @@ export async function claimSweepRun(
 
 export async function finishSweepRun(
   deps: CustodySweepDeps,
-  jobRunId: WalletJobRun['id'],
-  runId: Uuid,
-  summary: SweepCycleSummary,
-  status: 'completed' | 'failed' = 'completed',
-  err?: unknown,
+  {
+    jobRunId,
+    runId,
+    summary,
+    status = 'completed',
+    err,
+  }: {
+    jobRunId: WalletJobRun['id'];
+    runId: Uuid;
+    summary: SweepSummaryCell;
+    status?: 'completed' | 'failed';
+    err?: unknown;
+  },
 ): Promise<void> {
   const error = err === undefined ? {} : { error: errorMessage(err) };
   await deps.drizzle.db.transaction(async (txn) => {
@@ -65,7 +73,7 @@ export async function finishSweepRun(
       .where(and(eq(walletCustodySweep.runId, runId), eq(walletCustodySweep.status, 'processing')));
     await txn
       .update(walletJobRun)
-      .set({ finishedAt: new Date(), status, summary: { ...summary, ...error } })
+      .set({ finishedAt: new Date(), status, summary: { ...summary.get(), ...error } })
       .where(eq(walletJobRun.id, jobRunId));
     for (const sweep of moved) {
       await deps.audit.recordInTransaction(txn, {
@@ -91,7 +99,7 @@ export async function finishSweepRun(
       action: 'wallet.custody.sweep_cycle',
       resourceType: 'wallet_job_run',
       resourceId: runId,
-      after: { runId, status, ...summary, ...error },
+      after: { runId, status, ...summary.get(), ...error },
     });
   });
 }

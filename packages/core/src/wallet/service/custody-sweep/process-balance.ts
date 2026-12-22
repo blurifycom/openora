@@ -1,12 +1,18 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { User, PaymentAdapter, CustodyBalance, Uuid } from '@openora/core/contracts';
-import { type WalletAssetRow, walletAsset, walletCustodySweep } from '../../schema/index.js';
+import {
+  type WalletAssetRow,
+  type WalletCustodySweep,
+  walletAsset,
+  walletCustodySweep,
+} from '../../schema/index.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
+import { countSweep } from './count-sweep.js';
 import {
   type CustodySweepDeps,
   IN_FLIGHT_STATUSES,
   type SweepConfig,
-  type SweepCycleSummary,
+  type SweepSummaryCell,
   custodySweepLogger,
 } from './deps.js';
 import { gateSweepBalance } from './gate-sweep-balance.js';
@@ -62,45 +68,75 @@ async function getPoolBalanceCached(
   return balance;
 }
 
-export async function processBalance(
-  deps: CustodySweepDeps,
-  {
-    providerName,
-    adapter,
-    balance,
-    runId,
-    sweepConfig,
-    summary,
-    poolBalanceCache,
-  }: {
-    providerName: string;
-    adapter: PaymentAdapter;
-    balance: CustodyBalance;
-    runId: Uuid;
-    sweepConfig: SweepConfig;
-    summary: SweepCycleSummary;
-    poolBalanceCache: Map<string, string>;
-  },
-): Promise<void> {
+const SKIPPED_COUNT = {
+  dust: 'skippedDust',
+  fee: 'skippedFee',
+  ceiling: 'skippedCeiling',
+} as const;
+
+type BalanceInput = {
+  providerName: string;
+  adapter: PaymentAdapter;
+  balance: CustodyBalance;
+  runId: Uuid;
+  sweepConfig: SweepConfig;
+  summary: SweepSummaryCell;
+  poolBalanceCache: Map<string, string>;
+};
+
+export async function processBalance(deps: CustodySweepDeps, input: BalanceInput): Promise<void> {
+  const { providerName, adapter, balance, runId, summary } = input;
   const asset = await assetFor(deps, balance.currency, balance.network);
   if (!asset) {
-    await recordReconciliationFinding(
-      deps.drizzle.db,
-      {
-        runId,
-        providerName,
-        kind: 'unconfigured_asset',
-        currency: balance.currency,
-        network: balance.network,
-        amount: balance.amount,
-        externalId: `unconfigured:${providerName}:${balance.currency}:${balance.network}`,
-        detail: `no wallet_asset configured for ${balance.currency}/${balance.network}`,
-      },
-      deps.audit,
-    );
+    await reportUnconfiguredAsset(deps, { runId, providerName, balance });
     return;
   }
 
+  const decision = await sweepDecision(asset, input);
+  if (decision !== 'sweep') {
+    countSweep(summary, SKIPPED_COUNT[decision]);
+    return;
+  }
+
+  if (await hasInFlightSweep(deps, balance.userId, balance.currency, balance.network)) {
+    countSweep(summary, 'inFlight');
+    return;
+  }
+
+  const claimed = await claimSweep(deps, { providerName, balance, runId });
+  if (!claimed) {
+    countSweep(summary, 'inFlight');
+    return;
+  }
+
+  const outcome = await submitSweep(deps, { providerName, adapter, balance, sweepId: claimed.id });
+  countSweep(summary, outcome);
+}
+
+async function reportUnconfiguredAsset(
+  deps: CustodySweepDeps,
+  { runId, providerName, balance }: Pick<BalanceInput, 'runId' | 'providerName' | 'balance'>,
+): Promise<void> {
+  await recordReconciliationFinding(
+    deps.drizzle.db,
+    {
+      runId,
+      providerName,
+      kind: 'unconfigured_asset',
+      currency: balance.currency,
+      network: balance.network,
+      amount: balance.amount,
+      externalId: `unconfigured:${providerName}:${balance.currency}:${balance.network}`,
+      detail: `no wallet_asset configured for ${balance.currency}/${balance.network}`,
+    },
+    deps.audit,
+  );
+}
+
+async function sweepDecision(
+  asset: WalletAssetRow,
+  { adapter, balance, sweepConfig, poolBalanceCache }: BalanceInput,
+) {
   const gateArgs = {
     amount: balance.amount,
     estimatedFee: balance.estimatedFee,
@@ -109,35 +145,23 @@ export async function processBalance(
     sweepFeeCeiling: asset.sweepFeeCeiling,
     poolLiquidityFloor: asset.poolLiquidityFloor,
   };
-  let decision = gateSweepBalance({ ...gateArgs, poolBalance: null });
-  if (decision === 'ceiling' && asset.poolLiquidityFloor) {
-    const poolBalance = await getPoolBalanceCached(
-      poolBalanceCache,
-      adapter,
-      balance.currency,
-      balance.network,
-    );
-    decision = gateSweepBalance({ ...gateArgs, poolBalance });
+  const decision = gateSweepBalance({ ...gateArgs, poolBalance: null });
+  if (decision !== 'ceiling' || !asset.poolLiquidityFloor) {
+    return decision;
   }
+  const poolBalance = await getPoolBalanceCached(
+    poolBalanceCache,
+    adapter,
+    balance.currency,
+    balance.network,
+  );
+  return gateSweepBalance({ ...gateArgs, poolBalance });
+}
 
-  if (decision === 'dust') {
-    summary.skippedDust += 1;
-    return;
-  }
-  if (decision === 'fee') {
-    summary.skippedFee += 1;
-    return;
-  }
-  if (decision === 'ceiling') {
-    summary.skippedCeiling += 1;
-    return;
-  }
-
-  if (await hasInFlightSweep(deps, balance.userId, balance.currency, balance.network)) {
-    summary.inFlight += 1;
-    return;
-  }
-
+async function claimSweep(
+  deps: CustodySweepDeps,
+  { providerName, balance, runId }: Pick<BalanceInput, 'providerName' | 'balance' | 'runId'>,
+) {
   const [claimed] = await deps.drizzle.db
     .insert(walletCustodySweep)
     .values({
@@ -152,15 +176,24 @@ export async function processBalance(
     })
     .onConflictDoNothing()
     .returning();
-  if (!claimed) {
-    summary.inFlight += 1;
-    return;
-  }
+  return claimed;
+}
 
+async function submitSweep(
+  deps: CustodySweepDeps,
+  {
+    providerName,
+    adapter,
+    balance,
+    sweepId,
+  }: Pick<BalanceInput, 'providerName' | 'adapter' | 'balance'> & {
+    sweepId: WalletCustodySweep['id'];
+  },
+): Promise<'swept' | 'unknown'> {
   try {
     const treasuryRef = deps.platformConfig?.wallet?.treasuryRefs?.[providerName];
     const result = await adapter.sweepToPool?.(balance, {
-      idempotencyKey: claimed.id,
+      idempotencyKey: sweepId,
       ...(treasuryRef ? { treasuryRef } : {}),
     });
     if (!result) {
@@ -175,17 +208,14 @@ export async function processBalance(
         externalId: result.externalId,
         poolRef: result.poolRef ?? null,
       })
-      .where(eq(walletCustodySweep.id, claimed.id));
-    summary.swept += 1;
+      .where(eq(walletCustodySweep.id, sweepId));
+    return 'swept';
   } catch (err) {
-    custodySweepLogger.warn(
-      { err, sweepId: claimed.id },
-      'sweepToPool threw; parking sweep as unknown',
-    );
+    custodySweepLogger.warn({ err, sweepId }, 'sweepToPool threw; parking sweep as unknown');
     await deps.drizzle.db
       .update(walletCustodySweep)
       .set({ status: 'unknown' })
-      .where(eq(walletCustodySweep.id, claimed.id));
-    summary.unknown += 1;
+      .where(eq(walletCustodySweep.id, sweepId));
+    return 'unknown';
   }
 }

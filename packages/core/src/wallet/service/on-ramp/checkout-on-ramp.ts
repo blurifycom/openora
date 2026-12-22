@@ -107,24 +107,18 @@ async function openAndRecordCheckout(
 ): Promise<OnRampCheckoutResponse> {
   const { userId, idempotencyKey } = purchase;
   const purchaseId = order.id;
-  let checkout: OnRampCheckout;
-  try {
-    checkout = await openCheckout(deps, {
-      userId,
-      purchaseId,
-      fiatCurrency: purchase.fiatCurrency,
-      fiatAmount: purchase.fiatAmount,
-      currency: purchase.currency,
-      network: purchase.network,
-      walletAddress: order.walletAddress,
-      walletTag: order.walletTag ?? undefined,
-      country,
-      idempotencyKey: `${userId}:${idempotencyKey}`,
-    });
-  } catch (err) {
-    await failCheckout(deps, purchase, purchaseId, err);
-    throw err;
-  }
+  const checkout = await openCheckoutOrFail(deps, purchase, {
+    userId,
+    purchaseId,
+    fiatCurrency: purchase.fiatCurrency,
+    fiatAmount: purchase.fiatAmount,
+    currency: purchase.currency,
+    network: purchase.network,
+    walletAddress: order.walletAddress,
+    walletTag: order.walletTag ?? undefined,
+    country,
+    idempotencyKey: `${userId}:${idempotencyKey}`,
+  });
   await deps.drizzle.db.transaction(async (tx) => {
     const [recorded] = await tx
       .update(walletOnRampOrder)
@@ -161,6 +155,19 @@ async function openAndRecordCheckout(
     });
   });
   return { purchaseId, checkoutUrl: checkout.checkoutUrl };
+}
+
+async function openCheckoutOrFail(
+  deps: OnRampDeps,
+  purchase: OnRampPurchase & { idempotencyKey: string },
+  input: Parameters<OnRampAdapter['createCheckout']>[0],
+): Promise<OnRampCheckout> {
+  try {
+    return await openCheckout(deps, input);
+  } catch (err) {
+    await failCheckout(deps, purchase, input.purchaseId, err);
+    throw err;
+  }
 }
 
 async function openCheckout(

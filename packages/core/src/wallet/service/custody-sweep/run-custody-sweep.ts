@@ -1,6 +1,7 @@
-import type { Uuid } from '@openora/core/contracts';
+import { createCell, type Uuid } from '@openora/core/contracts';
 import { mapConcurrent } from '@openora/core/server';
 import { claimSweepRun, finishSweepRun } from './claim-sweep-run.js';
+import { countSweep } from './count-sweep.js';
 import { type CustodySweepDeps, type SweepCycleSummary, custodySweepLogger } from './deps.js';
 import { processBalance } from './process-balance.js';
 import { resolveInFlightSweeps } from './resolve-in-flight-sweeps.js';
@@ -20,7 +21,7 @@ export async function runCustodySweep(
   }
   const { runId, jobRunId } = claim;
 
-  const summary: SweepCycleSummary = {
+  const summary = createCell<SweepCycleSummary>({
     considered: 0,
     swept: 0,
     skippedDust: 0,
@@ -29,7 +30,7 @@ export async function runCustodySweep(
     inFlight: 0,
     failed: 0,
     unknown: 0,
-  };
+  });
 
   try {
     await resolveInFlightSweeps(deps, sweepConfig.concurrency, sweepConfig.batchSize);
@@ -48,7 +49,7 @@ export async function runCustodySweep(
         continue;
       }
       const balances = (await adapter.listSweepableBalances()).slice(0, sweepConfig.batchSize);
-      summary.considered += balances.length;
+      countSweep(summary, 'considered', balances.length);
       await mapConcurrent(balances, sweepConfig.concurrency, (balance) =>
         processBalance(deps, {
           providerName,
@@ -62,10 +63,10 @@ export async function runCustodySweep(
       );
     }
   } catch (err) {
-    await finishSweepRun(deps, jobRunId, runId, summary, 'failed', err);
+    await finishSweepRun(deps, { jobRunId, runId, summary, status: 'failed', err });
     throw err;
   }
 
-  await finishSweepRun(deps, jobRunId, runId, summary);
-  return { runId, summary };
+  await finishSweepRun(deps, { jobRunId, runId, summary });
+  return { runId, summary: summary.get() };
 }

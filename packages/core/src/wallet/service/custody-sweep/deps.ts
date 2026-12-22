@@ -2,6 +2,7 @@ import type {
   PlatformConfig,
   PaymentProviderRegistry,
   AuditWritePort,
+  Cell,
 } from '@openora/core/contracts';
 import { createLogger, type DrizzleService } from '@openora/core/server';
 
@@ -28,3 +29,5 @@ export type CustodySweepDeps = {
   audit: AuditWritePort;
   platformConfig?: PlatformConfig;
 };
+
+export type SweepSummaryCell = Cell<SweepCycleSummary>;
