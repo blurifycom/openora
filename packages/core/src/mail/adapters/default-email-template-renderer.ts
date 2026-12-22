@@ -247,13 +247,19 @@ const renderDefaultEmail = (
   return { subject, text, html: textToHtml(text) };
 };
 
-export class DefaultEmailTemplateRenderer implements EmailTemplateRenderer {
-  render(
-    template: MailTemplate,
-    locale: string,
-    _recipientName?: string | null,
-    antiPhishingCode?: string | null,
-  ): RenderedEmail {
-    return renderDefaultEmail(template, locale, antiPhishingCode);
-  }
+function render(
+  template: MailTemplate,
+  locale: string,
+  _recipientName?: string | null,
+  antiPhishingCode?: string | null,
+): RenderedEmail {
+  return renderDefaultEmail(template, locale, antiPhishingCode);
 }
+
+export function createDefaultEmailTemplateRenderer() {
+  return {
+    render,
+  } satisfies EmailTemplateRenderer;
+}
+
+export type DefaultEmailTemplateRenderer = ReturnType<typeof createDefaultEmailTemplateRenderer>;

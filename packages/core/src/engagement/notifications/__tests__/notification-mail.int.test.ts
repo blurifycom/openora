@@ -20,7 +20,12 @@ import {
   ModuleRegistryImpl,
   type CoreTokenCatalog,
 } from '@openora/core/server';
-import { MAIL_SEND_QUEUE, EncryptedMailSendJobSchema, MailService } from '@openora/core/mail';
+import {
+  MAIL_SEND_QUEUE,
+  EncryptedMailSendJobSchema,
+  createMailService,
+  type MailService,
+} from '@openora/core/mail';
 import { user } from '@openora/core/pam/schema/identity';
 import { engagementFlowHarness } from '../../../testing/engagement-flow-harness.js';
 import {
@@ -57,7 +62,7 @@ beforeAll(async () => {
   const url = redisUrlForWorker();
   jobs = createBullMqJobQueue(url);
   mailJobs = new Queue(MAIL_SEND_QUEUE, { connection: { url } });
-  mail = new MailService({
+  mail = createMailService({
     sender: { send },
     renderer: { render },
     directory,

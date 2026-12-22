@@ -5,13 +5,13 @@ import type {
   PlayEligibilityPort,
   PlayRefusal,
 } from '@openora/core/contracts';
-import { MailService } from '../mail.service.js';
+import { createMailService } from '../mail.service.js';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 
 function setup(playEligibility: PlayEligibilityPort | null) {
   const send = vi.fn(async () => {});
-  const service = new MailService({
+  const service = createMailService({
     sender: { send },
     renderer: { render: () => ({ subject: 's', html: 'h', text: 't' }) },
     directory: {

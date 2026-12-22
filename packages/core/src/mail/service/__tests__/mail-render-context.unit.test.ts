@@ -7,7 +7,7 @@ import type {
   PlayRefusal,
 } from '@openora/core/contracts';
 import type { MailSendJob } from '../../contract/index.js';
-import { MailService } from '../mail.service.js';
+import { createMailService } from '../mail.service.js';
 
 const { logError, logWarn } = vi.hoisted(() => ({ logError: vi.fn(), logWarn: vi.fn() }));
 
@@ -26,7 +26,7 @@ function setup(playEligibility: PlayEligibilityPort | null, hasEmail = true) {
   const send = vi.fn(async () => {});
   const contexts: (EmailRenderContext | undefined)[] = [];
   const templates: MailTemplate[] = [];
-  const service = new MailService({
+  const service = createMailService({
     sender: { send },
     renderer: {
       render: (template, _locale, _name, _code, context) => {
