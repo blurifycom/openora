@@ -174,18 +174,19 @@ export const AUDIT_COVERAGE_GAPS = {
   },
   'chat.context_room.command_issued': {
     kind: 'atSource',
-    writer: 'ChatContextRoomService via recordInTransaction, when chat applies the command',
+    writer:
+      'ensureContextRoom and closeContextRoom via recordInTransaction, when chat applies the command',
     reason:
       'carries a context room write to the chat service, which audits the room, member and close rows it writes',
   },
   'chat.room.member.removed': {
     kind: 'atSource',
-    writer: 'ChatRoomMembershipService and ChatContextRoomService via recordInTransaction',
+    writer: 'removeRoomMember and removeContextRoomMember via recordInTransaction',
     reason: 'joins the removal row; this topic is the after-commit announcement',
   },
   'chat.private_room.purged': {
     kind: 'atSource',
-    writer: 'ChatRoomPurgeService via recordInTransaction',
+    writer: 'purgeRoom via recordInTransaction',
     reason: 'written before the room is deleted, in the same transaction',
   },
   'compliance.game-geo-rules.bulk_updated': {
@@ -205,53 +206,53 @@ export const AUDIT_COVERAGE_GAPS = {
   },
   'sportsbook.bet.placed': {
     kind: 'atSource',
-    writer: 'SportsbookLedger.announceBet via recordInTransaction',
+    writer: 'announceBet via recordInTransaction',
     reason:
       'joins the bet state change and its event; an align step writes sportsbook.bet.aligned instead',
   },
   'sportsbook.bet.accepted': {
     kind: 'atSource',
-    writer: 'SportsbookLedger.announceBet via recordInTransaction',
+    writer: 'announceBet via recordInTransaction',
     reason:
       'joins the bet state change and its event; an align step writes sportsbook.bet.aligned instead',
   },
   'sportsbook.bet.cancelled': {
     kind: 'atSource',
-    writer: 'SportsbookLedger.announceBet via recordInTransaction',
+    writer: 'announceBet via recordInTransaction',
     reason:
       'joins the bet state change and its event; an align step writes sportsbook.bet.aligned instead',
   },
   'sportsbook.bet.settled': {
     kind: 'atSource',
-    writer: 'SportsbookLedger.announceBet via recordInTransaction',
+    writer: 'announceBet via recordInTransaction',
     reason:
       'joins the bet state change and its event; an align step writes sportsbook.bet.aligned instead',
   },
   'sportsbook.bet.reopened': {
     kind: 'atSource',
-    writer: 'SportsbookLedger.announceBet via recordInTransaction',
+    writer: 'announceBet via recordInTransaction',
     reason:
       'joins the bet state change and its event; an align step writes sportsbook.bet.aligned instead',
   },
   'sportsbook.restriction.changed': {
     kind: 'atSource',
-    writer: 'SportsbookRestriction via recordInTransaction',
+    writer: 'changeRestriction via recordInTransaction',
     reason:
       'joins the restriction write and the sessions it revokes; the event carries auditRecorded',
   },
   'sportsbook.debt.changed': {
     kind: 'atSource',
-    writer: 'SportsbookDebt.writeAudit via recordInTransaction',
+    writer: 'writeDebtAudit via recordInTransaction',
     reason: 'joins the debt write, last in the transaction; the event carries auditRecorded',
   },
   'player.account_manager.changed': {
     kind: 'atSource',
-    writer: 'AccountManagerService via recordInTransaction (admin.player.account_manager_changed)',
+    writer: 'setAccountManager via recordInTransaction (admin.player.account_manager_changed)',
     reason: 'joins the assignment write with the previous and next manager',
   },
   'support_chat.customer.linked': {
     kind: 'atSource',
-    writer: 'SupportChat via recordInTransaction',
+    writer: 'linkNewCustomer via recordInTransaction',
     reason: 'joins the customer link row',
   },
 } as const satisfies Record<NotSubscribedTopic, AuditCoverage>;
