@@ -485,14 +485,12 @@ server.registerTool(
   async () => {
     const parts: string[] = [];
 
-    const eventsFile = repoPath(...CONTRACTS_ZONE, 'schemas', 'events.ts');
-    if (existsSync(eventsFile)) {
-      parts.push(
-        `\n=== Domain events (domainEventSchemas from @openora/core/contracts) ===\n${readFile(eventsFile)}`,
-      );
-    } else {
-      parts.push('\n=== Domain events ===\n(contracts/schemas/events.ts not found)');
-    }
+    const schemasDir = repoPath(...CONTRACTS_ZONE, 'schemas');
+    const domainFiles = readdirSync(join(schemasDir, 'events')).map((f) => join('events', f));
+    const eventSources = ['events.ts', ...domainFiles].map((f) => readFile(join(schemasDir, f)));
+    parts.push(
+      `\n=== Domain events (domainEventSchemas from @openora/core/contracts) ===\n${eventSources.join('\n')}`,
+    );
 
     const adaptersDir = repoPath(...ADAPTERS_ZONE);
     parts.push('\n=== Adapter interfaces (@openora/core/contracts) ===');

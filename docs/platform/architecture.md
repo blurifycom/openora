@@ -153,7 +153,7 @@ other's routes. See [ADR-0010](../adr/0010-event-driven-broker-and-microservices
 for the full direction; the shape:
 
 - **Events for side effects.** A module emits via the typed `EventBus` (payloads
-  validated against the Zod catalog in `contracts/schemas/events.ts`); any number of
+  validated against the Zod catalog in `contracts/schemas/events.ts` and `events/`); any number of
   modules subscribe (fan-out) with `ctx.events.on(...)`, wired to the bus at boot
   by `createApp`. Notifications, personalization, and cross-domain side effects react
   this way. Consumers must be idempotent (delivery is at-least-once once a durable

@@ -1,6 +1,6 @@
 {
   "apps/mcp-server-dev/src/main.ts": {
-    "max-lines": 1076,
+    "max-lines": 1074,
     "max-lines-per-function:buildPlaybook": 81
   },
   "packages/core/generators/src/config.ts": {
@@ -191,9 +191,6 @@
   },
   "packages/core/src/contracts/orpc/index.ts": {
     "index-is-barrel": 2
-  },
-  "packages/core/src/contracts/schemas/events.ts": {
-    "max-lines": 1461
   },
   "packages/core/src/contracts/schemas/identity.ts": {
     "unique-export-name:User": 1
