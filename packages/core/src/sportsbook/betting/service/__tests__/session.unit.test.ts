@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SportsbookSessionRow } from '../../schema/index.js';
-import { isLiveSession } from '../session.service.js';
+import { isLiveSession } from '../shared/is-live-session.js';
 
 const NOW = new Date('2026-03-01T12:00:00.000Z');
 const plus = (ms: number) => new Date(NOW.getTime() + ms);

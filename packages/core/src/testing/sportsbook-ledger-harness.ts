@@ -23,11 +23,8 @@ import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.j
 import { createTestDb, type TestDb } from './real-infra.js';
 import { seedWalletWithBalance } from './seed-wallet.js';
 import { seedPlayerWithUser } from './seed-player.js';
-import { SportsbookConfigService } from '../sportsbook/betting/service/config.service.js';
-import { SportsbookDebtService } from '../sportsbook/betting/service/debt.service.js';
-import { SportsbookSessionService } from '../sportsbook/betting/service/session.service.js';
-import { SportsbookLedgerService } from '../sportsbook/betting/service/ledger.service.js';
 import { sportsbookConfig, sportsbookSession } from '../sportsbook/betting/schema/index.js';
+import { makeSportsbookLedger } from '../sportsbook/betting/wiring/bet.js';
 
 export const PROVIDER = 'int-provider';
 
@@ -57,23 +54,10 @@ export async function bootLedger() {
     identityReader: identity,
     rgLimits,
   });
-  const config = new SportsbookConfigService(drizzle, audit);
-  const debts = new SportsbookDebtService({
-    drizzle,
-    events,
-    audit,
-    identity,
-    wallet: walletCommands,
-    walletReader,
-  });
-  const sessions = new SportsbookSessionService({
-    drizzle,
-    audit,
-    config,
-    playEligibility,
-    walletReader,
-  });
-  const ledger = new SportsbookLedgerService({
+  const config = { drizzle, audit };
+  const debts = { drizzle, events, audit, identity, wallet: walletCommands, walletReader };
+  const sessions = { drizzle, audit, config, playEligibility, walletReader };
+  const ledger = makeSportsbookLedger({
     drizzle,
     events,
     audit,

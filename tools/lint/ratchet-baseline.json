@@ -669,8 +669,11 @@
   "packages/core/src/sportsbook/betting/schema/index.ts": {
     "index-is-barrel": 27
   },
-  "packages/core/src/sportsbook/betting/service/align.service.ts": {
+  "packages/core/src/sportsbook/betting/service/bet/alignment-steps.ts": {
     "max-lines-per-function:alignmentSteps": 93
+  },
+  "packages/core/src/sportsbook/betting/service/bet/settle-once.ts": {
+    "max-lines-per-function:settleOnce": 248
   },
   "packages/core/src/sportsbook/betting/service/debt.service.ts": {
     "max-lines": 659
@@ -684,7 +687,6 @@
     "max-lines-per-function:SportsbookLedgerService.reopenOnce.this.transaction()": 135,
     "max-lines-per-function:SportsbookLedgerService.reserveOnce": 187,
     "max-lines-per-function:SportsbookLedgerService.reserveOnce.this.transaction()": 160,
-    "max-lines-per-function:SportsbookLedgerService.settleOnce": 250,
     "max-lines-per-function:SportsbookLedgerService.settleOnce.this.transaction()": 227
   },
   "packages/core/src/sportsbook/betting/service/session.service.ts": {

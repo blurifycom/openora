@@ -7,6 +7,8 @@ import {
   sportsbookPlayerRestriction,
   sportsbookPlayerDebt,
 } from '../schema/index.js';
+import { collectSportsbookDebt } from '../service/debt/collect-sportsbook-debt.js';
+import { writeOffSportsbookDebt } from '../service/debt/write-off-sportsbook-debt.js';
 import {
   PROVIDER,
   ledgerPlayEligibility,
@@ -253,10 +255,10 @@ describe('sportsbook settlement', () => {
     );
     const actor = { userId: bettor.userId, role: 'admin', ip: null, userAgent: null };
     const request = { idempotencyKey: randomUUID() };
-    const collected = await h.debts.collect(debt.id, request, actor);
+    const collected = await collectSportsbookDebt(h.debts, debt.id, request, actor);
     expect(collected).toMatchObject({ collected: money(15), outstanding: money(25) });
     const afterCollect = await sportsbookWalletRows(h.testDb, bettor.walletId);
-    expect(await h.debts.collect(debt.id, request, actor)).toEqual(collected);
+    expect(await collectSportsbookDebt(h.debts, debt.id, request, actor)).toEqual(collected);
     expect(await sportsbookWalletRows(h.testDb, bettor.walletId)).toEqual(afterCollect);
     expect(await balanceOf(h.testDb, bettor.walletId)).toBe(money(0));
     expect(
@@ -264,7 +266,8 @@ describe('sportsbook settlement', () => {
     ).toMatchObject([{ outstanding: money(25) }]);
 
     const beforeWriteOff = await sportsbookWalletRows(h.testDb, bettor.walletId);
-    const writtenOff = await h.debts.writeOff(
+    const writtenOff = await writeOffSportsbookDebt(
+      h.debts,
       debt.id,
       {
         idempotencyKey: randomUUID(),

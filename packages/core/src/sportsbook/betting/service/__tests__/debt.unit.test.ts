@@ -1,10 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyAdd, moneyCompare, moneyEquals } from '@openora/core/server';
-import { unconsumed } from '../debt.service.js';
+import { unconsumed } from '../debt/unconsumed.js';
 
 const money = (cents: number) =>
   `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+
 const sum = (amounts: string[]) => amounts.reduce(moneyAdd, '0');
 
 describe('unconsumed', () => {
