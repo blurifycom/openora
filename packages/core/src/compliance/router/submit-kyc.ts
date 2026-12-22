@@ -1,10 +1,9 @@
 import { mapErrors } from '@openora/core/server';
 import { KycVerificationInProgressError } from '../service/shared/shared.errors.js';
-import type { KycVerificationService } from '../service/kyc.service.js';
+import { submitKycVerification } from '../service/kyc-submission/submit-kyc-verification.js';
 
-export function submitKyc(
-  kyc: KycVerificationService,
-  ...submission: Parameters<typeof kyc.submit>
-) {
-  return mapErrors({ CONFLICT: KycVerificationInProgressError }, () => kyc.submit(...submission));
+export function submitKyc(...submission: Parameters<typeof submitKycVerification>) {
+  return mapErrors({ CONFLICT: KycVerificationInProgressError }, () =>
+    submitKycVerification(...submission),
+  );
 }

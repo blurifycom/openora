@@ -4,10 +4,10 @@ import { RG_FLAG_THRESHOLD_PCT } from '@openora/core/contracts';
 import {
   isAtThreshold,
   limitTypeVerdict,
-  pendingChangeStatus,
   thresholdPct,
   type LimitReading,
-} from '../rg-eval.js';
+} from '../rg-monitoring/limit-type-verdict.js';
+import { pendingChangeStatus } from '../rg-limit-change/pending-change-status.js';
 
 describe('thresholdPct', () => {
   it.each([

@@ -5,9 +5,8 @@ const WALLET_RAILS = [
   'wallet/service/on-ramp.service.ts',
 ];
 const COMPLIANCE_CORE = [
-  'compliance/service/compliance.service.ts',
-  'compliance/service/kyc.service.ts',
-  'compliance/service/rg.service.ts',
+  'compliance/service/{country-rule,game-geo*,geo-check,kyc*,provider-geo}/*.ts',
+  'compliance/service/{rg-exclusion,rg-limit}/*.ts',
 ];
 const AUDIT_EVENTS = ['audit/plugin.ts', 'audit/service/event-record/**/*.ts'];
 const IDENTITY_SERVICE = 'pam/identity/service/**/*.ts';

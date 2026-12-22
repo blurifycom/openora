@@ -177,7 +177,7 @@ export const RULES = {
         `${CORE}/promo/bonus/service/{wagering,funds,grant,shared}/**`,
         `${CORE}/wallet/service/{ledger-play-eligibility.service.ts,ledger-play-eligibility/**}`,
         `${CORE}/wallet/service/{ledger-rg-limits.service.ts,ledger-rg-limits/**}`,
-        `${CORE}/compliance/service/{rg-limits-publisher.service.ts,rg-limits-publisher/**}`,
+        `${CORE}/compliance/service/rg-projection/**`,
         `${CORE}/pam/identity/service/eligibility/**`,
         `${CORE}/money-remote/service/{remote-money-port.service.ts,remote-money-port/**}`,
       ],

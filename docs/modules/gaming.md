@@ -269,7 +269,7 @@ Approve sets the game live the same way an enable does: it re-ranks the game's c
 
 ## Admin game list geo filters
 
-`GET /backoffice/gaming/games` takes three geo filters. Any of them needs `compliance:view` on top of `game-config:view`, and answers 400 when the compliance module is not loaded. A game counts as blocked in a country when it or its provider has a rule for that country, as in `ComplianceService.checkGame`.
+`GET /backoffice/gaming/games` takes three geo filters. Any of them needs `compliance:view` on top of `game-config:view`, and answers 400 when the compliance module is not loaded. A game counts as blocked in a country when it or its provider has a rule for that country, as in `checkGame`.
 
 - **`geoBlocked`** - `true`: blocked in at least one country. `false`: no game or provider rule at all.
 - **`geoBlockedCountries`** (up to 50) - blocked in every listed country. Not combinable with `geoBlocked=false`.

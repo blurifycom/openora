@@ -191,7 +191,7 @@ export const AUDIT_COVERAGE_GAPS = {
   },
   'compliance.game-geo-rules.bulk_updated': {
     kind: 'atSource',
-    writer: 'ComplianceService via recordInTransaction',
+    writer: 'bulkWriteGameGeoRules via recordInTransaction',
     reason: 'joins the rule writes and keeps the removed rules in `before`',
   },
   'tag.withdrawal.screened': {

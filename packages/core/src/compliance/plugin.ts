@@ -6,8 +6,11 @@ import {
   retryUntilDone,
   projectionHeartbeatArmed,
   projectionHeartbeatEveryMs,
+  type CoreTokenCatalog,
+  type DrizzleTx,
+  type Plugin,
+  type TypedContainer,
 } from '@openora/core/server';
-import type { CoreTokenCatalog, DrizzleTx, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
 import {
   MINUTE_MS,
@@ -61,29 +64,48 @@ import {
   rgFlagsQueueTool,
   rgPlayerStateTool,
 } from './contract/index.js';
-import { ComplianceService } from './service/compliance.service.js';
-import { ComplianceQueuesService } from './service/compliance-queues.service.js';
-import { toRgPlayerState } from './service/rg-player-state.service.js';
-import { KycVerificationService } from './service/kyc.service.js';
-import { enhancedKycRefusalCode } from './service/shared/shared.errors.js';
-import { RgService } from './service/rg.service.js';
+import { createGeoDeps, type GeoDeps } from './service/shared/geo-deps.js';
+import { createGeoCheckCommands } from './service/geo-check/create-geo-check-commands.js';
+import { createGameGeoCheckPort } from './service/game-geo/create-game-geo-check-port.js';
+import { createGameGeoRuleCommands } from './service/game-geo-sync/create-game-geo-rule-commands.js';
+import { resolveKycRequirement } from './service/kyc-config/resolve-kyc-requirement.js';
+import { rgFlagsQueue } from './service/queue/rg-flags-queue.js';
+import { kycQueue } from './service/queue/kyc-queue.js';
+import { type ComplianceQueueDeps } from './service/queue/deps.js';
+import { toRgPlayerState } from './service/rg-standing/to-rg-player-state.js';
+import { createKycDeps, type KycDeps } from './service/kyc/deps.js';
+import { getKycStanding } from './service/kyc/get-kyc-standing.js';
 import {
-  backfillRgLimits,
-  readSnapshots,
-  RgLimitsPublisher,
-  rgLimitsPage,
+  assertEnhancedKycRequestable,
+  requestEnhancedKyc,
+} from './service/kyc-staff/request-enhanced-kyc.js';
+import { reverifyOnDeposit } from './service/kyc-staff/reverify-on-deposit.js';
+import { syncKycDecision } from './service/kyc-decision/sync-kyc-decision.js';
+import { applyKycExemption } from './service/kyc-staff/apply-kyc-exemption.js';
+import { enhancedKycRefusalCode } from './service/shared/shared.errors.js';
+import { createRgDeps, type RgDeps } from './service/rg-limit/deps.js';
+import { getActiveExclusions } from './service/rg-exclusion/get-active-exclusions.js';
+import { expireLapsedCoolingOffs } from './service/rg-exclusion/expire-lapsed-cooling-offs.js';
+import { backfillRgLimits } from './service/rg-projection/backfill-rg-limits.js';
+import { readSnapshots } from './service/rg-projection/read-snapshots.js';
+import { rgLimitsPage } from './service/rg-projection/rg-limits-page.js';
+import {
   republishRgLimits,
   republishSessionLimit,
   stopSessionLimitClock,
   requestRgLimitsRepair,
-} from './service/rg-limits-publisher.service.js';
-import { RgSelfServiceService } from './service/rg-self-service.service.js';
+} from './service/rg-projection/republish-rg-limits.js';
+import { createRgLimitsPublisher } from './service/rg-projection/create-rg-limits-publisher.js';
+import { expireStaleLimitChanges } from './service/rg-limit-change/expire-stale-limit-changes.js';
+import { createRgSelfDeps, type RgSelfDeps } from './service/rg-self-service/deps.js';
 import {
-  RgMonitoringService,
   RG_EVAL_TRIGGERS,
   SPORTSBOOK_RG_EVAL_TOPICS,
   type RgEvalTrigger,
-} from './service/rg-monitoring.service.js';
+} from './service/rg-monitoring/rg-eval-triggers.js';
+import { createRgMonitorDeps, type RgMonitorDeps } from './service/rg-monitoring/deps.js';
+import { evaluateUser } from './service/rg-monitoring/evaluate-user.js';
+import { sweepRgFlags } from './service/rg-monitoring/sweep-rg-flags.js';
 import { createComplianceRouter, kycStatusChannel } from './router/index.js';
 import { HmacKycWebhookVerifier } from './adapters/hmac-kyc-webhook-verifier.js';
 import { KycWithdrawalGate } from './adapters/kyc-withdrawal-gate.js';
@@ -92,7 +114,7 @@ import { RgStandingReaderService } from './adapters/rg-standing-reader.service.j
 const logger = createLogger('compliance');
 
 const makeComplianceService = (c: TypedContainer<CoreTokenCatalog>) =>
-  new ComplianceService(
+  createGeoDeps(
     c.get(DRIZZLE),
     c.get(EVENT_BUS),
     c.has(GEO_IP_ADAPTER) ? c.get(GEO_IP_ADAPTER) : null,
@@ -132,13 +154,16 @@ const RgEvalJobSchema = z.object({
   userId: UuidSchema,
   trigger: z.enum(RG_EVAL_TRIGGERS),
 });
+
 const RgMonitorJobSchema = z.object({});
+
 const KycDecisionSyncJobSchema = z.object({
   referenceId: z.string().min(1),
   status: z.enum(KYC_VENDOR_STATUSES),
   tier: KycTierSchema.optional(),
   receivedAt: z.iso.datetime(),
 });
+
 const KycExemptionJobSchema = z.object({
   userId: UuidSchema,
   countryCode: z.string().length(2).nullable(),
@@ -155,9 +180,9 @@ export default {
     },
   ],
   register(ctx) {
-    ctx.provide(GEO_CHECK_COMMANDS, makeComplianceService);
-    ctx.provide(GAME_GEO_CHECK, makeComplianceService);
-    ctx.provide(GAME_GEO_RULE_COMMANDS, makeComplianceService);
+    ctx.provide(GEO_CHECK_COMMANDS, (c) => createGeoCheckCommands(makeComplianceService(c)));
+    ctx.provide(GAME_GEO_CHECK, (c) => createGameGeoCheckPort(makeComplianceService(c)));
+    ctx.provide(GAME_GEO_RULE_COMMANDS, (c) => createGameGeoRuleCommands(makeComplianceService(c)));
     ctx.provide(
       KYC_WITHDRAWAL_POLICY,
       (c) =>
@@ -187,23 +212,23 @@ export default {
       return new HmacKycWebhookVerifier(webhookSecret, c.get(CACHE));
     });
 
-    let kycRef: KycVerificationService | null = null;
-    let complianceRef: ComplianceService | null = null;
-    let rgRef: RgService | null = null;
-    let selfServiceRef: RgSelfServiceService | null = null;
-    let monitorRef: RgMonitoringService | null = null;
+    let kycRef: KycDeps | null = null;
+    let complianceRef: GeoDeps | null = null;
+    let rgRef: RgDeps | null = null;
+    let selfServiceRef: RgSelfDeps | null = null;
+    let monitorRef: RgMonitorDeps | null = null;
     let healRecentLimitsRef: (() => Promise<number>) | null = null;
     let rgLimitsOwner: ((userIds: readonly string[]) => Promise<string[]>) | null = null;
     let sessionLimitOwner: ((userId: string) => Promise<void>) | null = null;
     let limitsHeartbeatRef: (() => Promise<void>) | null = null;
     const monitoring = (c: TypedContainer<CoreTokenCatalog>) =>
-      (monitorRef ??= new RgMonitoringService({
+      (monitorRef ??= createRgMonitorDeps({
         drizzle: c.get(DRIZZLE),
         directory: c.has(ADMIN_USER_DIRECTORY) ? c.get(ADMIN_USER_DIRECTORY) : null,
         ledger: c.get(RG_LIMIT_LEDGER),
       }));
     const rgService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (rgRef ??= new RgService({
+      (rgRef ??= createRgDeps({
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         loginEnforcement: c.get(LOGIN_ENFORCEMENT),
@@ -235,7 +260,7 @@ export default {
     }));
     ctx.provideSealed(SESSION_LIMIT_CLOCK, (c) => {
       const events = c.get(EVENT_BUS);
-      const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), events);
+      const publisher = createRgLimitsPublisher(c.get(RG_LIMIT_LEDGER), events);
       return {
         signInsEnded: (tx, userId) =>
           stopSessionLimitClock(tx as DrizzleTx, publisher, events, userId),
@@ -243,12 +268,12 @@ export default {
     });
     ctx.provide(RG_EXCLUSION_READER, (c) => ({
       getExclusionState: async (userId, tx) => {
-        const { selfExclusion, coolingOff } = await rgService(c).getActiveExclusions(userId, tx);
+        const { selfExclusion, coolingOff } = await getActiveExclusions(rgService(c), userId, tx);
         return { isSelfExcluded: selfExclusion !== null, isCoolingOff: coolingOff !== null };
       },
     }));
     const kycVerification = (c: TypedContainer<CoreTokenCatalog>) =>
-      (kycRef ??= new KycVerificationService({
+      (kycRef ??= createKycDeps({
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         audit: c.get(AUDIT_WRITER),
@@ -272,7 +297,7 @@ export default {
       const kyc = kycVerification(c);
       return async ({ playerId }) => {
         const userId = await userIdOfPlayer(identity, playerId);
-        const standing = userId ? await kyc.getKycStanding(userId) : null;
+        const standing = userId ? await getKycStanding(kyc, userId) : null;
         if (!standing) {
           throw new McpToolError('player_not_found');
         }
@@ -294,13 +319,13 @@ export default {
     });
 
     ctx.mcp.tool(rgFlagsQueueTool, (c) => {
-      const queues = new ComplianceQueuesService(c.get(DRIZZLE));
-      return (input) => queues.rgFlagsQueue(input);
+      const queues = { drizzle: c.get(DRIZZLE) } satisfies ComplianceQueueDeps;
+      return (input) => rgFlagsQueue(queues, input);
     });
 
     ctx.mcp.tool(kycQueueTool, (c) => {
-      const queues = new ComplianceQueuesService(c.get(DRIZZLE));
-      return (input) => queues.kycQueue(input);
+      const queues = { drizzle: c.get(DRIZZLE) } satisfies ComplianceQueueDeps;
+      return (input) => kycQueue(queues, input);
     });
 
     ctx.actions.register(requestEnhancedKycAction, (c) => {
@@ -313,7 +338,7 @@ export default {
             return { ok: false, code: 'player_not_found' };
           }
           try {
-            await kyc.assertEnhancedKycRequestable(userId);
+            await assertEnhancedKycRequestable(kyc, userId);
           } catch (err) {
             return { ok: false, code: enhancedKycRefusalCode(err) };
           }
@@ -324,11 +349,13 @@ export default {
           if (!userId) {
             throw new McpToolError('player_not_found');
           }
-          const { changed } = await kyc
-            .requestEnhancedKyc({ userId, reason, actorId: runActorAdminId(actor) })
-            .catch((err: unknown) => {
-              throw new McpToolError(enhancedKycRefusalCode(err));
-            });
+          const { changed } = await requestEnhancedKyc(kyc, {
+            userId,
+            reason,
+            actorId: runActorAdminId(actor),
+          }).catch((err: unknown) => {
+            throw new McpToolError(enhancedKycRefusalCode(err));
+          });
           return { outcome: changed ? 'applied' : 'already_applied' };
         },
       };
@@ -385,7 +412,7 @@ export default {
       if (!kycRef) {
         throw new Error('re-KYC deposit hook - kyc service not constructed');
       }
-      await kycRef.handleDeposit(parsed.data.userId);
+      await reverifyOnDeposit(kycRef, parsed.data.userId);
     });
 
     ctx.events.on('identity.user.registered', async (payload) => {
@@ -451,7 +478,7 @@ export default {
       options: { serializeByOrderingKey: true },
       handler: async ({ payload }) => {
         if (monitorRef) {
-          await monitorRef.evaluateUser(payload.userId, payload.trigger);
+          await evaluateUser(monitorRef, payload.userId, payload.trigger);
         }
       },
     });
@@ -477,13 +504,13 @@ export default {
           }
         }
         if (rgRef) {
-          await rgRef.expireLapsedCoolingOffs();
+          await expireLapsedCoolingOffs(rgRef);
         }
         if (selfServiceRef) {
-          await selfServiceRef.expireStaleLimitChanges();
+          await expireStaleLimitChanges(selfServiceRef);
         }
         if (monitorRef) {
-          await monitorRef.sweep();
+          await sweepRgFlags(monitorRef);
         }
       },
     });
@@ -492,7 +519,8 @@ export default {
       schema: KycDecisionSyncJobSchema,
       handler: async ({ payload }) => {
         if (kycRef) {
-          await kycRef.syncDecision(
+          await syncKycDecision(
+            kycRef,
             payload.referenceId,
             payload.status,
             new Date(payload.receivedAt),
@@ -509,11 +537,14 @@ export default {
         if (!complianceRef || !kycRef) {
           throw new Error('compliance services are not initialized');
         }
-        const { required, reason } = await complianceRef.resolveKycRequirement(payload.countryCode);
+        const { required, reason } = await resolveKycRequirement(
+          complianceRef,
+          payload.countryCode,
+        );
         if (required || (reason !== 'global_disabled' && reason !== 'country_exempt')) {
           return;
         }
-        await kycRef.applyExemption(payload.userId, {
+        await applyKycExemption(kycRef, payload.userId, {
           countryCode: payload.countryCode,
           reason,
         });
@@ -539,7 +570,7 @@ export default {
 
       const rg = rgService(c);
       const rgMonitoring = monitoring(c);
-      const rgSelfService = new RgSelfServiceService({
+      const rgSelfService = createRgSelfDeps({
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         rg,
@@ -552,7 +583,7 @@ export default {
 
       jobQueueRef = c.get(JOB_QUEUE);
       if (options?.mounted !== false) {
-        const publisher = new RgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
+        const publisher = createRgLimitsPublisher(c.get(RG_LIMIT_LEDGER), c.get(EVENT_BUS));
         rgLimitsOwner = (userIds) => republishRgLimits(c.get(DRIZZLE).db, publisher, userIds);
         sessionLimitOwner = (userId) =>
           c.get(DRIZZLE).db.transaction((tx) => republishSessionLimit(tx, publisher, userId));

@@ -1,6 +1,9 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { CumulativeDepositReKycTrigger, type ReKycPlayerSnapshot } from '../re-kyc-trigger.js';
+import {
+  CumulativeDepositReKycTrigger,
+  type ReKycPlayerSnapshot,
+} from '../kyc/cumulative-deposit-re-kyc-trigger.js';
 
 const trigger = new CumulativeDepositReKycTrigger();
 

@@ -8,7 +8,8 @@ import { createTestDb, type TestDb } from '@openora/core/testing';
 import { LimitThresholdDetailSchema } from '../../contract/index.js';
 import { migrate } from '../../migrate.js';
 import { rgFlag, userLimit } from '../../schema/index.js';
-import { RgMonitoringService } from '../rg-monitoring.service.js';
+import { createRgMonitorDeps } from '../rg-monitoring/deps.js';
+import { evaluateUser } from '../rg-monitoring/evaluate-user.js';
 
 let db: TestDb;
 
@@ -23,14 +24,14 @@ afterEach(async () => {
 const MONEY_LIMIT_TYPES = ['deposit', 'loss', 'wager'] as const;
 
 function monitorWithSpend(spend: string) {
-  return new RgMonitoringService({
+  return createRgMonitorDeps({
     drizzle: db.drizzle,
     ledger: { spendFor: async () => spend },
   });
 }
 
 function monitorWithSpendByType(spends: Partial<Record<string, string>>) {
-  return new RgMonitoringService({
+  return createRgMonitorDeps({
     drizzle: db.drizzle,
     ledger: { spendFor: async (_tx, _userId, type) => spends[type] ?? '0' },
   });
@@ -64,12 +65,12 @@ describe('limit threshold flag on a limit of 0', () => {
       const limitId = await insertLimit(userId, type, '25.00');
       const monitor = monitorWithSpend('20.70');
 
-      await monitor.evaluateUser(userId, 'rg.limit.set');
+      await evaluateUser(monitor, userId, 'rg.limit.set');
       const [raised] = await flagsOf(userId);
       expect(raised?.status).toBe('active');
 
       await db.drizzle.db.update(userLimit).set({ amount: '0' }).where(eq(userLimit.id, limitId));
-      await monitor.evaluateUser(userId, 'rg.limit.set');
+      await evaluateUser(monitor, userId, 'rg.limit.set');
 
       const flags = await flagsOf(userId);
       expect(flags).toHaveLength(1);
@@ -87,7 +88,7 @@ describe('limit threshold flag on a limit of 0', () => {
     const userId = randomUUID();
     await insertLimit(userId, 'wager', '0');
 
-    await monitorWithSpend('0.01').evaluateUser(userId, 'rg.limit.set');
+    await evaluateUser(monitorWithSpend('0.01'), userId, 'rg.limit.set');
 
     const flags = await flagsOf(userId);
     expect(flags).toHaveLength(1);
@@ -99,7 +100,7 @@ describe('limit threshold flag on a limit of 0', () => {
     const userId = randomUUID();
     await insertLimit(userId, 'deposit', '0');
 
-    await monitorWithSpend('0').evaluateUser(userId, 'rg.limit.set');
+    await evaluateUser(monitorWithSpend('0'), userId, 'rg.limit.set');
 
     expect(await flagsOf(userId)).toHaveLength(0);
   });
@@ -108,7 +109,7 @@ describe('limit threshold flag on a limit of 0', () => {
     const userId = randomUUID();
     await insertLimit(userId, 'loss', '0');
 
-    await monitorWithSpend('-5.00').evaluateUser(userId, 'rg.limit.set');
+    await evaluateUser(monitorWithSpend('-5.00'), userId, 'rg.limit.set');
 
     expect(await flagsOf(userId)).toHaveLength(0);
   });
@@ -118,8 +119,8 @@ describe('limit threshold flag on a limit of 0', () => {
     await insertLimit(userId, 'loss', '0');
     const monitor = monitorWithSpend('3.50');
 
-    await monitor.evaluateUser(userId, 'rg.limit.set');
-    await monitor.evaluateUser(userId, 'rg.limit.set');
+    await evaluateUser(monitor, userId, 'rg.limit.set');
+    await evaluateUser(monitor, userId, 'rg.limit.set');
 
     const flags = await flagsOf(userId);
     expect(flags).toHaveLength(1);
@@ -131,7 +132,8 @@ describe('limit threshold flag on a limit of 0', () => {
     await insertLimit(userId, 'wager', '10.00');
     await insertLimit(userId, 'loss', '0');
 
-    await monitorWithSpendByType({ wager: '9.00', loss: '-9.00' }).evaluateUser(
+    await evaluateUser(
+      monitorWithSpendByType({ wager: '9.00', loss: '-9.00' }),
       userId,
       'rg.limit.set',
     );
@@ -159,14 +161,14 @@ describe('limit threshold flag on a limit of 0', () => {
       }
       const monitor = monitorWithSpend('21.00');
 
-      await monitor.evaluateUser(userId, 'rg.limit.set');
+      await evaluateUser(monitor, userId, 'rg.limit.set');
       expect(await flagsOf(userId)).toHaveLength(1);
 
       await db.drizzle.db
         .update(userLimit)
         .set({ amount: '0' })
         .where(eq(userLimit.id, limitIds.daily ?? ''));
-      await monitor.evaluateUser(userId, 'rg.limit.set');
+      await evaluateUser(monitor, userId, 'rg.limit.set');
 
       const flags = await flagsOf(userId);
       expect(flags).toHaveLength(1);

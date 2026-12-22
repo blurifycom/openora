@@ -1,0 +1,120 @@
+import { and, eq, or, gt } from 'drizzle-orm';
+import { type User, periodWindow, RgRateUnavailableError } from '@openora/core/contracts';
+import { moneyToNumber } from '@openora/core/server';
+import { rgExclusion, userLimit, rgFlag } from '../../schema/index.js';
+import { type LimitReading, limitTypeVerdict, thresholdPct } from './limit-type-verdict.js';
+import { requireLimitCurrency } from '../rg-limit/require-limit-currency.js';
+import { RgLimitCurrencyUnresolvedError } from '../rg-limit/rg-limit.errors.js';
+import { clearRgFlag } from './clear-rg-flag.js';
+import { type RgMonitorDeps, logger } from './deps.js';
+import { raiseRgFlag } from './raise-rg-flag.js';
+import type { RgEvalTrigger } from './rg-eval-triggers.js';
+import { isMoneyLimit, type MoneyLimit, spendForLimit } from './spend-for-limit.js';
+
+export async function evaluateUser(
+  deps: RgMonitorDeps,
+  userId: User['id'],
+  trigger: RgEvalTrigger,
+) {
+  const now = new Date();
+  if (trigger === 'rg.exclusion.login_blocked') {
+    const active = await deps.drizzle.db
+      .select({ kind: rgExclusion.kind })
+      .from(rgExclusion)
+      .where(
+        and(
+          eq(rgExclusion.userId, userId),
+          eq(rgExclusion.status, 'active'),
+          or(eq(rgExclusion.kind, 'self_exclusion'), gt(rgExclusion.expiresAt, now)),
+        ),
+      );
+    const kind = active.some((e) => e.kind === 'self_exclusion')
+      ? 'self_exclusion'
+      : (active[0]?.kind ?? null);
+    await raiseRgFlag(deps, userId, 'self_excluded_login', null, { trigger, kind });
+    return;
+  }
+  const [limits, flagged] = await Promise.all([
+    deps.drizzle.db
+      .select()
+      .from(userLimit)
+      .where(eq(userLimit.userId, userId))
+      .orderBy(userLimit.type, userLimit.period, userLimit.currency),
+    deps.drizzle.db
+      .select({ limitType: rgFlag.limitType })
+      .from(rgFlag)
+      .where(
+        and(
+          eq(rgFlag.userId, userId),
+          eq(rgFlag.flagType, 'limit_threshold'),
+          eq(rgFlag.status, 'active'),
+        ),
+      ),
+  ]);
+
+  const readingsByType = new Map<string, LimitReading[]>(
+    flagged.flatMap((f) => (f.limitType === null ? [] : [[f.limitType, []]])),
+  );
+  for (const limit of limits.filter(isMoneyLimit)) {
+    const reading = await readLimitUsage(deps, { userId, limit, now });
+    readingsByType.set(limit.type, [...(readingsByType.get(limit.type) ?? []), reading]);
+  }
+
+  for (const [limitType, readings] of readingsByType) {
+    const verdict = limitTypeVerdict(readings);
+    if (verdict.kind === 'raise') {
+      await raiseRgFlag(deps, userId, 'limit_threshold', limitType, verdict.detail);
+    } else if (verdict.kind === 'clear') {
+      await clearRgFlag(deps, userId, 'limit_threshold', limitType);
+    }
+  }
+}
+
+async function readLimitUsage(
+  deps: RgMonitorDeps,
+  {
+    userId,
+    limit,
+    now,
+  }: {
+    userId: User['id'];
+    limit: MoneyLimit;
+    now: Date;
+  },
+): Promise<LimitReading> {
+  const { from } = periodWindow(limit.period, now);
+  try {
+    const currency = requireLimitCurrency(limit).currency;
+    const actual = await spendForLimit(
+      deps,
+      deps.drizzle.db,
+      userId,
+      limit.type,
+      limit.period,
+      from,
+      currency,
+    );
+    return {
+      kind: 'read',
+      detail: {
+        actual,
+        limit: limit.amount,
+        period: limit.period,
+        pct: thresholdPct(moneyToNumber(actual), moneyToNumber(limit.amount)),
+        currency,
+      },
+    };
+  } catch (err) {
+    if (
+      !(err instanceof RgRateUnavailableError) &&
+      !(err instanceof RgLimitCurrencyUnresolvedError)
+    ) {
+      throw err;
+    }
+    logger.warn(
+      { err, userId, limitType: limit.type },
+      'RG flag evaluation skipped: rate or currency missing',
+    );
+    return { kind: 'unknown' };
+  }
+}

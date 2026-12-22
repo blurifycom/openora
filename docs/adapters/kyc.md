@@ -53,9 +53,9 @@ captured `context.rawBody` before calling `kycAdapter.parseWebhook`, then enqueu
 `kyc-decision-sync` job and returns 2xx immediately - it never reconciles inline and never
 awaits a vendor call in the request path (a vendor's own webhook SLA, eg Didit's ~5s with
 2 retries, must not become ours). The `kyc-decision-sync` worker (`compliance/plugin.ts`)
-calls `KycVerificationService.syncDecision`, which resolves the full decision through
+calls `syncKycDecision`, which resolves the full decision through
 `kycAdapter.resolveDecision` when the adapter implements it, then reconciles via
-`KycVerificationService.reconcile`. Never trust an unverified webhook body.
+`reconcileKyc`. Never trust an unverified webhook body.
 
 ## Default binding
 

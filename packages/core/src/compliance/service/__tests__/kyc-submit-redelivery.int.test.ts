@@ -1,3 +1,5 @@
+import { reverifyOnDeposit } from '../kyc-staff/reverify-on-deposit.js';
+import { applyKycExemption } from '../kyc-staff/apply-kyc-exemption.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as z from 'zod';
@@ -52,7 +54,7 @@ it('re-delivers a deposit that met a live submission, and repeats no other handl
     outbox: new DrizzleOutboxWriter(),
     processedEvents: new DrizzleProcessedEventLog(db.drizzle.db),
   });
-  const reverify = vi.fn(() => service.handleDeposit(userId));
+  const reverify = vi.fn(() => reverifyOnDeposit(service, userId));
   const sibling = vi.fn();
   const subscriptions = [
     events.on(DEPOSIT_TOPIC, reverify, { consumer: 'compliance' }),
@@ -94,7 +96,7 @@ it('retries an exemption that met a live submission until it is applied', async 
   const jobs = new BullMqJobQueue(redisUrlForWorker());
   const exemptions = queue(`kyc-exemption-${randomUUID()}`);
   const exempt = vi.fn((payload: { userId: Uuid }) =>
-    service.applyExemption(payload.userId, { countryCode: 'MT', reason: 'country_exempt' }),
+    applyKycExemption(service, payload.userId, { countryCode: 'MT', reason: 'country_exempt' }),
   );
   jobs.registerWorker({
     queue: exemptions,

@@ -7,7 +7,8 @@ import { createTestDb, makeRgSpendLedger, type TestDb } from '@openora/core/test
 import { LimitThresholdDetailSchema } from '../../contract/index.js';
 import { migrate } from '../../migrate.js';
 import { rgFlag, userLimit } from '../../schema/index.js';
-import { RgMonitoringService } from '../rg-monitoring.service.js';
+import { createRgMonitorDeps } from '../rg-monitoring/deps.js';
+import { evaluateUser } from '../rg-monitoring/evaluate-user.js';
 
 let db: TestDb;
 
@@ -20,7 +21,7 @@ afterEach(async () => {
 });
 
 function monitorWithSpend(spendByPeriodCurrency: Record<string, string>) {
-  return new RgMonitoringService({
+  return createRgMonitorDeps({
     drizzle: db.drizzle,
     ledger: makeRgSpendLedger(spendByPeriodCurrency),
   });
@@ -41,7 +42,7 @@ describe('limit threshold flag detail', () => {
       period: 'daily',
     });
 
-    await monitorWithSpend({ 'daily:USD': '20.70' }).evaluateUser(userId, 'gaming.round.ended');
+    await evaluateUser(monitorWithSpend({ 'daily:USD': '20.70' }), userId, 'gaming.round.ended');
 
     const [flag] = await flagsOf(userId);
     expect(flag?.flagType).toBe('limit_threshold');
@@ -71,7 +72,8 @@ describe('limit threshold flag detail', () => {
       detail: { actual: '40.00', limit: '50.00', period: 'weekly', pct: 80 },
     });
 
-    await monitorWithSpend({ 'weekly:EUR': '45.00' }).evaluateUser(
+    await evaluateUser(
+      monitorWithSpend({ 'weekly:EUR': '45.00' }),
       userId,
       'wallet.deposit.completed',
     );
@@ -121,7 +123,7 @@ describe('limit threshold flag with several limits of one type', () => {
     async (_order, limits) => {
       const userId = await withDepositLimits(limits);
 
-      await monitorWithSpend(SPEND).evaluateUser(userId, 'wallet.deposit.completed');
+      await evaluateUser(monitorWithSpend(SPEND), userId, 'wallet.deposit.completed');
 
       const flags = await activeFlagsOf(userId);
       expect(flags).toHaveLength(1);
@@ -142,7 +144,8 @@ describe('limit threshold flag with several limits of one type', () => {
       { amount: '100.00', currency: 'USD', period: 'daily' },
     ]);
 
-    await monitorWithSpend({ 'daily:EUR': '95.00', 'daily:USD': '5.00' }).evaluateUser(
+    await evaluateUser(
+      monitorWithSpend({ 'daily:EUR': '95.00', 'daily:USD': '5.00' }),
       userId,
       'wallet.deposit.completed',
     );
@@ -158,7 +161,8 @@ describe('limit threshold flag with several limits of one type', () => {
       { amount: '100.00', currency: 'EUR', period: 'weekly' },
     ]);
 
-    await monitorWithSpend({ 'daily:EUR': '85.00', 'weekly:EUR': '99.00' }).evaluateUser(
+    await evaluateUser(
+      monitorWithSpend({ 'daily:EUR': '85.00', 'weekly:EUR': '99.00' }),
       userId,
       'wallet.deposit.completed',
     );
@@ -173,9 +177,10 @@ describe('limit threshold flag with several limits of one type', () => {
 
   it('clears the flag once every limit of the type is below threshold', async () => {
     const userId = await withDepositLimits([DAILY_NEAR, WEEKLY_FAR]);
-    await monitorWithSpend(SPEND).evaluateUser(userId, 'wallet.deposit.completed');
+    await evaluateUser(monitorWithSpend(SPEND), userId, 'wallet.deposit.completed');
 
-    await monitorWithSpend({ 'daily:EUR': '10.00', 'weekly:EUR': '10.00' }).evaluateUser(
+    await evaluateUser(
+      monitorWithSpend({ 'daily:EUR': '10.00', 'weekly:EUR': '10.00' }),
       userId,
       'wallet.deposit.completed',
     );
@@ -185,37 +190,38 @@ describe('limit threshold flag with several limits of one type', () => {
 
   it('clears a flag whose limit type has no limits left', async () => {
     const userId = await withDepositLimits([DAILY_NEAR]);
-    await monitorWithSpend(SPEND).evaluateUser(userId, 'wallet.deposit.completed');
+    await evaluateUser(monitorWithSpend(SPEND), userId, 'wallet.deposit.completed');
     await db.drizzle.db.delete(userLimit).where(eq(userLimit.userId, userId));
 
-    await monitorWithSpend(SPEND).evaluateUser(userId, 'rg.limit.set');
+    await evaluateUser(monitorWithSpend(SPEND), userId, 'rg.limit.set');
 
     expect(await activeFlagsOf(userId)).toHaveLength(0);
   });
 
   it('keeps the flag when the only limit left at threshold cannot be evaluated', async () => {
     const userId = await withDepositLimits([DAILY_NEAR, WEEKLY_FAR]);
-    await monitorWithSpend(SPEND).evaluateUser(userId, 'wallet.deposit.completed');
+    await evaluateUser(monitorWithSpend(SPEND), userId, 'wallet.deposit.completed');
     await db.drizzle.db.delete(userLimit).where(eq(userLimit.period, 'weekly'));
     await db.drizzle.db
       .update(userLimit)
       .set({ currency: null })
       .where(eq(userLimit.period, 'daily'));
 
-    await monitorWithSpend(SPEND).evaluateUser(userId, 'rg.limit.set');
+    await evaluateUser(monitorWithSpend(SPEND), userId, 'rg.limit.set');
 
     expect(await activeFlagsOf(userId)).toHaveLength(1);
   });
 
   it('keeps the flag when the only other limit of the type cannot be evaluated', async () => {
     const userId = await withDepositLimits([DAILY_NEAR, WEEKLY_FAR]);
-    await monitorWithSpend(SPEND).evaluateUser(userId, 'wallet.deposit.completed');
+    await evaluateUser(monitorWithSpend(SPEND), userId, 'wallet.deposit.completed');
     await db.drizzle.db
       .update(userLimit)
       .set({ currency: null })
       .where(eq(userLimit.period, 'daily'));
 
-    await monitorWithSpend({ 'weekly:EUR': '10.00' }).evaluateUser(
+    await evaluateUser(
+      monitorWithSpend({ 'weekly:EUR': '10.00' }),
       userId,
       'wallet.deposit.completed',
     );
@@ -235,7 +241,8 @@ describe('limit threshold flag on a deposit limit', () => {
       period: 'daily',
     });
 
-    await monitorWithSpend({ 'daily:USD': '80.00' }).evaluateUser(
+    await evaluateUser(
+      monitorWithSpend({ 'daily:USD': '80.00' }),
       userId,
       'wallet.deposit.completed',
     );
@@ -257,7 +264,7 @@ describe('concurrent limit threshold raises', () => {
     const monitor = monitorWithSpend(SPEND);
 
     await Promise.all(
-      Array.from({ length: 8 }, () => monitor.evaluateUser(userId, 'wallet.deposit.completed')),
+      Array.from({ length: 8 }, () => evaluateUser(monitor, userId, 'wallet.deposit.completed')),
     );
 
     const flags = await activeFlagsOf(userId);
@@ -270,7 +277,7 @@ describe('concurrent limit threshold raises', () => {
     const userId = randomUUID();
 
     await Promise.all(
-      Array.from({ length: 8 }, () => monitor.evaluateUser(userId, 'rg.exclusion.login_blocked')),
+      Array.from({ length: 8 }, () => evaluateUser(monitor, userId, 'rg.exclusion.login_blocked')),
     );
 
     const flags = await activeFlagsOf(userId);

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { endedAt, isInForce, latestEnd, ranOutBeforeLift } from '../rg-standing.service.js';
+import {
+  endedAt,
+  isInForce,
+  latestEnd,
+  ranOutBeforeLift,
+} from '../rg-standing/read-exclusion-facts.js';
 
 type Row = Parameters<typeof isInForce>[0];
 

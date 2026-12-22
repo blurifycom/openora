@@ -19,7 +19,9 @@ import {
   type TestDb,
 } from '../../../testing/index.js';
 import { kycSubmissionClaim, kycVerification } from '../../schema/index.js';
-import { KycVerificationService } from '../kyc.service.js';
+import { createKycDeps } from '../kyc/deps.js';
+import { getKycForPlayer } from '../kyc/get-kyc-standing.js';
+import { submitKycVerification } from '../kyc-submission/submit-kyc-verification.js';
 
 const PIVOT = 'EUR';
 
@@ -50,7 +52,7 @@ export function kycSubmitFixture(db: TestDb) {
     const events = makeEventBus();
     const audit = makeAuditWriter();
     const statusWriter = makeKycStatusWriter(db);
-    const service = new KycVerificationService({
+    const service = createKycDeps({
       drizzle: db.drizzle,
       events,
       audit,
@@ -69,14 +71,14 @@ export function kycSubmitFixture(db: TestDb) {
   };
   return {
     async latest(userId: User['id'], tier: KycTier = 'basic') {
-      const view = await makeService(heldVendor().submit).service.getForPlayer(userId);
+      const view = await getKycForPlayer(makeService(heldVendor().submit).service, userId);
       return view[tier].current;
     },
     makeService,
     async submitHeld(userId: User['id'], tier: KycTier = 'basic') {
       const vendor = heldVendor();
       const { service, events, audit } = makeService(vendor.submit);
-      const outcome = service.submit(userId, submission(tier));
+      const outcome = submitKycVerification(service, userId, submission(tier));
       outcome.catch(() => undefined);
       await vendor.called;
       return { vendor, service, events, audit, outcome };

@@ -28,7 +28,7 @@ const PLATFORM_SCHEMA =
   '^packages/core/src/(?:pam/identity|pam/profile|pam/tag|pam/player-note|compliance|engagement/notifications|engagement/support-chat|iam|cms|casino/lobby)/schema/';
 const CASINO_CATALOG_READERS = [
   '^packages/core/src/casino/lobby/service/(?:category|featured|search|shared)/',
-  '^packages/core/src/compliance/service/(?:compliance[.]service[.]ts$|geo/)',
+  '^packages/core/src/compliance/service/(?:game-geo|game-geo-bulk|game-geo-sync|provider-geo)/',
 ];
 
 module.exports = {

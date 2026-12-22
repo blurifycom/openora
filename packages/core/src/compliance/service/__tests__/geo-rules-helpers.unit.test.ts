@@ -1,12 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  byGameAndCountry,
-  gameCountryKey,
-  mirrorTargetOf,
-  missingCountryCodes,
-  pairGeoRuleChanges,
-} from '../compliance.service.js';
+import { byGameAndCountry, gameCountryKey } from '../game-geo-sync/replace-game-geo-rule-batch.js';
+import { mirrorTargetOf } from '../country-rule/denies-access.js';
+import { missingCountryCodes, pairGeoRuleChanges } from '../game-geo/serialize-geo-rule.js';
 
 describe('mirrorTargetOf', () => {
   it.each([

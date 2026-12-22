@@ -19,12 +19,10 @@ import {
   type WalletWindowMetric,
   type WalletWindowTotals,
 } from '@openora/core/contracts';
-import {
-  readActiveFlags,
-  readExclusionFacts,
-  readLimits,
-  readPlayerCurrency,
-} from '../service/rg-standing.service.js';
+import { readActiveFlags } from '../service/rg-standing/read-active-flags.js';
+import { readExclusionFacts } from '../service/rg-standing/read-exclusion-facts.js';
+import { readLimits } from '../service/rg-standing/read-limits.js';
+import { readPlayerCurrency } from '../service/rg-standing/read-player-currency.js';
 
 export type RgStandingReaderServiceDeps = {
   drizzle: DrizzleService;

@@ -8,9 +8,12 @@ import {
   type KycStatus,
 } from '@openora/core/contracts';
 import type { PlayerKycView } from '../../contract/index.js';
-import { gateVendorDecision, isDecided, toPlayerSummaryView } from '../kyc.service.js';
+import { gateVendorDecision } from '../kyc-decision/gate-vendor-decision.js';
+import { isDecided } from '../kyc-decision/is-decided.js';
+import { toPlayerSummaryView } from '../kyc/to-player-summary-view.js';
 
 const adult = { underage: false, unreadable: false };
+
 const approvedChecks: KycCheckResult[] = [
   { step: 'ID_VERIFICATION', status: 'approved' },
   { step: 'LIVENESS', status: 'approved' },

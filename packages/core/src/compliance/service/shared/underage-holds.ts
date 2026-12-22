@@ -12,9 +12,9 @@ import { kycVerification, type KycVerification } from '../../schema/index.js';
 import {
   isHeldUnderage,
   isStandingKycVerification,
-  withKycSubmitLock,
-  type KycDb,
-} from '../kyc-submission-claim.service.js';
+} from '../kyc-submission/is-standing-kyc-verification.js';
+import { withKycSubmitLock } from '../kyc-submission/with-kyc-submit-lock.js';
+import { type KycDb } from '../kyc-submission/kyc-submission.types.js';
 import { KycUnderageDecisionLandedError, PlayerNotFoundError } from './shared.errors.js';
 
 const logger = createLogger('compliance-kyc');

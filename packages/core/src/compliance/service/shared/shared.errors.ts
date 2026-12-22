@@ -1,4 +1,4 @@
-import { makeConflictError, makeNotFoundError } from '@openora/core/server';
+import { makeNotFoundError, makeOwnershipError, makeConflictError } from '@openora/core/server';
 
 export const PlayerNotFoundError = makeNotFoundError('Player');
 
@@ -32,3 +32,7 @@ export function enhancedKycRefusalCode(err: unknown) {
   }
   throw err;
 }
+
+export const LimitNotFoundError = makeNotFoundError('Limit');
+
+export const LimitOwnershipError = makeOwnershipError('Limit');

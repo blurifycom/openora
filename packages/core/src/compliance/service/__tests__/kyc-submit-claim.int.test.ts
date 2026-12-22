@@ -1,3 +1,6 @@
+import { submitKycVerification } from '../kyc-submission/submit-kyc-verification.js';
+import { requestKycResubmission } from '../kyc-staff/request-kyc-resubmission.js';
+import { overrideKycStatus } from '../kyc-staff/override-kyc-status.js';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
@@ -47,7 +50,10 @@ describe('a KYC submission while the vendor has not answered', () => {
     const vendor = heldVendor();
     const { service } = kyc.makeService(vendor.submit);
 
-    const both = [service.submit(userId, submission()), service.submit(userId, submission())];
+    const both = [
+      submitKycVerification(service, userId, submission()),
+      submitKycVerification(service, userId, submission()),
+    ];
     await expect(Promise.race(both)).rejects.toBeInstanceOf(KycVerificationInProgressError);
     vendor.resolve({ referenceId: 'only-session', status: 'pending' });
 
@@ -69,7 +75,7 @@ describe('a KYC submission while the vendor has not answered', () => {
     const first = await outcome;
 
     expect(first).toMatchObject({ verificationUrl: 'https://kyc.test/session' });
-    expect(await service.submit(userId, submission())).toMatchObject({
+    expect(await submitKycVerification(service, userId, submission())).toMatchObject({
       id: first.id,
       verificationUrl: undefined,
     });
@@ -80,7 +86,7 @@ describe('a KYC submission while the vendor has not answered', () => {
     const userId = await kyc.seedPlayer();
     const { service: staff } = kyc.makeService(heldVendor().submit);
     const requestResubmission = () =>
-      staff.requestResubmission(userId, 'basic', 'blurred document', randomUUID());
+      requestKycResubmission(staff, userId, 'basic', 'blurred document', randomUUID());
     await requestResubmission();
     const { vendor, outcome } = await kyc.submitHeld(userId);
 
@@ -93,7 +99,7 @@ describe('a KYC submission while the vendor has not answered', () => {
   it('keeps a staff rejection of the advanced tier above the submission', async () => {
     const userId = await kyc.seedPlayer('approved');
     const { vendor, service, outcome } = await kyc.submitHeld(userId, 'advanced');
-    await service.overrideStatus(userId, 'advanced', 'rejected', 'fraud', randomUUID());
+    await overrideKycStatus(service, userId, 'advanced', 'rejected', 'fraud', randomUUID());
 
     vendor.resolve({ referenceId: 'held-session', status: 'pending' });
     await outcome;
@@ -108,7 +114,7 @@ describe('a KYC submission while the vendor has not answered', () => {
   it('records the vendor result also when staff reopened the tier meanwhile', async () => {
     const userId = await kyc.seedPlayer();
     const { vendor, service, outcome } = await kyc.submitHeld(userId);
-    await service.overrideStatus(userId, 'basic', 'pending', 'case', randomUUID());
+    await overrideKycStatus(service, userId, 'basic', 'pending', 'case', randomUUID());
 
     vendor.resolve({
       referenceId: 'held-session',
@@ -128,7 +134,14 @@ describe('a KYC submission while the vendor has not answered', () => {
   it('names the status staff set meanwhile as the previous one', async () => {
     const userId = await kyc.seedPlayer('approved');
     const { vendor, service, events, outcome } = await kyc.submitHeld(userId, 'advanced');
-    await service.overrideStatus(userId, 'advanced', 'approved', 'documents seen', randomUUID());
+    await overrideKycStatus(
+      service,
+      userId,
+      'advanced',
+      'approved',
+      'documents seen',
+      randomUUID(),
+    );
 
     vendor.resolve({ referenceId: 'held-session', status: 'rejected' });
     await outcome;
@@ -154,9 +167,11 @@ describe('a KYC submission that fails', () => {
       .mockResolvedValueOnce({ referenceId: 'retry-session', status: 'pending' });
     const { service } = kyc.makeService(submit);
 
-    await expect(service.submit(userId, submission())).rejects.toThrow('vendor unavailable');
+    await expect(submitKycVerification(service, userId, submission())).rejects.toThrow(
+      'vendor unavailable',
+    );
     expect(await kyc.claims(userId)).toEqual([]);
-    expect(await service.submit(userId, submission())).toMatchObject({
+    expect(await submitKycVerification(service, userId, submission())).toMatchObject({
       referenceId: 'retry-session',
     });
   });
@@ -167,9 +182,13 @@ describe('a KYC submission that fails', () => {
     const { service, statusWriter } = kyc.makeService(submit);
     vi.spyOn(statusWriter, 'setStatus').mockRejectedValueOnce(new Error('write failed'));
 
-    await expect(service.submit(userId, submission())).rejects.toThrow('write failed');
+    await expect(submitKycVerification(service, userId, submission())).rejects.toThrow(
+      'write failed',
+    );
     expect(await kyc.verifications(userId)).toEqual([]);
     expect(await kyc.claims(userId)).toEqual([]);
-    expect(await service.submit(userId, submission())).toMatchObject({ status: 'pending' });
+    expect(await submitKycVerification(service, userId, submission())).toMatchObject({
+      status: 'pending',
+    });
   });
 });

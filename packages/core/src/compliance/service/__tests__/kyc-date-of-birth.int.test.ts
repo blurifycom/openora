@@ -23,7 +23,9 @@ import {
 } from '@openora/core/testing';
 import { migrate } from '../../migrate.js';
 import { kycVerification, type KycVerification } from '../../schema/index.js';
-import { KycVerificationService } from '../kyc.service.js';
+import { createKycDeps } from '../kyc/deps.js';
+import { submitKycVerification } from '../kyc-submission/submit-kyc-verification.js';
+import { reconcileKyc } from '../kyc-decision/reconcile-kyc.js';
 
 const VERIFIED = '1990-05-17';
 const REFERENCE = 'ref-1';
@@ -63,7 +65,7 @@ const waitForPlayerLockWait = () =>
 function makeService(identityReader: IdentityReader) {
   const events = makeEventBus();
   const audit = recordingAuditWriter();
-  const service = new KycVerificationService({
+  const service = createKycDeps({
     drizzle: db.drizzle,
     events,
     audit,
@@ -95,7 +97,7 @@ describe('a verified date of birth when the identity reader cannot read the decl
       mock<IdentityReader>({ getPlayerIdByUserId: vi.fn(async () => seeded.id) }),
     );
 
-    await service.submit(seeded.userId, { tier: 'basic', documents: [] });
+    await submitKycVerification(service, seeded.userId, { tier: 'basic', documents: [] });
 
     expect(await declaredDateOfBirth(seeded.id)).toBeNull();
     expect(topics()).not.toContain('compliance.kyc.dob_mismatch_detected');
@@ -120,7 +122,7 @@ describe('a verified date of birth on a reconciled vendor decision', () => {
   const reconcileWith = async (status: KycVendorStatus) => {
     const seeded = await pendingVerification();
     const harness = makeService(readerOf(seeded.id));
-    await harness.service.reconcile(REFERENCE, status, { dateOfBirth: VERIFIED });
+    await reconcileKyc(harness.service, REFERENCE, status, { dateOfBirth: VERIFIED });
     return { seeded, ...harness };
   };
 
@@ -164,7 +166,7 @@ describe('a verified date of birth on a reconciled vendor decision', () => {
       await verification({ tier, createdAt: new Date(Date.now() - 60_000) });
       const harness = makeService(readerOf(seeded.id));
       const confirm = () =>
-        harness.service.reconcile(REFERENCE, 'approved', { tier, dateOfBirth: VERIFIED });
+        reconcileKyc(harness.service, REFERENCE, 'approved', { tier, dateOfBirth: VERIFIED });
       return { seeded, verification, confirm, ...harness };
     };
 
@@ -332,7 +334,7 @@ describe('a verified date of birth on a reconciled vendor decision', () => {
     ]);
     const { service, audit } = makeService(readerOf(seeded.id));
 
-    await service.reconcile(REFERENCE, 'approved', { tier: 'advanced', dateOfBirth: VERIFIED });
+    await reconcileKyc(service, REFERENCE, 'approved', { tier: 'advanced', dateOfBirth: VERIFIED });
 
     expect(await declaredDateOfBirth(seeded.id)).toBeNull();
     expect(audit.entries.map((entry) => entry.action)).not.toContain('player.profile.updated');
