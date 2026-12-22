@@ -40,6 +40,7 @@ export type ReconciliationRefusalReason =
   | 'refund_destination_without_note'
   | 'refund_without_vendor_id'
   | 'ledger_deposit_not_completed'
+  | 'ledger_deposit_not_failed'
   | 'not_a_ledger_pair'
   | 'unpriced_rows_after_cut'
   | 'credit_not_completed'

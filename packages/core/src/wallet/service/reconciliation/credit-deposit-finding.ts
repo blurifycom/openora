@@ -53,7 +53,7 @@ export async function creditDepositFinding(
     throw new DepositAlreadyRefundedError();
   }
   const { owner, amount, providerRefId } = finding.transactionId
-    ? await shortfallTarget(txn, {
+    ? await ledgerDepositTarget(txn, {
         finding,
         transactionId: finding.transactionId,
         currency: finding.currency,
@@ -97,7 +97,7 @@ function addressOwner(
   });
 }
 
-async function shortfallTarget(
+async function ledgerDepositTarget(
   txn: DrizzleTx,
   {
     finding,
@@ -122,17 +122,21 @@ async function shortfallTarget(
     .from(walletTransaction)
     .innerJoin(wallet, eq(wallet.id, walletTransaction.walletId))
     .where(eq(walletTransaction.id, transactionId));
+  const uncredited = finding.kind === 'missing_deposit';
   if (
-    finding.kind !== 'amount_mismatch' ||
+    (!uncredited && finding.kind !== 'amount_mismatch') ||
     ledger?.type !== 'deposit' ||
-    ledger.status !== 'completed' ||
+    ledger.status !== (uncredited ? 'failed' : 'completed') ||
     ledger.currency.toUpperCase() !== currency.toUpperCase()
   ) {
     throw new ReconciliationOutcomeNotAllowedError(
       finding.kind,
       'credited',
-      'ledger_deposit_not_completed',
+      uncredited ? 'ledger_deposit_not_failed' : 'ledger_deposit_not_completed',
     );
+  }
+  if (uncredited) {
+    return { owner: ledger.userId, amount: reported, providerRefId: finding.externalId };
   }
   const amount = moneySubtract(reported, ledger.amount);
   if (moneyCompare(amount, '0') <= 0) {

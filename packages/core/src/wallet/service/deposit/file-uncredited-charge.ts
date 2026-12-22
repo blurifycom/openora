@@ -39,6 +39,7 @@ export async function fileUncreditedCharge(
       amount,
       currency,
       externalId,
+      transactionId: id,
       detail: `the provider charged this deposit while its ledger row ${id} was already ${status}`,
     },
     deps.audit,

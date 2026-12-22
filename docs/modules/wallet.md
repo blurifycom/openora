@@ -304,8 +304,8 @@ is `SPORTSBOOK_LEDGER` unchanged.
 - **A deposit charged after its ledger row stopped waiting is reported, not credited.** When the
   provider confirms a `deposit` whose row is no longer `pending`, the answer carries the row's real
   status and a `missing_deposit` finding, filed in the same transaction, holds the provider's id and
-  the amount. Its detail names the ledger row. Staff resolve it as `credited` for the named player,
-  or as `refunded`.
+  the amount and points at the ledger row. Staff resolve it as `credited`, which pays the owner of
+  that row and refuses any other named player, or as `refunded`.
 - **A game launch nobody confirmed is reported, never refunded.** Gaming files
   `round_launch_unconfirmed` through `WALLET_COMMANDS.reportUnconfirmedLaunch` when a provider
   neither launches a staked round nor refuses it, or when the refund of a refused launch fails. It

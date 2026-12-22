@@ -150,8 +150,9 @@ it('reports a deposit currency mismatch without crediting the address owner', as
   expect(moneyCompare(await balanceOf(db, walletId, 'EUR'), '0')).toBe(0);
 });
 
-it('reports a charge whose ledger row stopped waiting, and lets staff credit it once', async () => {
-  const [{ userId, walletId }, adminId] = await Promise.all([
+it('reports a charge whose ledger row stopped waiting, and credits only its owner', async () => {
+  const [{ userId, walletId }, stranger, adminId] = await Promise.all([
+    seedWallet(db),
     seedWallet(db),
     seedWalletAdmin(db, true),
   ]);
@@ -179,7 +180,12 @@ it('reports a charge whose ledger row stopped waiting, and lets staff credit it 
   expect(await eventsFor(db, 'wallet.deposit.completed', answered.transactionId)).toHaveLength(0);
   const filed = await findings(externalId);
   expect(filed).toMatchObject([
-    { kind: 'missing_deposit', providerName: DEFAULT_PAYMENT_PROVIDER, currency: 'USD' },
+    {
+      kind: 'missing_deposit',
+      providerName: DEFAULT_PAYMENT_PROVIDER,
+      currency: 'USD',
+      transactionId: answered.transactionId,
+    },
   ]);
   expect(moneyCompare(filed[0]!.amount!, '5')).toBe(0);
   expect(filed[0]!.detail).toContain(answered.transactionId);
@@ -187,10 +193,16 @@ it('reports a charge whose ledger row stopped waiting, and lets staff credit it 
     1,
   );
 
-  await resolveFinding(world.reconciliation, {
-    adminId,
-    id: filed[0]!.id,
-    resolution: { outcome: 'credited', userId },
+  const credit = (named?: string) =>
+    resolveFinding(world.reconciliation, {
+      adminId,
+      id: filed[0]!.id,
+      resolution: { outcome: 'credited', userId: named },
+    });
+  await expect(credit(stranger.userId)).rejects.toMatchObject({
+    name: 'ReconciliationAttributionError',
   });
+  expect(moneyCompare(await balanceOf(db, stranger.walletId), '10')).toBe(0);
+  await credit();
   expect(moneyCompare(await balanceOf(db, walletId), '15')).toBe(0);
 });
