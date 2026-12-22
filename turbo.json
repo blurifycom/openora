@@ -73,7 +73,12 @@
       "outputs": []
     },
     "//#check:shape": {
-      "inputs": ["packages/core/src/**", "tools/lint/verify-module-shape.ts"],
+      "inputs": [
+        "packages/core/src/**",
+        "packages/core/package.json",
+        "tools/lint/_layout.mjs",
+        "tools/lint/verify-module-shape.ts"
+      ],
       "outputs": []
     },
     "//#check:hygiene": {
@@ -97,6 +102,8 @@
     "//#check:ratchet": {
       "inputs": [
         "packages/core/src/**",
+        "tools/lint/_moved.ts",
+        "tools/lint/_numeric-baseline.ts",
         "tools/lint/ratchet.ts",
         "tools/lint/ratchet-baseline.json"
       ],

@@ -1,24 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cite, DOCS } from './_messages.mjs';
 import { enclosingSymbol, reportUnlessBaselined } from './_baseline.mjs';
-
-const ENGINE_ZONES = new Set(['contracts', 'server', 'react', 'scripts']);
-const EXCLUDED_TOP_DIRS = new Set(['common', 'testing']);
-
-const LAYER_DIRS = new Set([
-  'schema',
-  'contract',
-  'service',
-  'router',
-  'adapters',
-  'react',
-  'drizzle',
-  '__tests__',
-  'seed',
-  'moderation',
-  'shared',
-]);
+import {
+  coreSrcSegments,
+  ENGINE_ZONES,
+  EXCLUDED_TOP_DIRS,
+  LAYER_DIRS,
+  nestsTooDeep,
+  placeInLayer,
+} from './_layout.mjs';
 
 const ROOT_ALLOWED_FILES = new Set([
   'index.ts',
@@ -35,7 +27,6 @@ const ROOT_ALLOWED_FILES = new Set([
 ]);
 
 const SERVICE_FILE_ALLOWLIST = new Set([
-  'ports.ts',
   're-kyc-trigger.ts',
   'kyc-status-writer.ts',
   'rg-eval.ts',
@@ -45,11 +36,6 @@ const SERVICE_FILE_ALLOWLIST = new Set([
 
 function filename(context) {
   return (context.filename ?? context.getFilename?.() ?? '').replace(/\\/g, '/');
-}
-
-function coreSrcSegments(file) {
-  const m = file.match(/packages\/core\/src\/(.+)$/);
-  return m ? m[1].split('/') : null;
 }
 
 const moduleFilePlacement = {
@@ -73,7 +59,7 @@ const moduleFilePlacement = {
                 `${rest[0]} sits at the packages/core/src/${domain} root but isn't a ` +
                   'sanctioned root file (index.ts, plugin.ts, migrate.ts, drizzle.config.ts, ' +
                   'contracts.ts, server.ts, react.ts, or a surveyed feature file). Move it into ' +
-                  'a canonical layer dir (schema/, contract/, service/, router/, ' +
+                  'a canonical layer dir (schema/, contract/, service/, router/, wiring/, ' +
                   'adapters/, react/, drizzle/, __tests__/, seed/).',
                 DOCS.moduleStructure,
               ),
@@ -93,7 +79,7 @@ const moduleFilePlacement = {
               message: cite(
                 `${rest[1]} sits at the packages/core/src/${domain}/${rest[0]} module root but ` +
                   "isn't a sanctioned root file. Move it into a canonical layer dir (schema/, " +
-                  'contract/, service/, router/, adapters/, react/, drizzle/, __tests__/).',
+                  'contract/, service/, router/, wiring/, adapters/, react/, drizzle/, __tests__/).',
                 DOCS.moduleStructure,
               ),
             });
@@ -109,7 +95,7 @@ const moduleFilePlacement = {
           node,
           message: cite(
             `packages/core/src/${domain}/${rest[0]}/${rest[1]} is not a canonical layer dir ` +
-              '(schema, contract, service, router, adapters, react, drizzle, __tests__, ' +
+              '(schema, contract, service, router, wiring, adapters, react, drizzle, __tests__, ' +
               'seed) and not a sanctioned root file. Place new files inside a canonical layer.',
             DOCS.moduleStructure,
           ),
@@ -123,43 +109,43 @@ const layerFileNaming = {
   create(context) {
     return {
       Program(node) {
-        const segments = coreSrcSegments(filename(context));
-        if (!segments || segments.length < 2) {
+        const place = placeInLayer(filename(context));
+        if (!place || place.layer === 'drizzle') {
           return;
         }
-        const [domain, ...rest] = segments;
-        if (ENGINE_ZONES.has(domain) || EXCLUDED_TOP_DIRS.has(domain)) {
-          return;
-        }
+        const { layer, groups, isInTestFolder, base } = place;
+        const needsTier =
+          layer === '__tests__'
+            ? groups.length === 0
+            : isInTestFolder && /\.(?:test|spec)\.ts$/.test(base);
 
-        const layerIdx = LAYER_DIRS.has(rest[0])
-          ? 0
-          : rest.length >= 2 && LAYER_DIRS.has(rest[1])
-            ? 1
-            : -1;
-        if (layerIdx === -1) {
-          return;
+        if (nestsTooDeep(place)) {
+          context.report({
+            node,
+            message: cite(
+              `${layer}/${groups.join('/')}/ nests a second level inside ${layer}/. Keep one group ` +
+                `level: move ${base} to ${layer}/${groups[0]}/ or give it its own group.`,
+              DOCS.moduleStructure,
+            ),
+          });
         }
-        const layer = rest[layerIdx];
-        if (rest.length !== layerIdx + 2) {
-          return;
-        }
-        const base = rest[layerIdx + 1];
-
         if (
           layer === 'service' &&
+          groups.length === 0 &&
+          !isInTestFolder &&
           !base.endsWith('.service.ts') &&
           !SERVICE_FILE_ALLOWLIST.has(base)
         ) {
           context.report({
             node,
             message: cite(
-              `${base} is in service/ but doesn't end .service.ts - rename it (eg wallet.service.ts).`,
+              `${base} is in service/ but doesn't end .service.ts - rename it (eg wallet.service.ts) ` +
+                'or move it into a group folder, service/<group>/.',
               DOCS.moduleStructure,
             ),
           });
         }
-        if (layer === '__tests__' && !TEST_TIER_SUFFIXES.some((suffix) => base.endsWith(suffix))) {
+        if (needsTier && !TEST_TIER_SUFFIXES.some((suffix) => base.endsWith(suffix))) {
           context.report({
             node,
             message: cite(
@@ -658,7 +644,7 @@ function rootIdentifierName(node) {
 const noRawZUuid = {
   create(context) {
     const file = filename(context);
-    if (!coreSrcSegments(file) || file.endsWith('contracts/schemas/common.ts')) {
+    if (!coreSrcSegments(file) || /\/contracts\/schemas\/common(?:\/[^/]+)?\.ts$/.test(file)) {
       return {};
     }
     return {
@@ -764,8 +750,7 @@ function isAdminGuardCall(node) {
   return (
     node?.type === 'CallExpression' &&
     node.callee?.type === 'MemberExpression' &&
-    node.callee.object?.type === 'Identifier' &&
-    node.callee.object.name === 'adminGuard' &&
+    memberChainNames(node.callee.object).at(-1) === 'adminGuard' &&
     node.callee.property?.type === 'Identifier' &&
     ADMIN_GUARD_METHODS.has(node.callee.property.name)
   );
@@ -901,14 +886,14 @@ const STATE_EVENT_DOMAINS = new Set([
   'promo',
   'casino',
 ]);
-const EVENTS_FILE = fileURLToPath(
-  new URL('../../packages/core/src/contracts/schemas/events.ts', import.meta.url),
+const SCHEMAS_DIR = fileURLToPath(
+  new URL('../../packages/core/src/contracts/schemas', import.meta.url),
 );
 
 export function readInformationalTopics(source) {
   const block = source.match(/export const INFORMATIONAL_EVENT_TOPICS = \[([\s\S]*?)\] as const/);
   if (!block) {
-    throw new Error(`INFORMATIONAL_EVENT_TOPICS not found in ${EVENTS_FILE}`);
+    throw new Error(`INFORMATIONAL_EVENT_TOPICS not found in ${SCHEMAS_DIR}`);
   }
   return new Set([...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]));
 }
@@ -916,7 +901,11 @@ export function readInformationalTopics(source) {
 let informationalTopics;
 
 function informationalTopicSet() {
-  informationalTopics ??= readInformationalTopics(readFileSync(EVENTS_FILE, 'utf8'));
+  informationalTopics ??= readInformationalTopics(
+    globSync(['events.ts', 'events/**/*.ts'], { cwd: SCHEMAS_DIR })
+      .map((file) => readFileSync(join(SCHEMAS_DIR, file), 'utf8'))
+      .join('\n'),
+  );
   return informationalTopics;
 }
 
@@ -1024,19 +1013,26 @@ const noErrorSubclass = {
 const ADAPTER_MEMBER = /(Adapter|Provider)$/;
 const ADAPTER_IDENTIFIER = /Adapter$/;
 
+function adapterOwner(node) {
+  if (node?.type === 'ThisExpression') {
+    return 'this';
+  }
+  return node?.type === 'Identifier' && node.name === 'deps' ? 'deps' : null;
+}
+
 function adapterCallTarget(call) {
   if (call?.type !== 'CallExpression' || call.callee?.type !== 'MemberExpression') {
     return null;
   }
   const receiver = call.callee.object;
   const method = call.callee.property?.name ?? '?';
+  const owner = receiver?.type === 'MemberExpression' ? adapterOwner(receiver.object) : null;
   if (
-    receiver?.type === 'MemberExpression' &&
-    receiver.object?.type === 'ThisExpression' &&
+    owner &&
     receiver.property?.type === 'Identifier' &&
     ADAPTER_MEMBER.test(receiver.property.name)
   ) {
-    return `this.${receiver.property.name}.${method}`;
+    return `${owner}.${receiver.property.name}.${method}`;
   }
   if (receiver?.type === 'Identifier' && ADAPTER_IDENTIFIER.test(receiver.name)) {
     return `${receiver.name}.${method}`;

@@ -27,8 +27,8 @@ const PLATFORM_MODULES =
 const PLATFORM_SCHEMA =
   '^packages/core/src/(?:pam/identity|pam/profile|pam/tag|pam/player-note|compliance|engagement/notifications|engagement/support-chat|iam|cms|casino/lobby)/schema/';
 const CASINO_CATALOG_READERS = [
-  '^packages/core/src/casino/lobby/service/lobby[.]service[.]ts$',
-  '^packages/core/src/compliance/service/compliance[.]service[.]ts$',
+  '^packages/core/src/casino/lobby/service/(?:lobby[.]service[.]ts$|lobby/)',
+  '^packages/core/src/compliance/service/(?:compliance[.]service[.]ts$|geo/)',
 ];
 
 module.exports = {

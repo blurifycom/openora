@@ -117,8 +117,8 @@
     "max-params:DrizzleAdminUserDirectory.update": 5
   },
   "packages/core/src/pam/identity/plugin.ts": {
-    "max-lines": 492,
-    "max-lines-per-function:register": 265
+    "max-lines": 491,
+    "max-lines-per-function:register": 263
   },
   "packages/core/src/pam/identity/router/index.ts": {
     "max-lines-per-function:createIdentityRouter": 384,

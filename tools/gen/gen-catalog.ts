@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
+import { basename, join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { exportedDeclaration, exportedNames, objectKeys, readRouter } from './composition.js';
 
 const repoRoot = process.argv[2]
   ? resolve(process.argv[2])
@@ -69,40 +70,42 @@ function walk(dir: string, ext: string, acc: string[] = []): string[] {
 
 type ModuleInfo = { id: string; group: string; tables: string[]; routes: string[] };
 
-function extractRoutes(moduleId: string, router: string): string[] {
-  const stack: Array<{ indent: number; name: string }> = [];
-  const routes: string[] = [];
-  for (const line of router.split('\n')) {
-    if (!line.trim()) {
-      continue;
-    }
-    const indent = line.match(/^(\s*)/)?.[1].length ?? 0;
-    while (stack.length > 0 && indent <= (stack[stack.length - 1]?.indent ?? -1)) {
-      stack.pop();
-    }
-    const group = line.match(/^\s{2,}(\w+):\s*\{\s*$/);
-    if (group) {
-      stack.push({ indent, name: group[1] ?? '' });
-      continue;
-    }
-    const route = line.match(/^\s{2,}(\w+):\s*os\b/);
-    if (route) {
-      routes.push([moduleId, ...stack.map((s) => s.name), route[1]].join('.'));
-    }
+const isRouterFactory = (name: string): boolean => /^create\w*Router$/.test(name);
+
+function extractRoutes(moduleId: string, routerDir: string): string[] {
+  const index = join(routerDir, 'index.ts');
+  if (!existsSync(index)) {
+    return [];
   }
-  return routes.sort();
+  const trees = exportedNames(index)
+    .filter(isRouterFactory)
+    .flatMap((name) => exportedDeclaration(index, name) ?? [])
+    .map((router) => readRouter(router, moduleId));
+  if (trees.length === 0) {
+    throw new Error(`[catalog] ${index} exports no create<Name>Router factory to read routes from`);
+  }
+  const read = new Set(trees.flatMap(({ files }) => [...files]));
+  const orphan = walk(routerDir, '.router.ts').find(
+    (file) => !basename(file).startsWith('internal-') && !read.has(file),
+  );
+  if (orphan) {
+    throw new Error(
+      `[catalog] ${orphan} is not composed by router/index.ts, so its routes are missing`,
+    );
+  }
+  return trees.flatMap(({ routes }) => routes).sort();
 }
 
 function collectModules(): ModuleInfo[] {
-  const out: ModuleInfo[] = [];
-  for (const { id, domain, srcDir } of moduleSrcDirs()) {
-    const schema = read(join(srcDir, 'schema', 'index.ts'));
-    const router = read(join(srcDir, 'router', 'index.ts'));
-    const tables = [...schema.matchAll(/pgTable\(\s*'([^']+)'/g)].map((m) => m[1] ?? '').sort();
-    const routes = extractRoutes(id, router);
-    out.push({ id, group: domain, tables, routes });
-  }
-  return out;
+  return moduleSrcDirs().map(({ id, domain, srcDir }) => ({
+    id,
+    group: domain,
+    tables: walk(join(srcDir, 'schema'), '.ts')
+      .flatMap((file) => [...read(file).matchAll(/pgTable\(\s*'([^']+)'/g)])
+      .map((match) => match[1] ?? '')
+      .sort(),
+    routes: extractRoutes(id, join(srcDir, 'router')),
+  }));
 }
 
 type AdapterInfo = {
@@ -175,13 +178,12 @@ function collectAdapters(): AdapterInfo[] {
 }
 
 function registeredEventNames(): string[] {
-  const src = read(join(repoRoot, 'packages', 'core', 'src', 'contracts', 'schemas', 'events.ts'));
-  const start = src.indexOf('export const domainEventSchemas = {');
-  if (start < 0) {
-    return [];
-  }
-  const body = src.slice(start, src.indexOf('\n};', start));
-  return [...body.matchAll(/^ {2}'([a-z][\w.:-]+)':/gm)].map((m) => m[1] ?? '');
+  const schemasDir = join(repoRoot, 'packages', 'core', 'src', 'contracts', 'schemas');
+  const file = ['events.ts', 'events/index.ts']
+    .map((candidate) => join(schemasDir, candidate))
+    .find((candidate) => existsSync(candidate));
+  const registry = file && exportedDeclaration(file, 'domainEventSchemas');
+  return registry ? objectKeys(registry) : [];
 }
 
 function collectEvents(): string[] {

@@ -79,8 +79,8 @@ export const RULES = {
       label: 'risk:money',
       include: [
         `${CORE}/sportsbook/betting/**`,
-        `${CORE}/casino/gaming/service/gaming.service.ts`,
-        `${CORE}/casino/gaming/service/ledger-game.service.ts`,
+        `${CORE}/casino/gaming/service/{gaming.service.ts,gaming/**}`,
+        `${CORE}/casino/gaming/service/{ledger-game.service.ts,ledger-game/**}`,
       ],
     },
     {
@@ -144,7 +144,7 @@ export const RULES = {
     {
       id: 'auth-guard-call',
       label: 'risk:auth',
-      include: [`${CORE}/**/plugin.ts`, `${CORE}/**/router/**`, `${CORE}/**/router.ts`],
+      include: [`${CORE}/**/{plugin.ts,wiring/**}`, `${CORE}/**/router/**`],
       patch: /adminGuard|AdminGuard|ADMIN_GUARD/,
     },
     {
@@ -175,15 +175,15 @@ export const RULES = {
       id: 'sealed-implementation',
       label: 'risk:sealed',
       include: [
-        `${CORE}/audit/service/audit.service.ts`,
-        `${CORE}/promo/bonus/service/wagering.service.ts`,
-        `${CORE}/promo/bonus/service/fund-lock.service.ts`,
-        `${CORE}/promo/bonus/service/grant-lifecycle.service.ts`,
-        `${CORE}/wallet/service/ledger-play-eligibility.service.ts`,
-        `${CORE}/wallet/service/ledger-rg-limits.service.ts`,
-        `${CORE}/compliance/service/rg-limits-publisher.service.ts`,
-        `${CORE}/pam/identity/service/play-eligibility.service.ts`,
-        `${CORE}/money-remote/service/remote-money-port.service.ts`,
+        `${CORE}/audit/service/{audit.service.ts,audit/**}`,
+        `${CORE}/promo/bonus/service/{wagering.service.ts,wagering/**}`,
+        `${CORE}/promo/bonus/service/{fund-lock.service.ts,fund-lock/**}`,
+        `${CORE}/promo/bonus/service/{grant-lifecycle.service.ts,grant-lifecycle/**}`,
+        `${CORE}/wallet/service/{ledger-play-eligibility.service.ts,ledger-play-eligibility/**}`,
+        `${CORE}/wallet/service/{ledger-rg-limits.service.ts,ledger-rg-limits/**}`,
+        `${CORE}/compliance/service/{rg-limits-publisher.service.ts,rg-limits-publisher/**}`,
+        `${CORE}/pam/identity/service/{play-eligibility.service.ts,play-eligibility/**}`,
+        `${CORE}/money-remote/service/{remote-money-port.service.ts,remote-money-port/**}`,
       ],
     },
     {
@@ -195,7 +195,7 @@ export const RULES = {
     {
       id: 'sealed-token-in-plugin',
       label: 'risk:sealed',
-      include: [`${CORE}/**/plugin.ts`],
+      include: [`${CORE}/**/{plugin.ts,wiring/**}`],
       patch: new RegExp(`\\b(?:${SEALED_TOKEN_NAMES.join('|')})\\b`),
     },
     {
@@ -248,17 +248,12 @@ export const RULES = {
   low: [
     {
       id: 'docs',
-      include: ['docs/**', '**/*.md', '**/*.mdx'],
+      include: ['docs/**', '**/*.{md,mdx}'],
       exclude: ['.rulesync/**', 'tools/templates/**'],
     },
     {
       id: 'tests',
-      include: [
-        '**/__tests__/**',
-        '**/*.{test,spec}.{ts,tsx,mts,mjs,js}',
-        `${CORE}/testing/**`,
-        'apps/e2e/**',
-      ],
+      include: ['**/__tests__/**', '**/*.{test,spec}.{ts,tsx,mts,mjs,js}', `${CORE}/testing/**`],
     },
     {
       id: 'deps',
@@ -289,8 +284,7 @@ export const RULES = {
       id: 'env',
       heading: '## Env',
       include: [
-        '**/config.ts',
-        '**/config/**',
+        '**/{config.ts,config/**}',
         '**/.env.example',
         'extensions.config.ts',
         `${CORE}/server/kernel/platform-config-loader.ts`,
@@ -310,9 +304,8 @@ export const RULES = {
       heading: '## Endpoints and permissions',
       include: [
         `${CORE}/**/contract/**`,
-        `${CORE}/**/router.ts`,
         `${CORE}/**/router/**`,
-        `${CORE}/**/plugin.ts`,
+        `${CORE}/**/{plugin.ts,wiring/**}`,
       ],
       hint: 'Each route added or changed, who may call it and the guard it checks.',
     },
@@ -320,8 +313,7 @@ export const RULES = {
       id: 'events',
       heading: '## Event and audit flow',
       include: [
-        '**/events.ts',
-        '**/events/**',
+        '**/{events.ts,events/**}',
         `${CORE}/**/outbox/**`,
         `${CORE}/**/*outbox*`,
         `${CORE}/audit/**`,
@@ -357,7 +349,7 @@ export const RULES = {
         `${CORE}/wallet/**`,
         `${CORE}/**/*ledger*`,
         `${CORE}/**/*session*`,
-        `${CORE}/casino/gaming/service/gaming.service.ts`,
+        `${CORE}/casino/gaming/service/{gaming.service.ts,gaming/**}`,
       ],
       exclude: ['**/__tests__/**', '**/*.test.ts', '**/drizzle/**', '**/*.{md,mdx}'],
       hint: 'Latency and lock numbers for the hot path, or not measured.',

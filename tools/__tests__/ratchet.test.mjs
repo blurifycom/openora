@@ -113,3 +113,67 @@ test('--update lowers an entry but refuses to raise or add one', () => {
   assert.equal(added.code, 1);
   assert.deepEqual(added.written, {});
 });
+
+const GROUPED = 'packages/core/src/demo/service/orders/place-order.ts';
+const OTHER_GROUPED = 'packages/core/src/demo/service/refunds/place-order.ts';
+const functionSource = (paramCount) =>
+  `export function placeOrder(${params(paramCount)}) {\n  void p0;\n}\n`;
+const recordedMethod = { [SERVICE]: { 'max-params:DemoService.placeOrder': 6 } };
+
+test('--moved carries a method record to the function that replaced it', () => {
+  const { code, output, written } = run(
+    { [SERVICE]: serviceSource(2), [GROUPED]: functionSource(6) },
+    recordedMethod,
+    '--moved',
+  );
+  assert.equal(code, 0, output);
+  assert.deepEqual(written, { [GROUPED]: { 'max-params:placeOrder': 6 } });
+});
+
+test('--moved carries the record of a file that moved into a group folder', () => {
+  const moved = 'packages/core/src/demo/service/orders/demo.service.ts';
+  const { code, output, written } = run(
+    { [moved]: serviceSource(6) },
+    { [SERVICE]: { 'max-params:DemoService.constructor': 6 } },
+    '--moved',
+  );
+  assert.equal(code, 0, output);
+  assert.deepEqual(written, { [moved]: { 'max-params:DemoService.constructor': 6 } });
+});
+
+test('--moved refuses a function that grew on the way', () => {
+  const { code, output, written } = run(
+    { [SERVICE]: serviceSource(2), [GROUPED]: functionSource(7) },
+    recordedMethod,
+    '--moved',
+  );
+  assert.equal(code, 1);
+  assert.match(output, /placeOrder moved to .*place-order\.ts:placeOrder and grew from 6 to 7/);
+  assert.deepEqual(written, recordedMethod);
+});
+
+test('--moved lists two candidates instead of choosing one', () => {
+  const { code, output, written } = run(
+    {
+      [SERVICE]: serviceSource(2),
+      [GROUPED]: functionSource(6),
+      [OTHER_GROUPED]: functionSource(6),
+    },
+    recordedMethod,
+    '--moved',
+  );
+  assert.equal(code, 1);
+  assert.match(output, /ambiguous move .*orders\/place-order\.ts.*refunds\/place-order\.ts/);
+  assert.deepEqual(written, recordedMethod);
+});
+
+test('--moved does not hand a fixed record to a new offender while the symbol is still there', () => {
+  const { code, output, written } = run(
+    { [SERVICE]: serviceSource(2), [GROUPED]: serviceSource(6) },
+    { [SERVICE]: { 'max-params:DemoService.constructor': 6 } },
+    '--moved',
+  );
+  assert.equal(code, 1);
+  assert.match(output, /new offender/);
+  assert.deepEqual(written, { [SERVICE]: { 'max-params:DemoService.constructor': 6 } });
+});

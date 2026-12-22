@@ -2,8 +2,13 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nestsTooDeep, placeInLayer } from './_layout.mjs';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const rootFlag = process.argv.indexOf('--root');
+const repoRoot =
+  rootFlag === -1
+    ? join(dirname(fileURLToPath(import.meta.url)), '../..')
+    : (process.argv[rootFlag + 1] ?? '.');
 const coreSrc = join(repoRoot, 'packages', 'core', 'src');
 const engineDirs = new Set(['contracts', 'server', 'react', 'scripts', 'common', 'testing']);
 
@@ -78,11 +83,28 @@ const results = [
   ),
 ];
 
-const failures = results.flatMap(({ kind, name, checks }) =>
-  checks
-    .filter((c) => !c.ok)
-    .map((c) => `  packages/${kind}/${name}: missing ${c.label}\n      -> ${c.hint}`),
+const placedFiles = readdirSync(coreSrc, { recursive: true, encoding: 'utf8' })
+  .map((file) => `packages/core/src/${file.replaceAll('\\', '/')}`)
+  .flatMap((file) => placeInLayer(file) ?? [])
+  .filter(({ base }) => base.includes('.'));
+
+const nestedGroups = new Set(
+  placedFiles
+    .filter(nestsTooDeep)
+    .map(({ module, layer, groups }) => `packages/core/src/${module}/${layer}/${groups.join('/')}`),
 );
+
+const failures = [
+  ...results.flatMap(({ kind, name, checks }) =>
+    checks
+      .filter((c) => !c.ok)
+      .map((c) => `  packages/${kind}/${name}: missing ${c.label}\n      -> ${c.hint}`),
+  ),
+  ...[...nestedGroups].map(
+    (folder) =>
+      `  ${folder}: a second group level\n      -> keep one level: layer/<group>/<file>, and make the inner folder its own group`,
+  ),
+];
 
 if (failures.length > 0) {
   console.error(

@@ -2,7 +2,12 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["extensions.config.ts", ".rulesync/hooks/*.mjs", ".rulesync/hooks/*.d.mts"],
+      "entry": [
+        "extensions.config.ts",
+        ".rulesync/hooks/*.mjs",
+        ".rulesync/hooks/*.d.mts",
+        "tools/lint/lint-baseline.ts"
+      ],
       "ignore": ["tools/templates/**"],
       "ignoreDependencies": ["valibot", "vite"],
       "ignoreBinaries": ["codex", "gitleaks"]

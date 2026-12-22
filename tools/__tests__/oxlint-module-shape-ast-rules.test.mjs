@@ -77,6 +77,18 @@ export const t = os.withdraw.handler(async ({ input }) => wallet.withdraw(input)
   assert.match(reports[1], /backofficeAdjust handler does not call adminGuard/);
 });
 
+test('admin-guard-first reads a guard passed in deps', () => {
+  const handler = (body) =>
+    `export const r = os.admin.withdrawals.list.handler(async ({ context }) => {${body}});\n`;
+  const guard = "await deps.adminGuard.assert(context, 'withdrawal', 'view');";
+  const file = 'packages/core/src/wallet/router/withdrawal.router.ts';
+  assert.deepEqual(lint('admin-guard-first', file, handler(`${guard} return 1;`)), []);
+  assert.equal(
+    lint('admin-guard-first', file, handler(`await load(); ${guard} return 1;`)).length,
+    1,
+  );
+});
+
 test('admin-guard-first accepts the guard as the first awaited statement', () => {
   const source = `export const a = os.withdrawals.list.handler(async ({ input, context }) => {
   await adminGuard.assert(context, 'withdrawal', 'view');

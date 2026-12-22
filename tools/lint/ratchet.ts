@@ -1,18 +1,16 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { type Baseline, enforceBaseline, sortBaseline } from './_numeric-baseline.js';
 
 const toolRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
-const update = args.includes('--update');
-const acceptGrowth = args.includes('--accept-growth');
 const rootFlag = args.indexOf('--root');
 const repoRoot = rootFlag === -1 ? toolRoot : (args[rootFlag + 1] ?? toolRoot);
-const baselinePath = join(repoRoot, 'tools/lint/ratchet-baseline.json');
 const SCANNED_DIR = 'packages/core/src';
 
 const FUNCTION_RULES = ['max-lines-per-function', 'max-params', 'max-depth'] as const;
@@ -49,8 +47,6 @@ type Diagnostic = {
   filename: string;
   labels: { span: { offset: number; length: number } }[];
 };
-
-type Baseline = Record<string, Record<string, number>>;
 
 function runOxlint(): Diagnostic[] {
   const dir = mkdtempSync(join(tmpdir(), 'ratchet-'));
@@ -177,88 +173,16 @@ function measure(diagnostics: Diagnostic[]): Baseline {
   return sortBaseline(measured);
 }
 
-function sortBaseline(baseline: Baseline): Baseline {
-  return Object.fromEntries(
-    Object.keys(baseline)
-      .sort()
-      .map((file) => [
-        file,
-        Object.fromEntries(
-          Object.entries(baseline[file] ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-        ),
-      ]),
-  );
-}
+const ADVICE: Record<string, string> = {
+  'max-params': 'pass one input object instead of more than 4 parameters',
+  'max-depth': 'return early or extract a function instead of nesting deeper than 3',
+};
 
-type Failure = { isGrowth: boolean; text: string };
-
-function compare(baseline: Baseline, current: Baseline): Failure[] {
-  const failures: Failure[] = [];
-  for (const [file, entries] of Object.entries(current)) {
-    for (const [key, value] of Object.entries(entries)) {
-      const allowed = baseline[file]?.[key];
-      if (allowed === undefined) {
-        failures.push({
-          isGrowth: true,
-          text: `new offender ${file} ${key} = ${value}; split it below the threshold`,
-        });
-      } else if (value > allowed) {
-        failures.push({ isGrowth: true, text: `${file} ${key} grew from ${allowed} to ${value}` });
-      }
-    }
-  }
-  for (const [file, entries] of Object.entries(baseline)) {
-    for (const key of Object.keys(entries)) {
-      if (current[file]?.[key] === undefined) {
-        failures.push({
-          isGrowth: false,
-          text: `stale entry ${file} ${key} is fixed; delete it from tools/lint/ratchet-baseline.json`,
-        });
-      }
-    }
-  }
-  return failures;
-}
-
-function report(failures: Failure[]): void {
-  for (const failure of failures) {
-    console.error(`[ratchet] ${failure.text}`);
-  }
-}
-
-function main(): void {
-  const current = measure(runOxlint());
-  const count = Object.values(current).reduce(
-    (sum, entries) => sum + Object.keys(entries).length,
-    0,
-  );
-  const baseline: Baseline = existsSync(baselinePath)
-    ? (JSON.parse(readFileSync(baselinePath, 'utf8')) as Baseline)
-    : {};
-  const failures = compare(baseline, current);
-  if (update) {
-    const growth = failures.filter((failure) => failure.isGrowth);
-    if (growth.length > 0 && !acceptGrowth) {
-      report(growth);
-      console.error(
-        '[ratchet] --update only lowers or drops entries. Split the code below the threshold, or pass --accept-growth to record the growth on purpose.',
-      );
-      process.exitCode = 1;
-      return;
-    }
-    writeFileSync(baselinePath, `${JSON.stringify(current, null, 2)}\n`);
-    console.log(`[ratchet] baseline rewritten: ${count} entries`);
-    return;
-  }
-  if (failures.length > 0) {
-    report(failures);
-    console.error(
-      `[ratchet] ${failures.length} failure(s). Thresholds: function 120 lines, 4 params, depth 3.`,
-    );
-    process.exitCode = 1;
-    return;
-  }
-  console.log(`[ratchet] ok: ${count} baselined offenders, none new or grown`);
-}
-
-main();
+enforceBaseline({
+  label: 'ratchet',
+  root: repoRoot,
+  baselineFile: 'tools/lint/ratchet-baseline.json',
+  current: measure(runOxlint()),
+  flags: args,
+  advice: (rule) => ADVICE[rule] ?? 'split it below the threshold',
+});
