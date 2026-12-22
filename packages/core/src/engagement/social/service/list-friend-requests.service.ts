@@ -1,11 +1,11 @@
 import { and, eq, isNull, or, inArray, SQL, sql, isNotNull } from 'drizzle-orm';
 import type { Uuid } from '@openora/core/contracts';
-import { chatUserBlock } from '@openora/core/engagement/schema/chat';
 import { serializeRow } from '@openora/core/server';
 import type { FriendRequestDirection, FriendRequestEntry } from '../contract/index.js';
 import { friendship } from '../schema/index.js';
 import {
   type SocialDeps,
+  findBlocksBetween,
   pagedFriendships,
   playersWithUsername,
   socialLogger,
@@ -37,24 +37,7 @@ export async function listFriendRequests(
       ? getMutualFriendsCounts(deps, callerId, counterpartIds)
       : Promise.resolve(new Map<string, number>()),
     counterpartIds.length > 0
-      ? deps.drizzle.db
-          .select({ blockerId: chatUserBlock.blockerId, blockedId: chatUserBlock.blockedId })
-          .from(chatUserBlock)
-          .where(
-            and(
-              isNull(chatUserBlock.removedAt),
-              or(
-                and(
-                  eq(chatUserBlock.blockerId, callerId),
-                  inArray(chatUserBlock.blockedId, counterpartIds),
-                ),
-                and(
-                  inArray(chatUserBlock.blockerId, counterpartIds),
-                  eq(chatUserBlock.blockedId, callerId),
-                ),
-              ),
-            ),
-          )
+      ? findBlocksBetween(deps, callerId, counterpartIds)
       : Promise.resolve([]),
   ]);
   const playerByUserId = new Map(players.map((p) => [p.userId, p]));

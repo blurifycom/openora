@@ -310,9 +310,8 @@
     "index-is-barrel": 2,
     "unique-export-name:Friendship": 1
   },
-  "packages/core/src/engagement/social/service/social.service.ts": {
-    "max-lines": 672,
-    "max-params:SocialService.dissolveFriendship": 6
+  "packages/core/src/engagement/social/service/remove-friendship.service.ts": {
+    "max-params:dissolveFriendship": 6
   },
   "packages/core/src/engagement/support-chat/contract/index.ts": {
     "index-is-barrel": 4
@@ -652,7 +651,7 @@
     "max-lines": 633
   },
   "tools/lint/oxlint-module-shape-plugin.mjs": {
-    "max-lines": 971
+    "max-lines": 970
   },
   "tools/pr/classify.mjs": {
     "max-lines-per-function:classify": 130

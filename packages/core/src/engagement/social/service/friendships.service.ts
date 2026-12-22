@@ -1,4 +1,4 @@
-import { or, and, eq, SQL, desc, count } from 'drizzle-orm';
+import { or, and, eq, SQL, desc, count, inArray, isNull } from 'drizzle-orm';
 import {
   type Uuid,
   type AccountReader,
@@ -12,6 +12,7 @@ import {
   type EventBus,
   pageToOffset,
 } from '@openora/core/server';
+import { chatUserBlock } from '@openora/core/engagement/schema/chat';
 import { friendship } from '../schema/index.js';
 
 export const socialLogger = createLogger('social');
@@ -85,4 +86,23 @@ export async function playersWithUsername(deps: SocialDeps, userIds: readonly Uu
   return [...accounts.values()].flatMap(({ userId, username, avatarUrl, player }) =>
     player ? [{ ...player, userId, username, avatarUrl }] : [],
   );
+}
+
+export async function findBlocksBetween(
+  deps: SocialDeps,
+  callerId: Uuid,
+  userIds: readonly Uuid[],
+) {
+  return deps.drizzle.db
+    .select({ blockerId: chatUserBlock.blockerId, blockedId: chatUserBlock.blockedId })
+    .from(chatUserBlock)
+    .where(
+      and(
+        isNull(chatUserBlock.removedAt),
+        or(
+          and(eq(chatUserBlock.blockerId, callerId), inArray(chatUserBlock.blockedId, userIds)),
+          and(inArray(chatUserBlock.blockerId, userIds), eq(chatUserBlock.blockedId, callerId)),
+        ),
+      ),
+    );
 }

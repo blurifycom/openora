@@ -1,11 +1,12 @@
 import { and, or, eq, inArray, isNull, isNotNull } from 'drizzle-orm';
 import { MINUTE_MS, type Uuid } from '@openora/core/contracts';
-import { chatUserBlock, chatUserIgnore } from '@openora/core/engagement/schema/chat';
+import { chatUserIgnore } from '@openora/core/engagement/schema/chat';
 import { serializeRow } from '@openora/core/server';
 import type { Relationship, FriendListEntry } from '../contract/index.js';
 import { friendship } from '../schema/index.js';
 import {
   type SocialDeps,
+  findBlocksBetween,
   playersWithUsername,
   type FriendshipRow,
   pagedFriendships,
@@ -48,24 +49,7 @@ export async function getRelationships(
     friendshipByTargetId.set(targetId, row);
   }
 
-  const blocks = await deps.drizzle.db
-    .select({ blockerId: chatUserBlock.blockerId, blockedId: chatUserBlock.blockedId })
-    .from(chatUserBlock)
-    .where(
-      and(
-        isNull(chatUserBlock.removedAt),
-        or(
-          and(
-            eq(chatUserBlock.blockerId, callerId),
-            inArray(chatUserBlock.blockedId, uniqueTargetIds),
-          ),
-          and(
-            inArray(chatUserBlock.blockerId, uniqueTargetIds),
-            eq(chatUserBlock.blockedId, callerId),
-          ),
-        ),
-      ),
-    );
+  const blocks = await findBlocksBetween(deps, callerId, uniqueTargetIds);
   const blockedByMe = new Set(
     blocks.filter((b) => b.blockerId === callerId).map((b) => b.blockedId),
   );
