@@ -3,7 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import { moneyCompare, mapConcurrent, foldAsync, walkPages } from '@openora/core/server';
 import { promoRankTier, promoPlayerRank, promoRankLevelUp } from '../../schema/index.js';
 import type { RankPayoutDeps, RankChanged } from './rank.types.js';
-import { BATCH } from '../shared/batch.js';
+import { BATCH, FIRST_USER_ID } from '../shared/batch.js';
 import { isPayoutBlocked } from './is-payout-blocked.js';
 
 function readUnannouncedRanks(deps: RankPayoutDeps, after: string) {
@@ -87,8 +87,6 @@ async function announcePage(deps: RankPayoutDeps, due: UnannouncedRank[]) {
   });
   return announced.flat();
 }
-
-const FIRST_USER_ID = '00000000-0000-0000-0000-000000000000';
 
 export async function announceRankChanges(deps: RankPayoutDeps): Promise<RankChanged[]> {
   if (!deps.eligibility) {

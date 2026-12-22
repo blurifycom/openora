@@ -30,6 +30,18 @@ function childPath(path: string, key: string): string {
   return path ? `${path}.${key}` : key;
 }
 
+type JsonSchema = z.core.JSONSchema.JSONSchema;
+
+function convertToJsonSchema(
+  convert: () => JsonSchema,
+): { jsonSchema: JsonSchema } | { error: string } {
+  try {
+    return { jsonSchema: convert() };
+  } catch (err) {
+    return { error: errorMessage(err) };
+  }
+}
+
 export function inputSchemaRejection(schema: unknown, label: InputLabel): Rejection | null {
   if (!(schema instanceof z.core.$ZodObject)) {
     return {
@@ -41,16 +53,18 @@ export function inputSchemaRejection(schema: unknown, label: InputLabel): Reject
   if (fieldRejection) {
     return fieldRejection;
   }
-  let jsonSchema: z.core.JSONSchema.JSONSchema;
-  try {
-    jsonSchema = z.toJSONSchema(schema, { target: 'draft-7', io: 'input' });
+  const converted = convertToJsonSchema(() => {
+    const input = z.toJSONSchema(schema, { target: 'draft-7', io: 'input' });
     z.toJSONSchema(schema, { target: 'draft-7', io: 'output' });
-  } catch (err) {
+    return input;
+  });
+  if ('error' in converted) {
     return {
-      problem: `${label} cannot be converted to JSON Schema (${errorMessage(err)})`,
+      problem: `${label} cannot be converted to JSON Schema (${converted.error})`,
       fix: 'use JSON-native types: ISO strings for dates, decimal strings for money, and no transforms',
     };
   }
+  const { jsonSchema } = converted;
   if (jsonSchema.type !== 'object' || jsonSchema.oneOf || jsonSchema.anyOf || jsonSchema.allOf) {
     return {
       problem: `${label} must convert to a JSON Schema object without a top-level oneOf/anyOf/allOf`,
@@ -288,16 +302,16 @@ export function outputSchemaRejection({ outputSchema, redact }: McpToolContract)
       fix: 'wrap the result in an object; redact.allow names its top-level keys',
     };
   }
-  let jsonSchema: z.core.JSONSchema.JSONSchema;
-  try {
-    jsonSchema = z.toJSONSchema(outputSchema, { target: 'draft-7', io: 'output' });
-  } catch (err) {
+  const converted = convertToJsonSchema(() =>
+    z.toJSONSchema(outputSchema, { target: 'draft-7', io: 'output' }),
+  );
+  if ('error' in converted) {
     return {
-      problem: `outputSchema cannot be converted to JSON Schema (${errorMessage(err)})`,
+      problem: `outputSchema cannot be converted to JSON Schema (${converted.error})`,
       fix: 'outputs are JSON: return ISO strings for dates, decimal strings for money, and no transforms',
     };
   }
-  const passThrough = jsonFieldRejection(jsonSchema, 'outputSchema', '');
+  const passThrough = jsonFieldRejection(converted.jsonSchema, 'outputSchema', '');
   if (passThrough) {
     return passThrough;
   }

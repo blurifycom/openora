@@ -107,6 +107,18 @@ export async function removePlayerTagIf(
   }
 }
 
+async function removeIfHeld(trx: DrizzleTx, args: RemovePlayerTagInput): Promise<boolean> {
+  try {
+    await removePlayerTagInTx(trx, args);
+    return true;
+  } catch (e) {
+    if (e instanceof TagAssignmentNotFoundError) {
+      return false;
+    }
+    throw e;
+  }
+}
+
 export async function replacePlayerTag(deps: TagDeps, args: ReplacePlayerTagInput) {
   try {
     const db = deps.drizzle.db;
@@ -127,21 +139,13 @@ export async function replacePlayerTag(deps: TagDeps, args: ReplacePlayerTagInpu
         throw new TagAlreadyInUseError();
       }
 
-      let removed = false;
-      try {
-        await removePlayerTagInTx(trx, {
-          playerId: args.playerId,
-          tagKey: args.tagKey,
-          removalReason,
-          removalActor: args.assignActor,
-          removalActorUserId: args.assignActorUserId,
-        });
-        removed = true;
-      } catch (e) {
-        if (!(e instanceof TagAssignmentNotFoundError)) {
-          throw e;
-        }
-      }
+      const removed = await removeIfHeld(trx, {
+        playerId: args.playerId,
+        tagKey: args.tagKey,
+        removalReason,
+        removalActor: args.assignActor,
+        removalActorUserId: args.assignActorUserId,
+      });
       const assigned = await assignPlayerTagInTx(trx, assignArgs);
       if (assigned.status === 'already_active') {
         throw new TagAlreadyInUseError();

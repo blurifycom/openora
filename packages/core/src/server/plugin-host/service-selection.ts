@@ -1,6 +1,6 @@
 import { errorMessage } from '../kernel/error-message.js';
 import type { TokenCatalog } from '@openora/core/contracts';
-import { Container } from '../kernel/index.js';
+import { createContainer, foldAsync } from '../kernel/index.js';
 import type { ControlPort, Plugin, ServiceView } from './define-plugin.js';
 import {
   assertDeclaredBindings,
@@ -9,7 +9,7 @@ import {
   validateEntries,
   type PluginEntry,
 } from './load-plugins.js';
-import { ModuleRegistryImpl } from './module-registry.js';
+import { createModuleRegistry } from './module-registry.js';
 import {
   dependentsOf,
   RemoteDomainSelfRefusal,
@@ -76,39 +76,40 @@ function homeIds(entries: readonly PluginEntry[], service: SelectedService) {
 }
 
 function remoteReach(service: SelectedService, env: NodeJS.ProcessEnv): RemoteDomain[] {
-  const reached: RemoteDomain[] = [];
-  for (const domain of REMOTE_DOMAIN_NAMES) {
-    const key = REMOTE_DOMAINS[domain].env;
-    const address = Boolean(env[key]);
-    const home = service.remote.get(domain);
-    if (home === undefined) {
-      if (address) {
-        throw new Error(
-          `${key} is set, but defineServices does not reach ${domain} remotely, so service ` +
-            `"${service.name}" would drop the ${domain} modules it derives. Declare ` +
-            `remote: ['${domain}'] in defineServices, or unset ${key}.`,
-        );
-      }
-      continue;
-    }
-    if (home === service.name) {
-      if (address) {
-        throw new Error(
-          `Service "${service.name}" is home to the ${domain} modules, but ${key} is set: unset ` +
-            `${key} here; only the services that reach ${domain} remotely set it.`,
-        );
-      }
-      continue;
-    }
-    if (!address) {
-      throw new Error(
-        `Service "${service.name}" reaches ${domain} remotely, but ${key} is not set: set ${key} ` +
-          `to the "${home}" service.`,
-      );
-    }
-    reached.push(domain);
+  return REMOTE_DOMAIN_NAMES.filter((domain) => isReachedRemotely(service, domain, env));
+}
+
+function isReachedRemotely(
+  service: SelectedService,
+  domain: RemoteDomain,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  const key = REMOTE_DOMAINS[domain].env;
+  const address = Boolean(env[key]);
+  const home = service.remote.get(domain);
+  if (home === undefined && address) {
+    throw new Error(
+      `${key} is set, but defineServices does not reach ${domain} remotely, so service ` +
+        `"${service.name}" would drop the ${domain} modules it derives. Declare ` +
+        `remote: ['${domain}'] in defineServices, or unset ${key}.`,
+    );
   }
-  return reached;
+  if (home === service.name && address) {
+    throw new Error(
+      `Service "${service.name}" is home to the ${domain} modules, but ${key} is set: unset ` +
+        `${key} here; only the services that reach ${domain} remotely set it.`,
+    );
+  }
+  if (home === undefined || home === service.name) {
+    return false;
+  }
+  if (!address) {
+    throw new Error(
+      `Service "${service.name}" reaches ${domain} remotely, but ${key} is not set: set ${key} ` +
+        `to the "${home}" service.`,
+    );
+  }
+  return true;
 }
 
 async function candidatesFor<C extends TokenCatalog>(selection: ServiceSelection<C>) {
@@ -175,34 +176,44 @@ async function portBinders<C extends TokenCatalog>(
     entries.map((e) => (home.has(e.id) ? e : { ...e, noRoutes: true })),
   );
   const selfRefusing = new Set<string>(reached.flatMap((d) => REMOTE_DOMAINS[d].roots));
-  const binders = new Map<symbol, string[]>();
-  const droppedBinders = new Map<symbol, string[]>();
-  const resolvedBinders = new Map<symbol, string>();
-  const failed: string[] = [];
   const order = registrationOrder(
     listed.flatMap((e) => plugins.get(e.id) ?? droppedPlugins.get(e.id) ?? []),
   );
-  for (const plugin of order) {
-    const isDropped = droppedPlugins.has(plugin.id);
-    const probed = await probe(plugin, view, isDropped && selfRefusing.has(plugin.id));
-    const declared = home.has(plugin.id) ? undefined : plugin.bindsPorts;
-    if (probed.failure === undefined) {
-      assertDeclaredBindings(plugin, probed.ports);
-    }
-    const { ports, failure } =
-      declared === undefined || probed.failure === undefined
-        ? probed
-        : { ports: declared, failure: undefined };
-    if (failure !== undefined) {
-      failed.push(failure);
-    }
-    const into = isDropped ? droppedBinders : binders;
+  const probes = await foldAsync(order, {
+    seed: [] as (Awaited<ReturnType<typeof probe>> & { id: string; isDropped: boolean })[],
+    step: async (done, plugin) => {
+      const isDropped = droppedPlugins.has(plugin.id);
+      const probed = await probe(plugin, view, isDropped && selfRefusing.has(plugin.id));
+      if (probed.failure === undefined) {
+        assertDeclaredBindings(plugin, probed.ports);
+      }
+      const declared = home.has(plugin.id) ? undefined : plugin.bindsPorts;
+      const known =
+        declared === undefined || probed.failure === undefined
+          ? probed
+          : { ports: declared, failure: undefined };
+      return [...done, { ...known, id: plugin.id, isDropped }];
+    },
+  });
+  return {
+    binders: bindersByPort(probes.filter(({ isDropped }) => !isDropped)),
+    droppedBinders: bindersByPort(probes.filter(({ isDropped }) => isDropped)),
+    resolvedBinders: new Map(
+      probes.flatMap(({ id, ports }) => ports.map((port) => [port, id] as const)),
+    ),
+    order: order.map((p) => p.id),
+    failed: probes.flatMap(({ failure }) => failure ?? []),
+  };
+}
+
+function bindersByPort(probes: readonly { id: string; ports: readonly symbol[] }[]) {
+  const binders = new Map<symbol, string[]>();
+  for (const { id, ports } of probes) {
     for (const port of ports) {
-      into.set(port, [...(into.get(port) ?? []), plugin.id]);
-      resolvedBinders.set(port, plugin.id);
+      binders.set(port, [...(binders.get(port) ?? []), id]);
     }
   }
-  return { binders, droppedBinders, resolvedBinders, order: order.map((p) => p.id), failed };
+  return binders;
 }
 
 async function probe<C extends TokenCatalog>(
@@ -210,8 +221,8 @@ async function probe<C extends TokenCatalog>(
   view: ServiceView,
   selfRefusing: boolean,
 ): Promise<{ ports: readonly symbol[]; failure: string | undefined }> {
-  const container = new Container<C>();
-  const registry = new ModuleRegistryImpl<C>(container, view);
+  const container = createContainer<C>();
+  const registry = createModuleRegistry<C>(container, view);
   registry.setOwner(plugin.id);
   try {
     await plugin.register(registry);

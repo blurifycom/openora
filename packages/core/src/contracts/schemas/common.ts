@@ -85,12 +85,15 @@ export const CurrencyTickerInputSchema = CurrencyTickerSchema.transform((c) => c
 export const TimezoneSchema = z.string();
 export type Timezone = z.infer<typeof TimezoneSchema>;
 
-export function resolveTimezone(value: string): string | null {
-  let canonical: string;
+function canonicalTimezone(value: string): string | null {
   try {
-    canonical = new Intl.DateTimeFormat(undefined, { timeZone: value }).resolvedOptions().timeZone;
+    return new Intl.DateTimeFormat(undefined, { timeZone: value }).resolvedOptions().timeZone;
   } catch {
     return null;
   }
-  return /^[+-]/.test(canonical) ? null : canonical;
+}
+
+export function resolveTimezone(value: string): string | null {
+  const canonical = canonicalTimezone(value);
+  return canonical === null || /^[+-]/.test(canonical) ? null : canonical;
 }

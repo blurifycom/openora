@@ -14,10 +14,11 @@ import {
 import {
   createBullMqJobQueue,
   type BullMqJobQueue,
-  Container,
+  createContainer,
   DRIZZLE,
   EVENT_BUS,
-  ModuleRegistryImpl,
+  createModuleRegistry,
+  type HostModuleRegistry,
   type CoreTokenCatalog,
 } from '@openora/core/server';
 import {
@@ -45,7 +46,7 @@ let harness: ReturnType<typeof engagementFlowHarness>;
 let jobs: BullMqJobQueue;
 let mailJobs: Queue<{ payload: unknown; meta: { idempotencyKey?: string } }>;
 let mail: MailService;
-let registry: ModuleRegistryImpl<CoreTokenCatalog>;
+let registry: HostModuleRegistry<CoreTokenCatalog>;
 
 const send = vi.fn<(message: EmailMessage) => Promise<void>>().mockResolvedValue(undefined);
 const render = vi.fn((template: MailTemplate, _locale: string, recipient?: string | null) => ({
@@ -71,7 +72,7 @@ beforeAll(async () => {
     encryptionSecret: randomUUID(),
     playEligibility: eligibility,
   });
-  const container = new Container<CoreTokenCatalog>();
+  const container = createContainer<CoreTokenCatalog>();
   container.register(DRIZZLE, () => db.drizzle);
   container.register(EVENT_BUS, () => events);
   container.register(IDENTITY_READER, () => identity);
@@ -82,7 +83,7 @@ beforeAll(async () => {
   }));
   container.register(PLAY_ELIGIBILITY, () => eligibility);
   container.register(REALTIME_TRANSPORT, () => realtime);
-  registry = new ModuleRegistryImpl(container);
+  registry = createModuleRegistry(container);
   notifications.register(registry);
   const factory = registry.routers.getAll().get('notifications');
   if (!factory) {

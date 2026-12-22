@@ -5,6 +5,7 @@ import type {
   JobQueueAdapter,
   WithdrawalScreener,
 } from '@openora/core/contracts';
+import { createLogger, once } from '@openora/core/server';
 import type { TagDeps, TagRuleDeps } from '../shared/deps.js';
 
 export type TagEvaluationServiceDeps = {
@@ -17,8 +18,17 @@ export type TagEvaluationServiceDeps = {
   withdrawalScreener?: WithdrawalScreener;
 };
 
-export type TagEvaluationDeps = TagEvaluationServiceDeps & { warnedNoLastDepositAts: boolean };
+export type TagEvaluationDeps = TagEvaluationServiceDeps & { warnNoLastDepositAts: () => void };
+
+const logger = createLogger('pam-tag-evaluation');
 
 export function createTagEvaluationDeps(deps: TagEvaluationServiceDeps): TagEvaluationDeps {
-  return { warnedNoLastDepositAts: false, ...deps };
+  return {
+    ...deps,
+    warnNoLastDepositAts: once(() =>
+      logger.warn(
+        'the bound WALLET_READER has no getLastDepositAts - recent_depositor is neither assigned nor swept',
+      ),
+    ),
+  };
 }

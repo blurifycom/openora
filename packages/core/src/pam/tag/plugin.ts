@@ -1,4 +1,5 @@
 import {
+  once,
   optionalPort,
   EVENT_BUS,
   DRIZZLE,
@@ -18,6 +19,7 @@ import {
   PLAY_ELIGIBILITY,
   AUDIT_WRITER,
   WITHDRAWAL_SCREENER,
+  createCell,
   queue,
 } from '@openora/core/contracts';
 import { createPlayerSegmentReaderService } from './adapters/player-segment-reader.service.js';
@@ -44,24 +46,26 @@ export default {
     },
   ],
   register(ctx) {
-    let svc: TagDeps | null = null;
-    const tagService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (svc ??= {
+    const tagService = once(
+      (c: TypedContainer<CoreTokenCatalog>): TagDeps => ({
         drizzle: c.get(DRIZZLE),
         event: c.get(EVENT_BUS),
         playEligibility: c.has(LEDGER_PLAY_ELIGIBILITY)
           ? c.get(LEDGER_PLAY_ELIGIBILITY)
           : c.get(PLAY_ELIGIBILITY),
         audit: c.get(AUDIT_WRITER),
-      });
+      }),
+    );
 
-    let ruleSvc: TagRuleDeps | null = null;
-    const ruleService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (ruleSvc ??= { drizzle: c.get(DRIZZLE), events: c.get(EVENT_BUS) });
+    const ruleService = once(
+      (c: TypedContainer<CoreTokenCatalog>): TagRuleDeps => ({
+        drizzle: c.get(DRIZZLE),
+        events: c.get(EVENT_BUS),
+      }),
+    );
 
-    let evalSvc: TagEvaluationDeps | null = null;
-    const tagEvaluationService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (evalSvc ??= createTagEvaluationDeps({
+    const tagEvaluationService = once((c: TypedContainer<CoreTokenCatalog>) =>
+      createTagEvaluationDeps({
         tag: tagService(c),
         rule: ruleService(c),
         walletReader: c.get(WALLET_READER),
@@ -69,7 +73,8 @@ export default {
         adminUserDirectory: c.get(ADMIN_USER_DIRECTORY),
         jobQueue: c.get(JOB_QUEUE),
         withdrawalScreener: optionalPort(c, WITHDRAWAL_SCREENER),
-      }));
+      }),
+    );
 
     ctx.provide(PLAYER_TAGS, (c) => playerTagsPort(tagService(c)));
     ctx.provide(PLAYER_SEGMENT_READER, (c) =>
@@ -80,12 +85,13 @@ export default {
       return (input) => countSegments(segments, input);
     });
 
-    registerTagEvaluation(ctx, () => evalSvc);
+    const builtEvaluation = createCell<TagEvaluationDeps | null>(null);
+    registerTagEvaluation(ctx, builtEvaluation.get);
 
     ctx.routers.add('tag', (c, options) => {
       const tagSvc = tagService(c);
       const ruleSvcForRouter = ruleService(c);
-      tagEvaluationService(c);
+      builtEvaluation.set(tagEvaluationService(c));
 
       if (options?.mounted !== false) {
         void c

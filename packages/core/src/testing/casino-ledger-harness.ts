@@ -14,12 +14,12 @@ import {
   type WagerTrackingCommands,
 } from '@openora/core/contracts';
 import {
-  Container,
+  createContainer,
   DRIZZLE,
   EVENT_BUS,
   createDrizzleOutboxWriter,
   createDrizzleProcessedEventLog,
-  ModuleRegistryImpl,
+  createModuleRegistry,
   createEventBus,
   findOneOrThrow,
   type CoreTokenCatalog,
@@ -58,7 +58,7 @@ export function createCasinoLedger(
   const identity = createIdentityReaderService({ drizzle: db.drizzle });
   const audit = auditOutboxWriter(db.drizzle);
   const playEligibility = createPlayEligibilityService(db.drizzle);
-  const container = new Container<CoreTokenCatalog>();
+  const container = createContainer<CoreTokenCatalog>();
   container.register(DRIZZLE, () => db.drizzle);
   container.register(EVENT_BUS, () => events);
   container.register(AUDIT_WRITER, () => audit);
@@ -67,7 +67,7 @@ export function createCasinoLedger(
   if (wagerTracking) {
     container.register(WAGER_TRACKING, () => wagerTracking);
   }
-  const registry = new ModuleRegistryImpl<CoreTokenCatalog>(container);
+  const registry = createModuleRegistry<CoreTokenCatalog>(container);
   walletPlugin.register(registry);
   gamingPlugin.register(registry);
   bonusPlugin.register(registry);

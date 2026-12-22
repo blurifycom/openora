@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { serve, type ServerType } from '@hono/node-server';
-import { Container, createLogger } from '../kernel/index.js';
+import { createContainer, createLogger, type Container } from '../kernel/index.js';
 import { createCell, JOB_QUEUE, MCP_KERNEL } from '@openora/core/contracts';
 import { DRIZZLE } from '../db/index.js';
 import { startTelemetry } from './telemetry.js';
@@ -29,7 +29,7 @@ export async function createApp(
   config: CreateAppConfig,
   configure?: (container: Container<CoreTokenCatalog>) => void | Promise<void>,
 ): Promise<CreatedApp> {
-  const container = new Container<CoreTokenCatalog>();
+  const container = createContainer<CoreTokenCatalog>();
   try {
     return await bootApp(container, config, configure);
   } catch (err) {

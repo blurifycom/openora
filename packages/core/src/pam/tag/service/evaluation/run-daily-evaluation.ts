@@ -1,5 +1,5 @@
 import { DAY_MS } from '@openora/core/contracts';
-import { mapConcurrent } from '@openora/core/server';
+import { chunk, mapConcurrent } from '@openora/core/server';
 import { assignedByCountBreachOnly } from '../assignment/assign-player-tag.js';
 import { getActiveTagKeys, listActiveHoldersByTagKey } from '../assignment/list-player-tags.js';
 import type { TagEvaluationDeps } from './tag-evaluation-deps.js';
@@ -116,9 +116,8 @@ async function runRecentDepositorSweep(deps: TagEvaluationDeps) {
   }
   const cutoff = Date.now() - rule.thresholdDays * DAY_MS;
   const holders = await listActiveHoldersByTagKey(deps.tag, 'recent_depositor');
-  for (let start = 0; start < holders.length; start += LAST_DEPOSIT_LOOKUP_CHUNK) {
-    const chunk = holders.slice(start, start + LAST_DEPOSIT_LOOKUP_CHUNK);
-    await sweepRecentDepositors(deps, chunk, cutoff, lastDepositAts);
+  for (const page of chunk(holders, LAST_DEPOSIT_LOOKUP_CHUNK)) {
+    await sweepRecentDepositors(deps, page, cutoff, lastDepositAts);
   }
 }
 

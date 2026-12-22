@@ -1,10 +1,10 @@
-import { type DrizzleTx, withAdvisoryXactLocks } from '@openora/core/server';
+import { type DrizzleTx, foldAsync, walkPages, withAdvisoryXactLocks } from '@openora/core/server';
 import { cashClaimBlocker } from '../shared/cash-claim-blocker.js';
 import type { RankPeriodKind } from './rank-period-kinds.js';
 import { lastCompletePeriod, type RankPeriod } from './last-complete-period.js';
 import type { RankPayoutDeps, Claimable, PayoutSettings } from './rank.types.js';
 import { announceGranted } from './announce-granted.js';
-import { BATCH } from '../shared/batch.js';
+import { BATCH, FIRST_USER_ID } from '../shared/batch.js';
 import { findPlayersOwed } from './find-players-owed.js';
 import { grantRankReward } from './grant-rank-reward.js';
 import { isPayoutBlocked } from './is-payout-blocked.js';
@@ -183,47 +183,60 @@ export async function payPeriodicRankRewards(
     return [];
   }
   const bonus = PERIOD_BONUS[kind];
-  const granted: (BonusGranted | Claimable)[] = [];
-  let retryRequired = false;
-  let after = '00000000-0000-0000-0000-000000000000';
+  const pages = walkPages({
+    read: (after: string | null) =>
+      findPlayersOwed(deps, { kind, period, bonus }, after ?? FIRST_USER_ID, {
+        requiresActivity,
+        minimumWager,
+      }),
+    next: (due) => (due.length < BATCH ? null : due.at(-1)?.userId),
+  });
+  const outcomes = await foldAsync(pages, {
+    seed: [] as PayoutOutcome[],
+    step: async (paid, due) => [
+      ...paid,
+      ...(await payPage(deps, due, { kind, period, terms, payout })),
+    ],
+  });
+  if (!outcomes.includes('retry')) {
+    await markPeriodPaid(deps, kind, period.end);
+  }
+  return outcomes.filter((outcome) => outcome !== 'retry' && outcome !== 'skipped');
+}
 
-  for (;;) {
-    const due = await findPlayersOwed(deps, { kind, period, bonus }, after, {
-      requiresActivity,
-      minimumWager,
-    });
+type PayoutOutcome = BonusGranted | Claimable | 'retry' | 'skipped';
 
-    for (const player of due) {
-      const amount = owedAmount(deps, player);
-      if (amount === null || (!claimMode && (await isPayoutBlocked(deps, player.userId)))) {
-        continue;
-      }
-      try {
-        const paid = await deps.drizzle.db.transaction((tx) =>
-          payOwedPlayer(deps, tx, { player, amount }, { kind, period, terms, payout }),
-        );
-        if (paid) {
-          granted.push(paid);
-        }
-      } catch (err) {
-        const settled = err instanceof GrantRefusedError || isGrantConflict(err);
-        deps.logger.error(
-          { err, userId: player.userId, sourceRef: period.sourceRef, settled },
-          'rank periodic payout failed',
-        );
-        retryRequired ||= !settled;
-      }
-    }
+function payPage(deps: RankPayoutDeps, due: readonly OwedPlayer[], payout: PeriodPayout) {
+  return foldAsync(due, {
+    seed: [] as PayoutOutcome[],
+    step: async (paid, player) => [...paid, await tryPayPlayer(deps, player, payout)],
+  });
+}
 
-    const last = due.at(-1);
-    if (!last || due.length < BATCH) {
-      if (retryRequired) {
-        return granted;
-      }
-      await markPeriodPaid(deps, kind, period.end);
-      return granted;
-    }
-    after = last.userId;
+async function tryPayPlayer(
+  deps: RankPayoutDeps,
+  player: OwedPlayer,
+  payout: PeriodPayout,
+): Promise<PayoutOutcome> {
+  const amount = owedAmount(deps, player);
+  if (
+    amount === null ||
+    (!isClaimMode(payout.terms) && (await isPayoutBlocked(deps, player.userId)))
+  ) {
+    return 'skipped';
+  }
+  try {
+    const paid = await deps.drizzle.db.transaction((tx) =>
+      payOwedPlayer(deps, tx, { player, amount }, payout),
+    );
+    return paid ?? 'skipped';
+  } catch (err) {
+    const settled = err instanceof GrantRefusedError || isGrantConflict(err);
+    deps.logger.error(
+      { err, userId: player.userId, sourceRef: payout.period.sourceRef, settled },
+      'rank periodic payout failed',
+    );
+    return settled ? 'skipped' : 'retry';
   }
 }
 

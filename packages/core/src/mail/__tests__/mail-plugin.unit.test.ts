@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JOB_QUEUE, MAIL_RECIPIENT_DIRECTORY } from '@openora/core/contracts';
-import { Container, ModuleRegistryImpl } from '@openora/core/server';
+import { createContainer, createModuleRegistry } from '@openora/core/server';
 import type { CoreTokenCatalog } from '@openora/core/server';
 import plugin from '../plugin.js';
 
 async function mailRouter(noRoutes: boolean) {
-  const container = new Container();
-  const registry = new ModuleRegistryImpl<CoreTokenCatalog>(container);
+  const container = createContainer();
+  const registry = createModuleRegistry<CoreTokenCatalog>(container);
   if (noRoutes) {
     registry.requireOnly('mail');
   }

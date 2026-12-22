@@ -98,47 +98,36 @@ const toTaggedPlayer = (row: Awaited<ReturnType<typeof playersWithTags>>[number]
   accountManager: row.accountManager,
 });
 
+const matchingKycStatuses = (kycStatus: KycStatus): KycStatus[] =>
+  normalizeKycStatus(kycStatus) === 'approved' ? ['approved', 'verified'] : [kycStatus];
+
 function toPlayerListWhere(
   db: DrizzleDb,
   { search, status, kycStatus, tags, accountManagerId }: PlayerListFilters,
 ) {
-  const conditions = [];
-  if (status) {
-    conditions.push(eq(player.status, status));
-  }
-  if (kycStatus) {
-    conditions.push(
-      normalizeKycStatus(kycStatus) === 'approved'
-        ? inArray(player.kycStatus, ['approved', 'verified'])
-        : eq(player.kycStatus, kycStatus),
-    );
-  }
-  if (search) {
-    conditions.push(
-      or(
-        ilike(user.username, `%${search}%`),
-        ilike(sql`${player.userId}::text`, search),
-        ilike(sql`${player.id}::text`, search),
-        ilike(user.email, `%${search}%`),
-      ),
-    );
-  }
-  if (accountManagerId) {
-    conditions.push(eq(player.accountManagerId, accountManagerId));
-  }
-  if (tags && tags.length > 0) {
-    conditions.push(
-      inArray(
-        player.id,
-        db
-          .select({ id: playerTag.playerId })
-          .from(playerTag)
-          .innerJoin(tag, eq(playerTag.tagId, tag.id))
-          .where(and(inArray(tag.key, tags), isNull(playerTag.removedAt))),
-      ),
-    );
-  }
-  return conditions.length > 0 ? and(...conditions) : undefined;
+  return and(
+    status ? eq(player.status, status) : undefined,
+    kycStatus ? inArray(player.kycStatus, matchingKycStatuses(kycStatus)) : undefined,
+    search
+      ? or(
+          ilike(user.username, `%${search}%`),
+          ilike(sql`${player.userId}::text`, search),
+          ilike(sql`${player.id}::text`, search),
+          ilike(user.email, `%${search}%`),
+        )
+      : undefined,
+    accountManagerId ? eq(player.accountManagerId, accountManagerId) : undefined,
+    tags && tags.length > 0
+      ? inArray(
+          player.id,
+          db
+            .select({ id: playerTag.playerId })
+            .from(playerTag)
+            .innerJoin(tag, eq(playerTag.tagId, tag.id))
+            .where(and(inArray(tag.key, tags), isNull(playerTag.removedAt))),
+        )
+      : undefined,
+  );
 }
 
 export async function listPlayers(

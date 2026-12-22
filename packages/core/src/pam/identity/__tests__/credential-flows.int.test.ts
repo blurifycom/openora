@@ -27,9 +27,9 @@ import {
 } from '@openora/core/contracts';
 import {
   createAdminGuard,
-  Container,
+  createContainer,
   DRIZZLE,
-  ModuleRegistryImpl,
+  createModuleRegistry,
   type CoreTokenCatalog,
   createEventBus,
   createDrizzleOutboxWriter,
@@ -139,7 +139,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
   const platformConfig = definePlatformConfig(
     registration ? { registration: { termsVersion: '1', requireEmailVerification: true } } : {},
   );
-  const container = new Container<CoreTokenCatalog>();
+  const container = createContainer<CoreTokenCatalog>();
   container.register(DRIZZLE, () => drizzle);
   container.registerSealed(AUDIT_WRITER, () => audit);
   container.register(USER_COMMANDS, () => createDrizzleUserCommands({ drizzle, playEligibility }));
@@ -158,7 +158,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     getRate: unexpectedRead,
     convert: unexpectedRead,
   }));
-  profilePlugin.register(new ModuleRegistryImpl(container));
+  profilePlugin.register(createModuleRegistry(container));
   const registrationIp = uniqueIp();
   const requestHeaders = { 'x-real-ip': uniqueIp() };
   const smsCodes: string[] = [];

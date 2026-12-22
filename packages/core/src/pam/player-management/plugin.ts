@@ -2,6 +2,7 @@ import {
   ADMIN_GUARD,
   DRIZZLE,
   EVENT_BUS,
+  once,
   type CoreTokenCatalog,
   type Plugin,
   type TypedContainer,
@@ -36,14 +37,14 @@ export default {
   requiresPorts: [WALLET_READER, CHAT_BLOCK_READER, ADMIN_GAME_REPORTING],
   register(ctx) {
     const playerDeps = registerPlayerEvents(ctx);
-    let accountManagers: AccountManagerDeps | null = null;
-    const accountManagerDeps = (c: TypedContainer<CoreTokenCatalog>) =>
-      (accountManagers ??= {
+    const accountManagerDeps = once(
+      (c: TypedContainer<CoreTokenCatalog>): AccountManagerDeps => ({
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         audit: c.get(AUDIT_WRITER),
         adminGuard: c.get(ADMIN_GUARD),
-      });
+      }),
+    );
 
     ctx.provide(KYC_STATUS_WRITER, (c) => createPlayerKycStatusWriter({ drizzle: c.get(DRIZZLE) }));
     ctx.provide(PLAYER_ACTIVITY_TRACKER, (c) => {

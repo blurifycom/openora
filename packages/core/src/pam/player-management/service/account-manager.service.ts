@@ -101,25 +101,34 @@ export async function listAccountManagerCandidates(
     eq(user.isActive, true),
     search ? ilike(user.name, likeContains(search)) : undefined,
   );
-  const eligible: AccountManagerCandidate[] = [];
-  for (let offset = 0; eligible.length < limit; offset += CANDIDATE_BATCH_SIZE) {
-    const batch = await deps.drizzle.db
-      .select({ userId: user.id, name: user.name, email: user.email })
-      .from(user)
-      .where(where)
-      .orderBy(asc(user.name), asc(user.id))
-      .limit(CANDIDATE_BATCH_SIZE)
-      .offset(offset);
-    const granted = await deps.adminGuard.filterGrantedUsers(
-      batch.map(({ userId }) => userId),
-      PLAYER_VIEW,
-    );
-    eligible.push(...batch.filter(({ userId }) => granted.has(userId)));
-    if (batch.length < CANDIDATE_BATCH_SIZE) {
-      break;
-    }
+  return eligibleCandidates(deps, where, { limit, offset: 0 });
+}
+
+async function eligibleCandidates(
+  deps: AccountManagerDeps,
+  where: SQL | undefined,
+  { limit, offset }: { limit: number; offset: number },
+): Promise<AccountManagerCandidate[]> {
+  const batch = await deps.drizzle.db
+    .select({ userId: user.id, name: user.name, email: user.email })
+    .from(user)
+    .where(where)
+    .orderBy(asc(user.name), asc(user.id))
+    .limit(CANDIDATE_BATCH_SIZE)
+    .offset(offset);
+  const granted = await deps.adminGuard.filterGrantedUsers(
+    batch.map(({ userId }) => userId),
+    PLAYER_VIEW,
+  );
+  const eligible = batch.filter(({ userId }) => granted.has(userId)).slice(0, limit);
+  if (eligible.length === limit || batch.length < CANDIDATE_BATCH_SIZE) {
+    return eligible;
   }
-  return eligible.slice(0, limit);
+  const rest = await eligibleCandidates(deps, where, {
+    limit: limit - eligible.length,
+    offset: offset + CANDIDATE_BATCH_SIZE,
+  });
+  return [...eligible, ...rest];
 }
 
 export async function listAssignedAccountManagers(

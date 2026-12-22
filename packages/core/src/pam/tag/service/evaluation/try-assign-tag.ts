@@ -133,11 +133,8 @@ export async function tryRemovePlayerTag(
 
 export function findLastDepositAts(deps: TagEvaluationDeps): LastDepositAts | undefined {
   const read = deps.walletReader.getLastDepositAts?.bind(deps.walletReader);
-  if (!read && !deps.warnedNoLastDepositAts) {
-    deps.warnedNoLastDepositAts = true;
-    tagEvaluationLogger.warn(
-      'the bound WALLET_READER has no getLastDepositAts - recent_depositor is neither assigned nor swept',
-    );
+  if (!read) {
+    deps.warnNoLastDepositAts();
   }
   return read;
 }

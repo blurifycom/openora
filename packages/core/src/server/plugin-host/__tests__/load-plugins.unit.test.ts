@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { TokenCatalog } from '@openora/core/contracts';
-import { Container } from '../../kernel/index.js';
+import { createContainer } from '../../kernel/index.js';
 import type { Plugin } from '../define-plugin.js';
 import { loadPlugins, topoSort, type PluginEntry } from '../load-plugins.js';
 
@@ -120,7 +120,7 @@ describe('loadPlugins with an install order', () => {
   const loaded = [binderOf('w'), binderOf('z')];
 
   it('registers the loaded modules in the install order it is given', async () => {
-    const container = new Container();
+    const container = createContainer();
     const registry = await loadPlugins(loaded, container, {
       requiredPorts: 'defer',
       order: ['z', 'y', 'w'],
@@ -131,14 +131,14 @@ describe('loadPlugins with an install order', () => {
 
   it('refuses an install order that leaves out a loaded module', async () => {
     await expect(
-      loadPlugins(loaded, new Container(), { requiredPorts: 'defer', order: ['z'] }),
+      loadPlugins(loaded, createContainer(), { requiredPorts: 'defer', order: ['z'] }),
     ).rejects.toThrow(/registration order has no w/);
   });
 });
 
 describe('loadPlugins with declared port binders', () => {
   it('registers a plugin that binds only the ports it declares', async () => {
-    const container = new Container();
+    const container = createContainer();
     await loadPlugins([binderOf('declared', 'load-plugins-test.PORT')], container, {
       requiredPorts: 'defer',
     });
@@ -147,7 +147,7 @@ describe('loadPlugins with declared port binders', () => {
 
   it('refuses a plugin that binds a port its bindsPorts leaves out', async () => {
     await expect(
-      loadPlugins([binderOf('undeclared', 'load-plugins-test.OTHER')], new Container(), {
+      loadPlugins([binderOf('undeclared', 'load-plugins-test.OTHER')], createContainer(), {
         requiredPorts: 'defer',
       }),
     ).rejects.toThrow(/Plugin "undeclared" binds load-plugins-test.PORT, which its `bindsPorts`/);

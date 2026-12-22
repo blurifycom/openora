@@ -340,14 +340,11 @@
   "packages/core/src/promo/gamification/seed/index.ts": {
     "index-is-barrel": 8
   },
-  "packages/core/src/promo/gamification/service/rank/pay-periodic-rank-rewards.ts": {
-    "max-depth:payPeriodicRankRewards": 4
-  },
   "packages/core/src/promo/gamification/service/shared/price-for-payout.ts": {
     "max-params:priceForPayout": 5
   },
   "packages/core/src/react/context/sse-realtime-client.ts": {
-    "max-lines-per-function:createSseRealtimeClientAdapter": 152
+    "max-lines-per-function:createSseRealtimeClientAdapter": 125
   },
   "packages/core/src/server/auth/auth.ts": {
     "max-lines-per-function:createAuth": 142
@@ -368,9 +365,6 @@
   },
   "packages/core/src/server/observability/provider-metrics.ts": {
     "max-lines-per-function:createProviderMetrics": 116
-  },
-  "packages/core/src/server/plugin-host/service-completeness.ts": {
-    "max-lines-per-function:assertServiceComplete": 96
   },
   "packages/core/src/server/plugin-host/service-placement.ts": {
     "max-lines-per-function:createServiceDefinition": 81

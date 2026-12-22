@@ -33,9 +33,7 @@ export async function getActiveTagKeys(deps: TagDeps, userIds: readonly string[]
     .innerJoin(tag, eq(tag.id, playerTag.tagId))
     .where(sql`${player.userId} = ANY(${sql.param([...userIds])}::uuid[])`);
   for (const row of rows) {
-    const keys = result.get(row.userId) ?? [];
-    keys.push(row.key);
-    result.set(row.userId, keys);
+    result.set(row.userId, [...(result.get(row.userId) ?? []), row.key]);
   }
   return result;
 }

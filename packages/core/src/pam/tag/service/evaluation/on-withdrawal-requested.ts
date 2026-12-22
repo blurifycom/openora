@@ -7,6 +7,7 @@ import {
   type WithdrawalScreeningInput,
   WithdrawalScreeningResultSchema,
   type User,
+  type TagRule,
   normalizeKycStatus,
 } from '@openora/core/contracts';
 import {
@@ -162,6 +163,18 @@ async function evaluateBasicKycNeededOnDeposit(deps: TagEvaluationDeps, userId: 
   }
 }
 
+async function withdrawalCountBreach(
+  deps: TagEvaluationDeps,
+  userId: User['id'],
+  { thresholdDays, thresholdCount }: Pick<TagRule, 'thresholdDays' | 'thresholdCount'>,
+): Promise<HighRiskCountBreachDetail | null> {
+  if (thresholdDays === null || thresholdCount === null) {
+    return null;
+  }
+  const count = await deps.walletReader.getWithdrawalCountInWindow(userId, thresholdDays);
+  return count >= thresholdCount ? { count, thresholdCount, thresholdDays } : null;
+}
+
 export async function onWithdrawalCompleted(
   deps: TagEvaluationDeps,
   payload: DomainEventPayload<'wallet.withdrawal.completed'>,
@@ -178,17 +191,7 @@ export async function onWithdrawalCompleted(
       ? { amount, threshold: rule.threshold }
       : null;
 
-  let countBreach: HighRiskCountBreachDetail | null = null;
-  if (rule.thresholdDays !== null && rule.thresholdCount !== null) {
-    const count = await deps.walletReader.getWithdrawalCountInWindow(userId, rule.thresholdDays);
-    if (count >= rule.thresholdCount) {
-      countBreach = {
-        count,
-        thresholdCount: rule.thresholdCount,
-        thresholdDays: rule.thresholdDays,
-      };
-    }
-  }
+  const countBreach = await withdrawalCountBreach(deps, userId, rule);
 
   if (amountBreach || countBreach) {
     await tryAssignTag(deps, {

@@ -8,6 +8,7 @@ import {
   USER_COMMANDS,
   UuidSchema,
   WALLET_READER,
+  createCell,
   queue,
   type JobQueueAdapter,
 } from '@openora/core/contracts';
@@ -42,20 +43,17 @@ export function makePlayerDeps(c: TypedContainer<CoreTokenCatalog>): PlayerDeps 
 }
 
 export function registerPlayerEvents(ctx: Parameters<Plugin<CoreTokenCatalog>['register']>[0]) {
-  let deps: PlayerDeps | null = null;
-  let jobQueue: JobQueueAdapter | null = null;
-  const boundDeps = () => {
-    if (!deps) {
+  const bound = createCell<{ deps: PlayerDeps; jobQueue: JobQueueAdapter } | null>(null);
+  const ready = () => {
+    const current = bound.get();
+    if (!current) {
       throw new Error('player service is not initialized');
     }
-    return deps;
+    return current;
   };
 
   ctx.events.on('wallet.deposit.completed', async ({ userId, transactionId }) => {
-    if (!jobQueue) {
-      throw new Error('player total deposits - job queue not bound yet');
-    }
-    await jobQueue.enqueue(
+    await ready().jobQueue.enqueue(
       TOTAL_DEPOSITS_QUEUE,
       { userId },
       {
@@ -71,17 +69,18 @@ export function registerPlayerEvents(ctx: Parameters<Plugin<CoreTokenCatalog>['r
     schema: TotalDepositsJobSchema,
     options: { serializeByOrderingKey: true },
     handler: async ({ payload }) => {
-      if (!(await refreshTotalDeposits(boundDeps(), payload.userId))) {
+      if (!(await refreshTotalDeposits(ready().deps, payload.userId))) {
         throw new Error('could not price every deposit currency');
       }
     },
   });
   ctx.events.on('compliance.kyc.underage_detected', async ({ userId }) => {
-    await suspendBySystem(boundDeps(), userId);
+    await suspendBySystem(ready().deps, userId);
   });
 
   return (c: TypedContainer<CoreTokenCatalog>) => {
-    jobQueue ??= c.get(JOB_QUEUE);
-    return (deps ??= makePlayerDeps(c));
+    const current = bound.get() ?? { deps: makePlayerDeps(c), jobQueue: c.get(JOB_QUEUE) };
+    bound.set(current);
+    return current.deps;
   };
 }

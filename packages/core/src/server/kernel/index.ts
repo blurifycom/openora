@@ -39,7 +39,7 @@ export {
 } from './redis-pubsub-realtime-transport.js';
 export { createSseClientAuthorizer, type SseClientAuthorizer } from './realtime-authorizer.js';
 
-export { Container } from './container.js';
+export { createContainer, type Container } from './container.js';
 export type { Factory } from './container.js';
 
 export { createLogger } from './logger.js';

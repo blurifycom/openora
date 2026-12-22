@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { User, WalletBalanceReading } from '@openora/core/contracts';
-import { moneyCompare } from '@openora/core/server';
+import { foldAsync, moneyCompare } from '@openora/core/server';
 import type {
   DisplayCurrencyInfo,
   SetDisplayCurrencyInput,
@@ -124,22 +124,20 @@ async function mostValuableCurrency(
   deps: ProfileDeps,
   balances: WalletBalanceReading[],
 ): Promise<string | null> {
-  let best: { currency: string; value: string } | null = null;
-  for (const balance of balances) {
-    if (moneyCompare(balance.balance, '0') <= 0) {
-      continue;
-    }
-    const converted = await deps.exchangeRateReader.convert(
-      balance.balance,
-      balance.currency,
-      VALUE_COMPARISON_CURRENCY,
-    );
-    if (converted === null) {
-      continue;
-    }
-    if (!best || moneyCompare(converted, best.value) > 0) {
-      best = { currency: balance.currency, value: converted };
-    }
-  }
+  const best = await foldAsync(balances, {
+    seed: null as { currency: string; value: string } | null,
+    step: async (richest, { balance, currency }) => {
+      if (moneyCompare(balance, '0') <= 0) {
+        return richest;
+      }
+      const value = await deps.exchangeRateReader.convert(
+        balance,
+        currency,
+        VALUE_COMPARISON_CURRENCY,
+      );
+      const isRicher = value !== null && (!richest || moneyCompare(value, richest.value) > 0);
+      return isRicher ? { currency, value } : richest;
+    },
+  });
   return best?.currency ?? null;
 }

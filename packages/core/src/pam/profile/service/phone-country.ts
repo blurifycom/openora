@@ -5,17 +5,16 @@ import {
 } from 'libphonenumber-js';
 
 export function phoneMatchesCountryCallingCode(phone: string, country: string): boolean {
-  let expectedCallingCode: string;
+  const expected = callingCodeOf(country);
+  return (
+    expected !== undefined && parsePhoneNumberFromString(phone)?.countryCallingCode === expected
+  );
+}
+
+function callingCodeOf(country: string) {
   try {
-    expectedCallingCode = getCountryCallingCode(country as CountryCode);
+    return getCountryCallingCode(country as CountryCode);
   } catch {
-    return false;
+    return undefined;
   }
-
-  const parsed = parsePhoneNumberFromString(phone);
-  if (!parsed) {
-    return false;
-  }
-
-  return parsed.countryCallingCode === expectedCallingCode;
 }

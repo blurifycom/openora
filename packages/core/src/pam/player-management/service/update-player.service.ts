@@ -16,13 +16,10 @@ export async function updatePlayer(
   data: { username?: string; status?: PlayerStatus; level?: number },
   actorId: User['id'],
 ) {
-  const patch: Partial<typeof player.$inferInsert> = {};
-  if (data.status !== undefined) {
-    patch.status = data.status;
-  }
-  if (data.level !== undefined) {
-    patch.level = data.level;
-  }
+  const patch: Partial<typeof player.$inferInsert> = {
+    ...(data.status !== undefined && { status: data.status }),
+    ...(data.level !== undefined && { level: data.level }),
+  };
 
   const before = await deps.drizzle.db.transaction(async (trx) => {
     const locked = findOneOrThrow(

@@ -45,84 +45,95 @@ function findingLine(finding: Finding) {
   }
 }
 
-export async function assertServiceComplete<C extends TokenCatalog>(
-  plan: ServicePlan<C>,
+function resolutionFindings<C extends TokenCatalog>(
+  { entries, binders, resolvedBinders, replaced, dropped }: ServicePlan<C>,
   registered: readonly string[],
-) {
-  const {
-    selection,
-    plugins,
-    binders,
-    droppedBinders,
-    resolvedBinders,
-    replaced,
-    dropped,
-    failed,
-  } = plan;
-  const findings: Finding[] = [];
-  const loadedIds = new Set(plan.entries.map((e) => e.id));
-  for (const [port, resolved] of resolvedBinders) {
+): Finding[] {
+  const loadedIds = new Set(entries.map((e) => e.id));
+  return [...resolvedBinders].flatMap(([port, resolved]): Finding[] => {
     const owners = (binders.get(port) ?? []).filter((id) => loadedIds.has(id));
-    if (owners.length > 0 && !replaced.has(port) && !loadedIds.has(resolved)) {
-      findings.push({
-        kind: 'overridden',
-        owners,
-        port: portName(port),
-        resolved,
-        domain: dropped.get(resolved),
-      });
+    if (replaced.has(port) || owners.length === 0) {
+      return [];
+    }
+    if (!loadedIds.has(resolved)) {
+      return [
+        {
+          kind: 'overridden',
+          owners,
+          port: portName(port),
+          resolved,
+          domain: dropped.get(resolved),
+        },
+      ];
     }
     const registeredLast = registered.filter((id) => owners.includes(id)).at(-1);
-    if (
-      !replaced.has(port) &&
-      loadedIds.has(resolved) &&
-      registeredLast !== undefined &&
-      registeredLast !== resolved
-    ) {
-      findings.push({ kind: 'reordered', port: portName(port), resolved, registeredLast });
-    }
-  }
-  for (const entry of plan.entries) {
-    for (const port of plugins.get(entry.id)?.requiresPorts ?? []) {
-      if (!selection.isBound(port)) {
-        findings.push({
-          kind: 'required',
-          owner: entry.id,
-          port: portName(port),
-          binders: binders.get(port) ?? [],
-        });
-      }
-    }
-  }
+    return registeredLast === undefined || registeredLast === resolved
+      ? []
+      : [{ kind: 'reordered', port: portName(port), resolved, registeredLast }];
+  });
+}
+
+function requiredFindings<C extends TokenCatalog>({
+  selection,
+  entries,
+  plugins,
+  binders,
+}: ServicePlan<C>): Finding[] {
+  return entries.flatMap(({ id }) =>
+    (plugins.get(id)?.requiresPorts ?? [])
+      .filter((port) => !selection.isBound(port))
+      .map((port) => ({
+        kind: 'required' as const,
+        owner: id,
+        port: portName(port),
+        binders: binders.get(port) ?? [],
+      })),
+  );
+}
+
+function controlFindings<C extends TokenCatalog>({
+  selection,
+  entries,
+  plugins,
+  binders,
+  droppedBinders,
+  dropped,
+  failed,
+}: ServicePlan<C>): Finding[] {
   const controls = [
-    ...plan.entries.flatMap((entry) =>
+    ...entries.flatMap((entry) =>
       (plugins.get(entry.id)?.controlPorts ?? [])
         .filter((c) => !(c.routesOnly && entry.noRoutes))
         .map((c) => ({ ...c, owner: entry.id })),
     ),
     ...selection.hostControls,
   ];
-  for (const { owner, port, without, boundBy } of controls) {
-    if (selection.isBound(port)) {
-      continue;
-    }
-    const binder = boundBy ?? binders.get(port)?.at(-1) ?? droppedBinders.get(port)?.at(-1);
-    const domain = binder === undefined ? undefined : dropped.get(binder);
-    if (binder !== undefined && plugins.has(binder)) {
-      findings.push({ kind: 'control', owner, port: portName(port), boundBy: binder, without });
-    } else if (binder !== undefined && domain !== undefined) {
-      findings.push({
-        kind: 'dropped-control',
-        owner,
-        port: portName(port),
-        boundBy: binder,
-        domain,
-        without,
-      });
-    } else if (binder === undefined && failed.length > 0) {
-      findings.push({ kind: 'unknown-control', owner, port: portName(port), without });
-    }
-  }
+  return controls
+    .filter(({ port }) => !selection.isBound(port))
+    .flatMap(({ owner, port, without, boundBy: declared }): Finding[] => {
+      const finding = { owner, port: portName(port), without };
+      const boundBy = declared ?? binders.get(port)?.at(-1) ?? droppedBinders.get(port)?.at(-1);
+      if (boundBy === undefined) {
+        return failed.length > 0 ? [{ kind: 'unknown-control', ...finding }] : [];
+      }
+      if (plugins.has(boundBy)) {
+        return [{ kind: 'control', ...finding, boundBy }];
+      }
+      const domain = dropped.get(boundBy);
+      return domain === undefined ? [] : [{ kind: 'dropped-control', ...finding, boundBy, domain }];
+    });
+}
+
+export async function assertServiceComplete<C extends TokenCatalog>(
+  plan: ServicePlan<C>,
+  registered: readonly string[],
+) {
+  const { selection, failed } = plan;
+  const findings = [
+    ...resolutionFindings(plan, registered),
+    ...requiredFindings(plan),
+    ...controlFindings(plan),
+  ];
   if (findings.length === 0) {
     return;
   }

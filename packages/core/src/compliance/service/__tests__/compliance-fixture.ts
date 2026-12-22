@@ -3,12 +3,12 @@ import { and, eq, sql } from 'drizzle-orm';
 import { vi } from 'vitest';
 import { PLATFORM_CONFIG, PlatformConfigSchema, type Uuid } from '@openora/core/contracts';
 import {
-  Container,
+  createContainer,
   createEventBus,
   DRIZZLE,
   EVENT_BUS,
   eventOutbox,
-  ModuleRegistryImpl,
+  createModuleRegistry,
   type CoreTokenCatalog,
   type Plugin,
   createDrizzleOutboxWriter,
@@ -27,11 +27,11 @@ export function complianceServices(
     outbox: createDrizzleOutboxWriter(),
     processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
-  const container = new Container<CoreTokenCatalog>();
+  const container = createContainer<CoreTokenCatalog>();
   container.register(DRIZZLE, () => drizzle);
   container.register(EVENT_BUS, () => events);
   container.register(PLATFORM_CONFIG, () => PlatformConfigSchema.parse({}));
-  const registry = new ModuleRegistryImpl(container);
+  const registry = createModuleRegistry(container);
   vi.stubEnv('WITHDRAWAL_PIN_HMAC_SECRET', randomUUID());
   try {
     for (const plugin of plugins) {

@@ -1,4 +1,5 @@
 import {
+  createCell,
   isSealedToken,
   type AnyToken,
   type TokenCatalog,
@@ -7,87 +8,112 @@ import {
 
 export type Factory<T, C extends TokenCatalog> = (c: Container<C>) => T;
 
-export class Container<C extends TokenCatalog> {
-  private readonly factories = new Map<symbol, Factory<unknown, C>>();
-  private readonly instances = new Map<symbol, unknown>();
-  private readonly resolving = new Set<symbol>();
-  private readonly sealed = new Set<symbol>();
-  private sealedTokensClosed = false;
-  private readonly disposers: Array<() => void | Promise<void>> = [];
+type Disposer = () => void | Promise<void>;
 
+export type Container<C extends TokenCatalog> = {
   register<T extends C[keyof C]>(
     token: T,
     factory: (container: Container<C>) => TokenValue<T>,
-  ): void {
-    this.registerUnsafe(token, factory);
-  }
-
+  ): void;
   registerSealed<T extends C[keyof C]>(
     token: T,
     factory: (container: Container<C>) => TokenValue<T>,
-  ): void {
-    this.registerSealedUnsafe(token, factory);
-  }
+  ): void;
+  registerSealedUnsafe<T>(token: AnyToken<T>, factory: Factory<T, C>): void;
+  registerUnsafe<T>(token: AnyToken<T>, factory: Factory<T, C>): void;
+  closeSealedTokens(): void;
+  has<T extends C[keyof C]>(token: T): boolean;
+  boundTokens(): symbol[];
+  get<T extends C[keyof C]>(token: T): TokenValue<T>;
+  onDispose(fn: Disposer): void;
+  dispose(): Promise<void>;
+};
 
-  registerSealedUnsafe<T>(token: AnyToken<T>, factory: Factory<T, C>): void {
-    this.registerUnsafe(token, factory);
-    this.sealed.add(token);
-  }
+const tokenName = (token: symbol) => token.description ?? String(token);
 
-  closeSealedTokens(): void {
-    this.sealedTokensClosed = true;
-  }
+function createSealedGuard() {
+  const sealed = new Set<symbol>();
+  const isClosed = createCell(false);
+  return {
+    seal: (token: symbol) => {
+      sealed.add(token);
+    },
+    close: () => {
+      isClosed.set(true);
+    },
+    assertBindable: (token: symbol) => {
+      if (sealed.has(token) || (isClosed.get() && isSealedToken(token))) {
+        throw new Error(
+          `[container] Token "${tokenName(token)}" is sealed: it is bound once and never rebound.`,
+        );
+      }
+    },
+  };
+}
 
-  registerUnsafe<T>(token: AnyToken<T>, factory: Factory<T, C>): void {
-    if (this.sealed.has(token) || (this.sealedTokensClosed && isSealedToken(token))) {
-      throw new Error(
-        `[container] Token "${token.description ?? String(token)}" is sealed: it is bound once and never rebound.`,
-      );
-    }
-    this.factories.set(token, factory as Factory<unknown, C>);
-    this.instances.delete(token);
-  }
+function createResolver(factoryOf: (token: symbol) => (() => unknown) | undefined) {
+  const instances = new Map<symbol, unknown>();
+  const resolving = new Set<symbol>();
+  return {
+    forget: (token: symbol) => {
+      instances.delete(token);
+    },
+    resolve: (token: symbol): unknown => {
+      if (instances.has(token)) {
+        return instances.get(token);
+      }
+      const make = factoryOf(token);
+      if (!make) {
+        throw new Error(`No provider registered for token "${tokenName(token)}"`);
+      }
+      if (resolving.has(token)) {
+        throw new Error(`Circular dependency resolving token "${tokenName(token)}"`);
+      }
+      resolving.add(token);
+      try {
+        const instance = make();
+        instances.set(token, instance);
+        return instance;
+      } finally {
+        resolving.delete(token);
+      }
+    },
+  };
+}
 
-  has<T extends C[keyof C]>(token: T): boolean {
-    return this.factories.has(token);
-  }
+export function createContainer<C extends TokenCatalog>(): Container<C> {
+  const factories = new Map<symbol, () => unknown>();
+  const sealed = createSealedGuard();
+  const resolver = createResolver((token) => factories.get(token));
+  const disposers = createCell<readonly Disposer[]>([]);
 
-  boundTokens(): symbol[] {
-    return [...this.factories.keys()];
-  }
+  const registerUnsafe = <T>(token: AnyToken<T>, factory: Factory<T, C>) => {
+    sealed.assertBindable(token);
+    factories.set(token, () => factory(container));
+    resolver.forget(token);
+  };
+  const registerSealedUnsafe = <T>(token: AnyToken<T>, factory: Factory<T, C>) => {
+    registerUnsafe(token, factory);
+    sealed.seal(token);
+  };
 
-  get<T extends C[keyof C]>(token: T): TokenValue<T> {
-    if (this.instances.has(token)) {
-      return this.instances.get(token) as TokenValue<T>;
-    }
-
-    const factory = this.factories.get(token);
-    if (!factory) {
-      throw new Error(`No provider registered for token "${token.description ?? String(token)}"`);
-    }
-    if (this.resolving.has(token)) {
-      throw new Error(
-        `Circular dependency resolving token "${token.description ?? String(token)}"`,
-      );
-    }
-
-    this.resolving.add(token);
-    try {
-      const instance = factory(this) as TokenValue<T>;
-      this.instances.set(token, instance);
-      return instance;
-    } finally {
-      this.resolving.delete(token);
-    }
-  }
-
-  onDispose(fn: () => void | Promise<void>): void {
-    this.disposers.push(fn);
-  }
-
-  async dispose(): Promise<void> {
-    for (const fn of this.disposers.toReversed()) {
-      await fn();
-    }
-  }
+  const container: Container<C> = {
+    register: (token, factory) => registerUnsafe(token, factory),
+    registerSealed: (token, factory) => registerSealedUnsafe(token, factory),
+    registerUnsafe,
+    registerSealedUnsafe,
+    closeSealedTokens: sealed.close,
+    has: (token) => factories.has(token),
+    boundTokens: () => [...factories.keys()],
+    get: <T extends C[keyof C]>(token: T) => resolver.resolve(token) as TokenValue<T>,
+    onDispose: (fn) => {
+      disposers.update((registered) => [...registered, fn]);
+    },
+    dispose: async () => {
+      for (const fn of disposers.get().toReversed()) {
+        await fn();
+      }
+    },
+  };
+  return container;
 }

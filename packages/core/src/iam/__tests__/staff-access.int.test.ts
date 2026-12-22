@@ -13,10 +13,10 @@ import {
 import { user } from '@openora/core/pam/schema/identity';
 import {
   createAdminGuard,
-  Container,
+  createContainer,
   DRIZZLE,
   EVENT_BUS,
-  ModuleRegistryImpl,
+  createModuleRegistry,
   type CoreTokenCatalog,
   createEventBus,
   createDrizzleOutboxWriter,
@@ -80,12 +80,12 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
     processedEvents: createDrizzleProcessedEventLog({ db }),
   });
   const rateLimiter = createRedisRateLimiter({ client: redis.client });
-  const container = new Container<CoreTokenCatalog>();
+  const container = createContainer<CoreTokenCatalog>();
   container.register(DRIZZLE, () => drizzle);
   container.register(EVENT_BUS, () => events);
   vi.stubEnv('WITHDRAWAL_PIN_HMAC_SECRET', randomUUID());
   try {
-    identityPlugin.register(new ModuleRegistryImpl(container));
+    identityPlugin.register(createModuleRegistry(container));
   } finally {
     vi.unstubAllEnvs();
   }
