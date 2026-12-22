@@ -23,14 +23,12 @@ export async function listAllActiveSessions(
   >,
 ) {
   const db = deps.drizzle.db;
-  const filters = [gt(session.expiresAt, sql`now()`), notIdledOut()];
-  if (role) {
-    filters.push(eq(user.role, role));
-  }
-  if (query) {
-    filters.push(ilike(user.email, likeContains(query)));
-  }
-  const where = and(...filters);
+  const where = and(
+    gt(session.expiresAt, sql`now()`),
+    notIdledOut(),
+    role ? eq(user.role, role) : undefined,
+    query ? ilike(user.email, likeContains(query)) : undefined,
+  );
   const dir = (sortOrder ?? 'desc') === 'asc' ? asc : desc;
   const col =
     sortBy === 'expiresAt'

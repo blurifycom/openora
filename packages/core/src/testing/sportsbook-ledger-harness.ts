@@ -12,7 +12,7 @@ import type {
   SportsbookLedgerOutcome,
   SportsbookReserveArgs,
 } from '@openora/core/contracts';
-import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
+import { createIdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { createWalletCommands } from '../wallet/service/commands/create-wallet-commands.js';
 import { createLedgerPlayEligibility } from '../wallet/service/ledger-play-eligibility/create-ledger-play-eligibility.js';
 import { createLedgerRgLimits } from '../wallet/service/ledger-rg-limits/create-ledger-rg-limits.js';
@@ -46,7 +46,7 @@ export async function bootLedger() {
     outbox: createDrizzleOutboxWriter(),
     processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
-  const identity = new IdentityReaderService(drizzle);
+  const identity = createIdentityReaderService({ drizzle });
   const audit = auditOutboxWriter(drizzle);
   const playEligibility = createLedgerPlayEligibility(drizzle);
   const walletReader = createWalletReader({ drizzle, pivotCurrency: 'USD' });

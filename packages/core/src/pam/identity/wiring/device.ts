@@ -1,6 +1,14 @@
-import { GEO_IP_ADAPTER, IDENTITY_READER, MAIL_DISPATCH } from '@openora/core/contracts';
+import {
+  createCell,
+  GEO_IP_ADAPTER,
+  IDENTITY_READER,
+  MAIL_DISPATCH,
+} from '@openora/core/contracts';
 import { optionalPort, AUTH_SESSION, DRIZZLE, EVENT_BUS } from '@openora/core/server';
-import { AdminSecurityService } from '../service/device/admin-security.service.js';
+import {
+  createAdminSecurityService,
+  type AdminSecurityService,
+} from '../service/device/admin-security.service.js';
 import {
   adminSecurityConfig,
   makeSessionDeps,
@@ -9,7 +17,7 @@ import {
 } from './shared.js';
 
 function makeAdminSecurity(c: IdentityContainer) {
-  return new AdminSecurityService({
+  return createAdminSecurityService({
     drizzle: c.get(DRIZZLE),
     auth: c.get(AUTH_SESSION).auth,
     events: c.get(EVENT_BUS),
@@ -23,6 +31,14 @@ function makeAdminSecurity(c: IdentityContainer) {
 }
 
 export function wireAdminSecurity() {
-  let adminSecurity: AdminSecurityService | undefined;
-  return (c: IdentityContainer) => (adminSecurity ??= makeAdminSecurity(c));
+  const adminSecurity = createCell<AdminSecurityService | undefined>(undefined);
+  return (c: IdentityContainer) => {
+    const existing = adminSecurity.get();
+    if (existing) {
+      return existing;
+    }
+    const created = makeAdminSecurity(c);
+    adminSecurity.set(created);
+    return created;
+  };
 }

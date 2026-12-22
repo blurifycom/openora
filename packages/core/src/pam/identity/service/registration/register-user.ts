@@ -19,7 +19,7 @@ import type { BetterAuthUser } from '../shared/to-user.js';
 import { findUserIdByUsername } from './find-user-id-by-username.js';
 import { finishRegistration } from './finish-registration.js';
 import { UsernameConflictError } from './registration.errors.js';
-import type { Registrant, StoredRegistrationConsent } from './registration.types.js';
+import type { Registrant } from './registration.types.js';
 import { storeRegistrationConsent } from './store-registration-consent.js';
 
 async function isUserInsertFailure(res: globalThis.Response) {
@@ -96,13 +96,12 @@ export async function registerUser(
     timezone: input.timezone,
     countryCode,
   };
-  let consent: StoredRegistrationConsent;
-  try {
-    consent = await storeRegistrationConsent(deps, provisioning, registrant);
-  } catch (err) {
-    emitRegistrationFailed(deps, 'error', input, meta);
-    throw err;
-  }
+  const consent = await storeRegistrationConsent(deps, provisioning, registrant).catch(
+    (err: unknown) => {
+      emitRegistrationFailed(deps, 'error', input, meta);
+      throw err;
+    },
+  );
   await finishRegistration(deps, registrant, consent);
   await sendVerificationCode(deps, { email: input.email, userId: body.user.id, headers });
   return { status: 'check-email' as const };

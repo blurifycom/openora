@@ -47,15 +47,15 @@ import {
   type TestRedis,
 } from '../../../testing/real-infra.js';
 import { seedPlayerWithUser, seedUser, uniqueUsername } from '../../../testing/seed-player.js';
-import { IdentityReaderService } from '../adapters/identity-reader.service.js';
+import { createIdentityReaderService } from '../adapters/identity-reader.service.js';
 import { createIdentityRouter } from '../router/index.js';
 import { dispatchOtpMail } from '../service/email/dispatch-otp-mail.js';
-import { AdminSecurityService } from '../service/device/admin-security.service.js';
+import { createAdminSecurityService } from '../service/device/admin-security.service.js';
 
-import { WithdrawalPinService } from '../service/security/withdrawal-pin.service.js';
+import { createWithdrawalPinService } from '../service/security/withdrawal-pin.service.js';
 import { account, session, smsOtpSession, twoFactor, user, verification } from '../schema/index.js';
-import { DrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
-import { LoginEnforcementService } from '../service/login/login-enforcement.service.js';
+import { createDrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
+import { createLoginEnforcementService } from '../service/login/login-enforcement.service.js';
 import { requestPhoneLoginOtp } from '../service/phone/request-phone-login-otp.js';
 import { verifyPhoneLoginOtp } from '../service/phone/verify-phone-login-otp.js';
 
@@ -69,10 +69,10 @@ import { registerUser } from '../service/registration/register-user.js';
 import { disableTwoFactor } from '../service/two-factor/disable-two-factor.js';
 import { unlockUser } from '../service/login/unlock-user.js';
 import { requestEmailChange } from '../service/email/request-email-change.js';
-import { PlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
-import { TwoFactorDeliveryService } from '../service/two-factor/two-factor-delivery.service.js';
+import { createPlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
+import { createTwoFactorDeliveryService } from '../service/two-factor/two-factor-delivery.service.js';
 
-import { TwoFactorSetupPolicyService } from '../service/two-factor/two-factor-setup-policy.service.js';
+import { createTwoFactorSetupPolicyService } from '../service/two-factor/two-factor-setup-policy.service.js';
 import { getSecurityControls } from '../service/security/get-security-controls.js';
 
 const password = 'a-test-passphrase';
@@ -110,7 +110,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     outbox: createDrizzleOutboxWriter(),
     processedEvents: createDrizzleProcessedEventLog({ db }),
   });
-  const identityReader = new IdentityReaderService(drizzle);
+  const identityReader = createIdentityReaderService({ drizzle });
   const mail: MailTemplate[] = [];
   const toUserMail: MailToUserInput[] = [];
   const toAddressMail: MailToAddressInput[] = [];
@@ -127,7 +127,11 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
   const audit = auditOutboxWriter(drizzle);
   const limiter = createRedisRateLimiter({ client: redis.client });
   const cache = createRedisCache({ client: redis.client });
-  const playEligibility = new PlayEligibilityPublisher(drizzle, events, () => undefined);
+  const playEligibility = createPlayEligibilityPublisher({
+    drizzle,
+    events,
+    projection: () => undefined,
+  });
   const sessions = { drizzle, events, identityReader };
   const resolver = createSessionResolver(drizzle, {
     schema: { account, session, twoFactor, user, verification },
@@ -138,7 +142,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
   const container = new Container<CoreTokenCatalog>();
   container.register(DRIZZLE, () => drizzle);
   container.registerSealed(AUDIT_WRITER, () => audit);
-  container.register(USER_COMMANDS, () => new DrizzleUserCommands(drizzle, playEligibility));
+  container.register(USER_COMMANDS, () => createDrizzleUserCommands({ drizzle, playEligibility }));
   container.register(RATE_LIMITER, () => limiter);
   container.register(PLATFORM_CONFIG, () => platformConfig);
   container.register(WALLET_READER, () => ({
@@ -199,7 +203,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     limiter,
     cache,
     playEligibility,
-    twoFactorDelivery: new TwoFactorDeliveryService({
+    twoFactorDelivery: createTwoFactorDeliveryService({
       drizzle,
       mailDispatch,
       sms,
@@ -230,7 +234,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     registrationIp,
     requestHeaders,
     resolver,
-    loginEnforcement: new LoginEnforcementService(sessions, playEligibility),
+    loginEnforcement: createLoginEnforcementService({ sessions, playEligibility }),
     makeRouter: () => {
       const realtime = createRedisPubSubRealtimeTransport(redis.client, randomUUID());
       return createIdentityRouter(
@@ -238,13 +242,13 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
           identity,
           phone,
           realtime,
-          adminSecurity: new AdminSecurityService({
+          adminSecurity: createAdminSecurityService({
             ...serviceDeps,
             config,
             sessions,
             trustedDevices,
           }),
-          withdrawalPin: new WithdrawalPinService({ ...serviceDeps, hmacSecret: randomUUID() }),
+          withdrawalPin: createWithdrawalPinService({ ...serviceDeps, hmacSecret: randomUUID() }),
         },
         createAdminGuard({ drizzle, sessions: undefined }),
       );
@@ -645,7 +649,7 @@ it('asks a player to set up 2FA again after a staff reset, without requiring it 
   const world = await credentialWorld();
   const { db, player } = world;
   const staff = await seedUser(testDb, { role: 'admin' });
-  const policy = new TwoFactorSetupPolicyService(testDb.drizzle);
+  const policy = createTwoFactorSetupPolicyService({ drizzle: testDb.drizzle });
   const controls = () => getSecurityControls(testDb.drizzle, player.id, 30);
   await signInAndEnrolByEmail(world);
 

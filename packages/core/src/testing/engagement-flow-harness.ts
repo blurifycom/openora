@@ -7,10 +7,10 @@ import {
   createRedisStreamsBroker,
 } from '@openora/core/server';
 import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
-import { DrizzleAccountReader } from '../pam/identity/adapters/account-reader.service.js';
-import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
-import { DrizzleMailRecipientDirectory } from '../pam/identity/admin-user-directory.js';
-import { PlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
+import { createDrizzleAccountReader } from '../pam/identity/adapters/account-reader.service.js';
+import { createIdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
+import { createDrizzleMailRecipientDirectory } from '../pam/identity/admin-user-directory.js';
+import { createPlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
 import type { TestDb, TestRedis } from './real-infra.js';
 
 export function engagementFlowHarness({ drizzle }: TestDb, { client }: TestRedis) {
@@ -22,15 +22,15 @@ export function engagementFlowHarness({ drizzle }: TestDb, { client }: TestRedis
     outbox: createDrizzleOutboxWriter(),
     processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
-  const identity = new IdentityReaderService(drizzle);
+  const identity = createIdentityReaderService({ drizzle });
   return {
     events,
     realtime,
     identity,
-    accounts: new DrizzleAccountReader(drizzle),
+    accounts: createDrizzleAccountReader({ drizzle }),
     audit: auditOutboxWriter(drizzle),
-    eligibility: new PlayEligibilityService(drizzle),
-    directory: new DrizzleMailRecipientDirectory(drizzle),
+    eligibility: createPlayEligibilityService(drizzle),
+    directory: createDrizzleMailRecipientDirectory({ drizzle }),
     async close() {
       await Promise.all([broker.close(), realtime.close()]);
     },

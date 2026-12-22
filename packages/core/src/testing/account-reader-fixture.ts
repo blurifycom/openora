@@ -1,1 +1,4 @@
-export { DrizzleAccountReader } from '../pam/identity/adapters/account-reader.service.js';
+export {
+  createDrizzleAccountReader,
+  type DrizzleAccountReader,
+} from '../pam/identity/adapters/account-reader.service.js';

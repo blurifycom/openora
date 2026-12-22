@@ -28,8 +28,8 @@ import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.j
 import gamingPlugin from '../casino/gaming/plugin.js';
 import { game, gameProvider } from '../casino/gaming/schema/index.js';
 import { applyLedgerGames } from '../casino/gaming/service/shared/apply-ledger-games.js';
-import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
-import { PlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
+import { createIdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
+import { createPlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
 import bonusPlugin from '../promo/bonus/plugin.js';
 import walletPlugin from '../wallet/plugin.js';
 import { ledgerPlayEligibility, walletBalance, walletTransaction } from '../wallet/schema/index.js';
@@ -55,9 +55,9 @@ export function createCasinoLedger(
     outbox: createDrizzleOutboxWriter(),
     processedEvents: createDrizzleProcessedEventLog({ db: db.drizzle.db }),
   });
-  const identity = new IdentityReaderService(db.drizzle);
+  const identity = createIdentityReaderService({ drizzle: db.drizzle });
   const audit = auditOutboxWriter(db.drizzle);
-  const playEligibility = new PlayEligibilityService(db.drizzle);
+  const playEligibility = createPlayEligibilityService(db.drizzle);
   const container = new Container<CoreTokenCatalog>();
   container.register(DRIZZLE, () => db.drizzle);
   container.register(EVENT_BUS, () => events);

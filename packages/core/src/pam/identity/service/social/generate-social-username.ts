@@ -9,11 +9,11 @@ const SUFFIX_MAX = 100_000_000;
 
 const CANDIDATE_COUNT = 100;
 
-function* socialUsernameCandidates(): Generator<string> {
-  for (let attempt = 0; attempt < CANDIDATE_COUNT; attempt += 1) {
-    yield `${USERNAME_BASE}${randomInt(SUFFIX_MIN, SUFFIX_MAX)}`;
-  }
-}
+const socialUsernameCandidates = (): string[] =>
+  Array.from(
+    { length: CANDIDATE_COUNT },
+    () => `${USERNAME_BASE}${randomInt(SUFFIX_MIN, SUFFIX_MAX)}`,
+  );
 
 export async function generateSocialUsername({
   operatorReserved,

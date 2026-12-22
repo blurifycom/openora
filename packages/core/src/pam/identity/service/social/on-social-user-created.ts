@@ -3,7 +3,7 @@ import type { User, SocialSignInError } from '@openora/core/contracts';
 import type { SocialServerContext } from '@openora/core/server';
 import { user } from '../../schema/index.js';
 import { finishRegistration } from '../registration/finish-registration.js';
-import type { Registrant, StoredRegistrationConsent } from '../registration/registration.types.js';
+import type { Registrant } from '../registration/registration.types.js';
 import { storeRegistrationConsent } from '../registration/store-registration-consent.js';
 import type { IdentityDeps } from '../shared/deps.js';
 import { identityLogger } from '../shared/identity-logger.js';
@@ -35,11 +35,13 @@ export async function onSocialUserCreated(
     countryCode: context.countryCode,
     provider: context.provider,
   };
-  let consent: StoredRegistrationConsent;
-  try {
-    consent = await storeRegistrationConsent(deps, provisioning, registrant);
-  } catch (err) {
-    identityLogger.error({ err, userId }, 'social sign-up consent write failed');
+  const consent = await storeRegistrationConsent(deps, provisioning, registrant).catch(
+    (err: unknown) => {
+      identityLogger.error({ err, userId }, 'social sign-up consent write failed');
+      return null;
+    },
+  );
+  if (!consent) {
     return 'unknown';
   }
   await finishRegistration(deps, registrant, consent).catch((err: unknown) => {

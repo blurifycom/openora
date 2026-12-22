@@ -7,15 +7,14 @@ export async function backfillPlayEligibility(
   projection: PlayEligibilityProjectionPort,
   { batchSize = 500, signal }: { batchSize?: number; signal?: AbortSignal } = {},
 ): Promise<number> {
-  let written = 0;
-  let after: User['id'] | null = null;
-  for (;;) {
+  const writeFrom = async (after: User['id'] | null, written: number): Promise<number> => {
     signal?.throwIfAborted();
     const snapshots = await playEligibilityPage(db, after, batchSize);
     if (snapshots.length === 0) {
       return written;
     }
-    written += await projection.reconcile(snapshots);
-    after = snapshots.at(-1)?.userId ?? null;
-  }
+    const total = written + (await projection.reconcile(snapshots));
+    return writeFrom(snapshots.at(-1)?.userId ?? null, total);
+  };
+  return writeFrom(null, 0);
 }

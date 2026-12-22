@@ -26,98 +26,126 @@ type TwoFactorDestination = {
   masked: string;
 };
 
-export class TwoFactorDeliveryService {
-  private readonly drizzle: DrizzleService;
-  private readonly mailDispatch?: MailDispatchPort;
-  private readonly sms: SmsAdapter;
-  private readonly lastFailure = new Map<User['id'], unknown>();
+type TwoFactorDeliveryServiceDeps = {
+  drizzle: DrizzleService;
+  mailDispatch?: MailDispatchPort;
+  sms: SmsAdapter;
+  lastFailure: Map<string, unknown>;
+};
 
-  constructor({ drizzle, mailDispatch, sms }: TwoFactorDeliveryDeps) {
-    this.drizzle = drizzle;
-    this.mailDispatch = mailDispatch;
-    this.sms = sms;
+function takeFailure(deps: TwoFactorDeliveryServiceDeps, userId: User['id']): unknown {
+  const failure = deps.lastFailure.get(userId);
+  deps.lastFailure.delete(userId);
+  return failure;
+}
+
+async function describeDestination(
+  deps: TwoFactorDeliveryServiceDeps,
+  userId: User['id'],
+): Promise<TwoFactorDestination | undefined> {
+  const row = await findAccount(deps, userId);
+  if (!row?.twoFactorMethod || row.twoFactorMethod === 'app') {
+    return undefined;
   }
-
-  takeFailure(userId: User['id']): unknown {
-    const failure = this.lastFailure.get(userId);
-    this.lastFailure.delete(userId);
-    return failure;
+  if (row.twoFactorMethod === 'email') {
+    return { method: 'email', masked: maskEmail(row.email) };
   }
+  return row.phoneVerified && row.phoneNumber
+    ? { method: 'sms', masked: maskPhone(row.phoneNumber) }
+    : undefined;
+}
 
-  async describeDestination(userId: User['id']): Promise<TwoFactorDestination | undefined> {
-    const row = await this.findAccount(userId);
-    if (!row?.twoFactorMethod || row.twoFactorMethod === 'app') {
-      return undefined;
-    }
-    if (row.twoFactorMethod === 'email') {
-      return { method: 'email', masked: maskEmail(row.email) };
-    }
-    return row.phoneVerified && row.phoneNumber
-      ? { method: 'sms', masked: maskPhone(row.phoneNumber) }
-      : undefined;
-  }
-
-  async deliver(args: {
+async function deliver(
+  deps: TwoFactorDeliveryServiceDeps,
+  args: {
     userId: User['id'];
     email: string;
     phoneNumber: string | null;
     code: string;
-  }): Promise<void> {
-    this.lastFailure.delete(args.userId);
-    try {
-      await this.dispatch(args);
-    } catch (error) {
-      this.lastFailure.set(args.userId, error);
-      throw error;
-    }
-  }
-
-  private async dispatch(args: { userId: User['id']; code: string }): Promise<void> {
-    const row = await this.findAccount(args.userId);
-    const method = row?.twoFactorMethod;
-    if (method !== 'email' && method !== 'sms') {
-      return;
-    }
-
-    if (method === 'sms') {
-      const phone = row.phoneVerified ? row.phoneNumber : null;
-      if (!phone) {
-        return;
-      }
-      await deliverOtp(() => this.sms.sendOtp({ to: phone, code: args.code }), {
-        flow: 'two_factor',
-        channel: 'sms',
-        userId: args.userId,
-      });
-      return;
-    }
-
-    const mailDispatch = this.mailDispatch;
-    if (!mailDispatch) {
-      return;
-    }
-    await deliverOtp(
-      () =>
-        mailDispatch.toUser({
-          userId: args.userId,
-          template: { key: 'twoFactorOtp', data: { otp: args.code } },
-          idempotencyKey: `otp:twoFactorOtp:${randomUUID()}`,
-        }),
-      { flow: 'two_factor', channel: 'email', userId: args.userId },
-    );
-  }
-
-  private async findAccount(userId: User['id']) {
-    const [row] = await this.drizzle.db
-      .select({
-        email: user.email,
-        phoneNumber: user.phoneNumber,
-        phoneVerified: user.phoneVerified,
-        twoFactorMethod: user.twoFactorMethod,
-      })
-      .from(user)
-      .where(eq(user.id, userId))
-      .limit(1);
-    return row;
+  },
+): Promise<void> {
+  deps.lastFailure.delete(args.userId);
+  try {
+    await dispatch(deps, args);
+  } catch (error) {
+    deps.lastFailure.set(args.userId, error);
+    throw error;
   }
 }
+
+async function dispatch(
+  deps: TwoFactorDeliveryServiceDeps,
+  args: { userId: User['id']; code: string },
+): Promise<void> {
+  const row = await findAccount(deps, args.userId);
+  const method = row?.twoFactorMethod;
+  if (method !== 'email' && method !== 'sms') {
+    return;
+  }
+
+  if (method === 'sms') {
+    const phone = row.phoneVerified ? row.phoneNumber : null;
+    if (!phone) {
+      return;
+    }
+    await deliverOtp(() => deps.sms.sendOtp({ to: phone, code: args.code }), {
+      flow: 'two_factor',
+      channel: 'sms',
+      userId: args.userId,
+    });
+    return;
+  }
+
+  const mailDispatch = deps.mailDispatch;
+  if (!mailDispatch) {
+    return;
+  }
+  await deliverOtp(
+    () =>
+      mailDispatch.toUser({
+        userId: args.userId,
+        template: { key: 'twoFactorOtp', data: { otp: args.code } },
+        idempotencyKey: `otp:twoFactorOtp:${randomUUID()}`,
+      }),
+    { flow: 'two_factor', channel: 'email', userId: args.userId },
+  );
+}
+
+async function findAccount(deps: TwoFactorDeliveryServiceDeps, userId: User['id']) {
+  const [row] = await deps.drizzle.db
+    .select({
+      email: user.email,
+      phoneNumber: user.phoneNumber,
+      phoneVerified: user.phoneVerified,
+      twoFactorMethod: user.twoFactorMethod,
+    })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  return row;
+}
+
+export function createTwoFactorDeliveryService({
+  drizzle,
+  mailDispatch,
+  sms,
+}: TwoFactorDeliveryDeps) {
+  const deps: TwoFactorDeliveryServiceDeps = {
+    lastFailure: new Map<User['id'], unknown>(),
+    drizzle,
+    mailDispatch,
+    sms,
+  };
+  return {
+    takeFailure: (userId: User['id']) => takeFailure(deps, userId),
+    describeDestination: (userId: User['id']) => describeDestination(deps, userId),
+    deliver: (args: {
+      userId: User['id'];
+      email: string;
+      phoneNumber: string | null;
+      code: string;
+    }) => deliver(deps, args),
+  };
+}
+
+export type TwoFactorDeliveryService = ReturnType<typeof createTwoFactorDeliveryService>;

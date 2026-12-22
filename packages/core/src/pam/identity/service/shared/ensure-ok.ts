@@ -17,17 +17,9 @@ export async function ensureOk(res: globalThis.Response, opts?: { genericMessage
       message: opts.genericMessage,
     });
   }
-  let message = `Request failed (${res.status})`;
-  let betterAuthCode: string | undefined;
   const body = BetterAuthErrorBodySchema.safeParse(await res.json().catch(() => null));
-  if (body.success) {
-    if (body.data.message) {
-      message = body.data.message;
-    }
-    if (body.data.code) {
-      betterAuthCode = body.data.code;
-    }
-  }
+  const message = (body.success && body.data.message) || `Request failed (${res.status})`;
+  const betterAuthCode = body.success ? body.data.code : undefined;
   throw new ORPCError(code, {
     message,
     ...(betterAuthCode ? { data: { code: betterAuthCode } } : {}),

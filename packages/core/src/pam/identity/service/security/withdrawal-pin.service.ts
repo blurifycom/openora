@@ -65,287 +65,291 @@ export type WithdrawalPinServiceDeps = {
   trustedDeviceDays: number;
 };
 
-export class WithdrawalPinService implements WithdrawalSecurity {
-  private readonly drizzle: DrizzleService;
-  private readonly events: EventBus;
-  private readonly limiter: RateLimiterAdapter;
-  private readonly auth: Auth;
-  private readonly identityReader: IdentityReader;
-  private readonly twoFactorLockout: TwoFactorLockoutDeps;
-  private readonly mailDispatch?: MailDispatchPort | undefined;
-  private readonly hmacSecret: string;
-  private readonly trustedDeviceDays: number;
-
-  constructor({
-    drizzle,
-    events,
-    limiter,
-    auth,
-    identityReader,
-    twoFactorLockout,
-    mailDispatch,
-    hmacSecret,
-    trustedDeviceDays,
-  }: WithdrawalPinServiceDeps) {
-    this.drizzle = drizzle;
-    this.events = events;
-    this.limiter = limiter;
-    this.auth = auth;
-    this.identityReader = identityReader;
-    this.twoFactorLockout = twoFactorLockout;
-    this.mailDispatch = mailDispatch;
-    this.hmacSecret = hmacSecret;
-    this.trustedDeviceDays = trustedDeviceDays;
+async function securityControlsFor(
+  deps: WithdrawalPinServiceDeps,
+  userId: User['id'],
+): Promise<SecurityControls> {
+  const controls = await getSecurityControls(deps.drizzle, userId, deps.trustedDeviceDays);
+  if (!controls) {
+    throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
   }
+  return controls;
+}
 
-  private async securityControlsFor(userId: User['id']): Promise<SecurityControls> {
-    const controls = await getSecurityControls(this.drizzle, userId, this.trustedDeviceDays);
-    if (!controls) {
-      throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
-    }
-    return controls;
+async function loadCaller(deps: WithdrawalPinServiceDeps, userId: User['id']) {
+  const [caller] = await deps.drizzle.db
+    .select({
+      role: user.role,
+      twoFactorEnabled: user.twoFactorEnabled,
+      withdrawalPinHash: user.withdrawalPinHash,
+    })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  if (!caller) {
+    throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
   }
+  return caller;
+}
 
-  private async loadCaller(userId: User['id']) {
-    const [caller] = await this.drizzle.db
-      .select({
-        role: user.role,
-        twoFactorEnabled: user.twoFactorEnabled,
-        withdrawalPinHash: user.withdrawalPinHash,
-      })
-      .from(user)
-      .where(eq(user.id, userId))
-      .limit(1);
-    if (!caller) {
-      throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
-    }
-    return caller;
+async function assertPlayer(
+  deps: WithdrawalPinServiceDeps,
+  userId: User['id'],
+  role: string,
+  action: 'set' | 'remove',
+  meta: ClientMeta,
+) {
+  if (role === 'player') {
+    return;
   }
+  deps.events.emit('identity.user.unauthorized_access', {
+    userId,
+    playerId: null,
+    resource: 'identity.security.withdrawal_pin',
+    action,
+    role,
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+  throw new ORPCError('FORBIDDEN', { message: 'Only players can manage a withdrawal PIN.' });
+}
 
-  private async assertPlayer(
-    userId: User['id'],
-    role: string,
-    action: 'set' | 'remove',
-    meta: ClientMeta,
-  ) {
-    if (role === 'player') {
-      return;
-    }
-    this.events.emit('identity.user.unauthorized_access', {
-      userId,
-      playerId: null,
-      resource: 'identity.security.withdrawal_pin',
-      action,
-      role,
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-    });
-    throw new ORPCError('FORBIDDEN', { message: 'Only players can manage a withdrawal PIN.' });
+async function set(
+  deps: WithdrawalPinServiceDeps,
+  userId: User['id'],
+  input: SetWithdrawalPinInput,
+  reqHeaders: NodeHeaders,
+  meta: ClientMeta,
+): Promise<SecurityControls> {
+  await assertRateLimit(
+    deps.limiter,
+    makeRateLimitKey(RATE_LIMIT_KEYS.WITHDRAWAL_PIN_MUTATION, userId),
+    WITHDRAWAL_PIN_RATE_LIMIT,
+  );
+  const caller = await loadCaller(deps, userId);
+  await assertPlayer(deps, userId, caller.role, 'set', meta);
+  await assertFreshReauthentication({
+    drizzle: deps.drizzle,
+    auth: deps.auth,
+    twoFactorLockout: deps.twoFactorLockout,
+    userId,
+    headers: nodeHeadersToHeaders(reqHeaders),
+    currentPassword: input.currentPassword,
+    totpCode: input.totpCode,
+    twoFactorEnabled: caller.twoFactorEnabled ?? false,
+    meta,
+  });
+
+  const wasAlreadySet = caller.withdrawalPinHash !== null;
+  await deps.drizzle.db
+    .update(user)
+    .set({
+      withdrawalPinHash: hashWithdrawalPin(input.pin, deps.hmacSecret),
+      withdrawalPinSetAt: new Date(),
+      withdrawalPinFailedAttempts: 0,
+    })
+    .where(eq(user.id, userId));
+  deps.events.emit('identity.security.withdrawal_pin.set', {
+    userId,
+    playerId: await deps.identityReader.getPlayerIdByUserIdSafe(userId),
+    wasAlreadySet,
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+  return securityControlsFor(deps, userId);
+}
+
+async function remove(
+  deps: WithdrawalPinServiceDeps,
+  userId: User['id'],
+  input: RemoveWithdrawalPinInput,
+  reqHeaders: NodeHeaders,
+  meta: ClientMeta,
+): Promise<SecurityControls> {
+  await assertRateLimit(
+    deps.limiter,
+    makeRateLimitKey(RATE_LIMIT_KEYS.WITHDRAWAL_PIN_MUTATION, userId),
+    WITHDRAWAL_PIN_RATE_LIMIT,
+  );
+  const caller = await loadCaller(deps, userId);
+  await assertPlayer(deps, userId, caller.role, 'remove', meta);
+  await assertFreshReauthentication({
+    drizzle: deps.drizzle,
+    auth: deps.auth,
+    twoFactorLockout: deps.twoFactorLockout,
+    userId,
+    headers: nodeHeadersToHeaders(reqHeaders),
+    currentPassword: input.currentPassword,
+    totpCode: input.totpCode,
+    twoFactorEnabled: caller.twoFactorEnabled ?? false,
+    meta,
+  });
+
+  if (caller.withdrawalPinHash === null) {
+    return securityControlsFor(deps, userId);
   }
+  await deps.drizzle.db
+    .update(user)
+    .set({
+      withdrawalPinHash: null,
+      withdrawalPinSetAt: null,
+      withdrawalPinFailedAttempts: 0,
+    })
+    .where(eq(user.id, userId));
+  deps.events.emit('identity.security.withdrawal_pin.removed', {
+    userId,
+    playerId: await deps.identityReader.getPlayerIdByUserIdSafe(userId),
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+  return securityControlsFor(deps, userId);
+}
 
-  async set(
-    userId: User['id'],
-    input: SetWithdrawalPinInput,
-    reqHeaders: NodeHeaders,
-    meta: ClientMeta,
-  ): Promise<SecurityControls> {
-    await assertRateLimit(
-      this.limiter,
-      makeRateLimitKey(RATE_LIMIT_KEYS.WITHDRAWAL_PIN_MUTATION, userId),
-      WITHDRAWAL_PIN_RATE_LIMIT,
-    );
-    const caller = await this.loadCaller(userId);
-    await this.assertPlayer(userId, caller.role, 'set', meta);
-    await assertFreshReauthentication({
-      drizzle: this.drizzle,
-      auth: this.auth,
-      twoFactorLockout: this.twoFactorLockout,
-      userId,
-      headers: nodeHeadersToHeaders(reqHeaders),
-      currentPassword: input.currentPassword,
-      totpCode: input.totpCode,
-      twoFactorEnabled: caller.twoFactorEnabled ?? false,
-      meta,
-    });
-
-    const wasAlreadySet = caller.withdrawalPinHash !== null;
-    await this.drizzle.db
-      .update(user)
-      .set({
-        withdrawalPinHash: hashWithdrawalPin(input.pin, this.hmacSecret),
-        withdrawalPinSetAt: new Date(),
-        withdrawalPinFailedAttempts: 0,
-      })
-      .where(eq(user.id, userId));
-    this.events.emit('identity.security.withdrawal_pin.set', {
-      userId,
-      playerId: await this.identityReader.getPlayerIdByUserIdSafe(userId),
-      wasAlreadySet,
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-    });
-    return this.securityControlsFor(userId);
-  }
-
-  async remove(
-    userId: User['id'],
-    input: RemoveWithdrawalPinInput,
-    reqHeaders: NodeHeaders,
-    meta: ClientMeta,
-  ): Promise<SecurityControls> {
-    await assertRateLimit(
-      this.limiter,
-      makeRateLimitKey(RATE_LIMIT_KEYS.WITHDRAWAL_PIN_MUTATION, userId),
-      WITHDRAWAL_PIN_RATE_LIMIT,
-    );
-    const caller = await this.loadCaller(userId);
-    await this.assertPlayer(userId, caller.role, 'remove', meta);
-    await assertFreshReauthentication({
-      drizzle: this.drizzle,
-      auth: this.auth,
-      twoFactorLockout: this.twoFactorLockout,
-      userId,
-      headers: nodeHeadersToHeaders(reqHeaders),
-      currentPassword: input.currentPassword,
-      totpCode: input.totpCode,
-      twoFactorEnabled: caller.twoFactorEnabled ?? false,
-      meta,
-    });
-
-    if (caller.withdrawalPinHash === null) {
-      return this.securityControlsFor(userId);
-    }
-    await this.drizzle.db
-      .update(user)
-      .set({
-        withdrawalPinHash: null,
-        withdrawalPinSetAt: null,
-        withdrawalPinFailedAttempts: 0,
-      })
-      .where(eq(user.id, userId));
-    this.events.emit('identity.security.withdrawal_pin.removed', {
-      userId,
-      playerId: await this.identityReader.getPlayerIdByUserIdSafe(userId),
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-    });
-    return this.securityControlsFor(userId);
-  }
-
-  async assertReauthentication({
+async function assertReauthentication(
+  deps: WithdrawalPinServiceDeps,
+  {
     userId,
     headers,
     currentPassword,
     totpCode,
     meta,
-  }: Parameters<WithdrawalSecurity['assertReauthentication']>[0]): Promise<void> {
-    await assertRateLimit(
-      this.limiter,
-      makeRateLimitKey(RATE_LIMIT_KEYS.WITHDRAWAL_ADDRESS_REAUTH, userId),
-      WITHDRAWAL_ADDRESS_REAUTH_RATE_LIMIT,
-    );
-    const caller = await this.loadCaller(userId);
-    await assertFreshReauthentication({
-      drizzle: this.drizzle,
-      auth: this.auth,
-      twoFactorLockout: this.twoFactorLockout,
-      userId,
-      headers: nodeHeadersToHeaders(headers),
-      currentPassword,
-      totpCode,
-      twoFactorEnabled: caller.twoFactorEnabled ?? false,
-      meta,
-    });
-  }
+  }: Parameters<WithdrawalSecurity['assertReauthentication']>[0],
+): Promise<void> {
+  await assertRateLimit(
+    deps.limiter,
+    makeRateLimitKey(RATE_LIMIT_KEYS.WITHDRAWAL_ADDRESS_REAUTH, userId),
+    WITHDRAWAL_ADDRESS_REAUTH_RATE_LIMIT,
+  );
+  const caller = await loadCaller(deps, userId);
+  await assertFreshReauthentication({
+    drizzle: deps.drizzle,
+    auth: deps.auth,
+    twoFactorLockout: deps.twoFactorLockout,
+    userId,
+    headers: nodeHeadersToHeaders(headers),
+    currentPassword,
+    totpCode,
+    twoFactorEnabled: caller.twoFactorEnabled ?? false,
+    meta,
+  });
+}
 
-  async pinLockedUntil(userId: User['id']): Promise<Date | null> {
-    const [row] = await this.drizzle.db
-      .select({ lockedUntil: user.withdrawalPinLockedUntil })
+async function pinLockedUntil(
+  deps: WithdrawalPinServiceDeps,
+  userId: User['id'],
+): Promise<Date | null> {
+  const [row] = await deps.drizzle.db
+    .select({ lockedUntil: user.withdrawalPinLockedUntil })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  return row?.lockedUntil && row.lockedUntil.getTime() > Date.now() ? row.lockedUntil : null;
+}
+
+async function verifyPin(
+  deps: WithdrawalPinServiceDeps,
+  { userId, pin, meta }: Parameters<WithdrawalSecurity['verifyPin']>[0],
+): Promise<WithdrawalPinVerdict> {
+  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
+  const { verdict, justLocked } = await deps.drizzle.db.transaction(async (txn) => {
+    const settle = (v: WithdrawalPinVerdict, locked = false) => ({
+      verdict: v,
+      justLocked: locked,
+    });
+    const [row] = await txn
+      .select({
+        hash: user.withdrawalPinHash,
+        attempts: user.withdrawalPinFailedAttempts,
+        lockedUntil: user.withdrawalPinLockedUntil,
+      })
       .from(user)
       .where(eq(user.id, userId))
+      .for('update')
       .limit(1);
-    return row?.lockedUntil && row.lockedUntil.getTime() > Date.now() ? row.lockedUntil : null;
-  }
-
-  async verifyPin({
-    userId,
-    pin,
-    meta,
-  }: Parameters<WithdrawalSecurity['verifyPin']>[0]): Promise<WithdrawalPinVerdict> {
-    const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
-    const { verdict, justLocked } = await this.drizzle.db.transaction(async (txn) => {
-      const settle = (v: WithdrawalPinVerdict, locked = false) => ({
-        verdict: v,
-        justLocked: locked,
-      });
-      const [row] = await txn
-        .select({
-          hash: user.withdrawalPinHash,
-          attempts: user.withdrawalPinFailedAttempts,
-          lockedUntil: user.withdrawalPinLockedUntil,
-        })
-        .from(user)
-        .where(eq(user.id, userId))
-        .for('update')
-        .limit(1);
-      if (!row) {
-        return settle({ status: 'not_set' });
+    if (!row) {
+      return settle({ status: 'not_set' });
+    }
+    if (row.lockedUntil && row.lockedUntil.getTime() > Date.now()) {
+      return settle({ status: 'locked', lockedUntil: row.lockedUntil });
+    }
+    if (row.hash === null) {
+      return settle({ status: 'not_set' });
+    }
+    if (pin === undefined) {
+      return settle({ status: 'missing' });
+    }
+    if (pinMatches(hashWithdrawalPin(pin, deps.hmacSecret), row.hash)) {
+      if (row.attempts !== 0) {
+        await txn.update(user).set({ withdrawalPinFailedAttempts: 0 }).where(eq(user.id, userId));
       }
-      if (row.lockedUntil && row.lockedUntil.getTime() > Date.now()) {
-        return settle({ status: 'locked', lockedUntil: row.lockedUntil });
-      }
-      if (row.hash === null) {
-        return settle({ status: 'not_set' });
-      }
-      if (pin === undefined) {
-        return settle({ status: 'missing' });
-      }
-      if (pinMatches(hashWithdrawalPin(pin, this.hmacSecret), row.hash)) {
-        if (row.attempts !== 0) {
-          await txn.update(user).set({ withdrawalPinFailedAttempts: 0 }).where(eq(user.id, userId));
-        }
-        return settle({ status: 'ok' });
-      }
-      const attempts = row.attempts + 1;
-      if (attempts < WITHDRAWAL_PIN_MAX_FAILED_ATTEMPTS) {
-        await txn
-          .update(user)
-          .set({ withdrawalPinFailedAttempts: attempts })
-          .where(eq(user.id, userId));
-        return settle({
-          status: 'incorrect',
-          attemptsLeft: WITHDRAWAL_PIN_MAX_FAILED_ATTEMPTS - attempts,
-        });
-      }
-      const lockedUntil = new Date(Date.now() + WITHDRAWAL_PIN_LOCK_MS);
+      return settle({ status: 'ok' });
+    }
+    const attempts = row.attempts + 1;
+    if (attempts < WITHDRAWAL_PIN_MAX_FAILED_ATTEMPTS) {
       await txn
         .update(user)
-        .set({ withdrawalPinFailedAttempts: 0, withdrawalPinLockedUntil: lockedUntil })
+        .set({ withdrawalPinFailedAttempts: attempts })
         .where(eq(user.id, userId));
-      await this.events.emitInTransaction(txn, 'identity.security.withdrawal_pin.locked', {
-        userId,
-        playerId,
-        lockedUntil: lockedUntil.toISOString(),
-        ip: meta?.ip ?? null,
-        userAgent: meta?.userAgent ?? null,
+      return settle({
+        status: 'incorrect',
+        attemptsLeft: WITHDRAWAL_PIN_MAX_FAILED_ATTEMPTS - attempts,
       });
-      return settle({ status: 'locked', lockedUntil }, true);
+    }
+    const lockedUntil = new Date(Date.now() + WITHDRAWAL_PIN_LOCK_MS);
+    await txn
+      .update(user)
+      .set({ withdrawalPinFailedAttempts: 0, withdrawalPinLockedUntil: lockedUntil })
+      .where(eq(user.id, userId));
+    await deps.events.emitInTransaction(txn, 'identity.security.withdrawal_pin.locked', {
+      userId,
+      playerId,
+      lockedUntil: lockedUntil.toISOString(),
+      ip: meta?.ip ?? null,
+      userAgent: meta?.userAgent ?? null,
     });
-    if (justLocked && verdict.status === 'locked') {
-      await this.announceLock(userId, verdict.lockedUntil);
-    }
-    return verdict;
+    return settle({ status: 'locked', lockedUntil }, true);
+  });
+  if (justLocked && verdict.status === 'locked') {
+    await announceLock(deps, userId, verdict.lockedUntil);
   }
+  return verdict;
+}
 
-  private async announceLock(userId: User['id'], lockedUntil: Date): Promise<void> {
-    try {
-      await this.mailDispatch?.toUser({
-        userId,
-        template: { key: 'withdrawalsLocked', data: { occurredAt: new Date().toISOString() } },
-        idempotencyKey: `withdrawal-pin-locked:${userId}:${lockedUntil.getTime()}`,
-      });
-    } catch (err) {
-      logger.error({ err, userId }, 'withdrawal lock notice enqueue failed');
-    }
+async function announceLock(
+  deps: WithdrawalPinServiceDeps,
+  userId: User['id'],
+  lockedUntil: Date,
+): Promise<void> {
+  try {
+    await deps.mailDispatch?.toUser({
+      userId,
+      template: { key: 'withdrawalsLocked', data: { occurredAt: new Date().toISOString() } },
+      idempotencyKey: `withdrawal-pin-locked:${userId}:${lockedUntil.getTime()}`,
+    });
+  } catch (err) {
+    logger.error({ err, userId }, 'withdrawal lock notice enqueue failed');
   }
 }
+
+export function createWithdrawalPinService(deps: WithdrawalPinServiceDeps) {
+  return {
+    set: (
+      userId: User['id'],
+      input: SetWithdrawalPinInput,
+      reqHeaders: NodeHeaders,
+      meta: ClientMeta,
+    ) => set(deps, userId, input, reqHeaders, meta),
+    remove: (
+      userId: User['id'],
+      input: RemoveWithdrawalPinInput,
+      reqHeaders: NodeHeaders,
+      meta: ClientMeta,
+    ) => remove(deps, userId, input, reqHeaders, meta),
+    assertReauthentication: (input: Parameters<WithdrawalSecurity['assertReauthentication']>[0]) =>
+      assertReauthentication(deps, input),
+    pinLockedUntil: (userId: User['id']) => pinLockedUntil(deps, userId),
+    verifyPin: (input: Parameters<WithdrawalSecurity['verifyPin']>[0]) => verifyPin(deps, input),
+  } satisfies WithdrawalSecurity & Record<string, unknown>;
+}
+
+export type WithdrawalPinService = ReturnType<typeof createWithdrawalPinService>;

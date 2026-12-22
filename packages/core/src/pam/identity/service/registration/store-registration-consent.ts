@@ -1,6 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import { eq } from 'drizzle-orm';
-import type { PlayerProvisioning } from '@openora/core/contracts';
+import { createCell, type PlayerProvisioning } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import { user } from '../../schema/index.js';
 import type { IdentityDeps } from '../shared/deps.js';
@@ -13,8 +13,7 @@ export async function storeRegistrationConsent(
   provisioning: PlayerProvisioning,
   registrant: Registrant,
 ): Promise<StoredRegistrationConsent> {
-  let registeredEmitted = false;
-  let playEligibilityPublished = false;
+  const progress = createCell({ registeredEmitted: false, playEligibilityPublished: false });
   const { playerId, consentStored } = await recordRegistrationConsent(
     deps,
     provisioning,
@@ -25,23 +24,39 @@ export async function storeRegistrationConsent(
         'identity.user.registered',
         registeredEvent(registrant, createdPlayerId, true),
       );
-      registeredEmitted = true;
+      progress.update((done) => ({ ...done, registeredEmitted: true }));
       await deps.playEligibility.publish(tx as DrizzleTx, registrant.userId);
-      playEligibilityPublished = true;
+      progress.update((done) => ({ ...done, playEligibilityPublished: true }));
     },
   );
-  return { playerId, consentStored, registeredEmitted, playEligibilityPublished };
+  return { playerId, consentStored, ...progress.get() };
 }
 
 async function recordRegistrationConsent(
   deps: IdentityDeps,
   provisioning: PlayerProvisioning,
+  registrant: Registrant,
+  onCreated: (tx: unknown, playerId: string) => Promise<void>,
+) {
+  const { userId, termsVersion } = registrant;
+  const outcome = await createPlayerOrRollBack(deps, provisioning, registrant, onCreated);
+  if (!outcome.created) {
+    identityLogger.error(
+      { userId, termsVersion },
+      'registration consent not stored - player row already existed',
+    );
+  }
+  return { playerId: outcome.playerId ?? null, consentStored: outcome.created };
+}
+
+async function createPlayerOrRollBack(
+  deps: IdentityDeps,
+  provisioning: PlayerProvisioning,
   { userId, termsVersion, consentAt, meta: { ip, userAgent }, acquisition }: Registrant,
   onCreated: (tx: unknown, playerId: string) => Promise<void>,
 ) {
-  let outcome: Awaited<ReturnType<PlayerProvisioning['createForRegistration']>>;
   try {
-    outcome = await provisioning.createForRegistration(
+    return await provisioning.createForRegistration(
       {
         userId,
         termsVersion,
@@ -58,11 +73,4 @@ async function recordRegistrationConsent(
     await deps.drizzle.db.delete(user).where(eq(user.id, userId));
     throw new ORPCError('INTERNAL_SERVER_ERROR', { message: 'Registration is unavailable' });
   }
-  if (!outcome.created) {
-    identityLogger.error(
-      { userId, termsVersion },
-      'registration consent not stored - player row already existed',
-    );
-  }
-  return { playerId: outcome.playerId ?? null, consentStored: outcome.created };
 }

@@ -15,12 +15,12 @@ import {
   SMS_ADAPTER,
 } from '@openora/core/contracts';
 import { optionalPort, DRIZZLE, EVENT_BUS, resolveSocialAuthConfig } from '@openora/core/server';
-import { DrizzleAccountReader } from '../adapters/account-reader.service.js';
-import { DrizzleAdminUserDirectory } from '../admin-user-directory.js';
-import { LoginEnforcementService } from '../service/login/login-enforcement.service.js';
-import { DrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
+import { createDrizzleAccountReader } from '../adapters/account-reader.service.js';
+import { createDrizzleAdminUserDirectory } from '../admin-user-directory.js';
+import { createLoginEnforcementService } from '../service/login/login-enforcement.service.js';
+import { createDrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
 import { createIdentityDeps } from '../service/shared/create-identity-deps.js';
-import { TwoFactorDeliveryService } from '../service/two-factor/two-factor-delivery.service.js';
+import { createTwoFactorDeliveryService } from '../service/two-factor/two-factor-delivery.service.js';
 import { makePlayEligibilityPublisher } from './eligibility.js';
 import {
   makeSessionDeps,
@@ -30,28 +30,34 @@ import {
 } from './shared.js';
 
 export function makeAdminUserDirectory(c: IdentityContainer) {
-  return new DrizzleAdminUserDirectory(
-    c.get(DRIZZLE),
-    c.get(EVENT_BUS),
-    makePlayEligibilityPublisher(c),
-    optionalPort(c, MCP_TOKEN_REVOCATION),
-  );
+  return createDrizzleAdminUserDirectory({
+    drizzle: c.get(DRIZZLE),
+    events: c.get(EVENT_BUS),
+    playEligibility: makePlayEligibilityPublisher(c),
+    mcpTokens: optionalPort(c, MCP_TOKEN_REVOCATION),
+  });
 }
 
 export function makeAccountReader(c: IdentityContainer) {
-  return new DrizzleAccountReader(c.get(DRIZZLE), () => c.get(PLAY_ELIGIBILITY));
+  return createDrizzleAccountReader({
+    drizzle: c.get(DRIZZLE),
+    playEligibility: () => c.get(PLAY_ELIGIBILITY),
+  });
 }
 
 export function makeLoginEnforcement(c: IdentityContainer) {
-  return new LoginEnforcementService(makeSessionDeps(c), makePlayEligibilityPublisher(c));
+  return createLoginEnforcementService({
+    sessions: makeSessionDeps(c),
+    playEligibility: makePlayEligibilityPublisher(c),
+  });
 }
 
 export function makeUserCommands(c: IdentityContainer) {
-  return new DrizzleUserCommands(
-    c.get(DRIZZLE),
-    makePlayEligibilityPublisher(c),
-    optionalPort(c, PLATFORM_CONFIG)?.reservedUsernames,
-  );
+  return createDrizzleUserCommands({
+    drizzle: c.get(DRIZZLE),
+    playEligibility: makePlayEligibilityPublisher(c),
+    reservedUsernames: optionalPort(c, PLATFORM_CONFIG)?.reservedUsernames,
+  });
 }
 
 export function makeIdentityDeps(c: IdentityContainer) {
@@ -70,7 +76,7 @@ export function makeIdentityDeps(c: IdentityContainer) {
     cache: c.get(CACHE),
     trustedDevices: makeTrustedDevices(c),
     twoFactorLockout: makeTwoFactorLockout(c),
-    twoFactorDelivery: new TwoFactorDeliveryService({
+    twoFactorDelivery: createTwoFactorDeliveryService({
       drizzle: c.get(DRIZZLE),
       mailDispatch: c.get(MAIL_DISPATCH),
       sms: c.get(SMS_ADAPTER),

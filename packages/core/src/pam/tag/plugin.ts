@@ -20,7 +20,7 @@ import {
   WITHDRAWAL_SCREENER,
   queue,
 } from '@openora/core/contracts';
-import { PlayerSegmentReaderService } from './adapters/player-segment-reader.service.js';
+import { createPlayerSegmentReaderService } from './adapters/player-segment-reader.service.js';
 import { countSegments } from './service/assignment/list-player-tags.js';
 import { type TagDeps, type TagRuleDeps } from './service/shared/deps.js';
 import {
@@ -72,7 +72,9 @@ export default {
       }));
 
     ctx.provide(PLAYER_TAGS, (c) => playerTagsPort(tagService(c)));
-    ctx.provide(PLAYER_SEGMENT_READER, (c) => new PlayerSegmentReaderService(c.get(DRIZZLE)));
+    ctx.provide(PLAYER_SEGMENT_READER, (c) =>
+      createPlayerSegmentReaderService({ drizzle: c.get(DRIZZLE) }),
+    );
     ctx.mcp.tool(segmentCountsTool, (c) => {
       const segments = { drizzle: c.get(DRIZZLE) };
       return (input) => countSegments(segments, input);

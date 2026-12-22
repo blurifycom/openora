@@ -41,13 +41,13 @@ import { auditOutboxWriter } from '@openora/core/audit/server';
 import { usdPivotRates } from './exchange-rates.js';
 import { createKycWithdrawalGate } from '../compliance/adapters/create-kyc-withdrawal-gate.js';
 import { adminRole, adminRoleAssignment, adminRolePermission } from '../iam/schema/index.js';
-import { DbAdminPermissionResolver } from '../iam/service/permission/db-admin-permission-resolver.js';
+import { createDbAdminPermissionResolver } from '../iam/service/permission/db-admin-permission-resolver.js';
 import { playerTagsPort } from '../pam/tag/wiring/assignment.js';
-import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
+import { createIdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { hashWithdrawalPin } from '../pam/identity/service/security/hash-withdrawal-pin.js';
 import { user } from '@openora/core/pam/schema/identity';
 import {
-  WithdrawalPinService,
+  createWithdrawalPinService,
   type WithdrawalPinServiceDeps,
 } from '../pam/identity/service/security/withdrawal-pin.service.js';
 import { bonusFundLockPort } from '../promo/bonus/wiring/funds.js';
@@ -74,7 +74,7 @@ function withdrawalPinService({
   limiter,
   identityReader,
 }: Pick<WithdrawalPinServiceDeps, 'drizzle' | 'events' | 'limiter' | 'identityReader'>) {
-  return new WithdrawalPinService({
+  return createWithdrawalPinService({
     drizzle,
     events,
     limiter,
@@ -98,7 +98,7 @@ function permissionGuard(
   return createAdminGuard({
     drizzle,
     sessions: undefined,
-    permissionResolver: new DbAdminPermissionResolver(drizzle),
+    permissionResolver: createDbAdminPermissionResolver({ drizzle }),
     events,
   });
 }
@@ -127,7 +127,7 @@ export function walletWorld(
     outbox: createDrizzleOutboxWriter(),
     processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
-  const identityReader = new IdentityReaderService(drizzle);
+  const identityReader = createIdentityReaderService({ drizzle });
   const audit = { ...auditOutboxWriter(drizzle), auditedTopics: new Set<string>() };
   const playEligibility = createLedgerPlayEligibility(drizzle);
   const limiter = createRedisRateLimiter({ client: redis.client });

@@ -96,14 +96,17 @@ async function checkSocialAccountAccess(
   ) {
     return { error: 'account_restricted' as const };
   }
-  let playerId: string | null;
-  try {
-    playerId = await assertLoginNotBlocked(deps, account, meta);
-  } catch (err) {
-    if (err instanceof ORPCError && err.code === 'FORBIDDEN') {
-      return { error: 'account_restricted' as const };
-    }
-    throw err;
+  const login = await assertLoginNotBlocked(deps, account, meta).then(
+    (playerId) => ({ playerId }),
+    (err: unknown) => {
+      if (err instanceof ORPCError && err.code === 'FORBIDDEN') {
+        return null;
+      }
+      throw err;
+    },
+  );
+  if (!login) {
+    return { error: 'account_restricted' as const };
   }
   const { ip, userAgent } = meta;
   try {
@@ -122,7 +125,7 @@ async function checkSocialAccountAccess(
     }
     throw err;
   }
-  return { error: null, playerId };
+  return { error: null, playerId: login.playerId };
 }
 
 async function completeSocialSignIn(

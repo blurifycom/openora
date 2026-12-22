@@ -1,4 +1,5 @@
 import {
+  createCell,
   IDENTITY_READER,
   PLAYER_ACTIVITY_TRACKER,
   REALTIME_TRANSPORT,
@@ -19,13 +20,16 @@ import {
   sessionEventsChannel,
   type SessionEventsPush,
 } from '../service/session/session-events-channel.js';
-import { SessionIdleService, stampSessionSeen } from '../service/session/session-idle.service.js';
+import {
+  createSessionIdleService,
+  stampSessionSeen,
+} from '../service/session/session-idle.service.js';
 import { makeSessionDeps, type IdentityContainer } from './shared.js';
 
 type IdentityPluginContext = Parameters<Plugin<CoreTokenCatalog>['register']>[0];
 
 export function makeSessionIdlePolicy(c: IdentityContainer) {
-  return new SessionIdleService({
+  return createSessionIdleService({
     drizzle: c.get(DRIZZLE),
     events: c.get(EVENT_BUS),
     identityReader: c.get(IDENTITY_READER),
@@ -39,17 +43,19 @@ export function makeSessionCommands(c: IdentityContainer): SessionCommands {
 }
 
 export function wireSessionEvents(ctx: IdentityPluginContext) {
-  let realtime: RealtimeTransport | null = null;
-  let seenOwner: ((seen: DomainEventPayload<'identity.session.seen'>) => Promise<void>) | null =
-    null;
+  const realtime = createCell<RealtimeTransport | null>(null);
+  const seenOwner = createCell<
+    ((seen: DomainEventPayload<'identity.session.seen'>) => Promise<void>) | null
+  >(null);
   const push = (userId: string, event: SessionEventsPush) =>
-    realtime?.publish<SessionEventsPush>(sessionEventsChannel(userId), event);
+    realtime.get()?.publish<SessionEventsPush>(sessionEventsChannel(userId), event);
 
   ctx.events.on('identity.session.seen', async (seen) => {
-    if (!seenOwner) {
+    const stamp = seenOwner.get();
+    if (!stamp) {
       throw new Error('identity: a session presence arrived before its router was built');
     }
-    await seenOwner(seen);
+    await stamp(seen);
   });
   ctx.events.on('identity.sessions.revoked_all', ({ userId, exceptSessionId }) =>
     push(userId, { type: 'revoked-all', ...(exceptSessionId ? { exceptSessionId } : {}) }),
@@ -61,16 +67,17 @@ export function wireSessionEvents(ctx: IdentityPluginContext) {
 
   return {
     mountPresence(c: IdentityContainer) {
-      seenOwner = async (seen) => {
+      seenOwner.set(async (seen) => {
         await stampSessionSeen(c.get(DRIZZLE).db, seen);
         if (c.has(PLAYER_ACTIVITY_TRACKER)) {
           await c.get(PLAYER_ACTIVITY_TRACKER).touchLastSeen(seen.userId);
         }
-      };
+      });
     },
     bindRealtime(c: IdentityContainer) {
-      realtime = c.get(REALTIME_TRANSPORT);
-      return realtime;
+      const transport = c.get(REALTIME_TRANSPORT);
+      realtime.set(transport);
+      return transport;
     },
   };
 }

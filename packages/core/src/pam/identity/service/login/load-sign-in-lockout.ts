@@ -92,37 +92,51 @@ async function expireAccountLockout(
   found: LoginAccount | undefined,
   { byUsername, nowMs }: { byUsername: boolean; nowMs: number },
 ) {
-  let account = found;
-  let isAccountLockHeld = false;
-  if (account?.lockoutUntil) {
-    isAccountLockHeld = new Date(account.lockoutUntil) > new Date(nowMs);
-    if (isAccountLockHeld && !byUsername) {
-      throw createAccountLockedError(new Date(account.lockoutUntil));
-    }
+  const lockedUntil = found?.lockoutUntil ? new Date(found.lockoutUntil) : null;
+  const isAccountLockHeld = lockedUntil !== null && lockedUntil > new Date(nowMs);
+  if (lockedUntil && isAccountLockHeld && !byUsername) {
+    throw createAccountLockedError(lockedUntil);
   }
-  if (account?.lockoutUntil && !isAccountLockHeld) {
-    await clearLockout(deps, account.id);
-    account = { ...account, ...OPEN_LOCKOUT };
-  }
-  if (
-    account &&
-    !isAccountLockHeld &&
-    hasFailedLoginWindowExpired(account.lastFailedLoginAt, account.lastLockoutAt, nowMs)
-  ) {
-    await resetLockoutTier(deps, account.id);
-    account = { ...account, ...CLEARED_LOCKOUT };
-  }
+  const unlocked = await releaseExpiredLockout(deps, found, isAccountLockHeld);
+  const account = await resetStaleLockoutTier(deps, unlocked, { isAccountLockHeld, nowMs });
   return { account, isAccountLockHeld };
 }
 
-async function readOpenLoginShadow(deps: IdentityDeps, throttleKey: string, nowMs: number) {
-  let shadow = await loginShadowGet(deps, loginShadowKey(throttleKey));
-  if (
-    shadow?.lastFailedLoginAt &&
-    hasFailedLoginWindowExpired(new Date(shadow.lastFailedLoginAt), null, nowMs)
-  ) {
-    shadow = CLEARED_LOGIN_SHADOW;
+async function releaseExpiredLockout(
+  deps: IdentityDeps,
+  account: LoginAccount | undefined,
+  isAccountLockHeld: boolean,
+) {
+  if (!account?.lockoutUntil || isAccountLockHeld) {
+    return account;
   }
+  await clearLockout(deps, account.id);
+  return { ...account, ...OPEN_LOCKOUT };
+}
+
+async function resetStaleLockoutTier(
+  deps: IdentityDeps,
+  account: LoginAccount | undefined,
+  { isAccountLockHeld, nowMs }: { isAccountLockHeld: boolean; nowMs: number },
+) {
+  if (
+    !account ||
+    isAccountLockHeld ||
+    !hasFailedLoginWindowExpired(account.lastFailedLoginAt, account.lastLockoutAt, nowMs)
+  ) {
+    return account;
+  }
+  await resetLockoutTier(deps, account.id);
+  return { ...account, ...CLEARED_LOCKOUT };
+}
+
+async function readOpenLoginShadow(deps: IdentityDeps, throttleKey: string, nowMs: number) {
+  const stored = await loginShadowGet(deps, loginShadowKey(throttleKey));
+  const shadow =
+    stored?.lastFailedLoginAt &&
+    hasFailedLoginWindowExpired(new Date(stored.lastFailedLoginAt), null, nowMs)
+      ? CLEARED_LOGIN_SHADOW
+      : stored;
   if (!shadow?.lockoutUntil) {
     return shadow;
   }

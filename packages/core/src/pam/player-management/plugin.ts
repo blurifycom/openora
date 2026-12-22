@@ -20,7 +20,7 @@ import {
 import { PlayerNotFoundError } from './service/player-management.errors.js';
 import { countActiveSince, touchLastSeen } from './service/player-stats.service.js';
 import { getPlayer } from './service/list-players.service.js';
-import { PlayerKycStatusWriter } from './service/kyc-status-writer.js';
+import { createPlayerKycStatusWriter } from './service/kyc-status-writer.js';
 import {
   getAccountManagerByPlayerUserId,
   type AccountManagerDeps,
@@ -45,7 +45,7 @@ export default {
         adminGuard: c.get(ADMIN_GUARD),
       });
 
-    ctx.provide(KYC_STATUS_WRITER, (c) => new PlayerKycStatusWriter(c.get(DRIZZLE)));
+    ctx.provide(KYC_STATUS_WRITER, (c) => createPlayerKycStatusWriter({ drizzle: c.get(DRIZZLE) }));
     ctx.provide(PLAYER_ACTIVITY_TRACKER, (c) => {
       const deps = playerDeps(c);
       return {

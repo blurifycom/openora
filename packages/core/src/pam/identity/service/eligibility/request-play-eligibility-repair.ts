@@ -1,5 +1,5 @@
 import { type User, PROJECTION_REPAIR_REQUEST_MAX_USERS } from '@openora/core/contracts';
-import type { DrizzleDb, EventBus } from '@openora/core/server';
+import { chunk, mapConcurrent, type DrizzleDb, type EventBus } from '@openora/core/server';
 import { log } from './republish-play-eligibility.js';
 
 export async function requestPlayEligibilityRepair(
@@ -7,22 +7,22 @@ export async function requestPlayEligibilityRepair(
   events: Pick<EventBus, 'emitInTransaction'>,
   userIds: readonly User['id'][],
 ): Promise<User['id'][]> {
-  const failed: User['id'][] = [];
-  for (let from = 0; from < userIds.length; from += PROJECTION_REPAIR_REQUEST_MAX_USERS) {
-    const batch = userIds.slice(from, from + PROJECTION_REPAIR_REQUEST_MAX_USERS);
+  const batches = chunk(userIds, PROJECTION_REPAIR_REQUEST_MAX_USERS);
+  const failed = await mapConcurrent(batches, 1, async (batch) => {
     try {
       await db.transaction((tx) =>
         events.emitInTransaction(tx, 'identity.play_eligibility.repair_requested', {
           userIds: batch,
         }),
       );
+      return [];
     } catch (err) {
       log.error(
         { err, players: batch.length },
         'identity: requesting a play eligibility repair failed',
       );
-      failed.push(...batch);
+      return batch;
     }
-  }
-  return failed;
+  });
+  return failed.flat();
 }

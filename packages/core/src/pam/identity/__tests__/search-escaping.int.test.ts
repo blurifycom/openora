@@ -13,10 +13,10 @@ import {
   type TestRedis,
 } from '../../../testing/real-infra.js';
 import { seedUser } from '../../../testing/seed-player.js';
-import { IdentityReaderService } from '../adapters/identity-reader.service.js';
-import { DrizzleAdminUserDirectory } from '../admin-user-directory.js';
+import { createIdentityReaderService } from '../adapters/identity-reader.service.js';
+import { createDrizzleAdminUserDirectory } from '../admin-user-directory.js';
 import { session } from '../schema/index.js';
-import { PlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
+import { createPlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
 import { listAllActiveSessions } from '../service/session/list-all-active-sessions.js';
 
 let testDb: TestDb;
@@ -50,11 +50,15 @@ it('matches a wildcard in the admin user search literally', async () => {
   const { term, literal } = await seedWildcardPair();
   const { drizzle } = testDb;
   const events = eventBus();
-  const directory = new DrizzleAdminUserDirectory(
+  const directory = createDrizzleAdminUserDirectory({
     drizzle,
     events,
-    new PlayEligibilityPublisher(drizzle, events, () => undefined),
-  );
+    playEligibility: createPlayEligibilityPublisher({
+      drizzle,
+      events,
+      projection: () => undefined,
+    }),
+  });
 
   const { rows, total } = await directory.list({ page: 1, limit: 10, search: term });
 
@@ -75,7 +79,7 @@ it('matches a wildcard in the active session search literally', async () => {
   const deps = {
     drizzle,
     events: eventBus(),
-    identityReader: new IdentityReaderService(drizzle),
+    identityReader: createIdentityReaderService({ drizzle }),
   };
 
   const { items, total } = await listAllActiveSessions(deps, {

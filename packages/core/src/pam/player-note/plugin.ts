@@ -6,12 +6,16 @@ import {
   McpToolError,
   runActorAdminId,
 } from '@openora/core/contracts';
-import { PlayerNoteService, PlayerNotFoundError } from './service/player-note.service.js';
+import { createPlayerNoteService, PlayerNotFoundError } from './service/player-note.service.js';
 import { createPlayerNoteRouter } from './router/index.js';
 import { addNoteAction } from './contract/agent-tools.js';
 
 function makePlayerNoteService(c: TypedContainer<CoreTokenCatalog>) {
-  return new PlayerNoteService(c.get(DRIZZLE), c.get(AUDIT_WRITER), c.get(IDENTITY_READER));
+  return createPlayerNoteService({
+    drizzle: c.get(DRIZZLE),
+    audit: c.get(AUDIT_WRITER),
+    identity: c.get(IDENTITY_READER),
+  });
 }
 
 export default {

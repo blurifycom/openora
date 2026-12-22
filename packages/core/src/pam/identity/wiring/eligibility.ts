@@ -1,4 +1,5 @@
 import {
+  createCell,
   JOB_QUEUE,
   PLAY_ELIGIBILITY_PROJECTION,
   queue,
@@ -21,7 +22,7 @@ import {
   playEligibilityOf,
   playEligibilityPage,
 } from '../service/eligibility/play-eligibility-page.js';
-import { PlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
+import { createPlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
 import { republishPlayEligibility } from '../service/eligibility/republish-play-eligibility.js';
 import { requestPlayEligibilityRepair } from '../service/eligibility/request-play-eligibility-repair.js';
 import { identityLogger } from '../service/shared/identity-logger.js';
@@ -32,9 +33,11 @@ type IdentityPluginContext = Parameters<Plugin<CoreTokenCatalog>['register']>[0]
 const PLAY_ELIGIBILITY_HEARTBEAT_QUEUE = queue('identity-ledger-heartbeat');
 
 export function makePlayEligibilityPublisher(c: IdentityContainer) {
-  return new PlayEligibilityPublisher(c.get(DRIZZLE), c.get(EVENT_BUS), () =>
-    optionalPort(c, PLAY_ELIGIBILITY_PROJECTION),
-  );
+  return createPlayEligibilityPublisher({
+    drizzle: c.get(DRIZZLE),
+    events: c.get(EVENT_BUS),
+    projection: () => optionalPort(c, PLAY_ELIGIBILITY_PROJECTION),
+  });
 }
 
 function backfillPlayEligibilityAtBoot(c: IdentityContainer) {
@@ -80,25 +83,27 @@ function startHeartbeat(c: IdentityContainer, projection: PlayEligibilityProject
 }
 
 export function wirePlayEligibility(ctx: IdentityPluginContext) {
-  let heartbeat: (() => Promise<void>) | null = null;
-  let owner: ((userIds: readonly string[]) => Promise<string[]>) | null = null;
+  const heartbeat = createCell<(() => Promise<void>) | null>(null);
+  const owner = createCell<((userIds: readonly string[]) => Promise<string[]>) | null>(null);
 
   ctx.jobs.worker({
     queue: PLAY_ELIGIBILITY_HEARTBEAT_QUEUE,
     schema: z.object({}),
     handler: async () => {
-      if (!heartbeat) {
+      const beat = heartbeat.get();
+      if (!beat) {
         throw new Error('identity: the eligibility heartbeat ran before its router was built');
       }
-      await heartbeat();
+      await beat();
     },
   });
 
   ctx.events.on('identity.play_eligibility.repair_requested', async ({ userIds }) => {
-    if (!owner) {
+    const repairOwned = owner.get();
+    if (!repairOwned) {
       throw new Error('identity: a play eligibility repair arrived before its router was built');
     }
-    const failed = await owner(userIds);
+    const failed = await repairOwned(userIds);
     if (failed.length > 0) {
       identityLogger.error(
         { failed: failed.length, requested: userIds.length },
@@ -112,18 +117,17 @@ export function wirePlayEligibility(ctx: IdentityPluginContext) {
       page: (after, limit) => playEligibilityPage(c.get(DRIZZLE).db, after, limit),
       snapshots: (userIds) => playEligibilityOf(c.get(DRIZZLE).db, userIds),
       repair: (userIds) =>
-        owner
-          ? owner(userIds)
-          : requestPlayEligibilityRepair(c.get(DRIZZLE).db, c.get(EVENT_BUS), userIds),
+        owner.get()?.(userIds) ??
+        requestPlayEligibilityRepair(c.get(DRIZZLE).db, c.get(EVENT_BUS), userIds),
     }),
     mount(c: IdentityContainer) {
-      owner = (userIds) => republishPlayEligibility(makePlayEligibilityPublisher(c), userIds);
+      owner.set((userIds) => republishPlayEligibility(makePlayEligibilityPublisher(c), userIds));
       backfillPlayEligibilityAtBoot(c);
       const projection = optionalPort(c, PLAY_ELIGIBILITY_PROJECTION);
       if (!projection) {
         return;
       }
-      heartbeat = () => projection.heartbeat();
+      heartbeat.set(() => projection.heartbeat());
       if (projectionHeartbeatArmed(projection.remote)) {
         startHeartbeat(c, projection);
       }

@@ -5,7 +5,10 @@ import {
   type AdminGuard,
 } from '@openora/core/server';
 import { playerNoteContract } from '../contract/index.js';
-import { PlayerNoteOwnershipError, PlayerNoteService } from '../service/player-note.service.js';
+import {
+  PlayerNoteOwnershipError,
+  type PlayerNoteService,
+} from '../service/player-note.service.js';
 
 export function createPlayerNoteRouter(svc: PlayerNoteService, adminGuard: AdminGuard) {
   const os = implementContract(playerNoteContract);

@@ -17,8 +17,8 @@ import {
 } from '../../../testing/real-infra.js';
 import { seedUser, uniqueUsername } from '../../../testing/seed-player.js';
 import { user } from '../schema/index.js';
-import { PlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
-import { DrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
+import { createPlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
+import { createDrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
 
 let testDb: TestDb;
 let redis: TestRedis;
@@ -39,10 +39,14 @@ function userCommands() {
     outbox: createDrizzleOutboxWriter(),
     processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
-  return new DrizzleUserCommands(
+  return createDrizzleUserCommands({
     drizzle,
-    new PlayEligibilityPublisher(drizzle, events, () => undefined),
-  );
+    playEligibility: createPlayEligibilityPublisher({
+      drizzle,
+      events,
+      projection: () => undefined,
+    }),
+  });
 }
 
 it('holds the user row from the name check to the write when no transaction is passed', async () => {

@@ -10,11 +10,16 @@ import { DrizzleService, type DrizzleDb } from '@openora/core/server';
 import { user } from '../../schema/index.js';
 import { isRgBlocked } from './assert-account-not-blocked.js';
 
-export class PlayEligibilityService implements PlayEligibilityPort {
-  constructor(private readonly drizzle: DrizzleService) {}
+const defaultPorts = new WeakSet<PlayEligibilityPort>();
 
-  async isRestricted(userId: User['id'], tx?: unknown): Promise<boolean> {
-    const db = (tx as DrizzleDb | undefined) ?? this.drizzle.db;
+export const isDefaultPlayEligibility = (port: PlayEligibilityPort): boolean =>
+  defaultPorts.has(port);
+
+export type PlayEligibilityService = ReturnType<typeof createPlayEligibilityService>;
+
+export function createPlayEligibilityService(drizzle: DrizzleService) {
+  async function isRestricted(userId: User['id'], tx?: unknown): Promise<boolean> {
+    const db = (tx as DrizzleDb | undefined) ?? drizzle.db;
     const query = db
       .select({ rgBlocked: user.rgBlocked, rgBlockedUntil: user.rgBlockedUntil })
       .from(user)
@@ -27,8 +32,8 @@ export class PlayEligibilityService implements PlayEligibilityPort {
     return isRgBlocked(row);
   }
 
-  async checkPlay(userId: User['id'], tx?: unknown): Promise<PlayRefusal | null> {
-    const db = (tx as DrizzleDb | undefined) ?? this.drizzle.db;
+  async function checkPlay(userId: User['id'], tx?: unknown): Promise<PlayRefusal | null> {
+    const db = (tx as DrizzleDb | undefined) ?? drizzle.db;
     const profileQuery = db
       .select({ status: player.status })
       .from(player)
@@ -56,4 +61,8 @@ export class PlayEligibilityService implements PlayEligibilityPort {
       status: profile?.status ?? null,
     });
   }
+
+  const service = { isRestricted, checkPlay } satisfies PlayEligibilityPort;
+  defaultPorts.add(service);
+  return service;
 }

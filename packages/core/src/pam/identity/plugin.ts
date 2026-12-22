@@ -32,17 +32,17 @@ import {
   type CoreTokenCatalog,
   type Plugin,
 } from '@openora/core/server';
-import { MockKycAdapter } from './adapters/mock/mock-kyc-adapter.js';
-import { MockSmsAdapter } from './adapters/mock/mock-sms-adapter.js';
-import { DrizzleMailRecipientDirectory } from './admin-user-directory.js';
-import { IdentityReaderService } from './adapters/identity-reader.service.js';
+import { createMockKycAdapter } from './adapters/mock/mock-kyc-adapter.js';
+import { createMockSmsAdapter } from './adapters/mock/mock-sms-adapter.js';
+import { createDrizzleMailRecipientDirectory } from './admin-user-directory.js';
+import { createIdentityReaderService } from './adapters/identity-reader.service.js';
 import { createInternalAccountsRouter } from './router/internal-accounts.router.js';
 import { createInternalSessionRouter } from './router/internal-sessions.router.js';
 import { createIdentityRouter } from './router/index.js';
 import { identityLogger } from './service/shared/identity-logger.js';
-import { FreshReauthenticationService } from './service/two-factor/fresh-reauthentication.service.js';
-import { PlayEligibilityService } from './service/eligibility/play-eligibility.service.js';
-import { TwoFactorSetupPolicyService } from './service/two-factor/two-factor-setup-policy.service.js';
+import { createFreshReauthenticationService } from './service/two-factor/fresh-reauthentication.service.js';
+import { createPlayEligibilityService } from './service/eligibility/play-eligibility.service.js';
+import { createTwoFactorSetupPolicyService } from './service/two-factor/two-factor-setup-policy.service.js';
 import { wireAdminSecurity } from './wiring/device.js';
 import { wirePlayEligibility } from './wiring/eligibility.js';
 import {
@@ -111,11 +111,13 @@ export default {
     const sessionEvents = wireSessionEvents(ctx);
     const withdrawalPinHmacSecret = readWithdrawalPinSecret();
 
-    ctx.provide(KYC_ADAPTER, () => new MockKycAdapter());
-    ctx.provide(SMS_ADAPTER, () => new MockSmsAdapter());
+    ctx.provide(KYC_ADAPTER, () => createMockKycAdapter());
+    ctx.provide(SMS_ADAPTER, () => createMockSmsAdapter());
     ctx.provide(ADMIN_USER_DIRECTORY, makeAdminUserDirectory);
-    ctx.provide(MAIL_RECIPIENT_DIRECTORY, (c) => new DrizzleMailRecipientDirectory(c.get(DRIZZLE)));
-    ctx.provide(IDENTITY_READER, (c) => new IdentityReaderService(c.get(DRIZZLE)));
+    ctx.provide(MAIL_RECIPIENT_DIRECTORY, (c) =>
+      createDrizzleMailRecipientDirectory({ drizzle: c.get(DRIZZLE) }),
+    );
+    ctx.provide(IDENTITY_READER, (c) => createIdentityReaderService({ drizzle: c.get(DRIZZLE) }));
     ctx.provide(ACCOUNT_READER, makeAccountReader);
     const accountReaderCallerNames = parseInternalCallers(process.env['ACCOUNT_READER_CALLERS']);
     const sessionResolverCallerNames = parseInternalCallers(
@@ -131,19 +133,19 @@ export default {
     }));
     ctx.provide(LOGIN_ENFORCEMENT, makeLoginEnforcement);
     ctx.provide(SESSION_IDLE_POLICY, makeSessionIdlePolicy);
-    ctx.provide(PLAY_ELIGIBILITY, (c) => new PlayEligibilityService(c.get(DRIZZLE)));
+    ctx.provide(PLAY_ELIGIBILITY, (c) => createPlayEligibilityService(c.get(DRIZZLE)));
     ctx.provideSealed(PLAY_ELIGIBILITY_SOURCE, eligibility.source);
-    ctx.provide(
-      FRESH_REAUTHENTICATION,
-      (c) =>
-        new FreshReauthenticationService({
-          drizzle: c.get(DRIZZLE),
-          auth: c.get(AUTH_SESSION).auth,
-          twoFactorLockout: makeTwoFactorLockout(c),
-        }),
+    ctx.provide(FRESH_REAUTHENTICATION, (c) =>
+      createFreshReauthenticationService({
+        drizzle: c.get(DRIZZLE),
+        auth: c.get(AUTH_SESSION).auth,
+        twoFactorLockout: makeTwoFactorLockout(c),
+      }),
     );
     ctx.provide(WITHDRAWAL_SECURITY, (c) => makeWithdrawalPin(c, withdrawalPinHmacSecret));
-    ctx.provide(TWO_FACTOR_SETUP_POLICY, (c) => new TwoFactorSetupPolicyService(c.get(DRIZZLE)));
+    ctx.provide(TWO_FACTOR_SETUP_POLICY, (c) =>
+      createTwoFactorSetupPolicyService({ drizzle: c.get(DRIZZLE) }),
+    );
     ctx.provide(ADMIN_SECURITY_POLICY, resolveAdminSecurity);
     ctx.provide(USER_COMMANDS, makeUserCommands);
     ctx.provide(SESSION_COMMANDS, makeSessionCommands);

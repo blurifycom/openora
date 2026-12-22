@@ -6,7 +6,7 @@ import {
   createDrizzleOutboxWriter,
   createDrizzleProcessedEventLog,
 } from '@openora/core/server';
-import { DrizzleAccountReader } from '../../../testing/account-reader-fixture.js';
+import { createDrizzleAccountReader } from '../../../testing/account-reader-fixture.js';
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
 import { seedPlayerWithUser } from '../../../testing/seed-player.js';
 import { friendship } from '../schema/index.js';
@@ -29,7 +29,11 @@ beforeAll(async () => {
     outbox: createDrizzleOutboxWriter(),
     processedEvents: createDrizzleProcessedEventLog({ db: db.drizzle.db }),
   });
-  social = createSocialDeps(db.drizzle, events, new DrizzleAccountReader(db.drizzle));
+  social = createSocialDeps(
+    db.drizzle,
+    events,
+    createDrizzleAccountReader({ drizzle: db.drizzle }),
+  );
 }, 120_000);
 
 afterAll(async () => {

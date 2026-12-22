@@ -31,7 +31,7 @@ export async function createPlayerForRegistration(
         resourceType: 'player',
         resourceId: inserted.id,
         after: {
-          paramKeys: Object.keys(acquisition.params).sort(),
+          paramKeys: Object.keys(acquisition.params).toSorted(),
           firstSeenAt: acquisition.firstSeenAt ?? null,
           landingHost: acquisition.landingHost ?? null,
         },
