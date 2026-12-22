@@ -1,9 +1,9 @@
 import {
   type KycStatus,
-  domainEventSchemas,
   type User,
   type KycTier,
   normalizeKycStatus,
+  type DomainEventPayload,
 } from '@openora/core/contracts';
 import { moneyToNumber } from '@openora/core/server';
 import type { TagEvaluationDeps } from './tag-evaluation-deps.js';
@@ -13,12 +13,11 @@ export function isPendingKycStatus(status: KycStatus): boolean {
   return status === 'pending' || status === 'resubmission_requested';
 }
 
-export async function onKycSubmitted(deps: TagEvaluationDeps, payload: unknown) {
-  const parsed = domainEventSchemas['compliance.kyc.submitted'].safeParse(payload);
-  if (!parsed.success) {
-    return;
-  }
-  const { userId, tier } = parsed.data;
+export async function onKycSubmitted(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'compliance.kyc.submitted'>,
+) {
+  const { userId, tier } = payload;
   await removeKycNeededTag(deps, userId, tier, 'kyc resubmitted');
   if (tier !== 'basic') {
     return;
@@ -66,12 +65,11 @@ async function evaluateBasicKycNeededOnRejection(deps: TagEvaluationDeps, userId
   }
 }
 
-export async function onKycStatusUpdated(deps: TagEvaluationDeps, payload: unknown) {
-  const parsed = domainEventSchemas['compliance.kyc.updated'].safeParse(payload);
-  if (!parsed.success) {
-    return;
-  }
-  const { userId, status, tier } = parsed.data;
+export async function onKycStatusUpdated(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'compliance.kyc.updated'>,
+) {
+  const { userId, status, tier } = payload;
 
   if (normalizeKycStatus(status) === 'approved' || status === 'manually_overridden') {
     await removeKycNeededTag(deps, userId, tier, 'kyc approved');
@@ -113,12 +111,11 @@ export async function onKycStatusUpdated(deps: TagEvaluationDeps, payload: unkno
   }
 }
 
-export async function onKycReverifyRequired(deps: TagEvaluationDeps, payload: unknown) {
-  const parsed = domainEventSchemas['compliance.kyc.reverify_required'].safeParse(payload);
-  if (!parsed.success) {
-    return;
-  }
-  const { userId } = parsed.data;
+export async function onKycReverifyRequired(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'compliance.kyc.reverify_required'>,
+) {
+  const { userId } = payload;
   const rule = await getEnabledRule(deps, 'advanced_kyc_needed');
   if (!rule) {
     return;

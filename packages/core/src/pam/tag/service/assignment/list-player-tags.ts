@@ -18,7 +18,7 @@ import {
 import { tag, playerTag } from '../../schema/index.js';
 import type { SegmentCountsDeps, TagDeps } from '../shared/deps.js';
 import { DrizzleTx, pageToOffset } from '@openora/core/server';
-import type { PlayerTagAssignMetadata } from '../../contract/player-tag-assign-metadata.js';
+import type { PlayerTagAssignMetadata } from '../../contract/assignment.js';
 import { toPlayerTagWithTag } from '../shared/shared.mappers.js';
 
 export async function getActiveTagKeys(deps: TagDeps, userIds: readonly string[], tx?: DrizzleTx) {

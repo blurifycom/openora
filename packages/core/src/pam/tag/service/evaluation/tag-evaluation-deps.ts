@@ -17,26 +17,8 @@ export type TagEvaluationServiceDeps = {
   withdrawalScreener?: WithdrawalScreener;
 };
 
-export type TagEvaluationDeps = {
-  tag: TagDeps;
-  rule: TagRuleDeps;
-  walletReader: WalletReader;
-  identityReader: IdentityReader;
-  adminUserDirectory: AdminUserDirectory;
-  jobQueue: JobQueueAdapter;
-  withdrawalScreener: WithdrawalScreener | undefined;
-  warnedNoLastDepositAts: boolean;
-};
+export type TagEvaluationDeps = TagEvaluationServiceDeps & { warnedNoLastDepositAts: boolean };
 
 export function createTagEvaluationDeps(deps: TagEvaluationServiceDeps): TagEvaluationDeps {
-  return {
-    warnedNoLastDepositAts: false,
-    tag: deps.tag,
-    rule: deps.rule,
-    walletReader: deps.walletReader,
-    identityReader: deps.identityReader,
-    adminUserDirectory: deps.adminUserDirectory,
-    jobQueue: deps.jobQueue,
-    withdrawalScreener: deps.withdrawalScreener,
-  };
+  return { warnedNoLastDepositAts: false, ...deps };
 }

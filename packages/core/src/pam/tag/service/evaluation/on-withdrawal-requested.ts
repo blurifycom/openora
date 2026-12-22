@@ -68,20 +68,14 @@ async function isWithdrawalReviewThresholdCrossed(
   return moneyToNumber(amount) >= moneyToNumber(rule.threshold);
 }
 
-export async function onWithdrawalRequested(deps: TagEvaluationDeps, payload: unknown) {
-  const parsed = domainEventSchemas['wallet.withdrawal.requested'].safeParse(payload);
-  if (!parsed.success) {
-    tagEvaluationLogger.error(
-      { issues: parsed.error.issues },
-      'malformed wallet.withdrawal.requested dropped',
-    );
-    return;
-  }
-  const { userId, amount, transactionId } = parsed.data;
+export async function onWithdrawalRequested(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'wallet.withdrawal.requested'>,
+) {
+  const { userId, amount, transactionId } = payload;
   const amountReviewRequired = await isWithdrawalReviewThresholdCrossed(deps, amount);
   if (amountReviewRequired) {
-    const playerId =
-      parsed.data.playerId ?? (await deps.identityReader.getPlayerIdByUserId(userId));
+    const playerId = payload.playerId ?? (await deps.identityReader.getPlayerIdByUserId(userId));
     if (!playerId) {
       tagEvaluationLogger.error(
         { userId, transactionId },
@@ -113,7 +107,7 @@ export async function onWithdrawalRequested(deps: TagEvaluationDeps, payload: un
     userId,
     transactionId,
     amountReviewRequired,
-    input: withdrawalScreeningInput(parsed.data),
+    input: withdrawalScreeningInput(payload),
   };
   await deps.jobQueue.enqueue(WITHDRAWAL_SCREENING_QUEUE, job, {
     idempotencyKey: `tag-withdrawal-screening:${transactionId}`,
@@ -168,12 +162,11 @@ async function evaluateBasicKycNeededOnDeposit(deps: TagEvaluationDeps, userId: 
   }
 }
 
-export async function onWithdrawalCompleted(deps: TagEvaluationDeps, payload: unknown) {
-  const parsed = domainEventSchemas['wallet.withdrawal.completed'].safeParse(payload);
-  if (!parsed.success) {
-    return;
-  }
-  const { userId, amount } = parsed.data;
+export async function onWithdrawalCompleted(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'wallet.withdrawal.completed'>,
+) {
+  const { userId, amount } = payload;
 
   const rule = await getEnabledRule(deps, 'high_risk');
   if (!rule) {

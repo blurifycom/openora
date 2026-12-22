@@ -1,4 +1,4 @@
-import { domainEventSchemas } from '@openora/core/contracts';
+import type { DomainEventPayload } from '@openora/core/contracts';
 import { moneyToNumber } from '@openora/core/server';
 import type { TagEvaluationDeps } from './tag-evaluation-deps.js';
 import {
@@ -10,12 +10,11 @@ import {
   tryRemoveTag,
 } from './try-assign-tag.js';
 
-export async function onDepositCompleted(deps: TagEvaluationDeps, payload: unknown) {
-  const parsed = domainEventSchemas['wallet.deposit.completed'].safeParse(payload);
-  if (!parsed.success) {
-    return;
-  }
-  const { userId, amount } = parsed.data;
+export async function onDepositCompleted(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'wallet.deposit.completed'>,
+) {
+  const { userId, amount } = payload;
 
   const [highRoller, largeDepositor, recentDepositor] = await Promise.all([
     getEnabledRule(deps, 'high_roller'),

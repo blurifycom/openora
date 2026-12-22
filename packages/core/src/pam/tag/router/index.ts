@@ -1,5 +1,5 @@
 import { implement } from '@orpc/server';
-import { mapErrors, type AdminGuard, type OssContext } from '@openora/core/server';
+import { mapErrors, requireAdmin, type AdminGuard, type OssContext } from '@openora/core/server';
 import { tagContract } from '../contract/index.js';
 import { TagNotFoundError } from '../service/shared/shared.errors.js';
 import {
@@ -20,66 +20,83 @@ export function createTagRouter(tag: TagDeps, rule: TagRuleDeps, adminGuard: Adm
   const os = implement(tagContract).$context<OssContext>();
 
   return os.router({
-    createTag: os.createTag.handler(async ({ context, input }) => {
-      const caller = await adminGuard.assert(context, 'tag', 'create');
-      return mapErrors({ CONFLICT: TagKeyConflictError }, () =>
-        createTag(tag, input, caller.userId),
-      );
-    }),
+    createTag: os.createTag
+      .use(requireAdmin(adminGuard, 'tag', 'create'))
+      .handler(async ({ context, input }) => {
+        const caller = context.admin;
+        return mapErrors({ CONFLICT: TagKeyConflictError }, () =>
+          createTag(tag, input, caller.userId),
+        );
+      }),
 
-    deleteTag: os.deleteTag.handler(async ({ context, input }) => {
-      const caller = await adminGuard.assert(context, 'tag', 'delete');
-      return mapErrors({ NOT_FOUND: TagNotFoundError, CONFLICT: TagInUseError }, () =>
-        deleteTag(tag, input, caller.userId),
-      );
-    }),
+    deleteTag: os.deleteTag
+      .use(requireAdmin(adminGuard, 'tag', 'delete'))
+      .handler(async ({ context, input }) => {
+        const caller = context.admin;
+        return mapErrors({ NOT_FOUND: TagNotFoundError, CONFLICT: TagInUseError }, () =>
+          deleteTag(tag, input, caller.userId),
+        );
+      }),
 
-    listPlayerTags: os.listPlayerTags.handler(async ({ context, input }) => {
-      await adminGuard.assert(context, 'tag', 'view');
-      return listPlayerTags(tag, {
-        playerId: input.playerId,
-        includeRemoved: input.includeRemoved ?? false,
-        page: input.page,
-        limit: input.limit,
-        sortBy: input.sortBy,
-        sortOrder: input.sortOrder,
-      });
-    }),
+    listPlayerTags: os.listPlayerTags
+      .use(requireAdmin(adminGuard, 'tag', 'view'))
+      .handler(async ({ input }) => {
+        return listPlayerTags(tag, {
+          playerId: input.playerId,
+          includeRemoved: input.includeRemoved ?? false,
+          page: input.page,
+          limit: input.limit,
+          sortBy: input.sortBy,
+          sortOrder: input.sortOrder,
+        });
+      }),
 
-    assignPlayerTag: os.assignPlayerTag.handler(async ({ context, input }) => {
-      const caller = await adminGuard.assert(context, 'tag', 'create');
-      return mapErrors({ NOT_FOUND: TagNotFoundError, CONFLICT: TagAlreadyInUseError }, () =>
-        assignPlayerTag(tag, { ...input, assignActorUserId: caller.userId }, context.clientMeta),
-      );
-    }),
+    assignPlayerTag: os.assignPlayerTag
+      .use(requireAdmin(adminGuard, 'tag', 'create'))
+      .handler(async ({ context, input }) => {
+        const caller = context.admin;
+        return mapErrors({ NOT_FOUND: TagNotFoundError, CONFLICT: TagAlreadyInUseError }, () =>
+          assignPlayerTag(tag, { ...input, assignActorUserId: caller.userId }, context.clientMeta),
+        );
+      }),
 
-    removePlayerTag: os.removePlayerTag.handler(async ({ context, input }) => {
-      const caller = await adminGuard.assert(context, 'tag', 'delete');
-      return mapErrors(
-        {
-          BAD_REQUEST: TagRemovalReasonRequiredError,
-          NOT_FOUND: [TagNotFoundError, TagAssignmentNotFoundError],
-        },
-        () =>
-          removePlayerTag(tag, { ...input, removalActorUserId: caller.userId }, context.clientMeta),
-      );
-    }),
+    removePlayerTag: os.removePlayerTag
+      .use(requireAdmin(adminGuard, 'tag', 'delete'))
+      .handler(async ({ context, input }) => {
+        const caller = context.admin;
+        return mapErrors(
+          {
+            BAD_REQUEST: TagRemovalReasonRequiredError,
+            NOT_FOUND: [TagNotFoundError, TagAssignmentNotFoundError],
+          },
+          () =>
+            removePlayerTag(
+              tag,
+              { ...input, removalActorUserId: caller.userId },
+              context.clientMeta,
+            ),
+        );
+      }),
 
-    listAssignableTags: os.listAssignableTags.handler(async ({ context, input }) => {
-      await adminGuard.assert(context, 'tag', 'view');
-      return listAssignableTags(tag, input.playerId);
-    }),
+    listAssignableTags: os.listAssignableTags
+      .use(requireAdmin(adminGuard, 'tag', 'view'))
+      .handler(async ({ input }) => {
+        return listAssignableTags(tag, input.playerId);
+      }),
 
-    listTagRules: os.listTagRules.handler(async ({ context }) => {
-      await adminGuard.assert(context, 'tag-rule', 'view');
-      return listTagRules(rule);
-    }),
+    listTagRules: os.listTagRules
+      .use(requireAdmin(adminGuard, 'tag-rule', 'view'))
+      .handler(async () => {
+        return listTagRules(rule);
+      }),
 
-    upsertTagRule: os.upsertTagRule.handler(async ({ context, input }) => {
-      const { userId, ip, userAgent } = await adminGuard.assert(context, 'tag-rule', 'update');
-      return mapErrors({ NOT_FOUND: TagRuleNotFoundError }, () =>
-        upsertTagRule(rule, input, userId, { ip, userAgent }),
-      );
-    }),
+    upsertTagRule: os.upsertTagRule
+      .use(requireAdmin(adminGuard, 'tag-rule', 'update'))
+      .handler(async ({ context, input }) => {
+        const { userId, ip, userAgent } = context.admin;
+        return mapErrors({ NOT_FOUND: TagRuleNotFoundError }, () =>
+          upsertTagRule(rule, input, userId, { ip, userAgent }),
+        );
+      }),
   });
 }

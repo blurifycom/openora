@@ -1,4 +1,4 @@
-import { domainEventSchemas, type User } from '@openora/core/contracts';
+import { type User } from '@openora/core/contracts';
 import { mapConcurrent } from '@openora/core/server';
 import type { TagEvaluationDeps } from './tag-evaluation-deps.js';
 import { tryRemoveTag, getEnabledRule, EVAL_CHUNK_SIZE, tryAssignTag } from './try-assign-tag.js';
@@ -7,21 +7,7 @@ const MULTI_ACCOUNT_REASON = 'identity signal matched another player account';
 
 const BONUS_ABUSER_REASON = 'multi-account risk rule matched';
 
-export async function onUserLogin(deps: TagEvaluationDeps, payload: unknown) {
-  const parsed = domainEventSchemas['identity.user.login'].safeParse(payload);
-  if (!parsed.success) {
-    return;
-  }
-  const { userId, ip } = parsed.data;
-  await onAuthenticatedLogin(deps, { userId, ip });
-}
-
-export async function onUserPhoneLogin(deps: TagEvaluationDeps, payload: unknown) {
-  const { userId, ip } = domainEventSchemas['identity.user.phone_login'].parse(payload);
-  await onAuthenticatedLogin(deps, { userId, ip });
-}
-
-async function onAuthenticatedLogin(
+export async function onAuthenticatedLogin(
   deps: TagEvaluationDeps,
   args: { userId: User['id']; ip?: string | null },
 ) {

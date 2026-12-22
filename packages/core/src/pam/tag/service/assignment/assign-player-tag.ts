@@ -8,7 +8,7 @@ import {
 } from '@openora/core/contracts';
 import { DrizzleTx } from '@openora/core/server';
 import { type PlayerTagWithTag, SYSTEM_ACTOR_ID } from '../../contract/index.js';
-import type { PlayerTagAssignMetadata } from '../../contract/player-tag-assign-metadata.js';
+import type { PlayerTagAssignMetadata } from '../../contract/assignment.js';
 import { playerTag } from '../../schema/index.js';
 import type { TagDeps } from '../shared/deps.js';
 import { findTagByKeyOrThrow, findActiveAssignment } from '../shared/find-active-assignment.js';

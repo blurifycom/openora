@@ -421,9 +421,6 @@
     "index-is-barrel": 6,
     "unique-export-name:SYSTEM_ACTOR_ID": 1
   },
-  "packages/core/src/pam/tag/plugin.ts": {
-    "max-lines-per-function:register": 122
-  },
   "packages/core/src/pam/tag/router/index.ts": {
     "index-is-barrel": 1
   },
@@ -436,10 +433,7 @@
   "packages/core/src/pam/tag/seed/index.ts": {
     "index-is-barrel": 1
   },
-  "packages/core/src/pam/tag/service/tag-evaluation.service.ts": {
-    "max-lines": 775
-  },
-  "packages/core/src/pam/tag/service/tag.service.ts": {
+  "packages/core/src/pam/tag/service/assignment/assignment.errors.ts": {
     "unique-export-name:PlayerNotFoundError": 1
   },
   "packages/core/src/promo/bonus/contract/grant.ts": {

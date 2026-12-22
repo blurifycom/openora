@@ -1,4 +1,4 @@
-import { domainEventSchemas } from '@openora/core/contracts';
+import type { DomainEventPayload } from '@openora/core/contracts';
 import { SYSTEM_ACTOR_ID } from '@openora/core/pam/contracts/tag';
 import {
   PlayerNotFoundError,
@@ -24,12 +24,11 @@ export function amlHighRiskReason(riskScore: string | null, category: string | n
   return `AML screening flagged a high-risk transfer${suffix}`;
 }
 
-export async function onKycHighRiskSignalDetected(deps: TagEvaluationDeps, payload: unknown) {
-  const parsed = domainEventSchemas['compliance.kyc.high_risk_signal_detected'].safeParse(payload);
-  if (!parsed.success) {
-    return;
-  }
-  const { userId } = parsed.data;
+export async function onKycHighRiskSignalDetected(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'compliance.kyc.high_risk_signal_detected'>,
+) {
+  const { userId } = payload;
   const rule = await getEnabledRule(deps, 'high_risk');
   if (!rule) {
     return;
@@ -41,9 +40,11 @@ export async function onKycHighRiskSignalDetected(deps: TagEvaluationDeps, paylo
   });
 }
 
-export async function onAmlHighRiskDetected(deps: TagEvaluationDeps, payload: unknown) {
-  const { userId, referenceId, source, riskScore, category, ...named } =
-    domainEventSchemas['compliance.aml.high_risk_detected'].parse(payload);
+export async function onAmlHighRiskDetected(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'compliance.aml.high_risk_detected'>,
+) {
+  const { userId, referenceId, source, riskScore, category, ...named } = payload;
   const playerId = await deps.identityReader.getPlayerIdByUserId(userId);
   if (!playerId) {
     throw new PlayerNotFoundError(userId);
@@ -67,8 +68,11 @@ export async function onAmlHighRiskDetected(deps: TagEvaluationDeps, payload: un
   });
 }
 
-export async function onKycUnderageDetected(deps: TagEvaluationDeps, payload: unknown) {
-  const { userId } = domainEventSchemas['compliance.kyc.underage_detected'].parse(payload);
+export async function onKycUnderageDetected(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'compliance.kyc.underage_detected'>,
+) {
+  const { userId } = payload;
   const playerId = await deps.identityReader.getPlayerIdByUserId(userId);
   if (!playerId) {
     throw new PlayerNotFoundError(userId);
@@ -80,8 +84,11 @@ export async function onKycUnderageDetected(deps: TagEvaluationDeps, payload: un
   });
 }
 
-export async function onKycDobMismatchDetected(deps: TagEvaluationDeps, payload: unknown) {
-  const { userId } = domainEventSchemas['compliance.kyc.dob_mismatch_detected'].parse(payload);
+export async function onKycDobMismatchDetected(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'compliance.kyc.dob_mismatch_detected'>,
+) {
+  const { userId } = payload;
   await tryAssignTag(deps, {
     userId,
     tagKey: 'kyc_dob_mismatch',
@@ -89,8 +96,11 @@ export async function onKycDobMismatchDetected(deps: TagEvaluationDeps, payload:
   });
 }
 
-export async function onSelfExclusionActivated(deps: TagEvaluationDeps, payload: unknown) {
-  const { userId } = domainEventSchemas['rg.self_exclusion.activated'].parse(payload);
+export async function onSelfExclusionActivated(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'rg.self_exclusion.activated'>,
+) {
+  const { userId } = payload;
   await tryAssignTag(deps, {
     userId,
     tagKey: 'self_excluded',
@@ -98,13 +108,19 @@ export async function onSelfExclusionActivated(deps: TagEvaluationDeps, payload:
   });
 }
 
-export async function onSelfExclusionLifted(deps: TagEvaluationDeps, payload: unknown) {
-  const { userId } = domainEventSchemas['rg.self_exclusion.lifted'].parse(payload);
+export async function onSelfExclusionLifted(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'rg.self_exclusion.lifted'>,
+) {
+  const { userId } = payload;
   await tryRemoveTag(deps, { userId, tagKey: 'self_excluded', reason: 'self-exclusion lifted' });
 }
 
-export async function onPlayerLevelChanged(deps: TagEvaluationDeps, payload: unknown) {
-  const { userId, newLevel } = domainEventSchemas['player.level.changed'].parse(payload);
+export async function onPlayerLevelChanged(
+  deps: TagEvaluationDeps,
+  payload: DomainEventPayload<'player.level.changed'>,
+) {
+  const { userId, newLevel } = payload;
   const playerId = await deps.identityReader.getPlayerIdByUserId(userId);
   if (!playerId) {
     return;
