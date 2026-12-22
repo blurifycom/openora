@@ -5,12 +5,10 @@ import {
   ADMIN_GUARD,
   createLogger,
   retryUntilDone,
-} from '@openora/core/server';
-import type {
-  CoreTokenCatalog,
-  DrizzleService,
-  Plugin,
-  TypedContainer,
+  type CoreTokenCatalog,
+  type DrizzleService,
+  type Plugin,
+  type TypedContainer,
 } from '@openora/core/server';
 import {
   ADMIN_GAME_REPORTING,
@@ -34,24 +32,46 @@ import {
   type CacheAdapter,
 } from '@openora/core/contracts';
 import { createDefaultGameCategoryRules } from './adapters/rules/index.js';
-import { GameCategoryMembershipService } from './service/game-category-membership.service.js';
-import { GameCategoryMembershipTriggerService } from './service/game-category-membership-trigger.service.js';
-import { GameCategoryRuleService } from './service/game-category-rule.service.js';
+import {
+  evaluateCategoryMembership,
+  evaluateMembershipJob,
+} from './service/category/evaluate-category-membership.js';
+import {
+  type GameCategoryMembershipDeps,
+  createGamingDeps,
+  type GamingDeps,
+  type GameSortRankingDeps,
+  type GameSortTriggerDeps,
+  createGameProviderDeps,
+} from './service/shared/deps.js';
+import { GameCategoryMembershipTriggerService } from './service/category/game-category-membership-trigger.service.js';
+import { type GameCategoryRuleDeps } from './service/shared/game-category-rule-deps.js';
 import { createDefaultGameSorts } from './adapters/sort/index.js';
-import { GamingService } from './service/gaming.service.js';
-import { GameCategoryService } from './service/game-category.service.js';
-import { GameSortRankingService } from './service/game-sort-ranking.service.js';
-import { GameSortService } from './service/game-sort.service.js';
-import { invalidateCatalog } from './service/game-catalog-cache.service.js';
-import { GameSortTriggerService } from './service/game-sort-trigger.service.js';
-import { GameTagService } from './service/game-tag.service.js';
-import { GameProviderService } from './service/game-provider.service.js';
-import { GameBulkService } from './service/game-bulk.service.js';
-import { GameFavoriteService } from './service/game-favorite.service.js';
-import { topGames } from './service/top-games.service.js';
-import { applyLedgerGames, reconcileLedgerGames } from './service/ledger-game.service.js';
-import { topProviders } from './service/top-providers.service.js';
-import { GamesFindService } from './service/games-find.service.js';
+import { accumulateExternalRound } from './service/round/end-round.js';
+import {
+  setGameAvailability,
+  setGameAvailabilityInTransaction,
+  projectLedgerGames,
+  notifyGamesChanged,
+} from './service/catalog/set-game-availability.js';
+
+import { rankGameCategory } from './service/category/rank-game-category.js';
+
+import { invalidateCatalog } from './service/shared/cached-catalog.js';
+import {
+  rankOnGameUpdated,
+  rankOnGamesBulkUpdated,
+  rankOnProviderUpdated,
+  rankOnGameAvailabilityChanged,
+  rankOnGamesChanged,
+  sweepGameCategoryRanks,
+  scheduleRankSweep,
+} from './service/category/sweep-game-category-ranks.js';
+
+import { topGames, topProviders } from './service/catalog/top-games.js';
+import { applyLedgerGames, reconcileLedgerGames } from './service/shared/apply-ledger-games.js';
+import { findGames } from './service/catalog/find-games.js';
+import { findGameCategories } from './service/category/create-game-category.js';
 import { createGamingRouter } from './router/index.js';
 import { MockGameAdapter } from './adapters/mock/mock-game-adapter.js';
 import { MockRngAdapter } from './adapters/mock/mock-rng-adapter.js';
@@ -103,20 +123,20 @@ export default {
       return (input) => topProviders(reporting, input);
     });
     ctx.mcp.tool(gamesFindTool, (c) => {
-      const catalog = new GamesFindService(c.get(DRIZZLE));
-      return (input) => catalog.find(input);
+      const catalog = { drizzle: c.get(DRIZZLE) };
+      return (input) => findGames(catalog, input);
     });
     ctx.mcp.tool(gameCategoriesTool, (c) => {
-      const catalog = new GamesFindService(c.get(DRIZZLE));
-      return (input) => catalog.categories(input);
+      const catalog = { drizzle: c.get(DRIZZLE) };
+      return (input) => findGameCategories(catalog, input);
     });
     ctx.provide(GAME_SORT_CATALOG, (c) =>
       createGameSortCatalog(createDefaultGameSorts(c.get(DRIZZLE))),
     );
 
-    let svc: GamingService | null = null;
+    let svc: GamingDeps | null = null;
     const gamingService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (svc ??= new GamingService(
+      (svc ??= createGamingDeps(
         c.get(DRIZZLE),
         c.get(EVENT_BUS),
         c.get(GAME_ADAPTER),
@@ -135,25 +155,22 @@ export default {
     );
 
     type MembershipServices = {
-      rules: GameCategoryRuleService;
-      membership: GameCategoryMembershipService;
+      rules: GameCategoryRuleDeps;
+      membership: GameCategoryMembershipDeps;
       triggers: GameCategoryMembershipTriggerService;
     };
     let membershipRef: MembershipServices | null = null;
     const membershipServices = (c: TypedContainer<CoreTokenCatalog>): MembershipServices => {
       if (!membershipRef) {
-        const rules = new GameCategoryRuleService(
-          c.get(DRIZZLE),
-          c.get(GAME_CATEGORY_RULE_CATALOG),
-        );
+        const rules = { drizzle: c.get(DRIZZLE), ruleCatalog: c.get(GAME_CATEGORY_RULE_CATALOG) };
         membershipRef = {
           rules,
-          membership: new GameCategoryMembershipService(
-            c.get(DRIZZLE),
-            c.get(EVENT_BUS),
-            c.get(JOB_QUEUE),
+          membership: {
+            drizzle: c.get(DRIZZLE),
+            events: c.get(EVENT_BUS),
+            jobQueue: c.get(JOB_QUEUE),
             rules,
-          ),
+          },
           triggers: new GameCategoryMembershipTriggerService(
             c.get(DRIZZLE),
             c.get(EVENT_BUS),
@@ -165,8 +182,8 @@ export default {
       return membershipRef;
     };
 
-    let rankingRef: GameSortRankingService | null = null;
-    let triggersRef: GameSortTriggerService | null = null;
+    let rankingRef: GameSortRankingDeps | null = null;
+    let triggersRef: GameSortTriggerDeps | null = null;
     let catalogCacheRef: CacheAdapter | undefined;
     let drizzleRef: DrizzleService | undefined;
     const requireTriggers = () => {
@@ -183,26 +200,26 @@ export default {
       return membershipRef;
     };
     ctx.events.on('gaming.game.updated', (payload) => {
-      requireTriggers().gameUpdated(payload);
+      rankOnGameUpdated(requireTriggers(), payload);
       requireMembership().triggers.gameUpdated(payload);
     });
     ctx.events.on('gaming.games.bulk_updated', (payload) => {
-      requireTriggers().gamesBulkUpdated(payload);
+      rankOnGamesBulkUpdated(requireTriggers(), payload);
       requireMembership().triggers.gamesBulkUpdated(payload);
     });
     ctx.events.on('gaming.provider.updated', (payload) => {
-      requireTriggers().providerUpdated(payload);
+      rankOnProviderUpdated(requireTriggers(), payload);
       requireMembership().triggers.providerUpdated(payload);
     });
     ctx.events.on('gaming.game.availability_changed', (payload) => {
-      requireTriggers().gameAvailabilityChanged(payload);
+      rankOnGameAvailabilityChanged(requireTriggers(), payload);
       requireMembership().triggers.gameAvailabilityChanged(payload);
     });
     ctx.events.on('gaming.games.created', (payload) =>
       requireMembership().triggers.gamesCreated(payload),
     );
     ctx.events.on('gaming.games.changed', (payload) => {
-      requireTriggers().gamesChanged(payload);
+      rankOnGamesChanged(requireTriggers(), payload);
       requireMembership().triggers.gamesChanged(payload);
     });
     ctx.events.on('gaming.ledger_game.projected', async (payload) => {
@@ -223,7 +240,7 @@ export default {
         if (!rankingRef) {
           throw new Error('gaming: ranking service not constructed yet');
         }
-        await rankingRef.rank(payload.categoryId);
+        await rankGameCategory(rankingRef, payload.categoryId);
         await invalidateCatalog(catalogCacheRef);
       },
     });
@@ -245,14 +262,14 @@ export default {
     ctx.jobs.worker({
       queue: GAME_CATEGORY_RANK_SWEEP_QUEUE,
       schema: GameCategoryRankSweepJobSchema,
-      handler: async () => requireTriggers().sweep(),
+      handler: async () => sweepGameCategoryRanks(requireTriggers()),
     });
 
     ctx.jobs.worker({
       queue: GAME_CATEGORY_MEMBERSHIP_QUEUE,
       schema: GameCategoryMembershipJobSchema,
       handler: async ({ payload }) => {
-        await requireMembership().membership.evaluateJob(payload);
+        await evaluateMembershipJob(requireMembership().membership, payload);
         await invalidateCatalog(catalogCacheRef);
       },
     });
@@ -295,32 +312,32 @@ export default {
       }
       catalogCacheRef = c.get(CACHE);
       const sortCatalog = c.get(GAME_SORT_CATALOG);
-      const sorts = new GameSortService(sortCatalog);
-      rankingRef = new GameSortRankingService(c.get(DRIZZLE), sorts);
-      triggersRef = new GameSortTriggerService(c.get(DRIZZLE), jobQueue, sortCatalog);
+      const sorts = { catalog: sortCatalog };
+      rankingRef = { drizzle: c.get(DRIZZLE), sorts };
+      triggersRef = { drizzle: c.get(DRIZZLE), jobQueue, catalog: sortCatalog };
       const { rules, membership, triggers } = membershipServices(c);
       if (schedules) {
-        triggersRef.scheduleSweep();
+        scheduleRankSweep(triggersRef);
         triggers.scheduleSweep();
       }
       return createGamingRouter({
         gaming: gamingService(c),
-        providers: new GameProviderService(
+        providers: createGameProviderDeps(
           c.get(DRIZZLE),
           c.get(EVENT_BUS),
           c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).gaming.allowedThumbnailHosts : [],
         ),
-        categories: new GameCategoryService(
-          c.get(DRIZZLE),
-          c.get(EVENT_BUS),
+        categories: {
+          drizzle: c.get(DRIZZLE),
+          events: c.get(EVENT_BUS),
           jobQueue,
           sorts,
           rules,
-          membership,
-        ),
-        tags: new GameTagService(c.get(DRIZZLE), c.get(EVENT_BUS)),
-        bulk: new GameBulkService(c.get(DRIZZLE), c.get(EVENT_BUS)),
-        favorites: new GameFavoriteService(c.get(DRIZZLE)),
+          membership: { evaluate: (args) => evaluateCategoryMembership(membership, args) },
+        },
+        tags: { drizzle: c.get(DRIZZLE), events: c.get(EVENT_BUS) },
+        bulk: { drizzle: c.get(DRIZZLE), events: c.get(EVENT_BUS) },
+        favorites: { drizzle: c.get(DRIZZLE) },
         adminGuard: c.get(ADMIN_GUARD),
         sorts,
         cache: catalogCacheRef,
@@ -329,15 +346,14 @@ export default {
       });
     });
     ctx.provide(GAMING_COMMANDS, (c) => ({
-      accumulateExternalRound: (tx, args) => gamingService(c).accumulateExternalRound(tx, args),
-      setGameAvailability: (args) => gamingService(c).setGameAvailability(args),
-      setGameAvailabilityInTransaction: (tx, args) =>
-        gamingService(c).setGameAvailabilityInTransaction(tx, args),
+      accumulateExternalRound: (tx, args) => accumulateExternalRound(tx, args),
+      setGameAvailability: (args) => setGameAvailability(gamingService(c), args),
+      setGameAvailabilityInTransaction: (tx, args) => setGameAvailabilityInTransaction(tx, args),
       notifyGamesCreated: async (args) => {
-        await gamingService(c).projectLedgerGames(args.gameIds);
+        await projectLedgerGames(gamingService(c), args.gameIds);
         await membershipServices(c).triggers.notifyGamesCreated(args.gameIds);
       },
-      notifyGamesChanged: (args) => gamingService(c).notifyGamesChanged(args),
+      notifyGamesChanged: (args) => notifyGamesChanged(gamingService(c), args),
     }));
   },
 } as const satisfies Plugin<CoreTokenCatalog>;

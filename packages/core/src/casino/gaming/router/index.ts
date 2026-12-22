@@ -1,69 +1,124 @@
 import { implement } from '@orpc/server';
 import { getUserId, mapErrors, type AdminGuard, type OssContext } from '@openora/core/server';
-import { GameSortService, GameSortConfigInvalidError } from '../service/game-sort.service.js';
+import {
+  GameSortConfigInvalidError,
+  GameCategorySlugTakenError,
+  GameCategoryRuleRequiredError,
+  GameCategoryUpdateContendedError,
+  CategoryGameNotMemberError,
+  GameCategoryMembershipContendedError,
+  GameCategoryNotRuleManagedError,
+  GameCategoryRuleInvalidError,
+  GameCategoryRuleTooBroadError,
+  GameCategoryRuleUnavailableError,
+  GameSearchRuleTooBroadError,
+} from '../service/category/category.errors.js';
+import { listSortOptions } from '../service/category/resolve-sort-patch.js';
+import {
+  type GameSortDeps,
+  type GameCategoryRuleDeps,
+} from '../service/shared/game-category-rule-deps.js';
 import {
   gamingContract,
   gamingAdminContract,
   type ListAdminGamesInput,
 } from '../contract/index.js';
 import {
-  GamingService,
   GameNotFoundError,
+  GameCategoryNotFoundError,
+  GameCategoryRuleManagedError,
+  GameTagNotFoundError,
+} from '../service/shared/shared.errors.js';
+import {
   GameRoundNotFoundError,
-  GameSlugTakenError,
-  GameAggregatorNotMappedError,
-  GameThumbnailHostNotAllowedError,
   RgRestrictedError,
   InsufficientBalanceError,
   GameGeoRestrictedError,
+} from '../service/round/round.errors.js';
+import {
+  GameSlugTakenError,
+  GameAggregatorNotMappedError,
+  GameThumbnailHostNotAllowedError,
   GameGeoFiltersUnavailableError,
-} from '../service/gaming.service.js';
+  GameNotPendingReviewError,
+} from '../service/catalog/catalog.errors.js';
+import { listGamesPublic } from '../service/catalog/list-games.js';
+import { getGame, getGameBySlug, getAdminGame } from '../service/catalog/get-game.js';
+import { startRound } from '../service/round/start-round.js';
+import { endRound } from '../service/round/end-round.js';
+import { getUserRounds } from '../service/round/get-user-rounds.js';
+import { updateGame } from '../service/catalog/update-game.js';
+import { listGamesAdmin, getCatalogStats } from '../service/catalog/list-games-admin.js';
 import {
-  GameCategoryService,
-  GameCategoryNotFoundError,
-  GameCategorySlugTakenError,
-  GameCategoryRuleRequiredError,
-  GameCategoryUpdateContendedError,
-  CategoryGameNotMemberError,
-} from '../service/game-category.service.js';
+  type GamingDeps,
+  type GameCategoryDeps,
+  type GameCategoryMembershipDeps,
+  type GameTagDeps,
+  type GameProviderDeps,
+  type GameBulkDeps,
+  type GameFavoriteDeps,
+} from '../service/shared/deps.js';
 import {
-  GameCategoryMembershipService,
-  GameCategoryMembershipContendedError,
-  GameCategoryNotRuleManagedError,
-  GameCategoryRuleManagedError,
-} from '../service/game-category-membership.service.js';
+  listActiveGameCategories,
+  getActiveGameCategoryBySlug,
+  listGameCategoriesAdmin,
+  getGameCategory,
+  createGameCategory,
+} from '../service/category/create-game-category.js';
+import { updateGameCategory } from '../service/category/update-game-category.js';
 import {
-  GameCategoryRuleService,
-  GameCategoryRuleInvalidError,
-  GameCategoryRuleTooBroadError,
-  GameCategoryRuleUnavailableError,
-  GameSearchRuleTooBroadError,
+  listCategoryGames,
+  reorderCategoryGames,
+  updateCategoryPins,
+} from '../service/category/reorder-category-games.js';
+import { evaluateCategoryMembership } from '../service/category/evaluate-category-membership.js';
+import {
   type GameCategoryRuleAuthorizer,
-} from '../service/game-category-rule.service.js';
+  ruleExposesReporting,
+  previewCategoryRule,
+  listCategoryRuleOptions,
+  resolveSearchRuleGameIds,
+} from '../service/category/resolve-rule-game-ids.js';
+import { GameTagNameTakenError, GameTagSystemDeletionError } from '../service/tag/tag.errors.js';
 import {
-  GameTagService,
-  GameTagNameTakenError,
-  GameTagNotFoundError,
-  GameTagSystemDeletionError,
-} from '../service/game-tag.service.js';
+  listGameTagsAdmin,
+  getGameTag,
+  createGameTag,
+  updateGameTag,
+  deleteGameTag,
+} from '../service/tag/create-game-tag.js';
 import {
-  GameProviderService,
   GameProviderLogoHostNotAllowedError,
   GameProviderNotFoundError,
   GameProviderSlugTakenError,
   GameProviderVendorIdTakenError,
   GameProviderMappingInUseError,
-} from '../service/game-provider.service.js';
-import { GameBulkService, GameNotPendingReviewError } from '../service/game-bulk.service.js';
+} from '../service/provider/provider.errors.js';
+import {
+  listActiveGameProviders,
+  getActiveGameProviderBySlug,
+  listGameProvidersAdmin,
+  getGameProvider,
+} from '../service/provider/list-active-game-providers.js';
+import {
+  createGameProvider,
+  updateGameProvider,
+} from '../service/provider/create-game-provider.js';
+import { setGamesActive } from '../service/catalog/set-games-active.js';
+import { reviewGame, reviewGames } from '../service/catalog/review-games.js';
+import { addGameTags, addGameCategories } from '../service/catalog/add-game-tags.js';
 import {
   cachedCatalog,
   catalogCacheKeys,
   invalidateCatalog,
-} from '../service/game-catalog-cache.service.js';
+} from '../service/shared/cached-catalog.js';
+import { GameFavoriteLimitReachedError } from '../service/favorite/favorite.errors.js';
 import {
-  GameFavoriteService,
-  GameFavoriteLimitReachedError,
-} from '../service/game-favorite.service.js';
+  listFavoriteGames,
+  listFavoriteGameIds,
+  addFavoriteGame,
+  removeFavoriteGame,
+} from '../service/favorite/add-favorite-game.js';
 import {
   GameBulkTooManyGamesError,
   GamingUnknownGameError,
@@ -92,16 +147,16 @@ export function createGamingRouter({
   sorts,
   cache,
 }: {
-  gaming: GamingService;
-  providers: GameProviderService;
-  categories: GameCategoryService;
-  rules: GameCategoryRuleService;
-  membership: GameCategoryMembershipService;
-  tags: GameTagService;
-  bulk: GameBulkService;
-  favorites: GameFavoriteService;
+  gaming: GamingDeps;
+  providers: GameProviderDeps;
+  categories: GameCategoryDeps;
+  rules: GameCategoryRuleDeps;
+  membership: GameCategoryMembershipDeps;
+  tags: GameTagDeps;
+  bulk: GameBulkDeps;
+  favorites: GameFavoriteDeps;
   adminGuard: AdminGuard;
-  sorts: GameSortService;
+  sorts: GameSortDeps;
   cache?: CacheAdapter;
 }) {
   const os = implement({ ...gamingContract, ...gamingAdminContract })
@@ -118,7 +173,7 @@ export function createGamingRouter({
 
   function ruleReportingAccess(context: OssContext): GameCategoryRuleAuthorizer {
     return async (rule) => {
-      if (rules.exposesReporting(rule)) {
+      if (ruleExposesReporting(rules, rule)) {
         await adminGuard.assert(context, 'report', 'view');
       }
     };
@@ -137,14 +192,14 @@ export function createGamingRouter({
   return os.router({
     listGames: os.listGames.handler(({ input }) =>
       input.q
-        ? gaming.listGamesPublic(input)
-        : catalog(catalogCacheKeys.games(input), () => gaming.listGamesPublic(input)),
+        ? listGamesPublic(gaming, input)
+        : catalog(catalogCacheKeys.games(input), () => listGamesPublic(gaming, input)),
     ),
 
     getGame: os.getGame.handler(({ input }) =>
       mapErrors({ NOT_FOUND: GameNotFoundError }, () =>
         catalog(catalogCacheKeys.game(input.id), () =>
-          gaming.getGame(input.id, { activeOnly: true }),
+          getGame(gaming, input.id, { activeOnly: true }),
         ),
       ),
     ),
@@ -152,7 +207,7 @@ export function createGamingRouter({
     getGameBySlug: os.getGameBySlug.handler(({ input }) =>
       mapErrors({ NOT_FOUND: GameNotFoundError }, () =>
         catalog(catalogCacheKeys.gameBySlug(input.slug), () =>
-          gaming.getGameBySlug(input.slug, { activeOnly: true }),
+          getGameBySlug(gaming, input.slug, { activeOnly: true }),
         ),
       ),
     ),
@@ -166,7 +221,8 @@ export function createGamingRouter({
           SERVICE_UNAVAILABLE: LedgerProjectionStaleError,
         },
         () =>
-          gaming.startRound(
+          startRound(
+            gaming,
             getUserId(context),
             input.gameId,
             input.currency,
@@ -178,63 +234,65 @@ export function createGamingRouter({
 
     endRound: os.endRound.handler(({ input, context }) =>
       mapErrors({ NOT_FOUND: GameRoundNotFoundError }, () =>
-        gaming.endRound(getUserId(context), input.roundId),
+        endRound(gaming, getUserId(context), input.roundId),
       ),
     ),
 
-    listRounds: os.listRounds.handler(({ context }) => gaming.getUserRounds(getUserId(context))),
+    listRounds: os.listRounds.handler(({ context }) => getUserRounds(gaming, getUserId(context))),
 
     listProviders: os.listProviders.handler(({ input }) =>
-      catalog(catalogCacheKeys.providers(input), () => providers.listActiveProviders(input)),
+      catalog(catalogCacheKeys.providers(input), () => listActiveGameProviders(providers, input)),
     ),
 
     getProviderBySlug: os.getProviderBySlug.handler(({ input }) =>
       mapErrors({ NOT_FOUND: GameProviderNotFoundError }, () =>
         catalog(catalogCacheKeys.provider(input.slug), () =>
-          providers.getActiveProviderBySlug(input.slug),
+          getActiveGameProviderBySlug(providers, input.slug),
         ),
       ),
     ),
 
     listCategories: os.listCategories.handler(({ input }) =>
-      catalog(catalogCacheKeys.categories(input), () => categories.listActiveCategories(input)),
+      catalog(catalogCacheKeys.categories(input), () =>
+        listActiveGameCategories(categories, input),
+      ),
     ),
 
     getCategoryBySlug: os.getCategoryBySlug.handler(({ input }) =>
       mapErrors({ NOT_FOUND: GameCategoryNotFoundError }, () =>
         catalog(catalogCacheKeys.category(input.slug), () =>
-          categories.getActiveCategoryBySlug(input.slug),
+          getActiveGameCategoryBySlug(categories, input.slug),
         ),
       ),
     ),
 
     listFavorites: os.listFavorites.handler(({ context }) =>
-      favorites.listFavorites(getUserId(context)),
+      listFavoriteGames(favorites, getUserId(context)),
     ),
 
     listFavoriteIds: os.listFavoriteIds.handler(({ context }) =>
-      favorites.listFavoriteIds(getUserId(context)),
+      listFavoriteGameIds(favorites, getUserId(context)),
     ),
 
     addFavorite: os.addFavorite.handler(({ input, context }) =>
       mapErrors({ NOT_FOUND: GameNotFoundError, CONFLICT: GameFavoriteLimitReachedError }, () =>
-        favorites.addFavorite(getUserId(context), input.gameId),
+        addFavoriteGame(favorites, getUserId(context), input.gameId),
       ),
     ),
 
     removeFavorite: os.removeFavorite.handler(({ input, context }) =>
-      favorites.removeFavorite(getUserId(context), input.gameId),
+      removeFavoriteGame(favorites, getUserId(context), input.gameId),
     ),
 
     listAdminProviders: os.listAdminProviders.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
-      return providers.listProvidersAdmin(input);
+      return listGameProvidersAdmin(providers, input);
     }),
 
     getAdminProvider: os.getAdminProvider.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
       return mapErrors({ NOT_FOUND: GameProviderNotFoundError }, () =>
-        providers.getProvider(input.id),
+        getGameProvider(providers, input.id),
       );
     }),
 
@@ -242,7 +300,7 @@ export function createGamingRouter({
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'game-config', 'create');
       return mapErrors(
         { CONFLICT: [GameProviderSlugTakenError, GameProviderVendorIdTakenError] },
-        () => providers.createProvider({ ...input, actorId: userId, ip, userAgent }),
+        () => createGameProvider(providers, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -258,19 +316,19 @@ export function createGamingRouter({
           ],
           BAD_REQUEST: GameProviderLogoHostNotAllowedError,
         },
-        () => providers.updateProvider({ ...input, actorId: userId, ip, userAgent }),
+        () => updateGameProvider(providers, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
     listAdminCategories: os.listAdminCategories.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
-      return categories.listCategoriesAdmin(input);
+      return listGameCategoriesAdmin(categories, input);
     }),
 
     getAdminCategory: os.getAdminCategory.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
       return mapErrors({ NOT_FOUND: GameCategoryNotFoundError }, () =>
-        categories.getCategory(input.id),
+        getGameCategory(categories, input.id),
       );
     }),
 
@@ -287,7 +345,7 @@ export function createGamingRouter({
           SERVICE_UNAVAILABLE: GameCategoryRuleUnavailableError,
         },
         () =>
-          categories.createCategory({
+          createGameCategory(categories, {
             ...input,
             actorId: userId,
             ip,
@@ -312,7 +370,7 @@ export function createGamingRouter({
           SERVICE_UNAVAILABLE: GameCategoryRuleUnavailableError,
         },
         () =>
-          categories.updateCategory({
+          updateGameCategory(categories, {
             ...input,
             actorId: userId,
             ip,
@@ -326,7 +384,7 @@ export function createGamingRouter({
       await adminGuard.assert(context, 'game-config', 'view');
       const { id, page, limit } = input;
       return mapErrors({ NOT_FOUND: GameCategoryNotFoundError }, () =>
-        categories.listCategoryGames(id, { page, limit }),
+        listCategoryGames(categories, id, { page, limit }),
       );
     }),
 
@@ -337,7 +395,7 @@ export function createGamingRouter({
           NOT_FOUND: GameCategoryNotFoundError,
           BAD_REQUEST: [CategoryGameNotMemberError, GameSortConfigInvalidError],
         },
-        () => categories.reorderCategoryGames({ ...input, actorId: userId, ip, userAgent }),
+        () => reorderCategoryGames(categories, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -348,7 +406,7 @@ export function createGamingRouter({
           NOT_FOUND: GameCategoryNotFoundError,
           BAD_REQUEST: CategoryGameNotMemberError,
         },
-        () => categories.updateCategoryPins({ ...input, actorId: userId, ip, userAgent }),
+        () => updateCategoryPins(categories, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -360,7 +418,7 @@ export function createGamingRouter({
           BAD_REQUEST: [GameCategoryRuleInvalidError, GameCategoryRuleTooBroadError],
           SERVICE_UNAVAILABLE: GameCategoryRuleUnavailableError,
         },
-        () => rules.preview(input),
+        () => previewCategoryRule(rules, input),
       );
     }),
 
@@ -375,7 +433,7 @@ export function createGamingRouter({
             SERVICE_UNAVAILABLE: GameCategoryRuleUnavailableError,
           },
           () =>
-            membership.evaluate({
+            evaluateCategoryMembership(membership, {
               categoryId: input.id,
               trigger: 'admin',
               actor: { actorId: userId, ip, userAgent },
@@ -387,28 +445,28 @@ export function createGamingRouter({
 
     getCategoryRuleOptions: os.getCategoryRuleOptions.handler(async ({ context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
-      return rules.listRuleOptions();
+      return listCategoryRuleOptions(rules);
     }),
 
     getSortOptions: os.getSortOptions.handler(async ({ context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
-      return sorts.listOptions();
+      return listSortOptions(sorts);
     }),
 
     listAdminTags: os.listAdminTags.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
-      return tags.listTagsAdmin(input);
+      return listGameTagsAdmin(tags, input);
     }),
 
     getAdminTag: os.getAdminTag.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
-      return mapErrors({ NOT_FOUND: GameTagNotFoundError }, () => tags.getTag(input.id));
+      return mapErrors({ NOT_FOUND: GameTagNotFoundError }, () => getGameTag(tags, input.id));
     }),
 
     createTag: os.createTag.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'game-config', 'create');
       return mapErrors({ CONFLICT: GameTagNameTakenError }, () =>
-        tags.createTag({ ...input, actorId: userId, ip, userAgent }),
+        createGameTag(tags, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -419,7 +477,7 @@ export function createGamingRouter({
           NOT_FOUND: GameTagNotFoundError,
           CONFLICT: GameTagNameTakenError,
         },
-        () => tags.updateTag({ ...input, actorId: userId, ip, userAgent }),
+        () => updateGameTag(tags, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -427,7 +485,7 @@ export function createGamingRouter({
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'game-config', 'delete');
       return mapErrors(
         { NOT_FOUND: GameTagNotFoundError, CONFLICT: GameTagSystemDeletionError },
-        () => tags.deleteTag({ ...input, actorId: userId, ip, userAgent }),
+        () => deleteGameTag(tags, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -448,7 +506,7 @@ export function createGamingRouter({
           ],
           BAD_REQUEST: GameThumbnailHostNotAllowedError,
         },
-        () => gaming.updateGame({ ...input, actorId: userId, ip, userAgent }),
+        () => updateGame(gaming, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -456,7 +514,7 @@ export function createGamingRouter({
       await adminGuard.assert(context, 'game-config', 'view');
       await geoFilterAccess(context, input);
       return mapErrors({ BAD_REQUEST: GameGeoFiltersUnavailableError }, () =>
-        gaming.listGamesAdmin(input),
+        listGamesAdmin(gaming, input),
       );
     }),
 
@@ -477,22 +535,22 @@ export function createGamingRouter({
           SERVICE_UNAVAILABLE: GameCategoryRuleUnavailableError,
         },
         async () =>
-          gaming.listGamesAdmin({
+          listGamesAdmin(gaming, {
             ...filters,
-            matchingGameIds: rule?.length ? await rules.resolveSearchGameIds(rule) : undefined,
+            matchingGameIds: rule?.length ? await resolveSearchRuleGameIds(rules, rule) : undefined,
           }),
       );
     }),
 
     getCatalogStats: os.getCatalogStats.handler(async ({ context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
-      return gaming.getCatalogStats();
+      return getCatalogStats(gaming);
     }),
 
     setGamesActive: os.setGamesActive.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'game-config', 'update');
       return mapErrors({ BAD_REQUEST: GameBulkTooManyGamesError }, () =>
-        bulk.setGamesActive({ ...input, actorId: userId, ip, userAgent }),
+        setGamesActive(bulk, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -501,8 +559,8 @@ export function createGamingRouter({
       return mapErrors(
         { NOT_FOUND: GameNotFoundError, CONFLICT: GameNotPendingReviewError },
         async () => {
-          await bulk.reviewGame({ ...input, actorId: userId, ip, userAgent });
-          return gaming.getAdminGame(input.id);
+          await reviewGame(bulk, { ...input, actorId: userId, ip, userAgent });
+          return getAdminGame(gaming, input.id);
         },
       );
     }),
@@ -510,7 +568,7 @@ export function createGamingRouter({
     reviewGames: os.reviewGames.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'game-config', 'update');
       return mapErrors({ BAD_REQUEST: GameBulkTooManyGamesError }, () =>
-        bulk.reviewGames({ ...input, actorId: userId, ip, userAgent }),
+        reviewGames(bulk, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -518,7 +576,7 @@ export function createGamingRouter({
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'game-config', 'update');
       return mapErrors(
         { NOT_FOUND: GameTagNotFoundError, BAD_REQUEST: GameBulkTooManyGamesError },
-        () => bulk.addGameTags({ ...input, actorId: userId, ip, userAgent }),
+        () => addGameTags(bulk, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -530,7 +588,7 @@ export function createGamingRouter({
           CONFLICT: GameCategoryRuleManagedError,
           BAD_REQUEST: GameBulkTooManyGamesError,
         },
-        () => bulk.addGameCategories({ ...input, actorId: userId, ip, userAgent }),
+        () => addGameCategories(bulk, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
   });

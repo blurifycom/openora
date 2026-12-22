@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { mergePinnedOrder } from '../game-sort-ranking.service.js';
+import { mergePinnedOrder } from '../category/rank-game-category.js';
 
 const pins = (entries: Array<[string, number]>) => new Map(entries);
 

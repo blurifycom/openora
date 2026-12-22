@@ -27,7 +27,7 @@ import {
 import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
 import gamingPlugin from '../casino/gaming/plugin.js';
 import { game, gameProvider } from '../casino/gaming/schema/index.js';
-import { applyLedgerGames } from '../casino/gaming/service/ledger-game.service.js';
+import { applyLedgerGames } from '../casino/gaming/service/shared/apply-ledger-games.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { PlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
 import bonusPlugin from '../promo/bonus/plugin.js';

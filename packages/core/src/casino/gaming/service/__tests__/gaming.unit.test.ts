@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { withInactive } from '../gaming.service.js';
+import { withInactive } from '../catalog/list-games-admin.js';
 
 describe('withInactive', () => {
   it.each([

@@ -1,0 +1,121 @@
+import { randomUUID } from 'node:crypto';
+import { type User, isPlayRefused, RgLimitExceededError } from '@openora/core/contracts';
+import { findOneOrThrow } from '@openora/core/server';
+import { type Game, gameRound } from '../../schema/index.js';
+import { getGame } from '../catalog/get-game.js';
+import { assertLedgerGame } from '../shared/apply-ledger-games.js';
+import type { GamingDeps } from '../shared/deps.js';
+import {
+  RgRestrictedError,
+  GameGeoRestrictedError,
+  InsufficientBalanceError,
+  GameRoundNotFoundError,
+} from './round.errors.js';
+
+export const INTERNAL_ROUND_PROVIDER = 'internal';
+
+const INTERNAL_ROUND_PRODUCT = 'casino';
+
+export async function startRound(
+  deps: GamingDeps,
+  userId: User['id'],
+  gameId: Game['id'],
+  currency: string,
+  betAmount: string,
+  ipAddress: string | null = null,
+) {
+  await getGame(deps, gameId, { activeOnly: true });
+
+  if (await isPlayRefused(deps.playEligibility, userId)) {
+    throw new RgRestrictedError();
+  }
+  const decision = await deps.rgLimits?.checkWager(deps.drizzle.db, userId, betAmount, currency);
+  if (decision && !decision.allowed) {
+    throw new RgLimitExceededError('wager_limit_exceeded', decision);
+  }
+
+  const geoDecision = await deps.gameGeoCheck?.checkGame({
+    gameId,
+    ipAddress,
+  });
+  if (geoDecision && !geoDecision.allowed) {
+    throw new GameGeoRestrictedError(geoDecision);
+  }
+
+  const roundId = randomUUID();
+  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
+
+  const round = await deps.drizzle.db.transaction(async (tx) => {
+    const { rtp } = await assertLedgerGame(tx, gameId);
+    const outcome = await deps.walletCommands.debit(tx, {
+      userId,
+      amount: betAmount,
+      currency,
+      type: 'bet',
+      context: {
+        provider: INTERNAL_ROUND_PROVIDER,
+        product: INTERNAL_ROUND_PRODUCT,
+        gameId,
+        ...(rtp === null ? {} : { rtp }),
+      },
+      providerRef: {
+        providerName: INTERNAL_ROUND_PROVIDER,
+        providerRefId: `bet:${roundId}`,
+        externalRoundId: roundId,
+      },
+    });
+    if (!outcome.ok) {
+      throw new InsufficientBalanceError(outcome.available, betAmount);
+    }
+    const insertedRound = findOneOrThrow(
+      await tx
+        .insert(gameRound)
+        .values({
+          id: roundId,
+          gameId,
+          userId,
+          currency,
+          betAmount,
+          status: 'active',
+          wagerProduct: INTERNAL_ROUND_PRODUCT,
+          rtp,
+        })
+        .returning(),
+      new GameRoundNotFoundError(gameId),
+    );
+    if (outcome.moved) {
+      await deps.events.emitInTransaction(tx, 'wallet.balance.changed', {
+        userId,
+        playerId,
+        amount: betAmount,
+        currency,
+        transactionId: outcome.transactionId,
+        type: 'bet',
+        direction: 'debit',
+      });
+      for (const credit of outcome.wagerTrackingCredits ?? []) {
+        await deps.events.emitInTransaction(tx, 'wallet.balance.changed', {
+          userId,
+          playerId,
+          amount: credit.amount,
+          currency: credit.currency,
+          transactionId: credit.transactionId,
+          type: 'cashback',
+          direction: 'credit',
+        });
+      }
+    }
+    await deps.events.emitInTransaction(tx, 'gaming.round.started', {
+      roundId,
+      gameId,
+      userId,
+      playerId,
+      currency,
+    });
+    return insertedRound;
+  });
+
+  const { launchUrl, token } = await deps.provider.launchGame(gameId, userId, currency);
+
+  return { roundId: round.id, launchUrl, token };
+}

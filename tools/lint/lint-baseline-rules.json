@@ -372,8 +372,8 @@
   ],
   "no-error-subclass": [
     "packages/core/src/audit/service/chain/chain.errors.ts:HashVersionPendingError",
-    "packages/core/src/casino/gaming/service/game-category-rule.service.ts:GameSearchRuleTooBroadError",
-    "packages/core/src/casino/gaming/service/gaming.service.ts:GameGeoRestrictedError",
+    "packages/core/src/casino/gaming/service/category/category.errors.ts:GameSearchRuleTooBroadError",
+    "packages/core/src/casino/gaming/service/round/round.errors.ts:GameGeoRestrictedError",
     "packages/core/src/common/errors/errors.base.ts:AppError",
     "packages/core/src/compliance/service/rg-self-service.service.ts:CooldownNotElapsedError",
     "packages/core/src/compliance/service/rg-self-service.service.ts:LimitChangeExpiredError",

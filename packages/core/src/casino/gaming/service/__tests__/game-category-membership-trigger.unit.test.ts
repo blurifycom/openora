@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   membershipChangeForGameUpdate,
   mergeChanges,
-} from '../game-category-membership-trigger.service.js';
+} from '../category/game-category-membership-trigger.service.js';
 
 type Snapshot = Parameters<typeof membershipChangeForGameUpdate>[0];
 

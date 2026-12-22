@@ -94,7 +94,8 @@ function renderConstruction(rewrite: Rewrite, node: ts.NewExpression) {
   }
   const { names } = construction;
   const fields = args.map((arg, index) => (arg === names[index] ? arg : `${names[index]}: ${arg}`));
-  return `{ ${fields.join(', ')} }`;
+  const literal = `{ ${fields.join(', ')} }`;
+  return ts.isArrowFunction(node.parent) && node.parent.body === node ? `(${literal})` : literal;
 }
 
 function renderMember(rewrite: Rewrite, node: ts.Node) {

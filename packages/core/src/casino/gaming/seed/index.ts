@@ -1,1 +1,1 @@
-export { backfillLedgerGames } from '../service/ledger-game.service.js';
+export { backfillLedgerGames } from '../service/shared/apply-ledger-games.js';
