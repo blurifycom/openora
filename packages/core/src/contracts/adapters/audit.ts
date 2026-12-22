@@ -28,6 +28,7 @@ export type DirectAuditAction =
   | 'player.acquisition.recorded'
   | 'player.display_decimal_places.set'
   | 'compliance.kyc.bulk_approve'
+  | 'compliance.kyc.decision_not_applied'
   | 'compliance.country_rule.created'
   | 'compliance.country_rule.setting_changed'
   | 'compliance.global_kyc.set'
