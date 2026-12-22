@@ -89,6 +89,24 @@ test('admin-guard-first reads a guard passed in deps', () => {
   );
 });
 
+test('admin-guard-first accepts requireAdmin as the first middleware', () => {
+  const route = (chain) =>
+    `export const r = os.admin.withdrawals.list${chain}.handler(async ({ input }) => list(input));\n`;
+  const guard = ".use(requireAdmin(adminGuard, 'withdrawal', 'view'))";
+  assert.deepEqual(lint('admin-guard-first', ROUTER, route(guard)), []);
+  assert.deepEqual(lint('admin-guard-first', ROUTER, route(`${guard}.use(audit)`)), []);
+  for (const chain of [
+    '.use(audit)',
+    `.use(audit)${guard}`,
+    '.use(requireAdmin(adminGuard))',
+    '.use(requireAdmin)',
+  ]) {
+    const reports = lint('admin-guard-first', ROUTER, route(chain));
+    assert.equal(reports.length, 1, chain);
+    assert.match(reports[0], /admin\.withdrawals\.list handler does not call adminGuard/);
+  }
+});
+
 test('admin-guard-first accepts the guard as the first awaited statement', () => {
   const source = `export const a = os.withdrawals.list.handler(async ({ input, context }) => {
   await adminGuard.assert(context, 'withdrawal', 'view');

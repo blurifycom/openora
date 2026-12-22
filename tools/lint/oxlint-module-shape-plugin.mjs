@@ -775,6 +775,24 @@ function enclosingHandler(node) {
   return null;
 }
 
+function procedureOf(node) {
+  const middlewares = [];
+  let current = node;
+  while (current?.type === 'CallExpression' && current.callee.property?.name === 'use') {
+    middlewares.unshift(current.arguments[0]);
+    current = current.callee.object;
+  }
+  return { path: memberChainNames(current).slice(1), middlewares };
+}
+
+function isRequireAdminCall(node) {
+  return (
+    node?.type === 'CallExpression' &&
+    node.callee.name === 'requireAdmin' &&
+    node.arguments.length === 3
+  );
+}
+
 function memberChainNames(node) {
   const names = [];
   let current = node;
@@ -817,10 +835,9 @@ function adminProcedureHandler(node) {
   if (!FUNCTION_NODE_TYPES.has(fn?.type) || !isHandlerCallWith(node, fn)) {
     return null;
   }
-  const procedure = memberChainNames(node.callee.object).slice(1);
-  return procedure.some((segment) => ADMIN_PROCEDURE_SEGMENT.test(segment))
-    ? { fn, procedure: procedure.join('.') }
-    : null;
+  const { path, middlewares } = procedureOf(node.callee.object);
+  const isAdmin = path.some((segment) => ADMIN_PROCEDURE_SEGMENT.test(segment));
+  return isAdmin && !isRequireAdminCall(middlewares[0]) ? { fn, procedure: path.join('.') } : null;
 }
 
 const adminGuardFirst = {
@@ -840,8 +857,8 @@ const adminGuardFirst = {
             node: fn,
             message: cite(
               `The admin ${procedure} handler does not call adminGuard, so nothing in it shows the caller is authorized. ` +
-                'Make `await adminGuard.assert(context, <resource>, <action>)` (or assertSuperAdmin) ' +
-                'the first statement of the handler.',
+                'Put `.use(requireAdmin(adminGuard, <resource>, <action>))` first on the procedure, or ' +
+                'make `await adminGuard.assertSuperAdmin(context)` the first statement of the handler.',
               DOCS.moduleStructure,
             ),
           });
@@ -863,7 +880,7 @@ const adminGuardFirst = {
         if (guardIsFirstStatement(handler.fn)) {
           return;
         }
-        const procedure = memberChainNames(handler.call.callee.object).slice(1).join('.');
+        const procedure = procedureOf(handler.call.callee.object).path.join('.');
         reportUnlessBaselined(context, 'admin-guard-first', procedure, {
           node: handler.fn,
           message: cite(
