@@ -15,7 +15,11 @@ import {
   registerAndMaterializePlayer,
   type E2e,
 } from '../index.js';
-import { kycAdapterState } from '../test-kyc-adapter-plugin.js';
+import {
+  kycAdapterState,
+  signTestKycWebhook,
+  TEST_KYC_SIGNATURE_HEADER,
+} from '../test-kyc-adapter-plugin.js';
 
 const UNDERAGE = `${new Date().getUTCFullYear() - 10}-01-01`;
 const SUBMISSION = {
@@ -190,4 +194,47 @@ it('approves the other players of a bulk approval that waited on an underage one
   });
   expect((await accountStatus(account.userId))?.kycStatus).toBe(statusBefore);
   expect((await accountStatus(other.userId))?.kycStatus).toBe('approved');
+});
+
+it('keeps a staff approval when the webhook of the older session rejects', async () => {
+  const admin = await asAdmin(e2e.app.app);
+  const account = await newPlayer();
+  kycAdapterState.result = { status: 'pending' };
+  expect((await account.client.post('/compliance/kyc', SUBMISSION)).status).toBe(200);
+  const approved = await admin.post(`/compliance/players/${account.userId}/kyc/override`, {
+    tier: 'basic',
+    status: 'approved',
+    reason: 'documents seen',
+  });
+  expect(approved.status).toBe(200);
+
+  kycAdapterState.result = { status: 'rejected' };
+  const rawBody = JSON.stringify({
+    referenceId: `e2e-${account.userId}-basic`,
+    status: 'rejected',
+  });
+  const webhook = await e2e.app.app.request('/compliance/kyc/webhook', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      [TEST_KYC_SIGNATURE_HEADER]: signTestKycWebhook(rawBody),
+    },
+    body: rawBody,
+  });
+  expect(webhook.status).toBe(200);
+
+  await eventually(async () => {
+    await flushAudit(e2e.app);
+    const recorded = await db()
+      .select({ after: auditLog.after })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.resourceId, account.playerId),
+          eq(auditLog.action, 'compliance.kyc.decision_not_applied'),
+        ),
+      );
+    return recorded.length === 1;
+  });
+  expect((await accountStatus(account.userId))?.kycStatus).toBe('approved');
 });
