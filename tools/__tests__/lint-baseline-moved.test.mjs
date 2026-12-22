@@ -55,28 +55,6 @@ test('--moved carries a method record to the use case that replaced it', () => {
   });
 });
 
-test('--moved with a manifest follows a method to its new name', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'moved-manifest-'));
-  const manifest = join(dir, 'demo.json');
-  const plan = { file: 'demo.service.ts', class: 'DemoService', deps: 'DemoDeps' };
-  writeFileSync(
-    manifest,
-    JSON.stringify({ classes: [{ ...plan, rename: { submitOrder: 'placeOrder' } }] }),
-  );
-  const files = {
-    [SERVICE]: emptied,
-    [SUBMIT]: useCase.replace('const submitOrder', 'const placeOrder'),
-  };
-  const unnamed = run(files, methodRecord, '--moved');
-  const named = run(files, methodRecord, '--moved', manifest);
-  rmSync(dir, { recursive: true, force: true });
-  assert.equal(unnamed.code, 1, unnamed.output);
-  assert.equal(named.code, 0, named.output);
-  assert.deepEqual(named.written, {
-    'no-adapter-call-in-tx': [`${SUBMIT}:placeOrder:deps.payAdapter.submit`],
-  });
-});
-
 test('--moved follows a method to the function that replaced it in the same file', () => {
   const { code, output, written } = run({ [SERVICE]: useCase }, methodRecord, '--moved');
   assert.equal(code, 0, output);

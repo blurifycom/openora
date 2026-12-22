@@ -6,7 +6,7 @@ import { isCoreSource } from '../_split-rules.mjs';
 const CELL_FILE = 'contracts/cell.ts';
 const EXEMPT_DIRS = new Set(['testing', 'scripts', 'migrations', 'drizzle']);
 
-export function isInScope(file) {
+function isInScope(file) {
   if (!isCoreSource(file) || /\.(?:test|spec)\.tsx$/.test(file)) {
     return false;
   }

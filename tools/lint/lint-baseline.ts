@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BASELINE_FILE, BASELINE_FILE_ENV, currentViolations } from './_baseline.mjs';
-import { type Offence, movedFlag, planMoves } from './_moved.js';
+import { type Offence, planMoves } from './_moved.js';
 
 const args = process.argv.slice(2);
 const rootFlag = args.indexOf('--root');
@@ -45,13 +45,11 @@ function main(): void {
   );
   const problems: string[] = [];
 
-  const { isMoved, renames } = movedFlag(args);
-  if (isMoved) {
+  if (args.includes('--moved')) {
     const plan = planMoves(
       repoRoot,
       [...baseline].filter((id) => !current.has(id)).map(offenceOf),
       [...current].filter((id) => !baseline.has(id)).map(offenceOf),
-      renames,
     );
     for (const { from, to } of plan.moves) {
       baseline.delete(idOfOffence(from));
