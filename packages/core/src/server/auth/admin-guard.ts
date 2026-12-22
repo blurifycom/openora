@@ -21,7 +21,11 @@ import {
   throwIfSessionUnavailable,
   type AuthContext,
 } from '../kernel/router-utils.js';
-import { getCurrentClientMeta, noteGrantedPermission } from '../kernel/request-context.js';
+import {
+  getCurrentClientMeta,
+  noteGrantedPermission,
+  noteGuardDenial,
+} from '../kernel/request-context.js';
 
 export const ADMIN_GUARD: Token<AdminGuard> = createToken('ADMIN_GUARD');
 
@@ -78,10 +82,12 @@ export class AdminGuard {
   ): Promise<AdminCaller> {
     const request = (context as { request?: OssContext['request'] }).request;
     if (!request || typeof request.headers !== 'object') {
-      throw new ORPCError('UNAUTHORIZED', {
-        message: 'Missing request context',
-        data: { reason: AuthGuardReasonSchema.enum.missing_request_context },
-      });
+      throw noteGuardDenial(
+        new ORPCError('UNAUTHORIZED', {
+          message: 'Missing request context',
+          data: { reason: AuthGuardReasonSchema.enum.missing_request_context },
+        }),
+      );
     }
 
     const { ip, userAgent } = extractClientMeta(request.headers);
@@ -93,14 +99,16 @@ export class AdminGuard {
     if (!userId) {
       throwIfSessionUnavailable(context);
       const idleEnded = (context as { sessionEndedReason?: string }).sessionEndedReason;
-      throw new ORPCError('UNAUTHORIZED', {
-        message: idleEnded ? 'Signed out after inactivity' : 'Authentication required',
-        data: {
-          reason: idleEnded
-            ? AuthGuardReasonSchema.enum.session_idle_timeout
-            : AuthGuardReasonSchema.enum.authentication_required,
-        },
-      });
+      throw noteGuardDenial(
+        new ORPCError('UNAUTHORIZED', {
+          message: idleEnded ? 'Signed out after inactivity' : 'Authentication required',
+          data: {
+            reason: idleEnded
+              ? AuthGuardReasonSchema.enum.session_idle_timeout
+              : AuthGuardReasonSchema.enum.authentication_required,
+          },
+        }),
+      );
     }
 
     const caller = await this.enforce({
@@ -175,10 +183,12 @@ export class AdminGuard {
         caller.ip,
         caller.userAgent,
       );
-      throw new ORPCError('FORBIDDEN', {
-        message: 'Super admin access required',
-        data: { reason: AuthGuardReasonSchema.enum.admin_required },
-      });
+      throw noteGuardDenial(
+        new ORPCError('FORBIDDEN', {
+          message: 'Super admin access required',
+          data: { reason: AuthGuardReasonSchema.enum.admin_required },
+        }),
+      );
     }
     noteGrantedPermission({
       userId: caller.userId,
@@ -207,30 +217,38 @@ export class AdminGuard {
     const { account, granted } = await this.resolveAccess(userId, permission ? [permission] : []);
     if (!account || !account.isActive || !account.isAdmin) {
       this.emitUnauthorized(userId, account?.role, deniedResource, deniedAction, ip, userAgent);
-      throw new ORPCError('FORBIDDEN', {
-        message: 'Admin access required',
-        data: { reason: AuthGuardReasonSchema.enum.admin_required },
-      });
+      throw noteGuardDenial(
+        new ORPCError('FORBIDDEN', {
+          message: 'Admin access required',
+          data: { reason: AuthGuardReasonSchema.enum.admin_required },
+        }),
+      );
     }
 
     if (permission && granted.length === 0) {
       const { resource, action } = permission;
       this.emitUnauthorized(userId, account.role, resource, action, ip, userAgent);
-      throw new ORPCError('FORBIDDEN', {
-        message: `Missing permission: ${String(resource)}:${String(action)}`,
-        data: {
-          reason: AuthGuardReasonSchema.enum.permission_denied,
-          resource: String(resource),
-          action: String(action),
-        },
-      });
+      throw noteGuardDenial(
+        new ORPCError('FORBIDDEN', {
+          message: `Missing permission: ${String(resource)}:${String(action)}`,
+          data: {
+            reason: AuthGuardReasonSchema.enum.permission_denied,
+            resource: String(resource),
+            action: String(action),
+          },
+        }),
+      );
     }
 
     if (this.securityPolicy) {
       const securityContext = { userId, sessionId: session?.sessionId ?? null, ip, userAgent };
-      await this.securityPolicy.assertEnrolled(securityContext);
-      if (session) {
-        await this.securityPolicy.assertSessionIntact(securityContext);
+      try {
+        await this.securityPolicy.assertEnrolled(securityContext);
+        if (session) {
+          await this.securityPolicy.assertSessionIntact(securityContext);
+        }
+      } catch (error) {
+        throw error instanceof ORPCError ? noteGuardDenial(error) : error;
       }
     }
 

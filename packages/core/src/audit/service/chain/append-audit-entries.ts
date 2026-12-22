@@ -1,14 +1,12 @@
 import { desc, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
-import { type DrizzleTx, withAdvisoryXactLock, noteAuditWrite } from '@openora/core/server';
+import { type DrizzleTx, withAdvisoryXactLock } from '@openora/core/server';
 import { auditLog, type AuditLog, HASH_VERSION, CHAIN_SPLIT_SQL } from '../../schema/index.js';
 import { MAX_ROWS_PER_INSERT } from '../outbox/enqueue-audit-in-transaction.js';
 import {
   type OutboxEntry,
   type ShippableEntry,
   OutboxEntrySchema,
-  type RecordInput,
-  outboxEntry,
 } from '../outbox/outbox-entry.js';
 import { chainedEventIds } from './chained-event-ids.js';
 import { HashVersionPendingError } from './chain.errors.js';
@@ -104,24 +102,4 @@ export async function appendAuditEntries(
 export async function chainMovedOut(tx: DrizzleTx): Promise<boolean> {
   const { rows } = await tx.execute<{ split: boolean }>(sql.raw(CHAIN_SPLIT_SQL));
   return rows[0]?.split ?? false;
-}
-
-/** @deprecated Use `enqueueAuditInTransaction`. */
-export async function recordAuditInTransaction(
-  txn: DrizzleTx,
-  input: RecordInput,
-): Promise<AuditLog> {
-  if (await chainMovedOut(txn)) {
-    throw new Error(
-      'the audit chain of this database lives in a database of its own: append in a transaction on the audit database (AUDIT_DATABASE_URL)',
-    );
-  }
-  const [row] = await appendAuditEntries(txn, [
-    { eventId: randomUUID(), entry: outboxEntry(input) },
-  ]);
-  if (!row) {
-    throw new Error('audit_log: the record was not appended');
-  }
-  noteAuditWrite(input.actorId);
-  return row;
 }

@@ -31,8 +31,11 @@ export const iamEvents = {
   }),
   'iam.role.updated': iamRoleEventBase.extend({
     name: z.string().optional(),
+    previousName: z.string().optional(),
   }),
-  'iam.role.deleted': iamRoleEventBase,
+  'iam.role.deleted': iamRoleEventBase.extend({
+    name: z.string().optional(),
+  }),
   'iam.role.permissions.changed': iamRoleEventBase.extend({
     before: permissionLevelEntries,
     after: permissionLevelEntries,
