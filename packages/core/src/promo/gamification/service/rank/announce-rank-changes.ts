@@ -1,6 +1,6 @@
 import { eq, and, or, isNull, gt, sql, asc } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { moneyCompare } from '@openora/core/server';
+import { moneyCompare, mapConcurrent, foldAsync, walkPages } from '@openora/core/server';
 import { promoRankTier, promoPlayerRank, promoRankLevelUp } from '../../schema/index.js';
 import type { RankPayoutDeps, RankChanged } from './rank.types.js';
 import { BATCH } from '../shared/batch.js';
@@ -73,34 +73,35 @@ async function markRankAnnounced(
   return Boolean(caughtUp);
 }
 
+async function announcePage(deps: RankPayoutDeps, due: UnannouncedRank[]) {
+  const announced = await mapConcurrent(due, 1, async ({ wagerThreshold, ...change }) => {
+    try {
+      const silent =
+        moneyCompare(wagerThreshold, '0') === 0 || (await isPayoutBlocked(deps, change.userId));
+      const caughtUp = await markRankAnnounced(deps, change);
+      return caughtUp && !silent ? [{ ...change, periodicBasis: deps.periodicBasis }] : [];
+    } catch (err) {
+      deps.logger.error({ err, userId: change.userId }, 'rank change announcement failed');
+      return [];
+    }
+  });
+  return announced.flat();
+}
+
+const FIRST_USER_ID = '00000000-0000-0000-0000-000000000000';
+
 export async function announceRankChanges(deps: RankPayoutDeps): Promise<RankChanged[]> {
   if (!deps.eligibility) {
     deps.logger.warn({}, 'rank change announcements skipped - play eligibility not bound');
     return [];
   }
-  const announced: RankChanged[] = [];
-  let after = '00000000-0000-0000-0000-000000000000';
-
-  for (;;) {
-    const due = await readUnannouncedRanks(deps, after);
-
-    for (const { wagerThreshold, ...change } of due) {
-      try {
-        const silent =
-          moneyCompare(wagerThreshold, '0') === 0 || (await isPayoutBlocked(deps, change.userId));
-        const caughtUp = await markRankAnnounced(deps, change);
-        if (caughtUp && !silent) {
-          announced.push({ ...change, periodicBasis: deps.periodicBasis });
-        }
-      } catch (err) {
-        deps.logger.error({ err, userId: change.userId }, 'rank change announcement failed');
-      }
-    }
-
-    const last = due.at(-1);
-    if (!last || due.length < BATCH) {
-      return announced;
-    }
-    after = last.userId;
-  }
+  const pages = walkPages({
+    read: (after: string | null) => readUnannouncedRanks(deps, after ?? FIRST_USER_ID),
+    next: (due) => (due.length < BATCH ? null : due.at(-1)?.userId),
+  });
+  const announced = await foldAsync(pages, {
+    seed: [] as RankChanged[][],
+    step: async (batches, due) => [...batches, await announcePage(deps, due)],
+  });
+  return announced.flat();
 }

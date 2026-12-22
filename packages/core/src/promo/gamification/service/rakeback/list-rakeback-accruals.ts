@@ -1,4 +1,4 @@
-import { type SQL, eq, and, desc, count } from 'drizzle-orm';
+import { eq, and, desc, count } from 'drizzle-orm';
 import { pageToOffset } from '@openora/core/server';
 import type { ListRakebackAccrualsInput } from '../../contract/index.js';
 import { promoRakebackAccrual } from '../../schema/index.js';
@@ -9,14 +9,10 @@ export async function listRakebackAccruals(
   deps: RakebackAdminDeps,
   input: ListRakebackAccrualsInput,
 ) {
-  const conditions: SQL[] = [];
-  if (input.userId) {
-    conditions.push(eq(promoRakebackAccrual.userId, input.userId));
-  }
-  if (input.status) {
-    conditions.push(eq(promoRakebackAccrual.status, input.status));
-  }
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = and(
+    input.userId ? eq(promoRakebackAccrual.userId, input.userId) : undefined,
+    input.status ? eq(promoRakebackAccrual.status, input.status) : undefined,
+  );
   const db = deps.drizzle.db;
   const [rows, [total]] = await Promise.all([
     db

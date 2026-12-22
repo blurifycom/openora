@@ -1,3 +1,4 @@
+import { mapConcurrent } from '@openora/core/server';
 import { isNull, asc, and, eq } from 'drizzle-orm';
 import { promoRankLevelUp, type RankRewardTerms } from '../../schema/index.js';
 import type { RankPayoutDeps, PayoutSettings } from './rank.types.js';
@@ -61,18 +62,16 @@ export async function settleLevelUps(deps: RankPayoutDeps): Promise<BonusGranted
     .orderBy(asc(promoRankLevelUp.reachedAt))
     .limit(BATCH);
 
-  const granted: BonusGranted[] = [];
-  for (const { id } of owed) {
+  const granted = await mapConcurrent(owed, 1, async ({ id }) => {
     try {
       const paid = await deps.drizzle.db.transaction(async (tx) =>
         announceGranted(deps, tx, await settleLevelUp(deps, tx, id, { terms, payout })),
       );
-      if (paid) {
-        granted.push(paid);
-      }
+      return paid ? [paid] : [];
     } catch (err) {
       deps.logger.error({ err, levelUpId: id }, 'rank level-up payout failed');
+      return [];
     }
-  }
-  return granted;
+  });
+  return granted.flat();
 }

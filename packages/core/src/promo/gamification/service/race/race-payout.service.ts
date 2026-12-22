@@ -1,3 +1,4 @@
+import { mapConcurrent } from '@openora/core/server';
 import { and, lte, isNull, eq } from 'drizzle-orm';
 import type {
   AuditWritePort,
@@ -122,119 +123,134 @@ async function recordRestrictedPrize(
   });
 }
 
-export class RacePayoutService {
-  private readonly failures = new Map<Uuid, number>();
+type RacePayoutServiceDeps = RacePayoutDeps & {
+  failures: Map<string, number>;
+};
 
-  constructor(private readonly deps: RacePayoutDeps) {}
+async function closeDue(deps: RacePayoutServiceDeps, now: Date): Promise<RaceWon[]> {
+  const due = await deps.drizzle.db
+    .select({ id: promoRace.id })
+    .from(promoRace)
+    .where(and(lte(promoRace.endAt, now), isNull(promoRace.closedAt)));
 
-  async closeDue(now: Date): Promise<RaceWon[]> {
-    const due = await this.deps.drizzle.db
-      .select({ id: promoRace.id })
-      .from(promoRace)
-      .where(and(lte(promoRace.endAt, now), isNull(promoRace.closedAt)));
-
-    const won: RaceWon[] = [];
-    for (const { id } of due) {
-      try {
-        won.push(...(await this.deps.drizzle.db.transaction((tx) => this.settleOne(tx, id, now))));
-        this.failures.delete(id);
-      } catch (err) {
-        const failures = (this.failures.get(id) ?? 0) + 1;
-        this.failures.set(id, failures);
-        this.deps.logger.error({ err, raceId: id, failures }, 'race settlement failed');
-        if (failures >= STUCK_AFTER_FAILURES) {
-          this.deps.logger.error({ raceId: id, failures }, 'race settlement stuck');
-        }
+  const won = await mapConcurrent(due, 1, async ({ id }) => {
+    try {
+      const settled = await deps.drizzle.db.transaction((tx) => settleOne(deps, tx, id, now));
+      deps.failures.delete(id);
+      return settled;
+    } catch (err) {
+      const failures = (deps.failures.get(id) ?? 0) + 1;
+      deps.failures.set(id, failures);
+      deps.logger.error({ err, raceId: id, failures }, 'race settlement failed');
+      if (failures >= STUCK_AFTER_FAILURES) {
+        deps.logger.error({ raceId: id, failures }, 'race settlement stuck');
       }
-    }
-    return won;
-  }
-
-  private async settleOne(tx: DrizzleTx, raceId: Uuid, settledAt: Date): Promise<RaceWon[]> {
-    const race = await lockOpenRace(tx, raceId);
-    if (!race) {
       return [];
     }
-    const won: RaceWon[] = [];
-    const audits: AuditEntry[] = [];
-    for (const placed of await readUnsettledPlaces(tx, race)) {
-      const restricted = (await this.deps.eligibility?.isRestricted(placed.userId, tx)) ?? true;
-      if (restricted) {
-        audits.push(await recordRestrictedPrize(tx, race, placed));
-        continue;
-      }
-      const win = await this.payPrize(tx, race, placed);
-      audits.push(
-        payoutAudit(raceId, {
-          userId: win.userId,
-          position: win.position,
-          amount: win.amount,
-          currency: win.currency,
-          outcome: 'granted',
-          transactionId: win.transactionId,
-        }),
-      );
-      won.push(win);
-    }
-
-    await tx
-      .update(promoRace)
-      .set({ closedAt: settledAt, updatedAt: settledAt })
-      .where(eq(promoRace.id, raceId));
-    await this.deps.audit.recordManyInTransaction(tx, audits);
-    for (const win of won) {
-      await this.deps.events.emitInTransaction(tx, 'promo.race.won', win);
-      await announceCashCredit(tx, this.deps, win);
-    }
-    await tx.delete(promoRaceRoundWager).where(eq(promoRaceRoundWager.raceId, raceId));
-    return won;
-  }
-
-  private async payPrize(
-    tx: DrizzleTx,
-    race: OpenPayoutRace,
-    { userId, position, prize }: PlacedStanding,
-  ): Promise<RaceWon> {
-    if (!this.deps.wallet) {
-      throw new Error('WALLET_COMMANDS is not bound');
-    }
-    const priced = await priceForPayout(
-      tx,
-      this.deps.rates,
-      prize,
-      race.currency,
-      this.deps.payoutCurrency,
-    );
-    const sourceRef = `race-payout:${race.id}:${userId}`;
-    const credited = await this.deps.wallet.credit(tx, {
-      userId,
-      amount: priced.amount,
-      currency: priced.currency,
-      type: 'cashback',
-      allowNewCurrency: true,
-      allowNewWallet: true,
-      providerRef: { providerName: 'promo-race', providerRefId: sourceRef },
-    });
-    if (!credited.ok) {
-      throw new Error(`race prize credit failed: ${credited.reason}`);
-    }
-    await tx.insert(promoRacePayout).values({
-      raceId: race.id,
-      userId,
-      position,
-      amount: priced.amount,
-      currency: priced.currency,
-      grantId: null,
-      outcome: 'granted',
-    });
-    return {
-      userId,
-      raceId: race.id,
-      raceName: race.name,
-      position,
-      amount: priced.amount,
-      currency: priced.currency,
-      transactionId: credited.moved ? credited.transactionId : null,
-    };
-  }
+  });
+  return won.flat();
 }
+
+async function settleOne(
+  deps: RacePayoutServiceDeps,
+  tx: DrizzleTx,
+  raceId: Uuid,
+  settledAt: Date,
+): Promise<RaceWon[]> {
+  const race = await lockOpenRace(tx, raceId);
+  if (!race) {
+    return [];
+  }
+  const places = await readUnsettledPlaces(tx, race);
+  const prizes = await mapConcurrent(places, 1, (placed) => settlePlace(deps, tx, race, placed));
+  const won = prizes.flatMap(({ win }) => (win ? [win] : []));
+  const audits = prizes.map(({ audit }) => audit);
+
+  await tx
+    .update(promoRace)
+    .set({ closedAt: settledAt, updatedAt: settledAt })
+    .where(eq(promoRace.id, raceId));
+  await deps.audit.recordManyInTransaction(tx, audits);
+  for (const win of won) {
+    await deps.events.emitInTransaction(tx, 'promo.race.won', win);
+    await announceCashCredit(tx, deps, win);
+  }
+  await tx.delete(promoRaceRoundWager).where(eq(promoRaceRoundWager.raceId, raceId));
+  return won;
+}
+
+async function settlePlace(
+  deps: RacePayoutServiceDeps,
+  tx: DrizzleTx,
+  race: OpenPayoutRace,
+  placed: PlacedStanding,
+): Promise<{ win: RaceWon | null; audit: AuditEntry }> {
+  const restricted = (await deps.eligibility?.isRestricted(placed.userId, tx)) ?? true;
+  if (restricted) {
+    return { win: null, audit: await recordRestrictedPrize(tx, race, placed) };
+  }
+  const win = await payPrize(deps, tx, race, placed);
+  return {
+    win,
+    audit: payoutAudit(race.id, {
+      userId: win.userId,
+      position: win.position,
+      amount: win.amount,
+      currency: win.currency,
+      outcome: 'granted',
+      transactionId: win.transactionId,
+    }),
+  };
+}
+
+async function payPrize(
+  deps: RacePayoutServiceDeps,
+  tx: DrizzleTx,
+  race: OpenPayoutRace,
+  { userId, position, prize }: PlacedStanding,
+): Promise<RaceWon> {
+  if (!deps.wallet) {
+    throw new Error('WALLET_COMMANDS is not bound');
+  }
+  const priced = await priceForPayout(tx, deps.rates, prize, race.currency, deps.payoutCurrency);
+  const sourceRef = `race-payout:${race.id}:${userId}`;
+  const credited = await deps.wallet.credit(tx, {
+    userId,
+    amount: priced.amount,
+    currency: priced.currency,
+    type: 'cashback',
+    allowNewCurrency: true,
+    allowNewWallet: true,
+    providerRef: { providerName: 'promo-race', providerRefId: sourceRef },
+  });
+  if (!credited.ok) {
+    throw new Error(`race prize credit failed: ${credited.reason}`);
+  }
+  await tx.insert(promoRacePayout).values({
+    raceId: race.id,
+    userId,
+    position,
+    amount: priced.amount,
+    currency: priced.currency,
+    grantId: null,
+    outcome: 'granted',
+  });
+  return {
+    userId,
+    raceId: race.id,
+    raceName: race.name,
+    position,
+    amount: priced.amount,
+    currency: priced.currency,
+    transactionId: credited.moved ? credited.transactionId : null,
+  };
+}
+
+export function createRacePayoutService(deps: RacePayoutDeps) {
+  const resolved: RacePayoutServiceDeps = { ...deps, failures: new Map<Uuid, number>() };
+  return {
+    closeDue: (now: Date) => closeDue(resolved, now),
+  };
+}
+
+export type RacePayoutService = ReturnType<typeof createRacePayoutService>;

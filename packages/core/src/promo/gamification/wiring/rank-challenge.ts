@@ -10,7 +10,10 @@ import {
 import { type DrizzleTx, DRIZZLE, EVENT_BUS, optionalPort } from '@openora/core/server';
 import { recordChallengeWager } from '../service/rank-challenge/record-challenge-wager.js';
 import type { RankChallengeDeps } from '../service/rank-challenge/rank-challenge.types.js';
-import { RankChallengePayoutService } from '../service/rank-challenge/rank-challenge-payout.service.js';
+import {
+  createRankChallengePayoutService,
+  type RankChallengePayoutService,
+} from '../service/rank-challenge/rank-challenge-payout.service.js';
 import {
   EmptyJobSchema,
   lateBound,
@@ -54,17 +57,17 @@ export function wireRankChallenge(ctx: GamificationPluginContext) {
   return {
     bind: (c: GamificationContainer) => {
       payouts.set(
-        new RankChallengePayoutService(
-          c.get(DRIZZLE),
-          playEligibilityReader(c),
-          optionalPort(c, WALLET_COMMANDS),
-          c.get(EXCHANGE_RATE_READER),
-          payoutCurrencyOf(c),
-          c.get(AUDIT_WRITER),
-          c.get(EVENT_BUS),
-          gamificationLogger,
-          c.get(IDENTITY_READER),
-        ),
+        createRankChallengePayoutService({
+          drizzle: c.get(DRIZZLE),
+          eligibility: playEligibilityReader(c),
+          wallet: optionalPort(c, WALLET_COMMANDS),
+          rates: c.get(EXCHANGE_RATE_READER),
+          payoutCurrency: payoutCurrencyOf(c),
+          audit: c.get(AUDIT_WRITER),
+          events: c.get(EVENT_BUS),
+          logger: gamificationLogger,
+          identity: c.get(IDENTITY_READER),
+        }),
       );
       return {
         rankChallenge: rankChallengeService(c),

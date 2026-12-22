@@ -7,6 +7,23 @@ import { withUsernames } from '../shared/with-usernames.js';
 import type { RankChallengeDeps } from './rank-challenge.types.js';
 import { readChallengeTiers } from './read-challenge-tiers.js';
 
+async function readOwnPosition(
+  deps: RankChallengeDeps,
+  { ownIndex, lifetimeWagered }: { ownIndex: number; lifetimeWagered: string },
+): Promise<number | null> {
+  if (ownIndex !== -1) {
+    return ownIndex + 1;
+  }
+  if (moneyCompare(lifetimeWagered, '0') <= 0) {
+    return null;
+  }
+  const [{ count }] = await deps.drizzle.db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(promoRankChallengeWager)
+    .where(gt(promoRankChallengeWager.lifetimeWagered, lifetimeWagered));
+  return (count ?? 0) + 1;
+}
+
 export async function getPlayerRankChallenge(
   deps: RankChallengeDeps,
   userId: Uuid,
@@ -43,15 +60,10 @@ export async function getPlayerRankChallenge(
     position: index + 1,
   }));
 
-  const ownIndex = leaderboard.findIndex((e) => e.userId === userId);
-  let ownPosition: number | null = ownIndex === -1 ? null : ownIndex + 1;
-  if (ownPosition === null && moneyCompare(lifetimeWagered, '0') > 0) {
-    const [{ count }] = await deps.drizzle.db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(promoRankChallengeWager)
-      .where(gt(promoRankChallengeWager.lifetimeWagered, lifetimeWagered));
-    ownPosition = (count ?? 0) + 1;
-  }
+  const ownPosition = await readOwnPosition(deps, {
+    ownIndex: leaderboard.findIndex((e) => e.userId === userId),
+    lifetimeWagered,
+  });
 
   return {
     currency: ladder.currency,

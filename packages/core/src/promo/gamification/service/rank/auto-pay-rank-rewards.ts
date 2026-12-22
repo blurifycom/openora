@@ -1,3 +1,4 @@
+import { mapConcurrent } from '@openora/core/server';
 import { and, eq, asc } from 'drizzle-orm';
 import type { Uuid } from '@openora/core/contracts';
 import { promoRankPeriodicReward } from '../../schema/index.js';
@@ -24,10 +25,8 @@ export async function autoPayRankRewards(
       )
       .orderBy(asc(promoRankPeriodicReward.id))
       .for('update');
-    const paid: Claimed[] = [];
-    for (const row of rows) {
-      paid.push(await payRankReward(deps, tx, row, { idempotencyKey: null, outcome: 'auto_paid' }));
-    }
-    return paid;
+    return mapConcurrent(rows, 1, (row) =>
+      payRankReward(deps, tx, row, { idempotencyKey: null, outcome: 'auto_paid' }),
+    );
   });
 }

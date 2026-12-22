@@ -11,11 +11,11 @@ export function assertLadderHolds(tiers: readonly { wagerThreshold: string }[]) 
       'the lowest tier must start at zero, so every player holds a rank',
     );
   }
-  let previous = lowest;
-  for (const tier of rest) {
-    if (moneyCompare(tier.wagerThreshold, previous.wagerThreshold) <= 0) {
-      throw new RankLadderInvalidError('each tier must ask for more than the one below it');
-    }
-    previous = tier;
+  const flat = rest.some(
+    (tier, index) =>
+      moneyCompare(tier.wagerThreshold, (tiers[index] ?? lowest).wagerThreshold) <= 0,
+  );
+  if (flat) {
+    throw new RankLadderInvalidError('each tier must ask for more than the one below it');
   }
 }

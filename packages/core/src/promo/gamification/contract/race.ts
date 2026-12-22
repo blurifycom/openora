@@ -22,7 +22,7 @@ export const RacePositionsSchema = z
   .min(1)
   .max(MAX_RACE_POSITIONS)
   .refine((positions) => {
-    const sorted = positions.map((p) => p.position).sort((a, b) => a - b);
+    const sorted = positions.map((p) => p.position).toSorted((a, b) => a - b);
     return sorted.every((position, index) => position === index + 1);
   }, 'positions must run 1..N with no gap or duplicate');
 

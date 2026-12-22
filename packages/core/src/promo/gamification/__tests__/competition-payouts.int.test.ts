@@ -15,7 +15,7 @@ import {
   promoRankChallengeTier,
   promoRankChallengeWager,
 } from '../schema/index.js';
-import { RacePayoutService } from '../service/race/race-payout.service.js';
+import { createRacePayoutService } from '../service/race/race-payout.service.js';
 import { recordRaceWager } from '../service/race/record-race-wager.js';
 import { recordChallengeWager } from '../service/rank-challenge/record-challenge-wager.js';
 
@@ -62,7 +62,7 @@ describe('competition payout', () => {
     );
     const { rates, identity } = dependencies;
     const standings = { drizzle, rates, logger, identity };
-    const payouts = new RacePayoutService({
+    const payouts = createRacePayoutService({
       ...dependencies,
       drizzle,
       payoutCurrency: 'USD',
@@ -125,7 +125,7 @@ describe('competition payout', () => {
     );
     const { rates, identity } = dependencies;
     const standings = { drizzle, rates, logger, identity };
-    const payouts = new RacePayoutService({
+    const payouts = createRacePayoutService({
       ...dependencies,
       drizzle,
       payoutCurrency: 'USD',

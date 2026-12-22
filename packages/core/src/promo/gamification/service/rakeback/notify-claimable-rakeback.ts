@@ -1,6 +1,6 @@
 import { eq, and, or, isNull, lt, gt, sql, asc } from 'drizzle-orm';
 import { DAY_MS, type DomainEventPayload, type Uuid } from '@openora/core/contracts';
-import { moneyCompare } from '@openora/core/server';
+import { moneyCompare, foldAsync } from '@openora/core/server';
 import type { RakebackCurrencyAmount } from '../../contract/index.js';
 import { promoRakebackAccrual, promoPlayerRank } from '../../schema/index.js';
 import { claimBlockerOf } from '../shared/claim-blocker-of.js';
@@ -54,9 +54,7 @@ async function readAccruedByUser(db: Db, candidates: Uuid[]) {
     .orderBy(asc(promoRakebackAccrual.userId), asc(promoRakebackAccrual.currency));
   const byUser = new Map<Uuid, RakebackCurrencyAmount[]>();
   for (const { userId, currency, amount } of rows) {
-    const amounts = byUser.get(userId) ?? [];
-    amounts.push({ currency, amount });
-    byUser.set(userId, amounts);
+    byUser.set(userId, [...(byUser.get(userId) ?? []), { currency, amount }]);
   }
   return byUser;
 }
@@ -107,14 +105,15 @@ export async function notifyClaimableRakeback(
     return 0;
   }
   const byUser = await readAccruedByUser(db, candidates);
-  let notified = 0;
-  for (const [userId, amounts] of byUser) {
-    const totals = await claimReminder(deps, { userId, amounts }, now, cutoff);
-    if (!totals) {
-      continue;
-    }
-    announce({ userId, amount: totals.referenceTotal, currency: totals.referenceCurrency });
-    notified += 1;
-  }
-  return notified;
+  return foldAsync(byUser, {
+    seed: 0,
+    step: async (notified, [userId, amounts]) => {
+      const totals = await claimReminder(deps, { userId, amounts }, now, cutoff);
+      if (!totals) {
+        return notified;
+      }
+      announce({ userId, amount: totals.referenceTotal, currency: totals.referenceCurrency });
+      return notified + 1;
+    },
+  });
 }

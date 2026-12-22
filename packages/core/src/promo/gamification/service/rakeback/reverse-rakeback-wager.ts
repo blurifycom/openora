@@ -6,6 +6,7 @@ import {
   MONEY_ZERO,
   moneySubtract,
   moneyAdd,
+  foldAsync,
 } from '@openora/core/server';
 import { promoRakebackAccrual } from '../../schema/index.js';
 import { roundReversal } from '../shared/round-reversal.js';
@@ -34,24 +35,24 @@ export async function reverseRakebackWager(tx: DrizzleTx, args: WagerReversalArg
     .orderBy(desc(promoRakebackAccrual.createdAt), desc(promoRakebackAccrual.id))
     .for('update');
 
-  let remaining = args.realAmount;
-  for (const row of rows) {
-    if (moneyCompare(remaining, MONEY_ZERO) <= 0) {
-      return;
-    }
-    const standing = moneySubtract(row.stake, row.rolledBackStake);
-    const reversed = roundReversal({ stake: standing, wagered: row.amount }, remaining);
-    remaining = moneySubtract(remaining, reversed.stake);
-    const amount = moneySubtract(row.amount, reversed.wagered);
-    await tx
-      .update(promoRakebackAccrual)
-      .set(
-        row.status !== 'accrued'
-          ? { rolledBackStake: moneyAdd(row.rolledBackStake, reversed.stake) }
-          : moneyCompare(amount, MONEY_ZERO) <= 0
-            ? { status: 'reversed', settledAt: new Date() }
-            : { stake: moneySubtract(row.stake, reversed.stake), amount },
-      )
-      .where(eq(promoRakebackAccrual.id, row.id));
-  }
+  await foldAsync(rows, {
+    seed: args.realAmount,
+    until: (remaining) => moneyCompare(remaining, MONEY_ZERO) <= 0,
+    step: async (remaining, row) => {
+      const standing = moneySubtract(row.stake, row.rolledBackStake);
+      const reversed = roundReversal({ stake: standing, wagered: row.amount }, remaining);
+      const amount = moneySubtract(row.amount, reversed.wagered);
+      await tx
+        .update(promoRakebackAccrual)
+        .set(
+          row.status !== 'accrued'
+            ? { rolledBackStake: moneyAdd(row.rolledBackStake, reversed.stake) }
+            : moneyCompare(amount, MONEY_ZERO) <= 0
+              ? { status: 'reversed', settledAt: new Date() }
+              : { stake: moneySubtract(row.stake, reversed.stake), amount },
+        )
+        .where(eq(promoRakebackAccrual.id, row.id));
+      return moneySubtract(remaining, reversed.stake);
+    },
+  });
 }

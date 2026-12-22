@@ -14,7 +14,10 @@ export type { RaceDeps } from './service/race/race.types.js';
 export { RaceNotFoundError } from './service/race/race.errors.js';
 export type { RaceAdminDeps } from './service/race/race.types.js';
 export { RaceClosedError, RacePositionsInvalidError } from './service/race/race.errors.js';
-export { RacePayoutService } from './service/race/race-payout.service.js';
+export {
+  createRacePayoutService,
+  type RacePayoutService,
+} from './service/race/race-payout.service.js';
 export { type RaceWon } from './service/race/race.types.js';
 export type { RankChallengeDeps } from './service/rank-challenge/rank-challenge.types.js';
 export type { RankChallengeAdminDeps } from './service/rank-challenge/rank-challenge.types.js';
@@ -23,7 +26,10 @@ export {
   RankChallengeLadderTierClaimedError,
   RankChallengeLadderVersionConflictError,
 } from './service/rank-challenge/rank-challenge.errors.js';
-export { RankChallengePayoutService } from './service/rank-challenge/rank-challenge-payout.service.js';
+export {
+  createRankChallengePayoutService,
+  type RankChallengePayoutService,
+} from './service/rank-challenge/rank-challenge-payout.service.js';
 export { type RankChallengeWon } from './service/rank-challenge/rank-challenge.types.js';
 export { createGamificationRouter } from './router/index.js';
 export type { RakebackDeps } from './service/rakeback/rakeback.types.js';

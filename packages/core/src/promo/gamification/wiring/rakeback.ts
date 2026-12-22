@@ -12,7 +12,13 @@ import {
   WALLET_COMMANDS,
   type JobQueueAdapter,
 } from '@openora/core/contracts';
-import { type DrizzleTx, DRIZZLE, EVENT_BUS, optionalPort } from '@openora/core/server';
+import {
+  type DrizzleTx,
+  DRIZZLE,
+  EVENT_BUS,
+  optionalPort,
+  mapConcurrent,
+} from '@openora/core/server';
 import { recordRakebackSettledWager } from '../service/rakeback/record-rakeback-settled-wager.js';
 import { recordRakebackWager } from '../service/rakeback/record-rakeback-wager.js';
 import { reverseRakebackSettledWager } from '../service/rakeback/reverse-rakeback-settled-wager.js';
@@ -116,30 +122,40 @@ export function wireRakebackAutoPayout(ctx: GamificationPluginContext) {
   };
 }
 
-async function sweepRakeback(claims: RakebackClaimDeps, failures: unknown[]) {
-  for (const userId of await findRakebackDueForAutoPayout(claims)) {
-    await autoPayRakeback(claims, userId).catch((err: unknown) => {
-      if (err instanceof RakebackClaimConflictError) {
-        gamificationLogger.info({ userId }, 'rakeback sweep payout raced another payout');
-        return;
-      }
-      gamificationLogger.error({ err, userId }, 'rakeback sweep payout failed');
-      failures.push(err);
-    });
-  }
+async function sweepRakeback(claims: RakebackClaimDeps) {
+  const due = await findRakebackDueForAutoPayout(claims);
+  const failures = await mapConcurrent(due, 1, (userId) =>
+    autoPayRakeback(claims, userId).then(
+      () => [],
+      (err: unknown) => {
+        if (err instanceof RakebackClaimConflictError) {
+          gamificationLogger.info({ userId }, 'rakeback sweep payout raced another payout');
+          return [];
+        }
+        gamificationLogger.error({ err, userId }, 'rakeback sweep payout failed');
+        return [err];
+      },
+    ),
+  );
+  return failures.flat();
 }
 
-async function sweepRankRewards(claims: RankRewardClaimDeps, failures: unknown[]) {
+async function sweepRankRewards(claims: RankRewardClaimDeps): Promise<unknown[]> {
   try {
-    for (const userId of await findRankRewardsDueForAutoPayout(claims)) {
-      await autoPayRankRewards(claims, userId).catch((err: unknown) => {
-        gamificationLogger.error({ err, userId }, 'rank reward sweep payout failed');
-        failures.push(err);
-      });
-    }
+    const due = await findRankRewardsDueForAutoPayout(claims);
+    const failures = await mapConcurrent(due, 1, (userId) =>
+      autoPayRankRewards(claims, userId).then(
+        () => [],
+        (err: unknown) => {
+          gamificationLogger.error({ err, userId }, 'rank reward sweep payout failed');
+          return [err];
+        },
+      ),
+    );
+    return failures.flat();
   } catch (err) {
     gamificationLogger.error({ err }, 'rank reward sweep could not list who is due');
-    failures.push(err);
+    return [err];
   }
 }
 
@@ -158,9 +174,10 @@ export function wireRakebackSweeps(
         gamificationLogger.warn({}, 'rakeback sweep skipped - service not constructed');
         return;
       }
-      const failures: unknown[] = [];
-      await sweepRakeback(rakebackClaims, failures);
-      await sweepRankRewards(rankRewardClaims, failures);
+      const failures = [
+        ...(await sweepRakeback(rakebackClaims)),
+        ...(await sweepRankRewards(rankRewardClaims)),
+      ];
       if (failures.length > 0) {
         throw new AggregateError(failures, `rakeback sweep: ${failures.length} payouts failed`);
       }

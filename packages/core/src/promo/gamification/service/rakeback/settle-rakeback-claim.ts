@@ -6,6 +6,7 @@ import {
   moneyAdd,
   moneyCompare,
   moneyEquals,
+  mapConcurrent,
 } from '@openora/core/server';
 import type { RakebackClaimOutcome } from '../../contract/index.js';
 import {
@@ -96,14 +97,18 @@ async function readAccruedByCurrency(tx: DrizzleTx, userId: Uuid): Promise<Accru
   if (rows.length === 0) {
     throw new RakebackNothingToClaimError();
   }
-  const byCurrency: AccruedByCurrency = new Map();
-  for (const row of rows) {
-    const entry = byCurrency.get(row.currency) ?? { ids: [], amount: MONEY_ZERO };
-    entry.ids.push(row.id);
-    entry.amount = moneyAdd(entry.amount, row.amount);
-    byCurrency.set(row.currency, entry);
-  }
-  return byCurrency;
+  return new Map(
+    [...new Set(rows.map((row) => row.currency))].map((currency) => {
+      const accrued = rows.filter((row) => row.currency === currency);
+      return [
+        currency,
+        {
+          ids: accrued.map((row) => row.id),
+          amount: accrued.reduce((sum, row) => moneyAdd(sum, row.amount), MONEY_ZERO),
+        },
+      ];
+    }),
+  );
 }
 
 async function assertClaimMinimum(
@@ -196,12 +201,9 @@ export async function settleRakebackClaim(
     await assertClaimMinimum(deps, tx, byCurrency);
   }
 
-  const paid: RakebackPaid[] = [];
-  for (const [currency, accrued] of byCurrency) {
-    paid.push(
-      await payClaimedCurrency(wallet, tx, { claimId: claim.id, userId }, { currency, ...accrued }),
-    );
-  }
+  const paid = await mapConcurrent([...byCurrency], 1, ([currency, accrued]) =>
+    payClaimedCurrency(wallet, tx, { claimId: claim.id, userId }, { currency, ...accrued }),
+  );
   await deps.audit.recordInTransaction(tx, {
     actorId:
       outcome === 'claimed'

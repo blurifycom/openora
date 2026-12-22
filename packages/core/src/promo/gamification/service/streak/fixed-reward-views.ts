@@ -43,7 +43,7 @@ export function fixedRewardViews(
 ): PlayerStreakFixedReward[] {
   const grantByDay = new Map(grants.map((grant) => [grant.day, grant]));
   const configuredByDay = new Map(configured.map((reward) => [reward.day, reward]));
-  const days = [...new Set([...configuredByDay.keys(), ...grantByDay.keys()])].sort(
+  const days = [...new Set([...configuredByDay.keys(), ...grantByDay.keys()])].toSorted(
     (a, b) => a - b,
   );
   return days.flatMap((day): PlayerStreakFixedReward[] => {

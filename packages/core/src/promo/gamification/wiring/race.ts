@@ -12,7 +12,10 @@ import { recordRaceSettledWager } from '../service/race/record-race-settled-wage
 import { recordRaceWager } from '../service/race/record-race-wager.js';
 import { reverseRaceWager } from '../service/race/reverse-race-wager.js';
 import type { RaceDeps } from '../service/race/race.types.js';
-import { RacePayoutService } from '../service/race/race-payout.service.js';
+import {
+  createRacePayoutService,
+  type RacePayoutService,
+} from '../service/race/race-payout.service.js';
 import {
   EmptyJobSchema,
   lateBound,
@@ -61,7 +64,7 @@ export function wireRace(ctx: GamificationPluginContext) {
   return {
     bind: (c: GamificationContainer) => {
       payouts.set(
-        new RacePayoutService({
+        createRacePayoutService({
           drizzle: c.get(DRIZZLE),
           eligibility: playEligibilityReader(c),
           wallet: optionalPort(c, WALLET_COMMANDS),

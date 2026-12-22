@@ -1,3 +1,4 @@
+import { mapConcurrent } from '@openora/core/server';
 import { isNull, asc, eq } from 'drizzle-orm';
 import type {
   Uuid,
@@ -38,149 +39,174 @@ async function lockPendingClaim(tx: DrizzleTx, claimId: Uuid) {
 
 type PendingClaim = NonNullable<Awaited<ReturnType<typeof lockPendingClaim>>>;
 
-export class RankChallengePayoutService {
-  private readonly failures = new Map<Uuid, number>();
+type RankChallengePayoutServiceOptions = {
+  drizzle: DrizzleService;
+  eligibility: PlayEligibilityPort | undefined;
+  wallet: WalletCommands | undefined;
+  rates: ExchangeRateReader;
+  payoutCurrency: string;
+  audit: AuditWritePort;
+  events: EventBus;
+  logger: Logger;
+  identity: IdentityReader;
+};
 
-  constructor(
-    private readonly drizzle: DrizzleService,
-    private readonly eligibility: PlayEligibilityPort | undefined,
-    private readonly wallet: WalletCommands | undefined,
-    private readonly rates: ExchangeRateReader,
-    private readonly payoutCurrency: string,
-    private readonly audit: AuditWritePort,
-    private readonly events: EventBus,
-    private readonly logger: Logger,
-    private readonly identity: IdentityReader,
-  ) {}
+type RankChallengePayoutServiceDeps = RankChallengePayoutServiceOptions & {
+  failures: Map<string, number>;
+};
 
-  async settlePending(): Promise<RankChallengeWon[]> {
-    const pending = await this.drizzle.db
-      .select({ id: promoRankChallengeClaim.id })
-      .from(promoRankChallengeClaim)
-      .where(isNull(promoRankChallengeClaim.settledAt))
-      .orderBy(asc(promoRankChallengeClaim.claimedAt));
+async function settlePending(deps: RankChallengePayoutServiceDeps): Promise<RankChallengeWon[]> {
+  const pending = await deps.drizzle.db
+    .select({ id: promoRankChallengeClaim.id })
+    .from(promoRankChallengeClaim)
+    .where(isNull(promoRankChallengeClaim.settledAt))
+    .orderBy(asc(promoRankChallengeClaim.claimedAt));
 
-    const won: RankChallengeWon[] = [];
-    for (const { id } of pending) {
-      try {
-        const result = await this.drizzle.db.transaction((tx) => this.settleOne(tx, id));
-        if (result) {
-          won.push(result);
-        }
-        this.failures.delete(id);
-      } catch (err) {
-        const failures = (this.failures.get(id) ?? 0) + 1;
-        this.failures.set(id, failures);
-        this.logger.error({ err, claimId: id, failures }, 'rank challenge settlement failed');
-        if (failures >= STUCK_AFTER_FAILURES) {
-          this.logger.error({ claimId: id, failures }, 'rank challenge settlement stuck');
-        }
+  const won = await mapConcurrent(pending, 1, async ({ id }) => {
+    try {
+      const result = await deps.drizzle.db.transaction((tx) => settleOne(deps, tx, id));
+      deps.failures.delete(id);
+      return result ? [result] : [];
+    } catch (err) {
+      const failures = (deps.failures.get(id) ?? 0) + 1;
+      deps.failures.set(id, failures);
+      deps.logger.error({ err, claimId: id, failures }, 'rank challenge settlement failed');
+      if (failures >= STUCK_AFTER_FAILURES) {
+        deps.logger.error({ claimId: id, failures }, 'rank challenge settlement stuck');
       }
+      return [];
     }
-    return won;
+  });
+  return won.flat();
+}
+
+async function settleOne(
+  deps: RankChallengePayoutServiceDeps,
+  tx: DrizzleTx,
+  claimId: Uuid,
+): Promise<RankChallengeWon | null> {
+  const claim = await lockPendingClaim(tx, claimId);
+  if (!claim) {
+    return null;
   }
+  const [tier] = await tx
+    .select({ key: promoRankChallengeTier.key, name: promoRankChallengeTier.name })
+    .from(promoRankChallengeTier)
+    .where(eq(promoRankChallengeTier.id, claim.tierId));
 
-  private async settleOne(tx: DrizzleTx, claimId: Uuid): Promise<RankChallengeWon | null> {
-    const claim = await lockPendingClaim(tx, claimId);
-    if (!claim) {
-      return null;
-    }
-    const [tier] = await tx
-      .select({ key: promoRankChallengeTier.key, name: promoRankChallengeTier.name })
-      .from(promoRankChallengeTier)
-      .where(eq(promoRankChallengeTier.id, claim.tierId));
-
-    const restricted = (await this.eligibility?.isRestricted(claim.userId, tx)) ?? true;
-    if (claim.cashAmount !== null && restricted) {
-      this.logger.warn(
-        { userId: claim.userId, tierId: claim.tierId },
-        'rank challenge cash withheld - player restricted',
-      );
-    }
-    const paid =
-      claim.cashAmount !== null && !restricted
-        ? await this.payCash(tx, claim, claim.cashAmount)
-        : { cashAmount: claim.cashAmount, currency: claim.currency, transactionId: null };
-
-    await this.markSettled(tx, claimId, restricted ? 'restricted' : 'granted');
-
-    if (restricted) {
-      return null;
-    }
-    const won: RankChallengeWon = {
-      userId: claim.userId,
-      tierId: claim.tierId,
-      tierKey: tier?.key ?? '',
-      tierName: tier?.name ?? '',
-      cashAmount: paid.cashAmount,
-      physicalItem: claim.physicalItem,
-      currency: paid.currency,
-      transactionId: paid.transactionId,
-    };
-    await this.announceWin(tx, won);
-    return won;
-  }
-
-  private async payCash(tx: DrizzleTx, claim: PendingClaim, cashAmount: string) {
-    if (!this.wallet) {
-      throw new Error('WALLET_COMMANDS is not bound');
-    }
-    const priced = await priceForPayout(
-      tx,
-      this.rates,
-      cashAmount,
-      claim.currency,
-      this.payoutCurrency,
+  const restricted = (await deps.eligibility?.isRestricted(claim.userId, tx)) ?? true;
+  if (claim.cashAmount !== null && restricted) {
+    deps.logger.warn(
+      { userId: claim.userId, tierId: claim.tierId },
+      'rank challenge cash withheld - player restricted',
     );
-    const sourceRef = `rank-challenge-payout:${claim.tierId}:${claim.userId}`;
-    const credited = await this.wallet.credit(tx, {
-      userId: claim.userId,
-      amount: priced.amount,
-      currency: priced.currency,
-      type: 'cashback',
-      allowNewCurrency: true,
-      allowNewWallet: true,
-      providerRef: { providerName: 'promo-rank-challenge', providerRefId: sourceRef },
-    });
-    if (!credited.ok) {
-      throw new Error(`rank challenge cash credit failed: ${credited.reason}`);
-    }
-    return {
-      cashAmount: priced.amount,
-      currency: priced.currency,
-      transactionId: credited.moved ? credited.transactionId : null,
-    };
   }
+  const paid =
+    claim.cashAmount !== null && !restricted
+      ? await payCash(deps, tx, claim, claim.cashAmount)
+      : { cashAmount: claim.cashAmount, currency: claim.currency, transactionId: null };
 
-  private async markSettled(tx: DrizzleTx, claimId: Uuid, outcome: 'restricted' | 'granted') {
-    await tx
-      .update(promoRankChallengeClaim)
-      .set({ settledAt: new Date(), outcome, cashGrantId: null })
-      .where(eq(promoRankChallengeClaim.id, claimId));
+  await markSettled(deps, tx, claimId, restricted ? 'restricted' : 'granted');
 
-    await this.audit.recordInTransaction(tx, {
-      actorType: 'system',
-      action: 'promo.rankChallenge.settled',
-      resourceType: 'promo_rank_challenge_claim',
-      resourceId: claimId,
-      before: { settledAt: null },
-      after: { settledAt: new Date().toISOString(), outcome },
-    });
+  if (restricted) {
+    return null;
   }
+  const won: RankChallengeWon = {
+    userId: claim.userId,
+    tierId: claim.tierId,
+    tierKey: tier?.key ?? '',
+    tierName: tier?.name ?? '',
+    cashAmount: paid.cashAmount,
+    physicalItem: claim.physicalItem,
+    currency: paid.currency,
+    transactionId: paid.transactionId,
+  };
+  await announceWin(deps, tx, won);
+  return won;
+}
 
-  private async announceWin(tx: DrizzleTx, won: RankChallengeWon) {
-    await this.events.emitInTransaction(tx, 'promo.rank-challenge.won', won);
-    if (won.cashAmount !== null) {
-      await announceCashCredit(
-        tx,
-        { events: this.events, identity: this.identity },
-        {
-          userId: won.userId,
-          amount: won.cashAmount,
-          currency: won.currency,
-          transactionId: won.transactionId,
-        },
-      );
-    }
+async function payCash(
+  deps: RankChallengePayoutServiceDeps,
+  tx: DrizzleTx,
+  claim: PendingClaim,
+  cashAmount: string,
+) {
+  if (!deps.wallet) {
+    throw new Error('WALLET_COMMANDS is not bound');
+  }
+  const priced = await priceForPayout(
+    tx,
+    deps.rates,
+    cashAmount,
+    claim.currency,
+    deps.payoutCurrency,
+  );
+  const sourceRef = `rank-challenge-payout:${claim.tierId}:${claim.userId}`;
+  const credited = await deps.wallet.credit(tx, {
+    userId: claim.userId,
+    amount: priced.amount,
+    currency: priced.currency,
+    type: 'cashback',
+    allowNewCurrency: true,
+    allowNewWallet: true,
+    providerRef: { providerName: 'promo-rank-challenge', providerRefId: sourceRef },
+  });
+  if (!credited.ok) {
+    throw new Error(`rank challenge cash credit failed: ${credited.reason}`);
+  }
+  return {
+    cashAmount: priced.amount,
+    currency: priced.currency,
+    transactionId: credited.moved ? credited.transactionId : null,
+  };
+}
+
+async function markSettled(
+  deps: RankChallengePayoutServiceDeps,
+  tx: DrizzleTx,
+  claimId: Uuid,
+  outcome: 'restricted' | 'granted',
+) {
+  await tx
+    .update(promoRankChallengeClaim)
+    .set({ settledAt: new Date(), outcome, cashGrantId: null })
+    .where(eq(promoRankChallengeClaim.id, claimId));
+
+  await deps.audit.recordInTransaction(tx, {
+    actorType: 'system',
+    action: 'promo.rankChallenge.settled',
+    resourceType: 'promo_rank_challenge_claim',
+    resourceId: claimId,
+    before: { settledAt: null },
+    after: { settledAt: new Date().toISOString(), outcome },
+  });
+}
+
+async function announceWin(
+  deps: RankChallengePayoutServiceDeps,
+  tx: DrizzleTx,
+  won: RankChallengeWon,
+) {
+  await deps.events.emitInTransaction(tx, 'promo.rank-challenge.won', won);
+  if (won.cashAmount !== null) {
+    await announceCashCredit(
+      tx,
+      { events: deps.events, identity: deps.identity },
+      {
+        userId: won.userId,
+        amount: won.cashAmount,
+        currency: won.currency,
+        transactionId: won.transactionId,
+      },
+    );
   }
 }
+
+export function createRankChallengePayoutService(options: RankChallengePayoutServiceOptions) {
+  const deps: RankChallengePayoutServiceDeps = { ...options, failures: new Map<Uuid, number>() };
+  return {
+    settlePending: () => settlePending(deps),
+  };
+}
+
+export type RankChallengePayoutService = ReturnType<typeof createRankChallengePayoutService>;

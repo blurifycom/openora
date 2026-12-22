@@ -6,6 +6,7 @@ import {
   resolvePromoConfig,
   resolveWalletDefaultCurrency,
   UuidSchema,
+  createCell,
 } from '@openora/core/contracts';
 import {
   createLogger,
@@ -33,11 +34,11 @@ export const FORFEIT_JOB_RETRY = {
 export type LateBound<T> = ReturnType<typeof lateBound<T>>;
 
 export function lateBound<T>() {
-  let value: T | null = null;
+  const bound = createCell<T | null>(null);
   return {
-    get: () => value,
+    get: bound.get,
     set: (next: T) => {
-      value = next;
+      bound.set(next);
       return next;
     },
   };
