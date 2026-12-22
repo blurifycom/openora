@@ -75,13 +75,6 @@ export async function listBannerPlacements(deps: CmsDeps) {
         .where(inArray(bannerImageTable.bannerConfigurationId, defaultIds))
         .orderBy(asc(bannerImageTable.sortOrder))
     : [];
-  const imagesByConfig = new Map<string, typeof defaultImages>();
-  for (const image of defaultImages) {
-    const list = imagesByConfig.get(image.bannerConfigurationId) ?? [];
-    list.push(image);
-    imagesByConfig.set(image.bannerConfigurationId, list);
-  }
-
   const latestUpdated = await latestUpdatedByPlacement(
     deps,
     placementRows.map((r) => r.placement).filter((p) => !defaultByPlacement.has(p)),
@@ -93,7 +86,7 @@ export async function listBannerPlacements(deps: CmsDeps) {
       ...toPlacementSummary(deps, {
         placement,
         defaultRow,
-        images: (defaultRow && imagesByConfig.get(defaultRow.id)) ?? [],
+        images: defaultImages.filter((image) => image.bannerConfigurationId === defaultRow?.id),
         updatedAt: latestUpdated.get(placement) ?? new Date(0),
       }),
       scheduledConfiguration: scheduledByPlacement.get(placement) ?? null,

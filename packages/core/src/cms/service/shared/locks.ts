@@ -18,7 +18,7 @@ async function withBannerImageUrlLocks<T>(
   urls: readonly string[],
   fn: () => Promise<T>,
 ) {
-  const lockKeys = [...new Set(urls)].sort().map(bannerImageUrlLockKey);
+  const lockKeys = [...new Set(urls)].toSorted().map(bannerImageUrlLockKey);
   const locked = lockKeys.reduceRight<() => Promise<T>>(
     (next, key) => () => withAdvisoryXactLock(tx, key, next),
     fn,

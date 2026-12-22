@@ -6,10 +6,8 @@ export function validateBannerImageUrl(
   url: string,
   allowedHosts: readonly string[],
 ): BannerImageUrlValidationResult {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
+  const parsed = URL.canParse(url) ? new URL(url) : null;
+  if (!parsed) {
     return { ok: false, reason: `invalid URL: ${url}` };
   }
   if (parsed.protocol !== 'https:') {
