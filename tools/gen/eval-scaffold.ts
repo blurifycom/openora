@@ -124,7 +124,7 @@ try {
   route('DELETE', `/${MODULE}/approvals`, GROUP);
   route('POST', `/${MODULE}/{id}/notes`, GROUP);
   route('GET', `/${MODULE}-public`, GROUP, 'public');
-  gen('route', 'casino', 'lobby', 'POST', '/lobby/eval-fixture');
+  gen('route', 'casino', 'lobby', 'POST', '/lobby/eval-fixture', 'layout');
   assertGuardReusesResource('casino/lobby', 'game-config');
   tsx('sync tsconfig paths', ['tools/gen/sync-tsconfig-paths.ts']);
 

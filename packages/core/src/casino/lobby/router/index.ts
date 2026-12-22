@@ -1,54 +1,37 @@
-import { ORPCError, implement } from '@orpc/server';
+import { ORPCError } from '@orpc/server';
 import { DEFAULT_LOBBY_LAYOUT_KEY } from '@openora/core/contracts';
-import { mapErrors, requireAdmin, type AdminGuard, type OssContext } from '@openora/core/server';
+import { implementContract, requireAdmin, type AdminGuard } from '@openora/core/server';
 import { lobbyContract } from '../contract/index.js';
-import { LobbyCategoryNotFoundError } from '../service/category/category.errors.js';
-import {
-  LobbyLayoutVersionConflictError,
-  LobbySectionFieldError,
-  LobbySectionNotFoundError,
-} from '../service/layout/layout.errors.js';
 import { getLayout } from '../service/layout/get-layout.js';
 import { listCategories, getCategoryGames } from '../service/category/list-categories.js';
 import { getFeatured } from '../service/featured/get-featured.js';
 import { searchGames } from '../service/search/search-games.js';
 import { getAdminLayout } from '../service/layout/get-admin-layout.js';
 import { replaceLayout } from '../service/layout/replace-layout.js';
-import { type LobbyDeps } from '../service/shared/deps.js';
+import type { LobbyDeps } from '../service/shared/deps.js';
 
-const NOT_FOUND = [LobbySectionNotFoundError];
-const BAD_REQUEST = [LobbySectionFieldError];
-
-export function createLobbyRouter({
-  lobby,
-  adminGuard,
-  keyedLayouts,
-}: {
-  lobby: LobbyDeps;
-  adminGuard: AdminGuard;
-  keyedLayouts: boolean;
-}) {
-  const os = implement(lobbyContract).$context<OssContext>();
+export function createLobbyRouter(
+  deps: LobbyDeps,
+  adminGuard: AdminGuard,
+  { keyedLayouts }: { keyedLayouts: boolean },
+) {
+  const os = implementContract(lobbyContract);
 
   return os.router({
-    getLayout: os.getLayout.handler(({ input }) => getLayout(lobby, input.layoutKey)),
-    listCategories: os.listCategories.handler(() => listCategories(lobby)),
+    getLayout: os.getLayout.handler(({ input }) => getLayout(deps, input.layoutKey)),
+    listCategories: os.listCategories.handler(() => listCategories(deps)),
 
     getCategoryBySlug: os.getCategoryBySlug.handler(({ input }) =>
-      mapErrors({ NOT_FOUND: LobbyCategoryNotFoundError }, () =>
-        getCategoryGames(lobby, input.slug),
-      ),
+      getCategoryGames(deps, input.slug),
     ),
 
-    getFeatured: os.getFeatured.handler(() => getFeatured(lobby)),
+    getFeatured: os.getFeatured.handler(() => getFeatured(deps)),
 
-    search: os.search.handler(({ input }) => searchGames(lobby, input.q)),
+    search: os.search.handler(({ input }) => searchGames(deps, input.q)),
 
     getAdminLayout: os.getAdminLayout
       .use(requireAdmin(adminGuard, 'game-config', 'view'))
-      .handler(async ({ input }) => {
-        return getAdminLayout(lobby, input.layoutKey);
-      }),
+      .handler(({ input }) => getAdminLayout(deps, input.layoutKey)),
 
     replaceLayout: os.replaceLayout
       .use(requireAdmin(adminGuard, 'game-config', 'update'))
@@ -59,10 +42,7 @@ export function createLobbyRouter({
             message: `Saving a lobby layout other than '${DEFAULT_LOBBY_LAYOUT_KEY}' is turned off`,
           });
         }
-        return mapErrors(
-          { NOT_FOUND, BAD_REQUEST, CONFLICT: LobbyLayoutVersionConflictError },
-          () => replaceLayout(lobby, { ...input, actorId: userId, ip, userAgent }),
-        );
+        return replaceLayout(deps, { ...input, actorId: userId, ip, userAgent });
       }),
   });
 }
