@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import { UuidSchema, MoneyAmountSchema, TimestampSchema } from '@openora/core/contracts';
 import {
@@ -5,7 +6,9 @@ import {
   WalletCurrencyInputSchema,
   PositiveMoneyAmountSchema,
   WalletCurrencyCodeSchema,
+  TransactionResultSchema,
 } from './shared.js';
+import { PageQuerySchema, paginated } from '@openora/core/contracts/kit';
 
 export const ManualWalletAdjustmentInputSchema = z.object({
   userId: UuidSchema,
@@ -39,3 +42,27 @@ export const PendingManualAdjustmentSchema = z.object({
 });
 
 export type PendingManualAdjustment = z.infer<typeof PendingManualAdjustmentSchema>;
+
+export const adjustmentContract = {
+  manualAdjustment: oc
+    .route({ method: 'POST', path: '/wallet/manual-adjustments' })
+    .input(ManualWalletAdjustmentInputSchema)
+    .output(TransactionResultSchema),
+
+  manualAdjustments: {
+    listPending: oc
+      .route({ method: 'GET', path: '/wallet/manual-adjustments/pending' })
+      .input(PageQuerySchema)
+      .output(paginated(PendingManualAdjustmentSchema)),
+
+    approve: oc
+      .route({ method: 'POST', path: '/wallet/manual-adjustments/{transactionId}/approve' })
+      .input(ManualAdjustmentDecisionInputSchema)
+      .output(TransactionResultSchema),
+
+    reject: oc
+      .route({ method: 'POST', path: '/wallet/manual-adjustments/{transactionId}/reject' })
+      .input(ManualAdjustmentRejectionInputSchema)
+      .output(TransactionResultSchema),
+  },
+};

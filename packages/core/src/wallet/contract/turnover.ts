@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   UuidSchema,
@@ -75,3 +76,70 @@ export const BONUS_CREDIT_STATUSES = ['active', 'completed'] as const;
 export const BonusCreditStatusSchema = z.enum(BONUS_CREDIT_STATUSES);
 
 export type BonusCreditStatus = z.infer<typeof BonusCreditStatusSchema>;
+
+export const turnoverContract = {
+  turnover: {
+    get: oc
+      .route({ method: 'GET', path: '/wallet/turnover', summary: 'Read own turnover requirement' })
+      .output(TurnoverSummarySchema),
+
+    entries: oc
+      .route({
+        method: 'GET',
+        path: '/wallet/turnover/entries',
+        summary: 'List own turnover entries',
+      })
+      .input(TurnoverEntriesQuerySchema)
+      .output(TurnoverEntriesPageSchema),
+  },
+
+  admin: {
+    turnover: {
+      get: oc
+        .route({
+          method: 'GET',
+          path: '/wallet/admin/players/{userId}/turnover',
+          summary: "Read a player's turnover requirement",
+        })
+        .input(TurnoverPlayerKeySchema)
+        .output(TurnoverSummarySchema),
+
+      entries: oc
+        .route({
+          method: 'GET',
+          path: '/wallet/admin/players/{userId}/turnover/entries',
+          summary: "List a player's turnover entries",
+        })
+        .input(AdminTurnoverEntriesQuerySchema)
+        .output(AdminTurnoverEntriesPageSchema),
+
+      clear: oc
+        .route({
+          method: 'POST',
+          path: '/wallet/admin/players/{userId}/turnover/clear',
+          summary: "Clear a player's turnover requirement",
+        })
+        .input(ClearTurnoverInputSchema)
+        .output(ClearTurnoverResultSchema),
+    },
+
+    turnoverConfig: {
+      get: oc
+        .route({
+          method: 'GET',
+          path: '/wallet/admin/turnover-config',
+          summary: 'Read the turnover settings',
+        })
+        .output(TurnoverConfigViewSchema),
+
+      update: oc
+        .route({
+          method: 'PUT',
+          path: '/wallet/admin/turnover-config',
+          summary: 'Override turnover product percents',
+        })
+        .input(UpdateTurnoverConfigInputSchema)
+        .output(TurnoverConfigViewSchema),
+    },
+  },
+};

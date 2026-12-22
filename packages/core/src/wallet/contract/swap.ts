@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   MoneyAmountSchema,
@@ -9,6 +10,8 @@ import {
   WalletCurrencyInputSchema,
   PositiveMoneyAmountSchema,
   WalletCurrencyCodeSchema,
+  PaymentWebhookInputSchema,
+  PaymentWebhookOutputSchema,
 } from './shared.js';
 
 const SwapQuoteIdSchema = z.string().trim().min(1).max(128);
@@ -42,3 +45,22 @@ export const SwapResultSchema = z.object({
   status: WalletTransactionStatusSchema,
   toAmount: MoneyAmountSchema.nullable(),
 });
+
+export const swapContract = {
+  swap: {
+    quote: oc
+      .route({ method: 'POST', path: '/wallet/swap/quote', summary: 'Price a currency swap' })
+      .input(SwapQuoteInputSchema)
+      .output(SwapQuoteSchema),
+
+    execute: oc
+      .route({ method: 'POST', path: '/wallet/swap', summary: 'Swap between own balances' })
+      .input(SwapInputSchema)
+      .output(SwapResultSchema),
+
+    webhook: oc
+      .route({ method: 'POST', path: '/wallet/swap/webhook' })
+      .input(PaymentWebhookInputSchema)
+      .output(PaymentWebhookOutputSchema),
+  },
+};

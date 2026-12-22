@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   UuidSchema,
@@ -69,3 +70,22 @@ export const ListWithdrawalAddressesInputSchema = z.object({
 });
 
 export const WithdrawalAddressKeySchema = z.object({ id: UuidSchema });
+
+export const addressBookContract = {
+  withdrawalAddresses: {
+    list: oc
+      .route({ method: 'GET', path: '/wallet/withdrawal-addresses' })
+      .input(ListWithdrawalAddressesInputSchema)
+      .output(z.array(WithdrawalAddressSchema)),
+
+    create: oc
+      .route({ method: 'POST', path: '/wallet/withdrawal-addresses' })
+      .input(CreateWithdrawalAddressRequestSchema)
+      .output(WithdrawalAddressSchema),
+
+    delete: oc
+      .route({ method: 'DELETE', path: '/wallet/withdrawal-addresses/{id}' })
+      .input(WithdrawalAddressKeySchema)
+      .output(z.boolean()),
+  },
+};

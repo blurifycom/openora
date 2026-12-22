@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   UuidSchema,
@@ -8,8 +9,12 @@ import {
   KycStatusSchema,
   TimestampSchema,
 } from '@openora/core/contracts';
-import { PageQuerySchema, SortOrderSchema } from '@openora/core/contracts/kit';
-import { WalletCurrencyCodeSchema, WalletCurrencyInputSchema } from '../shared.js';
+import { PageQuerySchema, SortOrderSchema, paginated } from '@openora/core/contracts/kit';
+import {
+  WalletCurrencyCodeSchema,
+  WalletCurrencyInputSchema,
+  TransactionResultSchema,
+} from '../shared.js';
 
 export const WITHDRAWAL_SORT_BY_VALUES = [
   'createdAt',
@@ -90,3 +95,27 @@ export const RejectWithdrawalInputSchema = z.object({
   withdrawalId: UuidSchema,
   reason: z.string().min(1),
 });
+
+export const withdrawalQueueContract = {
+  withdrawals: {
+    list: oc
+      .route({ method: 'GET', path: '/wallet/withdrawals' })
+      .input(WithdrawalQueueFilterSchema)
+      .output(paginated(WithdrawalQueueItemSchema)),
+
+    summary: oc
+      .route({ method: 'GET', path: '/wallet/withdrawals/summary' })
+      .input(WithdrawalQueueSummaryFilterSchema)
+      .output(WithdrawalQueueSummarySchema),
+
+    approve: oc
+      .route({ method: 'POST', path: '/wallet/withdrawals/{withdrawalId}/approve' })
+      .input(ApproveWithdrawalInputSchema)
+      .output(TransactionResultSchema),
+
+    reject: oc
+      .route({ method: 'POST', path: '/wallet/withdrawals/{withdrawalId}/reject' })
+      .input(RejectWithdrawalInputSchema)
+      .output(TransactionResultSchema),
+  },
+};

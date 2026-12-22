@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import { UuidSchema, WithdrawalPinSchema } from '@openora/core/contracts';
 import { isWalletAddressValidForNetwork } from '../address-book/address-validation.js';
@@ -7,6 +8,7 @@ import {
   WalletNetworkInputSchema,
   WalletAddressInputSchema,
   DestinationTagInputSchema,
+  TransactionResultSchema,
 } from '../shared.js';
 
 export const WITHDRAWAL_AVAILABILITIES = ['open', 'locked', 'verification_required'] as const;
@@ -44,3 +46,14 @@ export const WithdrawInputSchema = z
       });
     }
   });
+
+export const withdrawalContract = {
+  getWithdrawalAvailability: oc
+    .route({ method: 'GET', path: '/wallet/withdrawal-availability' })
+    .output(WithdrawalAvailabilitySchema),
+
+  withdraw: oc
+    .route({ method: 'POST', path: '/wallet/withdraw' })
+    .input(WithdrawInputSchema)
+    .output(TransactionResultSchema),
+};

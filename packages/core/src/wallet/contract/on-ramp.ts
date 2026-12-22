@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   CurrencyTickerInputSchema,
@@ -6,12 +7,16 @@ import {
   MoneyAmountSchema,
   CurrencyTickerSchema,
   WalletNetworkSchema,
+  OnRampOptionsSchema,
+  OnRampQuoteSchema,
 } from '@openora/core/contracts';
 import {
   PositiveMoneyAmountSchema,
   WalletCurrencyInputSchema,
   WalletNetworkInputSchema,
   WalletCurrencyCodeSchema,
+  PaymentWebhookInputSchema,
+  PaymentWebhookOutputSchema,
 } from './shared.js';
 
 export const OnRampQuoteInputSchema = z.object({
@@ -45,3 +50,43 @@ export const OnRampOrderSchema = z.object({
 });
 
 export type OnRampOrder = z.infer<typeof OnRampOrderSchema>;
+
+export const onRampContract = {
+  onRamp: {
+    options: oc
+      .route({
+        method: 'GET',
+        path: '/wallet/on-ramp/options',
+        summary: 'List on-ramp fiats and assets',
+      })
+      .output(OnRampOptionsSchema),
+
+    quote: oc
+      .route({ method: 'POST', path: '/wallet/on-ramp/quote', summary: 'Price a crypto purchase' })
+      .input(OnRampQuoteInputSchema)
+      .output(z.array(OnRampQuoteSchema)),
+
+    checkout: oc
+      .route({
+        method: 'POST',
+        path: '/wallet/on-ramp/checkout',
+        summary: 'Open a crypto purchase',
+      })
+      .input(OnRampCheckoutInputSchema)
+      .output(OnRampCheckoutSchema),
+
+    order: oc
+      .route({
+        method: 'GET',
+        path: '/wallet/on-ramp/orders/{purchaseId}',
+        summary: 'Read a crypto purchase status',
+      })
+      .input(OnRampOrderInputSchema)
+      .output(OnRampOrderSchema),
+
+    webhook: oc
+      .route({ method: 'POST', path: '/wallet/on-ramp/webhook' })
+      .input(PaymentWebhookInputSchema)
+      .output(PaymentWebhookOutputSchema),
+  },
+};

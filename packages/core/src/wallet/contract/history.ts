@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   WalletTransactionTypeSchema,
@@ -9,8 +10,12 @@ import {
   WAGER_PRODUCTS,
   UuidSchema,
 } from '@openora/core/contracts';
-import { PageQuerySchema, SortOrderSchema } from '@openora/core/contracts/kit';
-import { WalletCurrencyInputSchema } from './shared.js';
+import { PageQuerySchema, SortOrderSchema, paginated } from '@openora/core/contracts/kit';
+import {
+  WalletCurrencyInputSchema,
+  WalletTransactionSchema,
+  AdminWalletTransactionSchema,
+} from './shared.js';
 
 export const WALLET_TX_SORT_BY_VALUES = [
   'createdAt',
@@ -50,3 +55,15 @@ export type WalletTransactionListQuery = z.infer<typeof WalletTransactionListQue
 export const ListPlayerTransactionsArgs = WalletTransactionListQuerySchema.safeExtend({
   userId: UuidSchema,
 });
+
+export const historyContract = {
+  listTransactions: oc
+    .route({ method: 'GET', path: '/wallet/transactions' })
+    .input(WalletTransactionListQuerySchema)
+    .output(paginated(WalletTransactionSchema)),
+
+  listPlayerTransactions: oc
+    .route({ method: 'GET', path: '/wallet/transactions/{userId}' })
+    .input(ListPlayerTransactionsArgs)
+    .output(paginated(AdminWalletTransactionSchema)),
+};

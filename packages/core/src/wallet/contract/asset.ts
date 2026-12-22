@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   MoneyAmountSchema,
@@ -78,3 +79,30 @@ export const UpdateWalletAssetInputSchema = WalletAssetKeySchema.extend({
 });
 
 export type UpdateWalletAssetInput = z.infer<typeof UpdateWalletAssetInputSchema>;
+
+export const assetContract = {
+  listAssets: oc
+    .route({ method: 'GET', path: '/wallet/assets' })
+    .output(z.array(PublicWalletAssetSchema)),
+
+  assets: {
+    list: oc
+      .route({ method: 'GET', path: '/wallet/admin/assets' })
+      .output(z.array(WalletAssetSchema)),
+
+    create: oc
+      .route({ method: 'POST', path: '/wallet/admin/assets' })
+      .input(CreateWalletAssetInputSchema)
+      .output(WalletAssetSchema),
+
+    update: oc
+      .route({ method: 'PUT', path: '/wallet/admin/assets/{currency}/{network}' })
+      .input(UpdateWalletAssetInputSchema)
+      .output(WalletAssetSchema),
+
+    delete: oc
+      .route({ method: 'DELETE', path: '/wallet/admin/assets/{currency}/{network}' })
+      .input(WalletAssetKeySchema)
+      .output(z.boolean()),
+  },
+};

@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   UuidSchema,
@@ -7,8 +8,12 @@ import {
   WalletReconciliationFindingStatusSchema,
   TimestampSchema,
 } from '@openora/core/contracts';
-import { PageQuerySchema } from '@openora/core/contracts/kit';
-import { WalletCurrencyCodeSchema, PositiveMoneyAmountSchema } from './shared.js';
+import { PageQuerySchema, paginated } from '@openora/core/contracts/kit';
+import {
+  WalletCurrencyCodeSchema,
+  PositiveMoneyAmountSchema,
+  JobRunResultSchema,
+} from './shared.js';
 
 export const WalletReconciliationFindingSchema = z.object({
   id: UuidSchema,
@@ -78,3 +83,45 @@ export const ResolveReconciliationFindingInputSchema = z.object({
 export type ResolveReconciliationFindingInput = z.infer<
   typeof ResolveReconciliationFindingInputSchema
 >;
+
+export const reconciliationContract = {
+  reconciliation: {
+    list: oc
+      .route({
+        method: 'GET',
+        path: '/wallet/reconciliation',
+        summary: 'List reconciliation findings',
+      })
+      .input(ListReconciliationFindingsInputSchema)
+      .output(paginated(WalletReconciliationFindingListItemSchema)),
+
+    resolve: oc
+      .route({
+        method: 'POST',
+        path: '/wallet/reconciliation/{id}/resolve',
+        summary:
+          'Resolve a reconciliation finding as credited, released, refunded, dismissed or rebaselined',
+        description:
+          'The outcomes a finding allows depend on its kind; a ledger invariant finding allows only rebaselined or dismissed.',
+      })
+      .input(ResolveReconciliationFindingInputSchema)
+      .output(WalletReconciliationFindingSchema),
+
+    run: oc
+      .route({
+        method: 'POST',
+        path: '/wallet/reconciliation/run',
+        summary: 'Enqueue a reconciliation run',
+      })
+      .output(JobRunResultSchema),
+
+    ledgerInvariant: oc
+      .route({
+        method: 'POST',
+        path: '/wallet/reconciliation/ledger-invariant',
+        summary: 'Enqueue a ledger invariant scan, optionally baselining legacy wallets first',
+      })
+      .input(z.object({ backfillBaselines: z.boolean().default(false) }))
+      .output(JobRunResultSchema),
+  },
+};

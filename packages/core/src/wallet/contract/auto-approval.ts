@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   UuidSchema,
@@ -57,3 +58,33 @@ export const SetWalletAutoWithdrawalConfigInputSchema = z.object({
   velocityCount: VelocityCountSchema.nullable(),
   velocityWindowHours: VelocityWindowHoursSchema,
 });
+
+export const autoApprovalContract = {
+  autoWithdrawalRules: {
+    set: oc
+      .route({ method: 'PUT', path: '/wallet/auto-withdrawal-rules/{userId}' })
+      .input(SetAutoWithdrawalRuleInputSchema)
+      .output(AutoWithdrawalRuleSchema),
+
+    get: oc
+      .route({ method: 'GET', path: '/wallet/auto-withdrawal-rules/{userId}' })
+      .input(AutoWithdrawalRuleKeySchema)
+      .output(AutoWithdrawalRuleSchema.nullable()),
+
+    delete: oc
+      .route({ method: 'DELETE', path: '/wallet/auto-withdrawal-rules/{userId}' })
+      .input(AutoWithdrawalRuleKeySchema)
+      .output(z.boolean()),
+  },
+
+  autoWithdrawalConfig: {
+    get: oc
+      .route({ method: 'GET', path: '/wallet/auto-withdrawal-config' })
+      .output(WalletAutoWithdrawalConfigSchema),
+
+    set: oc
+      .route({ method: 'PUT', path: '/wallet/auto-withdrawal-config' })
+      .input(SetWalletAutoWithdrawalConfigInputSchema)
+      .output(WalletAutoWithdrawalConfigSchema),
+  },
+};
