@@ -78,17 +78,7 @@ export async function reconcileStuckWithdrawals(
 
 async function reportStuckWithdrawal(
   deps: ReconciliationDeps,
-  {
-    runId,
-    tx,
-    why,
-    tally,
-  }: {
-    runId: WalletJobRun['runId'];
-    tx: WalletTransaction;
-    why: string;
-    tally: CycleTally;
-  },
+  { runId, tx, why, tally }: StuckWithdrawal & { why: string },
 ): Promise<void> {
   try {
     const filed = await recordReconciliationFinding(
@@ -125,12 +115,13 @@ type StuckWithdrawal = {
 
 async function reconcileStuckWithdrawal(
   deps: ReconciliationDeps,
-  { runId, tx, tally }: StuckWithdrawal,
+  stuck: StuckWithdrawal,
 ): Promise<void> {
+  const { tx } = stuck;
   const providerName = tx.providerName ?? DEFAULT_PAYMENT_PROVIDER;
 
   if (!tx.providerRefId) {
-    await recoverUnreferencedWithdrawal(deps, { runId, tx, tally }, providerName);
+    await recoverUnreferencedWithdrawal(deps, stuck, providerName);
     return;
   }
 
@@ -150,15 +141,11 @@ async function reconcileStuckWithdrawal(
     return;
   }
 
-  await fileUnknownAtProvider(
-    deps,
-    { runId, tx, tally },
-    {
-      providerName,
-      externalId: tx.providerRefId,
-      detail: 'vendor has no record of this withdrawal',
-    },
-  );
+  await fileUnknownAtProvider(deps, stuck, {
+    providerName,
+    externalId: tx.providerRefId,
+    detail: 'vendor has no record of this withdrawal',
+  });
 }
 
 async function recoverUnreferencedWithdrawal(

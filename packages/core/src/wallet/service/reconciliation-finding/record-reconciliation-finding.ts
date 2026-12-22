@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { AuditWritePort, WalletReconciliationFindingKind } from '@openora/core/contracts';
-import { foldAsync, type DrizzleDb, type DrizzleTx } from '@openora/core/server';
+import { mapConcurrent, type DrizzleDb, type DrizzleTx } from '@openora/core/server';
 import { walletReconciliationFinding } from '../../schema/index.js';
 import { fillUnreadableFinding } from './fill-unreadable-finding.js';
 import {
@@ -62,18 +62,14 @@ export async function recordReconciliationFindingsInTransaction(
       providerName: walletReconciliationFinding.providerName,
       externalId: walletReconciliationFinding.externalId,
     });
-  const none: ReconciliationFindingInput[] = [];
-  return foldAsync(filed, {
-    seed: none,
-    step: async (recorded, row) => {
-      const input = byKey.get(keyOf(row));
-      if (!input) {
-        return recorded;
-      }
-      await audit.recordInTransaction(txn, findingRecordedAudit(row.id, input));
-      return [...recorded, input];
-    },
+  const recorded = filed.flatMap((row) => {
+    const input = byKey.get(keyOf(row));
+    return input ? [{ id: row.id, input }] : [];
   });
+  await mapConcurrent(recorded, 1, ({ id, input }) =>
+    audit.recordInTransaction(txn, findingRecordedAudit(id, input)),
+  );
+  return recorded.map(({ input }) => input);
 }
 
 const REFILED_WHEN_STUCK_AGAIN: ReadonlySet<WalletReconciliationFindingKind> = new Set([

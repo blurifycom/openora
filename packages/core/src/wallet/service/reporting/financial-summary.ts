@@ -9,14 +9,10 @@ import { sportsbookPromotionCost } from './sportsbook-promotion-cost.js';
 export async function financialSummary(
   drizzle: DrizzleService,
   hasSportsbookLedger: () => Promise<boolean>,
-  { dateFrom, dateTo, currency }: FinancialSummaryQuery,
+  query: FinancialSummaryQuery,
 ): Promise<FinancialSummary> {
   const db = drizzle.db;
-  const baseConditions = inRange(walletTransaction.createdAt, walletTransaction.currency, {
-    dateFrom,
-    dateTo,
-    currency,
-  });
+  const baseConditions = inRange(walletTransaction.createdAt, walletTransaction.currency, query);
 
   const totalsByRail = (type: 'deposit' | 'withdrawal') =>
     db
@@ -38,9 +34,7 @@ export async function financialSummary(
   const [deposits, withdrawals, promotionCost, byCurrency] = await Promise.all([
     totalsByRail('deposit'),
     totalsByRail('withdrawal'),
-    hasSportsbookLedger().then((found) =>
-      found ? sportsbookPromotionCost(drizzle, { dateFrom, dateTo, currency }) : [],
-    ),
+    hasSportsbookLedger().then((found) => (found ? sportsbookPromotionCost(drizzle, query) : [])),
     db
       .select({
         currency: walletTransaction.currency,

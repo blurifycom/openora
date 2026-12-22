@@ -20,12 +20,12 @@ import type { OpenFinding, ResolutionOf, Settlement } from './settlement.js';
 export async function settleByCredit(
   deps: ReconciliationDeps,
   txn: DrizzleTx,
-  { finding, adminId }: OpenFinding,
+  open: OpenFinding,
   resolution: ResolutionOf<'credited'>,
 ): Promise<Settlement> {
-  return DEPOSIT_FINDING_KINDS.has(finding.kind)
-    ? settleByDepositCredit(deps, txn, { finding, adminId }, resolution)
-    : settleByManualCredit(txn, finding, resolution);
+  return DEPOSIT_FINDING_KINDS.has(open.finding.kind)
+    ? settleByDepositCredit(deps, txn, open, resolution)
+    : settleByManualCredit(txn, open.finding, resolution);
 }
 
 async function settleByDepositCredit(

@@ -1,5 +1,4 @@
 import { type DrizzleTx, moneyEquals } from '@openora/core/server';
-import type { User } from '@openora/core/contracts';
 import type { WalletReconciliationFinding as WalletReconciliationFindingRow } from '../../schema/index.js';
 import { sameAddress } from '../reconciliation-checks/reconcile-deposits.js';
 import type { ReconciliationDeps } from './deps.js';
@@ -57,7 +56,7 @@ function assertRefundMatches(
 async function refundedDeposit(
   deps: ReconciliationDeps,
   txn: DrizzleTx,
-  { finding, adminId }: { finding: WalletReconciliationFindingRow; adminId: User['id'] },
+  { finding, adminId }: OpenFinding,
 ) {
   if (finding.kind === 'held_deposit') {
     return markHeldDepositRefunded(txn, finding.transactionId, adminId);

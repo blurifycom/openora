@@ -19,6 +19,7 @@ import {
   moneyAdd,
   moneySubtract,
   foldAsync,
+  mapConcurrent,
   walkPages,
 } from '@openora/core/server';
 import {
@@ -157,41 +158,29 @@ async function pricePage(
 ) {
   const userIdByPlayer = await userIdsOfPlayers(deps.identity, playerIds);
   const rowsByUser = groupByUser(await depositsOf(deps, [...userIdByPlayer.values()], windows));
-  const nobody: PricedPlayer[] = [];
-  return foldAsync(userIdByPlayer, {
-    seed: { priced: nobody, unpriced: 0 },
-    step: async (page, [playerId, userId]) => {
-      const rows = rowsByUser.get(userId);
-      if (!rows) {
-        return page;
-      }
-      const [depositsA, depositsB] = await Promise.all([
-        priceInPivot(
-          deps,
-          rows.map((row) => ({ currency: row.currency, total: row.depositsA })),
-          rates,
-        ),
-        priceInPivot(
-          deps,
-          rows.map((row) => ({ currency: row.currency, total: row.depositsB })),
-          rates,
-        ),
-      ]);
-      if (depositsA === null || depositsB === null) {
-        return { ...page, unpriced: page.unpriced + 1 };
-      }
-      const change = moneySubtract(depositsB, depositsA);
-      return { ...page, priced: [...page.priced, { playerId, depositsA, depositsB, change }] };
-    },
+  const depositors = [...userIdByPlayer].flatMap(([playerId, userId]) => {
+    const rows = rowsByUser.get(userId);
+    return rows ? [{ playerId, rows }] : [];
   });
-}
-
-function priceInPivot(
-  deps: DepositCompareDeps,
-  rows: readonly { currency: string; total: string }[],
-  rates: ExchangeRateReader | undefined,
-) {
-  return pricedInPivot(rows, deps.pivotCurrency, rates);
+  const players = await mapConcurrent(depositors, 1, async ({ playerId, rows }) => {
+    const [depositsA, depositsB] = await Promise.all([
+      pricedInPivot(
+        rows.map((row) => ({ currency: row.currency, total: row.depositsA })),
+        deps.pivotCurrency,
+        rates,
+      ),
+      pricedInPivot(
+        rows.map((row) => ({ currency: row.currency, total: row.depositsB })),
+        deps.pivotCurrency,
+        rates,
+      ),
+    ]);
+    return depositsA === null || depositsB === null
+      ? null
+      : { playerId, depositsA, depositsB, change: moneySubtract(depositsB, depositsA) };
+  });
+  const priced = players.filter((player) => player !== null);
+  return { priced, unpriced: players.length - priced.length };
 }
 
 async function depositsOf(

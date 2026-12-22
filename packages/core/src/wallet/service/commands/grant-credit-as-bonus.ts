@@ -1,10 +1,7 @@
-import {
-  type WalletCreditArgs,
-  type WalletCreditOutcome,
-  type WALLET_TRANSFER_CREDIT_KINDS,
-} from '@openora/core/contracts';
+import { type WalletCreditArgs, type WalletCreditOutcome } from '@openora/core/contracts';
 import type { DrizzleDb } from '@openora/core/server';
 import type { Wallet } from '../../schema/index.js';
+import type { TransferCreditType } from '../ledger-row/write-transfer-credit-row.js';
 import { balanceKey } from '../shared/balance-key.js';
 import { readWalletBalance } from '../shared/read-wallet-balance.js';
 import {
@@ -24,7 +21,7 @@ export async function grantCreditAsBonus(
   }: {
     args: WalletCreditArgs;
     walletId: Wallet['id'];
-    source: (typeof WALLET_TRANSFER_CREDIT_KINDS)[number];
+    source: TransferCreditType;
   },
 ): Promise<WalletCreditOutcome> {
   if (!deps.ports.bonusGrants) {

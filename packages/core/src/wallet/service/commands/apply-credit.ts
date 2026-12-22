@@ -1,10 +1,13 @@
 import { eq } from 'drizzle-orm';
-import type { WalletCreditArgs, WALLET_TRANSFER_CREDIT_KINDS } from '@openora/core/contracts';
+import type { WalletCreditArgs } from '@openora/core/contracts';
 import { type DrizzleDb, moneyCompare } from '@openora/core/server';
 import { type Wallet, type WalletTransaction, walletTransaction } from '../../schema/index.js';
 import { assertCorrects, assertRoundCovers } from '../ledger-row/assert-corrects.js';
 import { writeLedgerRow } from '../ledger-row/write-ledger-row.js';
-import { writeTransferCreditRow } from '../ledger-row/write-transfer-credit-row.js';
+import {
+  type TransferCreditType,
+  writeTransferCreditRow,
+} from '../ledger-row/write-transfer-credit-row.js';
 import { balanceKey } from '../shared/balance-key.js';
 import { creditWalletBalance, stampBalanceAfter } from '../shared/credit-wallet-balance.js';
 import { readWalletBalanceForUpdate } from '../shared/read-wallet-balance.js';
@@ -17,8 +20,8 @@ import { type WalletCommandsDeps, activeTurnover } from './deps.js';
 
 type CreditMove = {
   args: WalletCreditArgs;
-  creditRow: Wallet & { currency: string };
-  cashTransfer: (typeof WALLET_TRANSFER_CREDIT_KINDS)[number] | null;
+  creditRow: Wallet;
+  cashTransfer: TransferCreditType | null;
 };
 
 function writeCreditRow(

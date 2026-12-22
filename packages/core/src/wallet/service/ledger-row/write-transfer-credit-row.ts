@@ -13,7 +13,7 @@ import type { WalletCommandsDeps } from '../commands/deps.js';
 import { namespacedIdempotencyKey } from '../shared/insert-idempotent-transaction.js';
 import { railFor } from '../shared/payment-adapter-for.js';
 
-type TransferCreditType = (typeof WALLET_TRANSFER_CREDIT_KINDS)[number];
+export type TransferCreditType = (typeof WALLET_TRANSFER_CREDIT_KINDS)[number];
 
 export const isTransferCredit = (type: WalletTransactionType): type is TransferCreditType =>
   (WALLET_TRANSFER_CREDIT_KINDS as readonly WalletTransactionType[]).includes(type);

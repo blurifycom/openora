@@ -15,7 +15,7 @@ export async function convertAll(
     completed,
     balance,
   }: {
-    debitRow: Wallet & { currency: string };
+    debitRow: Wallet;
     completed: readonly BonusCompletion[];
     balance: string;
   },
@@ -32,7 +32,7 @@ export async function convertAll(
 async function convertBonus(
   deps: WalletCommandsDeps,
   txn: DrizzleDb,
-  debitRow: Wallet & { currency: string },
+  debitRow: Wallet,
   completed: { grantId: Uuid; convertedAmount: string },
 ): Promise<string> {
   const before = await readWalletBalance(txn, debitRow.id, debitRow.currency);

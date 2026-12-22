@@ -38,7 +38,7 @@ adapters, add routers, subscribe to events, and register agent tools and action 
 a model may make and the changes it may only propose, served only through the MCP kernel.
 
 `packages/core/src/wallet/plugin.ts` is the model. The plugin has an `id` and an optional `dependsOn`
-list of load-order hints. In `register` it provides `PAYMENT_ADAPTER` with `MockPaymentAdapter`, and
+list of load-order hints. In `register` it provides `PAYMENT_ADAPTER` with `createMockPaymentAdapter`, and
 adds the `wallet` router through `ctx.routers.add`, whose factory resolves `DRIZZLE`, `EVENT_BUS` and
 `PAYMENT_ADAPTER` from the container, builds the `WalletDeps`, and hands them to `createWalletRouter`.
 The export is typed `satisfies Plugin<CoreTokenCatalog>`.
@@ -50,7 +50,7 @@ plus a typed token. A module depends on the port; you bind any vendor in a plugi
 by binding a different implementation in a later-loading overlay - no module change.
 
 The wallet plugin binds the default this way: `ctx.provide` with `PAYMENT_ADAPTER` and a
-`MockPaymentAdapter` factory (`packages/core/src/wallet/plugin.ts`). An overlay calls `ctx.provide`
+`createMockPaymentAdapter` factory (`packages/core/src/wallet/plugin.ts`). An overlay calls `ctx.provide`
 with the same token and a real vendor adapter built from its own env config, and the later binding
 wins.
 

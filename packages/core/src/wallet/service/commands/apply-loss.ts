@@ -18,7 +18,7 @@ export async function applyLoss(
     request,
   }: {
     args: WalletDebitArgs;
-    debitRow: Wallet & { currency: string };
+    debitRow: Wallet;
     available: string;
     request: LedgerRequest;
   },

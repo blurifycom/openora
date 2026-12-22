@@ -62,7 +62,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   in one transaction. A refusal undoes its moves but is stored as the key's answer, so a retry
   gets the same refusal even after a deposit. A refusal about the request itself, or one the ledger
   could not decide because a projection heartbeat is stale (ADR-0066), stores nothing, so a retry of
-  the same key is decided again (`STORES_REFUSAL` in `ledger-api/ledger-refusal.ts`). A blocked player is
+  the same key is decided again (`STORES_REFUSAL` in `ledger-api/refusal-of.ts`). A blocked player is
   refused as blocked and stored even while the heartbeat is stale.
 - **The key is (`providerName`, `providerRefId`) plus a fingerprint.** The fingerprint is a hash of
   the whole request with amounts canonicalised, so `10` and `10.00` are one request. The same key

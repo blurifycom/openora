@@ -16,7 +16,7 @@ import { type WalletCommandsDeps, activeTurnover } from './deps.js';
 
 type DebitMove = {
   args: WalletDebitArgs;
-  debitRow: Wallet & { currency: string };
+  debitRow: Wallet;
   available: string;
 };
 
@@ -124,10 +124,8 @@ async function writeDebitRow(
       ledgerRow.id,
     );
   }
-  if (stake?.state === 'counted') {
-    if (turnover) {
-      await countStake(turnover, sp, stake);
-    }
+  if (turnover && stake?.state === 'counted') {
+    await countStake(turnover, sp, stake);
   }
   return ledgerRow;
 }

@@ -234,7 +234,7 @@ flowchart LR
     t8["SEND_EMAIL"]; t9["NOTIFICATION_DELIVERY_ADAPTER"]; t10["ADMIN_PERMISSION_RESOLVER"]; t11["AUDIT_WRITER"]
   end
   subgraph DEFAULT["Default impl (in plugin - dev/test/CI)"]
-    d1["MockPaymentAdapter"]; d2["MockKycAdapter"]; d3["MockGameAdapter"]; d4["DefaultRng"]
+    d1["mock payment adapter"]; d2["MockKycAdapter"]; d3["MockGameAdapter"]; d4["DefaultRng"]
     d5["StubGeoIp"]; d6["MockAggregator"]; d7["InProcessTransport"]; d8["ConsoleEmail"]
   end
   subgraph OVERLAY["Vendor overlay (consumer rebinds token — last-wins)"]

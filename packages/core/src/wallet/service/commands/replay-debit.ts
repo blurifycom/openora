@@ -17,7 +17,7 @@ export async function replayDebit(
     stored: WalletTransaction;
     ref: WalletProviderRef;
     asked: LedgerRequest;
-    debitRow: Wallet & { currency: string };
+    debitRow: Wallet;
     available: string;
   },
 ): Promise<WalletDebitOutcome> {
