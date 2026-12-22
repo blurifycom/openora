@@ -32,4 +32,4 @@ export const bannerImage = pgTable(
   ],
 );
 
-export type BannerImage = typeof bannerImage.$inferSelect;
+export type BannerImageRow = typeof bannerImage.$inferSelect;

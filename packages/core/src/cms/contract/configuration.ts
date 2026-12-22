@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import { UuidSchema, TimestampSchema, IdInputSchema } from '@openora/core/contracts';
 import { BannerImageSchema, BannerImageSizeBytesSchema } from './image.js';
@@ -95,3 +96,44 @@ export const GetPublicBannerInputSchema = z.object({
 });
 
 export type GetPublicBannerInput = z.infer<typeof GetPublicBannerInputSchema>;
+
+export const configurationContract = {
+  listBannerPlacements: oc
+    .route({ method: 'GET', path: '/cms/banner-placements' })
+    .output(z.array(BannerPlacementSummarySchema)),
+
+  listBannerConfigurationsByPlacement: oc
+    .route({ method: 'GET', path: '/cms/banner-placements/{placement}/configurations' })
+    .input(ListBannerConfigurationsInputSchema)
+    .output(z.array(BannerConfigurationSummarySchema)),
+
+  unsetDefaultBannerConfiguration: oc
+    .route({ method: 'POST', path: '/cms/banner-placements/{placement}/unset-default' })
+    .input(UnsetDefaultBannerConfigurationInputSchema)
+    .output(BannerPlacementSummarySchema),
+
+  getBannerConfiguration: oc
+    .route({ method: 'GET', path: '/cms/banner-configurations/{id}' })
+    .input(GetBannerConfigurationInputSchema)
+    .output(BannerConfigurationSchema),
+
+  createBannerConfiguration: oc
+    .route({ method: 'POST', path: '/cms/banner-configurations' })
+    .input(CreateBannerConfigurationInputSchema)
+    .output(BannerConfigurationSchema),
+
+  deleteBannerConfiguration: oc
+    .route({ method: 'DELETE', path: '/cms/banner-configurations/{id}' })
+    .input(DeleteBannerConfigurationInputSchema)
+    .output(z.object({ success: z.literal(true) })),
+
+  setDefaultBannerConfiguration: oc
+    .route({ method: 'POST', path: '/cms/banner-configurations/{id}/set-default' })
+    .input(SetDefaultBannerConfigurationInputSchema)
+    .output(BannerPlacementSummarySchema),
+
+  getPublicBanner: oc
+    .route({ method: 'GET', path: '/cms/banners/{placement}' })
+    .input(GetPublicBannerInputSchema)
+    .output(PublicBannerSchema.nullable()),
+};

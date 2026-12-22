@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import { UuidSchema, TimestampSchema } from '@openora/core/contracts';
 import { BannerConfigurationSummarySchema } from './configuration.js';
@@ -41,3 +42,20 @@ export const ListBannerSchedulesByPlacementInputSchema = z.object({
 export type ListBannerSchedulesByPlacementInput = z.infer<
   typeof ListBannerSchedulesByPlacementInputSchema
 >;
+
+export const scheduleContract = {
+  createBannerSchedule: oc
+    .route({ method: 'POST', path: '/cms/banner-configurations/{id}/schedule' })
+    .input(CreateBannerScheduleInputSchema)
+    .output(BannerScheduleSchema),
+
+  updateBannerScheduleEnd: oc
+    .route({ method: 'PUT', path: '/cms/banner-configurations/{id}/schedule' })
+    .input(UpdateBannerScheduleEndInputSchema)
+    .output(BannerScheduleSchema),
+
+  listBannerSchedulesByPlacement: oc
+    .route({ method: 'GET', path: '/cms/banner-placements/{placement}/schedules' })
+    .input(ListBannerSchedulesByPlacementInputSchema)
+    .output(z.array(BannerScheduleWithConfigurationSchema)),
+};

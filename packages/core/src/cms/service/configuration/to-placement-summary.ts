@@ -1,4 +1,4 @@
-import type { bannerConfiguration, BannerImage } from '../../schema/index.js';
+import type { bannerConfiguration, BannerImageRow } from '../../schema/index.js';
 import { toBannerImage } from '../image/image.mappers.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { toBannerConfiguration } from './configuration.mappers.js';
@@ -14,7 +14,7 @@ export function toPlacementSummary(
   }: {
     placement: string;
     defaultRow: typeof bannerConfiguration.$inferSelect | undefined;
-    images: BannerImage[];
+    images: BannerImageRow[];
     updatedAt?: Date;
   },
 ) {

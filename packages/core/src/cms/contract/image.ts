@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import { UuidSchema, TimestampSchema, IdInputSchema } from '@openora/core/contracts';
 
@@ -61,3 +62,20 @@ export const ReorderBannerSlotsInputSchema = IdInputSchema.extend({
 export type ReorderBannerSlotsInput = z.infer<typeof ReorderBannerSlotsInputSchema>;
 
 export const DeleteBannerImageInputSchema = IdInputSchema;
+
+export const imageContract = {
+  setBannerImage: oc
+    .route({ method: 'PUT', path: '/cms/banner-images' })
+    .input(SetBannerImageInputSchema)
+    .output(BannerImageSchema),
+
+  reorderBannerSlots: oc
+    .route({ method: 'PUT', path: '/cms/banner-configurations/{id}/slot-order' })
+    .input(ReorderBannerSlotsInputSchema)
+    .output(z.object({ success: z.literal(true) })),
+
+  deleteBannerImage: oc
+    .route({ method: 'DELETE', path: '/cms/banner-images/{id}' })
+    .input(DeleteBannerImageInputSchema)
+    .output(z.object({ success: z.literal(true) })),
+};

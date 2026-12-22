@@ -24,5 +24,3 @@ export const bannerSchedule = pgTable(
     check('banner_schedule_ends_after_starts_check', sql`${t.endsAt} > ${t.startsAt}`),
   ],
 );
-
-export type BannerSchedule = typeof bannerSchedule.$inferSelect;

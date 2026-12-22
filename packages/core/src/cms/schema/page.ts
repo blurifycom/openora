@@ -11,5 +11,3 @@ export const page = pgTable('page', {
     .notNull()
     .$onUpdateFn(() => new Date()),
 });
-
-export type Page = typeof page.$inferSelect;

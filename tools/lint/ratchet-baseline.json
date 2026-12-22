@@ -1,6 +1,6 @@
 {
   "apps/mcp-server-dev/src/main.ts": {
-    "max-lines": 1080,
+    "max-lines": 1076,
     "max-lines-per-function:buildPlaybook": 81
   },
   "packages/core/generators/src/config.ts": {
@@ -117,20 +117,6 @@
   },
   "packages/core/src/casino/lobby/schema/index.ts": {
     "index-is-barrel": 10
-  },
-  "packages/core/src/cms/contract/index.ts": {
-    "index-is-barrel": 22,
-    "unique-export-name:BannerConfiguration": 1,
-    "unique-export-name:BannerImage": 1,
-    "unique-export-name:BannerSchedule": 1,
-    "unique-export-name:Page": 1
-  },
-  "packages/core/src/cms/schema/index.ts": {
-    "index-is-barrel": 9,
-    "unique-export-name:BannerConfiguration": 1,
-    "unique-export-name:BannerImage": 1,
-    "unique-export-name:BannerSchedule": 1,
-    "unique-export-name:Page": 1
   },
   "packages/core/src/cms/service/configuration/get-public-banner.ts": {
     "max-lines-per-function:getPublicBanner": 83
