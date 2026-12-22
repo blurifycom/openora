@@ -6,6 +6,7 @@ import {
   moneyCompare,
   moneyAdd,
   MONEY_ZERO,
+  mapConcurrent,
 } from '@openora/core/server';
 import {
   type PromoGrant,
@@ -23,14 +24,10 @@ export async function resolveGrants(
   grantIds: PromoGrant['id'][],
   realBalance: string,
 ): Promise<BonusCompletion[]> {
-  const completed: BonusCompletion[] = [];
-  for (const grantId of grantIds) {
-    const outcome = await resolveIdleGrant(deps, tx, grantId, realBalance);
-    if (outcome !== null) {
-      completed.push(outcome);
-    }
-  }
-  return completed;
+  const outcomes = await mapConcurrent(grantIds, 1, (grantId) =>
+    resolveIdleGrant(deps, tx, grantId, realBalance),
+  );
+  return outcomes.flatMap((outcome) => (outcome === null ? [] : [outcome]));
 }
 
 async function resolveIdleGrant(

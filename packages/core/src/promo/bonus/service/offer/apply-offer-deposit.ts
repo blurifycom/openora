@@ -1,11 +1,12 @@
 import { sql, eq, and, asc, or } from 'drizzle-orm';
-import type { Uuid } from '@openora/core/contracts';
+import { createCell, type Uuid } from '@openora/core/contracts';
 import {
   type DrizzleTx,
   moneyCompare,
   moneySubtract,
   moneyScaleBy,
   moneyDivide,
+  mapConcurrent,
 } from '@openora/core/server';
 import {
   promoOffer,
@@ -70,26 +71,25 @@ export async function applyOfferDeposit(
     quote: createQuoter(deps, tx),
     currentRealBalance: realBalanceReader(deps, tx, deposit),
   };
-  const granted: GrantedBonus[] = [];
-
-  for (const { optIn, offer } of await lockDepositClaims(tx, deposit)) {
+  const claims = await lockDepositClaims(tx, deposit);
+  const claimed = await mapConcurrent(claims, 1, async ({ optIn, offer }) => {
     if (!offer.allCurrencies && offer.currency !== deposit.currency) {
-      continue;
+      return null;
     }
     if (!(await countOptInDeposit(tx, deposit, optIn.id)) || isRestricted) {
-      continue;
+      return null;
     }
     const priced = await priceClaim(deps, tx, run, offer);
     if (priced === null) {
-      continue;
+      return null;
     }
     const bonus = await openOfferGrant(deps, tx, run, { offer, priced });
-    if (bonus === null) {
-      continue;
+    if (bonus !== null) {
+      await markOptInClaimed(tx, optIn.id, { deposit, priced, grantId: bonus.grantId });
     }
-    await markOptInClaimed(tx, optIn.id, { deposit, priced, grantId: bonus.grantId });
-    granted.push(bonus);
-  }
+    return bonus;
+  });
+  const granted = claimed.flatMap((bonus) => (bonus === null ? [] : [bonus]));
 
   const earned = granted.find((bonus) => bonus.currency === deposit.currency);
   if (earned) {
@@ -101,12 +101,16 @@ export async function applyOfferDeposit(
 }
 
 function realBalanceReader(deps: OfferDeps, tx: DrizzleTx, { userId, currency }: Deposit) {
-  let realBalance: string | null = null;
+  const cached = createCell<string | null>(null);
   return async () => {
-    realBalance ??=
-      (await deps.wallet.getBalances(userId, tx)).balances.find((row) => row.currency === currency)
-        ?.balance ?? '0';
-    return realBalance;
+    const known = cached.get();
+    if (known !== null) {
+      return known;
+    }
+    const { balances } = await deps.wallet.getBalances(userId, tx);
+    const balance = balances.find((row) => row.currency === currency)?.balance ?? '0';
+    cached.set(balance);
+    return balance;
   };
 }
 

@@ -21,19 +21,17 @@ export function resolveMaxBet(grantedAmount: string, terms: MaxBetTerms): string
 }
 
 export function maxBetTermsIssues(terms: MaxBetTerms): string[] {
-  const issues: string[] = [];
   const { maxBet, maxBetRate, maxBetFloor, maxBetCeiling } = terms;
-  if (maxBetRate !== null && maxBetRate !== undefined && maxBet !== null && maxBet !== undefined) {
-    issues.push('maxBet and maxBetRate are two ways to set the same limit; give one');
-  }
-  if (
+  const bothSet =
+    maxBetRate !== null && maxBetRate !== undefined && maxBet !== null && maxBet !== undefined;
+  const crossed =
     maxBetFloor !== null &&
     maxBetFloor !== undefined &&
     maxBetCeiling !== null &&
     maxBetCeiling !== undefined &&
-    moneyCompare(maxBetFloor, maxBetCeiling) > 0
-  ) {
-    issues.push('maxBetFloor must not exceed maxBetCeiling');
-  }
-  return issues;
+    moneyCompare(maxBetFloor, maxBetCeiling) > 0;
+  return [
+    ...(bothSet ? ['maxBet and maxBetRate are two ways to set the same limit; give one'] : []),
+    ...(crossed ? ['maxBetFloor must not exceed maxBetCeiling'] : []),
+  ];
 }

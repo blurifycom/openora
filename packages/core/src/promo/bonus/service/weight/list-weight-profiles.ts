@@ -11,13 +11,11 @@ export async function listWeightProfiles(deps: WeightDeps): Promise<WagerWeightP
     .leftJoin(promoWeight, eq(promoWeight.profileId, promoWeightProfile.id))
     .orderBy(asc(promoWeightProfile.name), asc(promoWeight.scope), asc(promoWeight.scopeRef));
 
-  const byId = new Map<string, WagerWeightProfileDetail>();
-  for (const { profile, weight } of rows) {
-    const detail = byId.get(profile.id) ?? toDetail(profile, []);
-    if (weight) {
-      detail.weights.push(toWeight(weight));
-    }
-    byId.set(profile.id, detail);
-  }
-  return [...byId.values()];
+  const profiles = new Map(rows.map(({ profile }) => [profile.id, profile]));
+  return [...profiles.values()].map((profile) =>
+    toDetail(
+      profile,
+      rows.flatMap(({ weight }) => (weight?.profileId === profile.id ? [toWeight(weight)] : [])),
+    ),
+  );
 }

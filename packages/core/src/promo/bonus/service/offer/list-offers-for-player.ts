@@ -1,6 +1,6 @@
 import { eq, desc, and, asc } from 'drizzle-orm';
 import type { PageQuery, Uuid } from '@openora/core/contracts';
-import { pageToOffset } from '@openora/core/server';
+import { pageToOffset, mapConcurrent } from '@openora/core/server';
 import type { PromoOffer, PlayerOffer, PublicOffer } from '../../contract/index.js';
 import { promoOffer, promoOptIn } from '../../schema/index.js';
 import { offerIneligibility } from './offer-ineligibility.js';
@@ -43,17 +43,16 @@ export async function listOffersForPlayer(
   const at = new Date();
   const facts = await resolveOfferFacts(deps, userId, context);
   const quote = createQuoter(deps);
-  const open: PlayerOffer[] = [];
-  for (const { offer, optIn } of rows) {
+  const open = await mapConcurrent(rows, 1, async ({ offer, optIn }) => {
     const isFirstDeposit = firstDepositOf(
       await findFirstQualifying(deps, userId, offer, { context, quote }),
       facts.isFirstDeposit,
     );
-    if (offerIneligibility({ offer: toOffer(offer), at, ...facts, isFirstDeposit }) === null) {
-      open.push(toPlayerOffer(offer, optIn));
-    }
-  }
-  return open;
+    return offerIneligibility({ offer: toOffer(offer), at, ...facts, isFirstDeposit }) === null
+      ? [toPlayerOffer(offer, optIn)]
+      : [];
+  });
+  return open.flat();
 }
 
 export async function listPublicOffers(deps: OfferDeps): Promise<PublicOffer[]> {

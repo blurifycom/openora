@@ -5,6 +5,7 @@ import {
   type Uuid,
   type ClientMeta,
 } from '@openora/core/contracts';
+import { mapConcurrent } from '@openora/core/server';
 import type {
   TransferGrantConversionFailure,
   ConvertTransferGrantsInput,
@@ -31,6 +32,10 @@ const failureOf = (err: unknown): TransferGrantConversionFailure =>
         ? 'invalid_amount'
         : 'failed';
 
+type Attempt =
+  | { outcome: ConvertedTransferGrant | 'open_round' | null }
+  | { failure: NonNullable<ConvertTransferGrantsResult['failed']>[number] };
+
 export async function convertTransferGrants(
   deps: GrantConversionDeps,
   { sources, limit, dryRun, after }: ConvertTransferGrantsInput,
@@ -50,23 +55,26 @@ export async function convertTransferGrants(
     .orderBy(asc(promoGrant.id))
     .limit(limit);
 
-  const converted: ConvertedTransferGrant[] = [];
-  const failed: NonNullable<ConvertTransferGrantsResult['failed']> = [];
-  for (const { id } of candidates) {
-    const outcome = dryRun
-      ? await previewConversion(deps, id, sources)
-      : await convertGrant(deps, wallet, { grantId: id, sources }, actor).catch((err: unknown) => {
-          deps.logger.error(
-            { grantId: id, err },
-            'transfer grant conversion failed; the grant stays live',
-          );
-          failed.push({ grantId: id, reason: failureOf(err) });
-          return null;
-        });
-    if (outcome !== null && outcome !== 'open_round') {
-      converted.push(outcome);
-    }
-  }
+  const attempts = await mapConcurrent(candidates, 1, async ({ id }): Promise<Attempt> => {
+    return dryRun
+      ? { outcome: await previewConversion(deps, id, sources) }
+      : await convertGrant(deps, wallet, { grantId: id, sources }, actor).then(
+          (outcome) => ({ outcome }),
+          (err: unknown) => {
+            deps.logger.error(
+              { grantId: id, err },
+              'transfer grant conversion failed; the grant stays live',
+            );
+            return { failure: { grantId: id, reason: failureOf(err) } };
+          },
+        );
+  });
+  const converted = attempts.flatMap((attempt) =>
+    'outcome' in attempt && attempt.outcome !== null && attempt.outcome !== 'open_round'
+      ? [attempt.outcome]
+      : [],
+  );
+  const failed = attempts.flatMap((attempt) => ('failure' in attempt ? [attempt.failure] : []));
 
   const [left] = await deps.drizzle.db
     .select({ n: count() })

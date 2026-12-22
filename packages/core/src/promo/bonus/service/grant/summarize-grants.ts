@@ -25,10 +25,11 @@ type Counted = { count: number; amount: string };
 
 const counted = (): Counted => ({ count: 0, amount: MONEY_ZERO });
 
-const add = (into: Counted, more: Counted) => {
-  into.count += more.count;
-  into.amount = moneyAdd(into.amount, more.amount);
-};
+const plus = <T extends Counted>(into: T, more: Counted): T => ({
+  ...into,
+  count: into.count + more.count,
+  amount: moneyAdd(into.amount, more.amount),
+});
 
 function emptyCurrency(currency: string): GrantsSummaryCurrency {
   return {
@@ -49,22 +50,31 @@ function emptyCurrency(currency: string): GrantsSummaryCurrency {
   };
 }
 
-function sourceOf(row: GrantsSummaryCurrency, source: BonusGrantSource) {
-  let found = row.bySource.find((item) => item.source === source);
-  if (!found) {
-    found = { source, granted: counted(), converted: counted() };
-    row.bySource.push(found);
-  }
-  return found;
+type SourceTotals = GrantsSummaryCurrency['bySource'][number];
+
+function withSource(
+  row: GrantsSummaryCurrency,
+  source: BonusGrantSource,
+  change: (totals: SourceTotals) => SourceTotals,
+): GrantsSummaryCurrency {
+  const found = row.bySource.find((item) => item.source === source);
+  const others = row.bySource.filter((item) => item !== found);
+  return {
+    ...row,
+    bySource: [...others, change(found ?? { source, granted: counted(), converted: counted() })],
+  };
 }
 
-function reasonCount(row: GrantsSummaryCurrency, reason: BonusForfeitReason, total: number) {
-  const found = row.forfeited.byReason.find((item) => item.reason === reason);
-  if (found) {
-    found.count += total;
-  } else {
-    row.forfeited.byReason.push({ reason, count: total });
-  }
+function withReason(
+  byReason: GrantsSummaryCurrency['forfeited']['byReason'],
+  reason: BonusForfeitReason,
+  total: number,
+) {
+  const found = byReason.find((item) => item.reason === reason);
+  return [
+    ...byReason.filter((item) => item !== found),
+    { reason, count: (found?.count ?? 0) + total },
+  ];
 }
 
 type Window = { from: Date; to: Date };
@@ -166,28 +176,47 @@ function readLiveTotals(db: DrizzleService['db'], soon: Date, narrowed: SQL | un
     .groupBy(grant.currency);
 }
 
+function addGranted(
+  row: GrantsSummaryCurrency,
+  { source: cause, count: total, amount }: Awaited<ReturnType<typeof readActivatedTotals>>[number],
+): GrantsSummaryCurrency {
+  const figures = { count: total, amount };
+  return withSource({ ...row, granted: plus(row.granted, figures) }, cause, (totals) => ({
+    ...totals,
+    granted: plus(totals.granted, figures),
+  }));
+}
+
 function addClosed(
   row: GrantsSummaryCurrency,
   {
     source: cause,
     status,
     reason,
-    ...figures
-  }: Omit<Awaited<ReturnType<typeof readClosedTotals>>[number], 'currency'>,
-) {
+    count: total,
+    amount,
+  }: Awaited<ReturnType<typeof readClosedTotals>>[number],
+): GrantsSummaryCurrency {
+  const figures = { count: total, amount };
   if (status === 'completed') {
-    add(row.converted, figures);
-    add(sourceOf(row, cause).converted, figures);
-  } else if (status === 'expired') {
-    add(row.expired, figures);
-  } else if (status === 'forfeited') {
-    add(row.forfeited, figures);
-    if (reason) {
-      reasonCount(row, reason, figures.count);
-    }
-  } else if (status === 'cancelled') {
-    row.cancelled += figures.count;
+    return withSource({ ...row, converted: plus(row.converted, figures) }, cause, (totals) => ({
+      ...totals,
+      converted: plus(totals.converted, figures),
+    }));
   }
+  if (status === 'expired') {
+    return { ...row, expired: plus(row.expired, figures) };
+  }
+  if (status === 'forfeited') {
+    const forfeited = plus(row.forfeited, figures);
+    return {
+      ...row,
+      forfeited: reason
+        ? { ...forfeited, byReason: withReason(forfeited.byReason, reason, total) }
+        : forfeited,
+    };
+  }
+  return status === 'cancelled' ? { ...row, cancelled: row.cancelled + total } : row;
 }
 
 function foldByCurrency(
@@ -195,34 +224,36 @@ function foldByCurrency(
   ended: Awaited<ReturnType<typeof readClosedTotals>>,
   live: Awaited<ReturnType<typeof readLiveTotals>>,
 ): GrantsSummaryCurrency[] {
-  const byCurrency = new Map<string, GrantsSummaryCurrency>();
-  const rowOf = (code: string) => {
-    let row = byCurrency.get(code);
-    if (!row) {
-      row = emptyCurrency(code);
-      byCurrency.set(code, row);
-    }
-    return row;
-  };
-  for (const { currency: code, source: cause, ...figures } of granted) {
-    const row = rowOf(code);
-    add(row.granted, figures);
-    add(sourceOf(row, cause).granted, figures);
-  }
-  for (const { currency: code, ...closed } of ended) {
-    addClosed(rowOf(code), closed);
-  }
-  for (const { currency: code, expiringSoonCount, expiringSoonAmount, ...figures } of live) {
-    rowOf(code).outstanding = {
-      ...figures,
-      expiringSoon: { count: expiringSoonCount, amount: expiringSoonAmount },
-    };
-  }
+  const liveOf = new Map(live.map((row) => [row.currency, row]));
+  const codes = [...new Set([...granted, ...ended, ...live].map((row) => row.currency))];
+  return codes
+    .toSorted((a, b) => a.localeCompare(b))
+    .map((code) => {
+      const activated = granted
+        .filter((row) => row.currency === code)
+        .reduce(addGranted, emptyCurrency(code));
+      const row = ended.filter((closed) => closed.currency === code).reduce(addClosed, activated);
+      return {
+        ...row,
+        bySource: row.bySource.toSorted((a, b) => a.source.localeCompare(b.source)),
+        forfeited: {
+          ...row.forfeited,
+          byReason: row.forfeited.byReason.toSorted(
+            (a, b) => b.count - a.count || a.reason.localeCompare(b.reason),
+          ),
+        },
+        outstanding: outstandingOf(row, liveOf.get(code)),
+      };
+    });
+}
 
-  const currencies = [...byCurrency.values()].sort((a, b) => a.currency.localeCompare(b.currency));
-  for (const row of currencies) {
-    row.bySource.sort((a, b) => a.source.localeCompare(b.source));
-    row.forfeited.byReason.sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
+function outstandingOf(
+  row: GrantsSummaryCurrency,
+  live: Awaited<ReturnType<typeof readLiveTotals>>[number] | undefined,
+): GrantsSummaryCurrency['outstanding'] {
+  if (!live) {
+    return row.outstanding;
   }
-  return currencies;
+  const { currency: _, expiringSoonCount, expiringSoonAmount, ...figures } = live;
+  return { ...figures, expiringSoon: { count: expiringSoonCount, amount: expiringSoonAmount } };
 }

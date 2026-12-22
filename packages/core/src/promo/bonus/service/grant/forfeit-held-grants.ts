@@ -5,7 +5,7 @@ import {
   type BonusForfeitHeldArgs,
   BonusForfeitNotAcknowledgedError,
 } from '@openora/core/contracts';
-import type { DrizzleTx } from '@openora/core/server';
+import { type DrizzleTx, mapConcurrent } from '@openora/core/server';
 import { promoGrant } from '../../schema/index.js';
 import type { GrantLifecycleDeps } from '../shared/deps.js';
 import { type ClosedGrant, closeGrant } from './close-grant.js';
@@ -21,16 +21,12 @@ export async function expireDueGrants(deps: GrantLifecycleDeps): Promise<ClosedG
     .orderBy(asc(promoGrant.expiresAt))
     .limit(EXPIRY_SWEEP_BATCH);
 
-  const closed: ClosedGrant[] = [];
-  for (const { id } of due) {
-    const row = await deps.drizzle.db.transaction((tx) =>
+  const closed = await mapConcurrent(due, 1, ({ id }) =>
+    deps.drizzle.db.transaction((tx) =>
       closeGrant(deps, tx, id, { status: 'expired', action: 'promo.bonus.expired' }),
-    );
-    if (row) {
-      closed.push(row);
-    }
-  }
-  return closed;
+    ),
+  );
+  return closed.flatMap((row) => (row ? [row] : []));
 }
 
 export async function forfeitAllGrantsFor(
@@ -45,21 +41,17 @@ export async function forfeitAllGrantsFor(
     .where(and(eq(promoGrant.userId, userId), inArray(promoGrant.status, LIVE_STATUSES)))
     .orderBy(asc(promoGrant.createdAt));
 
-  const closed: ClosedGrant[] = [];
-  for (const { id } of live) {
-    const row = await deps.drizzle.db.transaction((tx) =>
+  const closed = await mapConcurrent(live, 1, ({ id }) =>
+    deps.drizzle.db.transaction((tx) =>
       closeGrant(deps, tx, id, {
         status: 'forfeited',
         action: 'promo.bonus.forfeited',
         reason,
         ...(actor === undefined ? {} : { actor }),
       }),
-    );
-    if (row) {
-      closed.push(row);
-    }
-  }
-  return closed;
+    ),
+  );
+  return closed.flatMap((row) => (row ? [row] : []));
 }
 
 export async function forfeitHeldGrants(
@@ -85,19 +77,15 @@ export async function forfeitHeldGrants(
     throw new BonusForfeitNotAcknowledgedError(unacknowledged);
   }
 
-  const closed: ClosedGrant[] = [];
-  for (const { id } of held) {
-    const row = await closeGrant(deps, tx, id, {
+  const closed = await mapConcurrent(held, 1, ({ id }) =>
+    closeGrant(deps, tx, id, {
       status: 'forfeited',
       action: 'promo.bonus.forfeited',
       reason,
       actor,
       note,
       ...(meta === undefined ? {} : { meta }),
-    });
-    if (row) {
-      closed.push(row);
-    }
-  }
-  return closed;
+    }),
+  );
+  return closed.flatMap((row) => (row ? [row] : []));
 }

@@ -12,6 +12,7 @@ import {
   moneyAdd,
   moneyCompare,
   moneySubtract,
+  foldAsync,
 } from '@openora/core/server';
 import { type PromoGrant, promoGrantEntry } from '../../schema/index.js';
 import { splitAcross, type FundSplit } from '../shared/fund-bucket.js';
@@ -174,43 +175,55 @@ async function applySlices(
   args: BonusSettleArgs,
   slices: ReturnType<typeof sliceOutstanding>,
 ) {
+  return foldAsync(slices, {
+    seed: { settled: MONEY_ZERO, forfeited: MONEY_ZERO },
+    step: async (totals, slice) => {
+      const applied = await applySlice(tx, args, slice);
+      return {
+        settled: moneyAdd(totals.settled, applied.settled),
+        forfeited: moneyAdd(totals.forfeited, applied.forfeited),
+      };
+    },
+  });
+}
+
+async function applySlice(
+  tx: DrizzleTx,
+  args: BonusSettleArgs,
+  { row, slice }: ReturnType<typeof sliceOutstanding>[number],
+) {
+  const nothing = { settled: MONEY_ZERO, forfeited: MONEY_ZERO };
   const reversal = args.kind === 'bet_reversal';
-  let settled = MONEY_ZERO;
-  let forfeited = MONEY_ZERO;
-  for (const { row, slice } of slices) {
-    const realSlice = realOf(slice);
-    if (!moneyIsPositive(slice.bonus) && !moneyIsPositive(realSlice)) {
-      continue;
-    }
-
-    const applied = reversal
-      ? await reverseGrantRound(tx, args, { outstanding: row, slice })
-      : await creditGrantBonus(tx, row.stake.grantId, slice);
-    if (applied === null) {
-      const lost = { grantId: row.stake.grantId, bonus: slice.bonus };
-      if (await recordForfeitedSlice(tx, args, lost)) {
-        forfeited = moneyAdd(forfeited, slice.bonus);
-      }
-      continue;
-    }
-    settled = moneyAdd(settled, slice.bonus);
-
-    await tx.insert(promoGrantEntry).values({
-      grantId: row.stake.grantId,
-      userId: args.userId,
-      currency: args.currency,
-      type: reversal ? 'reversal' : 'win',
-      bonusAmount: slice.bonus,
-      realAmount: realSlice,
-      unlinkedAmount: slice.unlinked,
-      linkedAmount: slice.linked,
-      wageringDelta: reversal ? `-${applied.progressReversed}` : MONEY_ZERO,
-      balanceAfter: applied.balanceAfter,
-      providerName: args.providerName,
-      externalRoundId: args.externalRoundId,
-    });
+  const realSlice = realOf(slice);
+  if (!moneyIsPositive(slice.bonus) && !moneyIsPositive(realSlice)) {
+    return nothing;
   }
-  return { settled, forfeited };
+
+  const applied = reversal
+    ? await reverseGrantRound(tx, args, { outstanding: row, slice })
+    : await creditGrantBonus(tx, row.stake.grantId, slice);
+  if (applied === null) {
+    const lost = { grantId: row.stake.grantId, bonus: slice.bonus };
+    return (await recordForfeitedSlice(tx, args, lost))
+      ? { ...nothing, forfeited: slice.bonus }
+      : nothing;
+  }
+
+  await tx.insert(promoGrantEntry).values({
+    grantId: row.stake.grantId,
+    userId: args.userId,
+    currency: args.currency,
+    type: reversal ? 'reversal' : 'win',
+    bonusAmount: slice.bonus,
+    realAmount: realSlice,
+    unlinkedAmount: slice.unlinked,
+    linkedAmount: slice.linked,
+    wageringDelta: reversal ? `-${applied.progressReversed}` : MONEY_ZERO,
+    balanceAfter: applied.balanceAfter,
+    providerName: args.providerName,
+    externalRoundId: args.externalRoundId,
+  });
+  return { ...nothing, settled: slice.bonus };
 }
 
 async function recordForfeitedSlice(

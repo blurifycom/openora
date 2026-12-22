@@ -5,6 +5,7 @@ import {
   EXCHANGE_RATE_READER,
   IDENTITY_READER,
   UuidSchema,
+  createCell,
   queue,
   type BonusForfeitHeldArgs,
   type BonusForfeitOutcome,
@@ -68,17 +69,24 @@ export function grantDepsOf(c: BonusContainer): GrantDeps {
 }
 
 export function lazyGrantLifecycle() {
-  let deps: GrantLifecycleDeps | null = null;
+  const resolved = createCell<GrantLifecycleDeps | null>(null);
   return {
-    resolve: (c: BonusContainer) =>
-      (deps ??= {
+    resolve: (c: BonusContainer) => {
+      const known = resolved.get();
+      if (known) {
+        return known;
+      }
+      const deps: GrantLifecycleDeps = {
         drizzle: c.get(DRIZZLE),
         audit: c.get(AUDIT_WRITER),
         events: c.get(EVENT_BUS),
         playEligibility: bonusPlayEligibilityOf(c),
         concurrency: bonusConfigOf(c).grantConcurrency,
-      }),
-    current: () => deps,
+      };
+      resolved.set(deps);
+      return deps;
+    },
+    current: resolved.get,
   };
 }
 
@@ -180,7 +188,7 @@ export function wireGrantClosing(
   ctx: BonusPluginContext,
   currentLifecycle: () => GrantLifecycleDeps | null,
 ) {
-  let jobs: JobQueueAdapter | null = null;
+  const jobs = createCell<JobQueueAdapter | null>(null);
   registerExpiryWorker(ctx, currentLifecycle);
   registerForfeitWorker(ctx, currentLifecycle);
 
@@ -191,10 +199,11 @@ export function wireGrantClosing(
     reason,
     initiatedBy,
   }: ForfeitTrigger) => {
-    if (!jobs) {
+    const queued = jobs.get();
+    if (!queued) {
       throw new Error(`promo bonus forfeit for '${topic}' - job queue not bound yet`);
     }
-    await jobs.enqueue(
+    await queued.enqueue(
       FORFEIT_QUEUE,
       {
         userId,
@@ -244,7 +253,7 @@ export function wireGrantClosing(
   );
 
   return (bound: JobQueueAdapter) => {
-    jobs = bound;
+    jobs.set(bound);
   };
 }
 

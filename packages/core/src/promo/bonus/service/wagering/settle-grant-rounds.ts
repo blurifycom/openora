@@ -20,7 +20,7 @@ export async function lockRoundGrants(tx: DrizzleTx, args: RoundKey): Promise<Pr
     .selectDistinct({ grantId: promoGrantRound.grantId })
     .from(promoGrantRound)
     .where(roundWhere(args));
-  const ids = rows.map((row) => row.grantId).sort();
+  const ids = rows.map((row) => row.grantId).toSorted();
   if (ids.length > 0) {
     await tx
       .select({ id: promoGrant.id })
@@ -80,7 +80,7 @@ export async function settleGrantRounds(
       });
     }
   }
-  return [...new Set(rounds.map((round) => round.grantId))].sort();
+  return [...new Set(rounds.map((round) => round.grantId))].toSorted();
 }
 
 async function creditWageringProgress(

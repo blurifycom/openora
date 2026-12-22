@@ -113,33 +113,50 @@ export function strictestMaxBet(
   }, null);
 }
 
+function takeFrom(remaining: string, available: string) {
+  const taken = moneyCompare(remaining, available) <= 0 ? remaining : available;
+  return moneyIsPositive(taken)
+    ? { taken, rest: moneySubtract(remaining, taken) }
+    : { taken: MONEY_ZERO, rest: remaining };
+}
+
+type GrantPots = { available: GrantSpend; allowed: ReadonlySet<FundBucket> };
+
+function drawGrant(remaining: string, { available, allowed }: GrantPots) {
+  return GRANT_SPEND_ORDER.reduce(
+    (drawn, bucket) => {
+      if (!allowed.has(bucket)) {
+        return drawn;
+      }
+      const { taken, rest } = takeFrom(drawn.rest, available[bucket]);
+      return { rest, spend: { ...drawn.spend, [bucket]: taken } };
+    },
+    { rest: remaining, spend: EMPTY_GRANT_SPEND },
+  );
+}
+
 export function splitAcrossGrants(args: {
   stake: string;
   free: string;
-  grants: readonly { available: GrantSpend; allowed: ReadonlySet<FundBucket> }[];
+  grants: readonly GrantPots[];
   order: BonusFreeFundsOrder;
 }): { free: string; grants: GrantSpend[] } | null {
-  let remaining = args.stake;
-  const take = (available: string) => {
-    const taken = moneyCompare(remaining, available) <= 0 ? remaining : available;
-    if (!moneyIsPositive(taken)) {
-      return MONEY_ZERO;
-    }
-    remaining = moneySubtract(remaining, taken);
-    return taken;
-  };
-  const fromFree = args.order === 'first' ? take(args.free) : MONEY_ZERO;
-  const grants = args.grants.map(({ available, allowed }) => {
-    const spend: GrantSpend = { ...EMPTY_GRANT_SPEND };
-    for (const bucket of GRANT_SPEND_ORDER) {
-      if (allowed.has(bucket)) {
-        spend[bucket] = take(available[bucket]);
-      }
-    }
-    return spend;
-  });
-  const free = args.order === 'first' ? fromFree : take(args.free);
-  return moneyIsPositive(remaining) ? null : { free, grants };
+  const freeFirst =
+    args.order === 'first'
+      ? takeFrom(args.stake, args.free)
+      : { taken: MONEY_ZERO, rest: args.stake };
+  const drawn = args.grants.reduce<{ rest: string; grants: GrantSpend[] }>(
+    (state, grant) => {
+      const { rest, spend } = drawGrant(state.rest, grant);
+      return { rest, grants: [...state.grants, spend] };
+    },
+    { rest: freeFirst.rest, grants: [] },
+  );
+  const freeLast =
+    args.order === 'first'
+      ? { taken: freeFirst.taken, rest: drawn.rest }
+      : takeFrom(drawn.rest, args.free);
+  return moneyIsPositive(freeLast.rest) ? null : { free: freeLast.taken, grants: drawn.grants };
 }
 
 const MINOR_UNIT = `0.${'1'.padStart(MONEY_SCALE, '0')}`;
@@ -158,56 +175,65 @@ export type GrantAttribution<Id> = {
   progress: string;
 };
 
+type Slot<Id> = { grant: AttributionGrant<Id>; realStake: string; progress: string };
+
+function fillSlot<Id>(slot: Slot<Id>, remaining: string) {
+  const { headroom, percent } = slot.grant;
+  const room = moneySubtract(headroom, slot.progress);
+  if (moneyCompare(percent, MONEY_ZERO) <= 0 || moneyCompare(room, MONEY_ZERO) <= 0) {
+    return { slot, remaining, full: false };
+  }
+  const weighted = weightedStake(remaining, percent);
+  if (moneyCompare(weighted, room) <= 0) {
+    return {
+      slot: {
+        ...slot,
+        progress: moneyAdd(slot.progress, weighted),
+        realStake: moneyAdd(slot.realStake, remaining),
+      },
+      remaining: MONEY_ZERO,
+      full: true,
+    };
+  }
+  const consumed = stakeToFill(room, percent);
+  return {
+    slot: { ...slot, progress: headroom, realStake: moneyAdd(slot.realStake, consumed) },
+    remaining: moneySubtract(remaining, consumed),
+    full: false,
+  };
+}
+
 export function attributeStake<Id>(
   grants: readonly AttributionGrant<Id>[],
   realStake: string,
 ): GrantAttribution<Id>[] {
-  const slots = grants.map((g) => {
-    const own = weightedStake(g.bonusStake, g.percent);
-    return {
-      grant: g,
-      realStake: MONEY_ZERO,
-      progress: moneyMin(own, g.headroom),
-    };
-  });
+  const slots: Slot<Id>[] = grants.map((grant) => ({
+    grant,
+    realStake: MONEY_ZERO,
+    progress: moneyMin(weightedStake(grant.bonusStake, grant.percent), grant.headroom),
+  }));
+  const filled = slots.reduce<{ slots: Slot<Id>[]; remaining: string; full: boolean }>(
+    (state, slot) => {
+      if (state.full) {
+        return { ...state, slots: [...state.slots, slot] };
+      }
+      const next = fillSlot(slot, state.remaining);
+      return { ...next, slots: [...state.slots, next.slot] };
+    },
+    { slots: [], remaining: realStake, full: false },
+  );
 
-  let remaining = realStake;
-  for (const slot of slots) {
-    const { headroom, percent } = slot.grant;
-    const room = moneySubtract(headroom, slot.progress);
-    if (moneyCompare(percent, MONEY_ZERO) <= 0 || moneyCompare(room, MONEY_ZERO) <= 0) {
-      continue;
-    }
-    const weighted = weightedStake(remaining, percent);
-    if (moneyCompare(weighted, room) <= 0) {
-      slot.progress = moneyAdd(slot.progress, weighted);
-      slot.realStake = moneyAdd(slot.realStake, remaining);
-      remaining = MONEY_ZERO;
-      break;
-    }
-    const consumed = stakeToFill(room, percent);
-    slot.progress = headroom;
-    slot.realStake = moneyAdd(slot.realStake, consumed);
-    remaining = moneySubtract(remaining, consumed);
-  }
-
-  const [first] = slots;
-  if (first) {
-    first.realStake = moneyAdd(first.realStake, remaining);
-  }
-
-  return slots.map(({ grant, realStake: real, progress }) => ({
+  return filled.slots.map(({ grant, realStake: real, progress }, index) => ({
     id: grant.id,
     bonusStake: grant.bonusStake,
-    realStake: real,
+    realStake: index === 0 ? moneyAdd(real, filled.remaining) : real,
     progress,
   }));
 }
 
 function stakeToFill(room: string, percent: string): string {
-  let stake = moneyDivide(moneyScaleBy(room, '100'), percent);
-  while (moneyCompare(weightedStake(stake, percent), room) < 0) {
-    stake = moneyAdd(stake, MINOR_UNIT);
-  }
-  return stake;
+  const stake = moneyDivide(moneyScaleBy(room, '100'), percent);
+  return moneyCompare(weightedStake(stake, percent), room) < 0
+    ? moneyAdd(stake, MINOR_UNIT)
+    : stake;
 }

@@ -1,5 +1,11 @@
 import type { Uuid, BonusGrantTerms } from '@openora/core/contracts';
-import { moneyCompare, type DrizzleTx, isPositiveMoney, moneyScaleBy } from '@openora/core/server';
+import {
+  moneyCompare,
+  type DrizzleTx,
+  isPositiveMoney,
+  moneyScaleBy,
+  foldAsync,
+} from '@openora/core/server';
 import { ALL_CURRENCIES_DENOMINATION } from '../../contract/index.js';
 import type { PromoOfferRow } from '../../schema/index.js';
 import type { OfferDeps } from '../shared/deps.js';
@@ -49,23 +55,23 @@ export async function findFirstQualifying(
   const currencies = offer.allCurrencies
     ? (await deps.wallet.getDepositsByCurrency(userId, scope.tx)).map((row) => row.currency)
     : [offer.currency];
-  let unpriced: Unpriced | undefined;
-  for (const currency of currencies) {
-    const priced = await denominateOffer(offer, currency, scope.quote);
-    if (priced === null) {
-      unpriced ??= { unpricedCurrency: currency };
-      continue;
-    }
-    const earlier = await deps.wallet.hasQualifyingDeposit(
-      userId,
-      { currency, minAmount: priced.minDeposit, before: scope.before },
-      scope.tx,
-    );
-    if (earlier) {
-      return false;
-    }
-  }
-  return unpriced ?? true;
+  const scanned = await foldAsync(currencies, {
+    seed: { qualified: false, unpriced: undefined as Unpriced | undefined },
+    step: async (state, currency) => {
+      const priced = await denominateOffer(offer, currency, scope.quote);
+      if (priced === null) {
+        return { ...state, unpriced: state.unpriced ?? { unpricedCurrency: currency } };
+      }
+      const earlier = await deps.wallet.hasQualifyingDeposit?.(
+        userId,
+        { currency, minAmount: priced.minDeposit, before: scope.before },
+        scope.tx,
+      );
+      return { ...state, qualified: Boolean(earlier) };
+    },
+    until: (state) => state.qualified,
+  });
+  return scanned.qualified ? false : (scanned.unpriced ?? true);
 }
 
 export function createQuoter(deps: OfferDeps, tx?: DrizzleTx): Quote {

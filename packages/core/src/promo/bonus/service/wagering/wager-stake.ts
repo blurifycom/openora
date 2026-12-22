@@ -6,6 +6,7 @@ import {
   MONEY_ZERO,
   moneyAdd,
   moneySubtract,
+  foldAsync,
 } from '@openora/core/server';
 import { isRealMoneyOnlyProduct } from '../../contract/index.js';
 import { type PromoGrant, promoGrantEntry } from '../../schema/index.js';
@@ -128,17 +129,20 @@ async function checkMaxBet(
 }
 
 function clampGrantCounters(grants: PlannedGrant[], realAvailable: string) {
-  let realLeft = moneyIsPositive(realAvailable) ? realAvailable : MONEY_ZERO;
-  const counters = grants.map(({ grant }) => {
-    const clamped = clampCounters({
-      real: realLeft,
-      unlinked: grant.unlinkedCash,
-      linked: grant.linkedCash,
-    });
-    realLeft = moneySubtract(realLeft, moneyAdd(clamped.unlinked, clamped.linked));
-    return clamped;
-  });
-  return { counters, realLeft };
+  return grants.reduce<{ counters: GrantCounters[]; realLeft: string }>(
+    ({ counters, realLeft }, { grant }) => {
+      const clamped = clampCounters({
+        real: realLeft,
+        unlinked: grant.unlinkedCash,
+        linked: grant.linkedCash,
+      });
+      return {
+        counters: [...counters, clamped],
+        realLeft: moneySubtract(realLeft, moneyAdd(clamped.unlinked, clamped.linked)),
+      };
+    },
+    { counters: [], realLeft: moneyIsPositive(realAvailable) ? realAvailable : MONEY_ZERO },
+  );
 }
 
 function availableOf(plan: PlannedGrant, counters: GrantCounters | undefined) {
@@ -194,63 +198,95 @@ async function attributeShares(tx: DrizzleTx, grants: PlannedGrant[], spent: Sta
   );
 }
 
+type SpentTotals = {
+  balanceAfter: Map<PromoGrant['id'], string>;
+  attributedTo: PromoGrant['id'] | null;
+  bonusSpent: string;
+  weightedAmount: string;
+};
+
 async function spendShares(
   tx: DrizzleTx,
   args: BonusWagerArgs,
   { grants, counters, spent, attribution }: StakeShares,
 ) {
-  const balanceAfter = new Map(grants.map(({ grant }) => [grant.id, grant.bonusBalance]));
-  let attributedTo: PromoGrant['id'] | null = null;
-  let bonusSpent = MONEY_ZERO;
-  let weightedAmount = MONEY_ZERO;
-  for (const [i, share] of attribution.entries()) {
-    const plan = grants[i];
-    if (!plan) {
-      continue;
-    }
-    const own = spent.grants[i] ?? EMPTY_GRANT_SPEND;
-    weightedAmount = sumOf(
-      weightedAmount,
-      weightedStake(sumOf(share.bonusStake, share.realStake), plan.percent),
-    );
-    const touched =
-      moneyIsPositive(share.bonusStake) ||
-      moneyIsPositive(share.realStake) ||
-      moneyIsPositive(share.progress);
-    if (!touched) {
-      continue;
-    }
-    const after = await spendGrant(
-      tx,
-      plan.grant.id,
-      { free: MONEY_ZERO, ...own },
-      counters[i] ?? EMPTY_COUNTERS,
-    );
-    if (after === null) {
-      throw new Error(`bonus grant ${plan.grant.id} refused a stake it was locked to cover`);
-    }
-    balanceAfter.set(plan.grant.id, after.balanceAfter);
-    bonusSpent = sumOf(bonusSpent, own.bonus);
-    attributedTo ??= plan.grant.id;
+  const seed: SpentTotals = {
+    balanceAfter: new Map(grants.map(({ grant }) => [grant.id, grant.bonusBalance])),
+    attributedTo: null,
+    bonusSpent: MONEY_ZERO,
+    weightedAmount: MONEY_ZERO,
+  };
+  return foldAsync(attribution.entries(), {
+    seed,
+    step: async (totals, [i, share]) => {
+      const plan = grants[i];
+      if (!plan) {
+        return totals;
+      }
+      const own = spent.grants[i] ?? EMPTY_GRANT_SPEND;
+      const weightedAmount = sumOf(
+        totals.weightedAmount,
+        weightedStake(sumOf(share.bonusStake, share.realStake), plan.percent),
+      );
+      const touched =
+        moneyIsPositive(share.bonusStake) ||
+        moneyIsPositive(share.realStake) ||
+        moneyIsPositive(share.progress);
+      if (!touched) {
+        return { ...totals, weightedAmount };
+      }
+      const balance = await recordGrantSpend(tx, args, {
+        plan,
+        own,
+        share,
+        counters: counters[i] ?? EMPTY_COUNTERS,
+      });
+      return {
+        balanceAfter: new Map([...totals.balanceAfter, [plan.grant.id, balance]]),
+        attributedTo: totals.attributedTo ?? plan.grant.id,
+        bonusSpent: sumOf(totals.bonusSpent, own.bonus),
+        weightedAmount,
+      };
+    },
+  });
+}
 
-    await tx.insert(promoGrantEntry).values({
-      grantId: plan.grant.id,
-      userId: args.userId,
-      currency: args.currency,
-      type: 'stake',
-      bonusAmount: `-${own.bonus}`,
-      realAmount: sumOf(share.realStake, sumOf(own.unlinked, own.linked)),
-      unlinkedAmount: own.unlinked,
-      linkedAmount: own.linked,
-      wageringDelta: MONEY_ZERO,
-      wagerInputs: plan.wagerInputs,
-      balanceAfter: after.balanceAfter,
-      providerName: args.providerName,
-      externalRoundId: args.externalRoundId,
-    });
-    await openGrantRound(tx, args, { grantId: plan.grant.id, weighted: share.progress });
+async function recordGrantSpend(
+  tx: DrizzleTx,
+  args: BonusWagerArgs,
+  {
+    plan,
+    own,
+    share,
+    counters,
+  }: {
+    plan: PlannedGrant;
+    own: StakeSplit['grants'][number];
+    share: StakeShares['attribution'][number];
+    counters: { unlinked: string; linked: string };
+  },
+) {
+  const after = await spendGrant(tx, plan.grant.id, { free: MONEY_ZERO, ...own }, counters);
+  if (after === null) {
+    throw new Error(`bonus grant ${plan.grant.id} refused a stake it was locked to cover`);
   }
-  return { balanceAfter, attributedTo, bonusSpent, weightedAmount };
+  await tx.insert(promoGrantEntry).values({
+    grantId: plan.grant.id,
+    userId: args.userId,
+    currency: args.currency,
+    type: 'stake',
+    bonusAmount: `-${own.bonus}`,
+    realAmount: sumOf(share.realStake, sumOf(own.unlinked, own.linked)),
+    unlinkedAmount: own.unlinked,
+    linkedAmount: own.linked,
+    wageringDelta: MONEY_ZERO,
+    wagerInputs: plan.wagerInputs,
+    balanceAfter: after.balanceAfter,
+    providerName: args.providerName,
+    externalRoundId: args.externalRoundId,
+  });
+  await openGrantRound(tx, args, { grantId: plan.grant.id, weighted: share.progress });
+  return after.balanceAfter;
 }
 
 async function recordUnattributedStake(

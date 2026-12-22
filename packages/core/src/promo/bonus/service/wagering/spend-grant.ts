@@ -23,7 +23,7 @@ export async function lockLiveGrants(tx: DrizzleTx, userId: Uuid, currency: stri
     .where(isLiveGrantIn(userId, currency))
     .orderBy(asc(promoGrant.id))
     .for('update');
-  return rows.sort(
+  return rows.toSorted(
     (a, b) =>
       a.expiresAt.getTime() - b.expiresAt.getTime() ||
       a.createdAt.getTime() - b.createdAt.getTime() ||

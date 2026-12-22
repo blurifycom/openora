@@ -1,7 +1,8 @@
-import type {
-  BonusFundLockCommands,
-  BonusOutflowArgs,
-  RealtimeTransport,
+import {
+  createCell,
+  type BonusFundLockCommands,
+  type BonusOutflowArgs,
+  type RealtimeTransport,
 } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import {
@@ -31,13 +32,13 @@ const BALANCE_SIGNALS = [
 ] as const;
 
 export function wireBalanceSignals(ctx: BonusPluginContext) {
-  let realtime: RealtimeTransport | null = null;
+  const realtime = createCell<RealtimeTransport | null>(null);
   for (const [topic, reason] of BALANCE_SIGNALS) {
     ctx.events.on(topic, ({ userId, currency }, envelope) => {
       if (!envelope) {
         return;
       }
-      return realtime?.publish(bonusBalanceChannel(userId), {
+      return realtime.get()?.publish(bonusBalanceChannel(userId), {
         eventId: envelope.eventId,
         currency,
         reason,
@@ -45,6 +46,6 @@ export function wireBalanceSignals(ctx: BonusPluginContext) {
     });
   }
   return (bound: RealtimeTransport) => {
-    realtime = bound;
+    realtime.set(bound);
   };
 }
