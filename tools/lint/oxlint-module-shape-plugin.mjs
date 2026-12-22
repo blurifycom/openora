@@ -7,10 +7,18 @@ import {
   coreSrcSegments,
   ENGINE_ZONES,
   EXCLUDED_TOP_DIRS,
+  filename,
+  isTestFile,
   LAYER_DIRS,
   nestsTooDeep,
   placeInLayer,
 } from './_layout.mjs';
+import {
+  errorClassInErrorsFile,
+  fileMatchesExport,
+  oneClassPerFile,
+  pluginIsWiring,
+} from './_split-rules.mjs';
 
 const ROOT_ALLOWED_FILES = new Set([
   'index.ts',
@@ -33,10 +41,6 @@ const SERVICE_FILE_ALLOWLIST = new Set([
   'tag-mappers.ts',
   'phone-country.ts',
 ]);
-
-function filename(context) {
-  return (context.filename ?? context.getFilename?.() ?? '').replace(/\\/g, '/');
-}
 
 const moduleFilePlacement = {
   create(context) {
@@ -740,10 +744,6 @@ const FUNCTION_NODE_TYPES = new Set([
   'FunctionDeclaration',
 ]);
 
-function isTestFile(file) {
-  return /\.(test|spec)\.ts$/.test(file) || file.includes('/__tests__/');
-}
-
 const ADMIN_GUARD_METHODS = new Set(['assert', 'assertSuperAdmin']);
 
 function isAdminGuardCall(node) {
@@ -1170,5 +1170,9 @@ export default {
     'no-error-subclass': noErrorSubclass,
     'no-adapter-call-in-tx': noAdapterCallInTx,
     'no-sleep-in-tests': noSleepInTests,
+    'file-matches-export': fileMatchesExport,
+    'error-class-in-errors-file': errorClassInErrorsFile,
+    'one-class-per-file': oneClassPerFile,
+    'plugin-is-wiring': pluginIsWiring,
   },
 };

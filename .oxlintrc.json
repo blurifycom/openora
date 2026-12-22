@@ -38,6 +38,10 @@
     "oss-module-shape/no-error-subclass": "error",
     "oss-module-shape/no-adapter-call-in-tx": "error",
     "oss-module-shape/no-sleep-in-tests": "error",
+    "oss-module-shape/file-matches-export": "error",
+    "oss-module-shape/error-class-in-errors-file": "error",
+    "oss-module-shape/one-class-per-file": "error",
+    "oss-module-shape/plugin-is-wiring": "error",
     "import/no-default-export": "error"
   },
   "ignorePatterns": [

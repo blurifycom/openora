@@ -77,6 +77,9 @@
         "packages/core/src/**",
         "packages/core/package.json",
         "tools/lint/_layout.mjs",
+        "tools/lint/_moved.ts",
+        "tools/lint/_numeric-baseline.ts",
+        "tools/lint/shape-baseline.json",
         "tools/lint/verify-module-shape.ts"
       ],
       "outputs": []
@@ -91,7 +94,10 @@
         "!**/node_modules/**",
         "!**/dist/**",
         "package.json",
-        "tools/lint/verify-references.ts"
+        ".oxlintrc.json",
+        "packages/core/oxlint/*.json",
+        "packages/core/generators/**",
+        "tools/**"
       ],
       "outputs": []
     },
@@ -101,11 +107,11 @@
     },
     "//#check:ratchet": {
       "inputs": [
-        "packages/core/src/**",
-        "tools/lint/_moved.ts",
-        "tools/lint/_numeric-baseline.ts",
-        "tools/lint/ratchet.ts",
-        "tools/lint/ratchet-baseline.json"
+        "{packages,apps,tools}/**/*.{ts,tsx,mts,cts,js,mjs,cjs,jsx}",
+        "tools/lint/ratchet-baseline.json",
+        "!**/node_modules/**",
+        "!**/dist/**",
+        "!**/.next/**"
       ],
       "outputs": []
     },

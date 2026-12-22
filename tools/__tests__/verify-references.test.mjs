@@ -255,3 +255,37 @@ test('a skill supporting file needs no frontmatter', () => {
   });
   assert.equal(code, 0);
 });
+
+const lintConfig = {
+  '.oxlintrc.json': JSON.stringify({ rules: { 'oss-boundaries/no-x': 'error' } }),
+};
+const TEMPLATE = 'packages/core/generators/src/templates/module/schema.hbs';
+
+test('accepts a cited lint rule that a config enables', () => {
+  const { code, output } = run({
+    ...lintConfig,
+    [TEMPLATE]: '- never x (lint: no-x)\n',
+    'docs/standards/a.md': 'never x (lint: `oss-boundaries/no-x`)\n',
+  });
+  assert.equal(code, 0, output);
+});
+
+test('flags a cited lint rule that no config enables', () => {
+  const { code, output } = run({
+    ...lintConfig,
+    [TEMPLATE]: '- never y (lint: no-y)\n',
+    'tools/lint/messages.mjs': "export const hint = 'see oss-boundaries/no-z';\n",
+  });
+  assert.equal(code, 1);
+  assert.match(output, /schema\.hbs:1: lint rule does not exist or is not enabled: no-y/);
+  assert.match(output, /messages\.mjs:1: .*oss-boundaries\/no-z/);
+});
+
+test('asks to delete the exemption of a template rule that is gone', () => {
+  const { code, output } = run({
+    ...lintConfig,
+    'packages/core/generators/src/templates/module/router.hbs': 'plain\n',
+  });
+  assert.equal(code, 1);
+  assert.match(output, /require-admin-guard is resolved; delete it from UNBUILT_LINT_RULES/);
+});

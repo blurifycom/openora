@@ -24,6 +24,20 @@ const CITING_CONFIG_FILES = ['.dependency-cruiser.cjs'];
 
 const DESCRIBES_ANOTHER_REPO = new Set(['docs/guides/downstream-consumer.md']);
 
+const LINT_CONFIGS = ['.oxlintrc.json', 'packages/core/oxlint/oxlintrc.json'];
+
+const LINT_CITING_ROOTS = ['tools/', 'packages/core/generators/', 'docs/', '.rulesync/'];
+
+const LINT_CITATION_EXEMPT = ['tools/__tests__/', 'docs/adr/'];
+
+const LINT_CITATION =
+  /\(lint: `?([a-z][\w/-]*)`?\)|\b((?:oss-module-shape|oss-boundaries|openora-tests|openora-comments)\/[a-z][\w-]*)/g;
+
+const UNBUILT_LINT_RULES = new Map([
+  ['packages/core/generators/src/templates/module/service.hbs', 'money-in-transaction'],
+  ['packages/core/generators/src/templates/module/router.hbs', 'require-admin-guard'],
+]);
+
 type Violation = { file: string; line: number; message: string };
 const violations: Violation[] = [];
 
@@ -335,6 +349,42 @@ const checkAdrNumbering = () => {
   }
 };
 
+type LintConfig = {
+  rules?: Record<string, unknown>;
+  overrides?: { rules?: Record<string, unknown> }[];
+};
+
+const lintRules = new Set(
+  LINT_CONFIGS.filter((path) => trackedFiles.includes(path)).flatMap((path) => {
+    const config = JSON.parse(readFileSync(join(repoRoot, path), 'utf8')) as LintConfig;
+    return [config, ...(config.overrides ?? [])].flatMap(({ rules }) => Object.keys(rules ?? {}));
+  }),
+);
+
+const lintRuleNames = new Set([...lintRules].map((rule) => rule.split('/').at(-1)));
+
+const isLintRule = (cited: string) =>
+  cited.includes('/') ? lintRules.has(cited) : lintRuleNames.has(cited);
+
+const checkLintCitations = (file: string) => {
+  const cited = new Set<string>();
+  readFileSync(join(repoRoot, file), 'utf8')
+    .split('\n')
+    .forEach((line, index) => {
+      for (const [, tagged, prefixed] of line.matchAll(LINT_CITATION)) {
+        const rule = tagged ?? prefixed;
+        cited.add(rule);
+        if (!isLintRule(rule) && UNBUILT_LINT_RULES.get(file) !== rule) {
+          report(file, index, `lint rule does not exist or is not enabled: ${rule}`);
+        }
+      }
+    });
+  const unbuilt = UNBUILT_LINT_RULES.get(file);
+  if (unbuilt && (isLintRule(unbuilt) || !cited.has(unbuilt))) {
+    report(file, 0, `${unbuilt} is resolved; delete it from UNBUILT_LINT_RULES`);
+  }
+};
+
 for (const file of markdownFiles) {
   const lines = readFileSync(join(repoRoot, file), 'utf8').split('\n');
 
@@ -381,6 +431,16 @@ for (const file of [
   checkHeadingCitations(file, lines);
   if (file.startsWith('.github/')) {
     checkWorkflowScripts(file, lines);
+  }
+}
+
+for (const file of trackedFiles) {
+  if (
+    LINT_CITING_ROOTS.some((path) => file.startsWith(path)) &&
+    !LINT_CITATION_EXEMPT.some((path) => file.startsWith(path)) &&
+    existsSync(join(repoRoot, file))
+  ) {
+    checkLintCitations(file);
   }
 }
 

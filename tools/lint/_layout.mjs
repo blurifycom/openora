@@ -1,3 +1,11 @@
+export function filename(context) {
+  return (context.filename ?? context.getFilename?.() ?? '').replace(/\\/g, '/');
+}
+
+export function isTestFile(file) {
+  return /\.(test|spec)\.ts$/.test(file) || file.includes('/__tests__/');
+}
+
 export const ENGINE_ZONES = new Set(['contracts', 'server', 'react', 'scripts']);
 export const EXCLUDED_TOP_DIRS = new Set(['common', 'testing']);
 

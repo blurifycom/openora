@@ -272,3 +272,67 @@ test('no-sleep-in-tests ignores non-test files', () => {
   const source = `export const pause = () => new Promise((resolve) => setTimeout(resolve, 5));\n`;
   assert.deepEqual(lint('no-sleep-in-tests', 'packages/testing/src/helpers.ts', source), []);
 });
+
+const GROUP = 'packages/core/src/wallet/service/withdrawal';
+
+test('file-matches-export accepts the main export in camelCase or PascalCase', () => {
+  const use = 'export const approveWithdrawal = () => 1;\nexport type Input = 1;\n';
+  assert.deepEqual(lint('file-matches-export', `${GROUP}/approve-withdrawal.ts`, use), []);
+  const port = 'class WithdrawalPort {}\nexport { WithdrawalPort };\n';
+  assert.deepEqual(lint('file-matches-export', `${GROUP}/withdrawal-port.ts`, port), []);
+  for (const name of ['deps.ts', 'withdrawal.errors.ts', 'withdrawal.types.ts']) {
+    assert.deepEqual(lint('file-matches-export', `${GROUP}/${name}`, 'export type D = 1;\n'), []);
+  }
+  const flat = 'packages/core/src/wallet/service/wallet.service.ts';
+  assert.deepEqual(lint('file-matches-export', flat, 'export const other = 1;\n'), []);
+});
+
+test('file-matches-export refuses a file named after nothing it exports', () => {
+  const source = 'export const rejectWithdrawal = () => 1;\n';
+  const [message] = lint('file-matches-export', `${GROUP}/approve-withdrawal.ts`, source);
+  assert.match(message, /exports neither approveWithdrawal nor ApproveWithdrawal/);
+  const [grouped] = lint('file-matches-export', `${GROUP}/deposit.mappers.ts`, source);
+  assert.match(grouped, /Rename it to withdrawal\.mappers\.ts/);
+});
+
+test('error-class-in-errors-file refuses classes and factory errors elsewhere', () => {
+  const source = `export class LockLost extends Error {}
+export const WithdrawalNotFoundError = makeNotFoundError('Withdrawal');
+class Plain extends Base {}
+`;
+  const reports = lint('error-class-in-errors-file', `${GROUP}/approve-withdrawal.ts`, source);
+  assert.equal(reports.length, 2);
+  assert.match(reports[1], /Move it to the \*\.errors\.ts of its group/);
+  assert.deepEqual(lint('error-class-in-errors-file', `${GROUP}/withdrawal.errors.ts`, source), []);
+});
+
+test('one-class-per-file refuses the second class and leaves error classes out', () => {
+  const file = `${GROUP}/withdrawal-queue.ts`;
+  const one = 'export class WithdrawalQueue {}\nclass Stop extends Error {}\n';
+  assert.deepEqual(lint('one-class-per-file', file, one), []);
+  const [message, ...rest] = lint('one-class-per-file', file, `${one}class Other {}\n`);
+  assert.equal(rest.length, 0);
+  assert.match(message, /already declares the class WithdrawalQueue\. Move Other to its own file/);
+});
+
+test('plugin-is-wiring refuses a drizzle import and a query in plugin.ts and wiring/', () => {
+  const source = `import { eq } from 'drizzle-orm';
+export const wire = (c) => c.get(DRIZZLE).db.select().from(player).where(eq(1, 1));
+`;
+  for (const file of ['wallet/plugin.ts', 'pam/identity/wiring/session.ts']) {
+    const reports = lint('plugin-is-wiring', `packages/core/src/${file}`, source);
+    assert.equal(reports.length, 2, file);
+    assert.match(reports[1], /\.select\(\) puts a query in .*Move the query to a function/);
+  }
+});
+
+test('plugin-is-wiring accepts passing the database on and a type import', () => {
+  const source = `import type { SQL } from 'drizzle-orm';
+export const wire = (c) => {
+  seen.delete(c.db);
+  return new WalletService(c.get(DRIZZLE).db);
+};
+`;
+  assert.deepEqual(lint('plugin-is-wiring', 'packages/core/src/wallet/plugin.ts', source), []);
+  assert.deepEqual(lint('plugin-is-wiring', `${GROUP}/list-withdrawals.ts`, 'db.select();\n'), []);
+});

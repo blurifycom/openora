@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { type Baseline, enforceBaseline, sortBaseline } from './_numeric-baseline.js';
+import { countIndexDeclarations, declaredExports } from './_structure.js';
 
 const toolRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
 const rootFlag = args.indexOf('--root');
 const repoRoot = rootFlag === -1 ? toolRoot : (args[rootFlag + 1] ?? toolRoot);
-const SCANNED_DIR = 'packages/core/src';
+const CORE_SRC = 'packages/core/src';
+const MIGRATE_ENTRY_POINT = 'migrate';
+const SCANNED_DIRS = ['packages', 'apps', 'tools'];
 
 const FUNCTION_RULES = ['max-lines-per-function', 'max-params', 'max-depth'] as const;
 
@@ -21,25 +24,36 @@ const ratchetConfig = {
   plugins: ['eslint'],
   categories: { correctness: 'off' },
   rules: {
-    'eslint/max-lines-per-function': maxLines(120),
-    'eslint/max-params': ['error', { max: 4 }],
-    'eslint/max-depth': ['error', { max: 3 }],
+    'eslint/max-lines': maxLines(600),
+    'eslint/max-lines-per-function': maxLines(80),
   },
   overrides: [
-    { files: ['**/*.service.ts'], rules: { 'eslint/max-lines': maxLines(1200) } },
+    {
+      files: [`**/${CORE_SRC}/**`],
+      rules: {
+        'eslint/max-params': ['error', { max: 4 }],
+        'eslint/max-depth': ['error', { max: 3 }],
+      },
+    },
     { files: ['**/plugin.ts'], rules: { 'eslint/max-lines': maxLines(400) } },
     {
-      files: ['**/router/**/*.ts', '**/*.router.ts'],
-      rules: { 'eslint/max-lines': maxLines(600) },
-    },
-    {
-      files: ['**/packages/core/src/contracts/schemas/*.ts'],
+      files: [`**/${CORE_SRC}/contracts/schemas/**/*.ts`],
       rules: { 'eslint/max-lines': maxLines(500) },
     },
   ],
 };
 
-const IGNORED = ['**/__tests__/**', '**/*.test.ts', '**/*.spec.ts', '**/drizzle/**'];
+const IGNORED = [
+  '**/__tests__/**',
+  '**/*.test.*',
+  '**/*.spec.*',
+  '**/*.generated.*',
+  '**/drizzle/**',
+  '**/dist/**',
+  '**/.next/**',
+  '**/node_modules/**',
+  'tools/templates/**',
+];
 
 type Diagnostic = {
   code: string;
@@ -62,7 +76,7 @@ function runOxlint(): Diagnostic[] {
       '-f',
       'json',
       ...IGNORED.flatMap((pattern) => ['--ignore-pattern', pattern]),
-      SCANNED_DIR,
+      ...SCANNED_DIRS.filter((dir) => existsSync(join(repoRoot, dir))),
     ],
     { cwd: repoRoot, encoding: 'utf8', maxBuffer: 1e8 },
   );
@@ -173,16 +187,57 @@ function measure(diagnostics: Diagnostic[]): Baseline {
   return sortBaseline(measured);
 }
 
+function measureStructure(): Baseline {
+  const measured: Baseline = {};
+  const declaring = new Map<string, string[]>();
+  const files = globSync(`${CORE_SRC}/**/*.{ts,tsx}`, { cwd: repoRoot, exclude: IGNORED });
+  for (const file of files) {
+    const source = ts.createSourceFile(
+      file,
+      readFileSync(join(repoRoot, file), 'utf8'),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const declarations = countIndexDeclarations(file, source);
+    if (declarations > 0) {
+      measured[file] = { 'index-is-barrel': declarations };
+    }
+    for (const name of declaredExports(source)) {
+      declaring.set(name, [...(declaring.get(name) ?? []), file]);
+    }
+  }
+  for (const [name, owners] of declaring) {
+    for (const file of owners.length > 1 && name !== MIGRATE_ENTRY_POINT ? owners : []) {
+      (measured[file] ??= {})[`unique-export-name:${name}`] = 1;
+    }
+  }
+  return measured;
+}
+
+function merge(...baselines: Baseline[]): Baseline {
+  const merged: Baseline = {};
+  for (const [file, entries] of baselines.flatMap(Object.entries<Record<string, number>>)) {
+    merged[file] = { ...merged[file], ...entries };
+  }
+  return sortBaseline(merged);
+}
+
 const ADVICE: Record<string, string> = {
+  'max-lines': 'split the file by use case into a group folder, one main export per file',
+  'max-lines-per-function': 'extract the steps into named functions',
   'max-params': 'pass one input object instead of more than 4 parameters',
   'max-depth': 'return early or extract a function instead of nesting deeper than 3',
+  'index-is-barrel':
+    'move the declarations to a named file and re-export them; an index.ts in contract/ or router/ may also compose its groups',
+  'unique-export-name':
+    'another file in packages/core/src already exports this name; import that one, or give this one a name of its own',
 };
 
 enforceBaseline({
   label: 'ratchet',
   root: repoRoot,
   baselineFile: 'tools/lint/ratchet-baseline.json',
-  current: measure(runOxlint()),
+  current: merge(measure(runOxlint()), measureStructure()),
   flags: args,
   advice: (rule) => ADVICE[rule] ?? 'split it below the threshold',
 });

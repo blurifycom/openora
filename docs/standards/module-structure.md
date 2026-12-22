@@ -15,6 +15,15 @@ Detail for the boundary lines in `conventions`. Read this when creating a module
 
 A layer that outgrows one folder splits into groups, one level deep and with the same group name in every layer: `service/<group>/<use-case>.ts`, `router/<group>.router.ts`, `contract/<group>.ts`, `schema/<group>.ts` and, for DI, `wiring/<group>.ts`. `router/index.ts`, `contract/index.ts` and `schema/index.ts` stay as the composition of their groups, so the public subpaths and the catalog do not change. The catalog generator follows the composition in `router/index.ts` and fails on a `*.router.ts` that nothing composes, except the unpublished `internal-*.router.ts`.
 
+What keeps a split module readable, each one a gate in `docs/standards/enforcement.md`:
+
+- A file in `service/<group>/` is named after what it exports: `approve-withdrawal.ts` exports `approveWithdrawal` or `ApproveWithdrawal`. Only `deps.ts` and `<group>.{errors,mappers,types}.ts` are named by role.
+- Error classes live in the `*.errors.ts` of their group; any other class has its file to itself.
+- An `index.ts` only imports and re-exports; in `contract/` and `router/` it also composes the groups.
+- `plugin.ts` and `wiring/` pass the database on and never query it.
+- A layer folder holds at most 12 files directly, then it splits into groups. A `router/` or `contract/` group has the name of a `service/` group.
+- An exported name is declared once in `packages/core/src`.
+
 Service methods are data-in/data-out; side effects (DB writes, event emits, adapter calls) at the edges.
 
 A module's agent surface keeps the same split: tool and action-type contracts (`defineMcpTool` / `defineActionType`) in `contract/agent-tools.ts`, the registration and its factory in `plugin.ts` (`ctx.mcp.tool`, `ctx.actions.register`), the logic in the service. The MCP kernel serves them and refuses at boot a shape it cannot serve, naming the fix. A handler signals a declared error code by throwing `McpToolError`; anything else reaches the caller as an internal error. The kernel does not re-run a precondition before execution, so an executor re-checks its own state under its own lock, and a replay while its effect still holds performs nothing and answers `already_applied`. Core stores no proposals, so executors key on that state, which may record the proposal id (an agent's note does), and whatever stores proposals must not re-execute one it recorded as executed. ADR-0042.

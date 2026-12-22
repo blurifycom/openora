@@ -177,3 +177,107 @@ test('--moved does not hand a fixed record to a new offender while the symbol is
   assert.match(output, /new offender/);
   assert.deepEqual(written, { [SERVICE]: { 'max-params:DemoService.constructor': 6 } });
 });
+
+const lines = (count) =>
+  `${Array.from({ length: count }, (_, index) => `export const v${index} = ${index};`).join('\n')}\n`;
+
+test('caps a file in any package, app or tool at 600 lines', () => {
+  const paths = ['apps/demo/src/main.ts', 'packages/mcp/src/main.ts', 'tools/demo/run.mjs'];
+  const ofLength = (count) => Object.fromEntries(paths.map((path) => [path, lines(count)]));
+  assert.equal(run(ofLength(600), {}).code, 0);
+  const { code, output } = run(ofLength(601), {});
+  assert.equal(code, 1);
+  for (const path of paths) {
+    assert.ok(output.includes(`new offender ${path} max-lines = 601; split the file`), output);
+  }
+});
+
+test('caps a function at 80 lines and leaves tests and generated files out', () => {
+  const body = (count) => `export function run() {\n${'  void 0;\n'.repeat(count - 2)}}\n`;
+  assert.equal(run({ 'tools/demo/run.mjs': body(80) }, {}).code, 0);
+  const { code, output } = run({ 'tools/demo/run.mjs': body(81) }, {});
+  assert.equal(code, 1);
+  assert.match(output, /max-lines-per-function:run = 81; extract the steps/);
+  const excluded = run(
+    {
+      'tools/demo/run.mjs': body(80),
+      'tools/__tests__/run.test.mjs': body(81),
+      'apps/demo/src/api.generated.ts': lines(601),
+    },
+    {},
+  );
+  assert.equal(excluded.code, 0, excluded.output);
+});
+
+const CONTRACT_INDEX = 'packages/core/src/demo/contract/index.ts';
+const ROUTER_INDEX = 'packages/core/src/demo/router/index.ts';
+
+test('accepts an index.ts that re-exports and composes its groups', () => {
+  const { code, output } = run(
+    {
+      'packages/core/src/demo/index.ts': "export * from './contract/index.js';\n",
+      [CONTRACT_INDEX]: `import { oc } from '@orpc/contract';
+import { orders } from './orders.js';
+export * from './orders.js';
+export const demoContract = oc.prefix('/demo').router({ ...orders, admin: { orders } });
+`,
+      [ROUTER_INDEX]: `import { implement } from '@orpc/server';
+import { demoContract } from '../contract/index.js';
+import { createOrdersRouter, type OrdersDeps } from './orders.router.js';
+export type DemoRouterDeps = OrdersDeps & OtherDeps;
+export function createDemoRouter(deps: OrdersDeps) {
+  const os = implement(demoContract);
+  return os.router({ ...createOrdersRouter(deps) });
+}
+`,
+    },
+    {},
+  );
+  assert.equal(code, 0, output);
+});
+
+test('refuses declarations in an index.ts', () => {
+  const { code, output } = run(
+    {
+      [CONTRACT_INDEX]: `export const Order = z.object({ id: z.string() });
+export const demoContract = { list: oc.route({ method: 'GET' }).output(Order) };
+`,
+      [ROUTER_INDEX]: `export function createDemoRouter(deps) {
+  return os.router({ list: os.list.handler(() => deps.list()) });
+}
+`,
+      'packages/core/src/demo/schema/index.ts': "export const order = pgTable('order', {});\n",
+    },
+    {},
+  );
+  assert.equal(code, 1);
+  assert.match(output, /demo\/contract\/index\.ts index-is-barrel = 2; move the declarations/);
+  assert.match(output, /demo\/router\/index\.ts index-is-barrel = 1/);
+  assert.match(output, /demo\/schema\/index\.ts index-is-barrel = 1/);
+});
+
+test('refuses a second file that exports the same name', () => {
+  const first = 'packages/core/src/demo/service/demo.service.ts';
+  const second = 'packages/core/src/other/service/other.service.ts';
+  const { code, output } = run(
+    { [first]: 'export type Order = 1;\n', [second]: 'export const Order = 1;\n' },
+    {},
+  );
+  assert.equal(code, 1);
+  assert.match(output, /demo\.service\.ts unique-export-name:Order = 1; another file/);
+  assert.match(output, /other\.service\.ts unique-export-name:Order = 1/);
+});
+
+test('allows a re-export, a migrate entry point and a test to repeat a name', () => {
+  const { code, output } = run(
+    {
+      'packages/core/src/demo/service/demo.service.ts': 'export const order = 1;\n',
+      'packages/core/src/demo/index.ts': "export { order } from './service/demo.service.js';\n",
+      'packages/core/src/demo/migrate.ts': 'export const migrate = 1;\n',
+      'packages/core/src/other/migrate.ts': 'export const migrate = 1;\n',
+      'packages/core/src/demo/__tests__/demo.unit.test.ts': 'export const order = 1;\n',
+    },
+    {},
+  );
+  assert.equal(code, 0, output);
+});
