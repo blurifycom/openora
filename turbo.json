@@ -162,6 +162,11 @@
         "packages/core/package.json",
         "packages/core/tsconfig*.json",
         "packages/testing/src/*.ts",
+        "packages/testing/*.ts",
+        "packages/testing/package.json",
+        "packages/core/scripts/copy-drizzle.mjs",
+        "packages/core/vitest*.ts",
+        "turbo/generators/**",
         "tools/gen/**",
         "tools/lint/**",
         "pnpm-lock.yaml"

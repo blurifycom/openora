@@ -2,7 +2,7 @@ import { type AdminGuard, implementContract, requireAdmin } from '@openora/core/
 import { {{camelCase name}}Contract } from '../contract/index.js';
 import { get{{pascalCase name}}, list{{pascalCase name}}, type {{pascalCase name}}Deps } from '../service/{{kebabCase name}}.service.js';
 
-export function create{{pascalCase name}}Routes(
+export function {{camelCase name}}Router(
   os: ReturnType<typeof implementContract<typeof {{camelCase name}}Contract>>,
   deps: {{pascalCase name}}Deps,
   adminGuard: AdminGuard,

@@ -85,6 +85,17 @@ function copyWorkspace(): void {
   execFileSync('git', ['init', '--quiet'], { cwd: copy });
 }
 
+function assertGuardReusesResource(module: string, resource: string): void {
+  const permissions = readFileSync(
+    join(copy, 'packages/core/src/server/auth/permissions.ts'),
+    'utf8',
+  );
+  const name = module.split('/').at(-1);
+  if (new RegExp(`['\\s]${name}'?:\\s*\\[`).test(permissions)) {
+    throw new Error(`gen route added a '${name}' admin resource; ${module} uses '${resource}'`);
+  }
+}
+
 function assertRoutesInCatalog(): void {
   const catalog = readFileSync(join(copy, 'docs', 'catalog.json'), 'utf8');
   const missing = [
@@ -113,6 +124,8 @@ try {
   route('DELETE', `/${MODULE}/approvals`, GROUP);
   route('POST', `/${MODULE}/{id}/notes`, GROUP);
   route('GET', `/${MODULE}-public`, GROUP, 'public');
+  gen('route', 'casino', 'lobby', 'POST', '/lobby/eval-fixture');
+  assertGuardReusesResource('casino/lobby', 'game-config');
   tsx('sync tsconfig paths', ['tools/gen/sync-tsconfig-paths.ts']);
 
   run('lint', rootBin('oxlint'), ['--deny-warnings', moduleRel, e2eRel]);

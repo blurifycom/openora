@@ -204,7 +204,7 @@ function createGroupRouter(files: Files, target: RouteTarget): string {
       `${index} must use implementContract and take (deps, adminGuard) before it can take groups`,
     );
   }
-  const factory = `create${toPascal(moduleName)}${toPascal(group)}Routes`;
+  const factory = `${toCamel(group)}Router`;
   const contract = `${toCamel(moduleName)}Contract`;
   files.set(
     file,
@@ -229,17 +229,40 @@ function createGroupRouter(files: Files, target: RouteTarget): string {
   return file;
 }
 
-function addHandler(files: Files, file: string, target: RouteTarget, proc: string): void {
+function adminResource(files: Files, routerFile: string, moduleDir: string): string {
+  const guarded = /(?:requireAdmin\(\s*adminGuard|adminGuard\.assert\(\s*context),\s*'([\w-]+)'/g;
+  const resourcesIn = (paths: string[]) => [
+    ...new Set(
+      paths.flatMap((path) =>
+        [...read(files, path).matchAll(guarded)].map(([, name]) => `${name}`),
+      ),
+    ),
+  ];
+  const own = resourcesIn([routerFile]);
+  const routers = entries(join(moduleDir, 'router')).filter((entry) => entry.isFile());
+  const candidates =
+    own.length > 0 ? own : resourcesIn(routers.map(({ name }) => join(moduleDir, 'router', name)));
+  if (candidates.length > 1) {
+    throw new Error(
+      `${routerFile} could use the admin resource ${candidates.join(' or ')}: add this route by hand`,
+    );
+  }
+  return candidates[0] ?? (moduleDir.split('/').at(-1) as string);
+}
+
+function addHandler(files: Files, file: string, target: RouteTarget, proc: string): string {
   const { moduleDir, method, isPublic } = target;
   let guard = '';
+  let access = 'public';
   if (!isPublic) {
     files.set(file, read(files, file).replace(/\b_adminGuard\b/, 'adminGuard'));
     if (!/\badminGuard\b/.test(read(files, file))) {
       throw new Error(`${file} has no adminGuard in scope: pass it in, or ask for a public route`);
     }
-    const resource = moduleDir.split('/').at(-1) as string;
+    const resource = adminResource(files, file, moduleDir);
     const action = ACTIONS[method] as string;
     guard = `.use(requireAdmin(adminGuard, '${resource}', '${action}'))`;
+    access = `${resource}:${action}`;
     addAdminAction(files, target.coreSrc, resource, action);
     if (!/import \{[^}]*\brequireAdmin\b/.test(read(files, file))) {
       addImport(files, file, `import { requireAdmin } from '@openora/core/server';`);
@@ -251,9 +274,14 @@ function addHandler(files: Files, file: string, target: RouteTarget, proc: strin
     /\n[ \t]*\}\)?;\s*\n\}\s*$/,
     (end) => `\n    ${proc}: os.${proc}${guard}.handler(() => ({})),${end}`,
   );
+  return access;
 }
 
-export function appendRoute(target: RouteTarget): { proc: string; touched: string[] } {
+export function appendRoute(target: RouteTarget): {
+  proc: string;
+  access: string;
+  touched: string[];
+} {
   const { moduleDir, method, routePath, group } = target;
   const moduleName = moduleDir.split('/').at(-1) as string;
   if (!(method in ACTIONS) || !/^\/(?:[\w.~+-]+|\{\w+\}|\/)*$/.test(routePath)) {
@@ -276,8 +304,8 @@ export function appendRoute(target: RouteTarget): { proc: string; touched: strin
     : existsSync(own)
       ? own
       : join(moduleDir, 'router', 'index.ts');
-  addHandler(files, routerFile, target, proc);
-  return { proc, touched: write(files) };
+  const access = addHandler(files, routerFile, target, proc);
+  return { proc, access, touched: write(files) };
 }
 
 export function addUseCaseError(groupDir: string, group: string, name: string): string {

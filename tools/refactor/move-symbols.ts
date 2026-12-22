@@ -240,7 +240,11 @@ function appendBarrel(
   project.write(source, `${project.read(source).trimEnd()}\n${lines.join('\n')}\n`);
 }
 
-type Needs = { bindings: readonly Binding[]; globals: ReadonlySet<string> };
+type Needs = {
+  bindings: readonly Binding[];
+  globals: ReadonlySet<string>;
+  shared: ReadonlySet<string>;
+};
 
 const localName = ({ clause }: Binding) => /(\w+)\}?$/.exec(clause)?.[1] ?? clause;
 
@@ -268,57 +272,68 @@ function assertNoClash(project: Project, group: Group, { bindings, globals }: Ne
   }
 }
 
-export function moveSymbols(project: Project, sourcePath: string, moves: Moves) {
-  const source = project.abs(sourcePath);
-  const isBarrel = basename(source) === 'index.ts';
-  const { file, groups, pathOfName } = groupStatements(project, source, moves);
-  const checker = project.program().getTypeChecker();
+function isDeclaredAtFileLevel(symbol: ts.Symbol, file: ts.SourceFile) {
+  return symbol.declarations?.some(
+    (item) =>
+      item.getSourceFile() === file &&
+      ts.findAncestor(item.parent, (parent) => ts.isBlock(parent) || ts.isFunctionLike(parent)) ===
+        undefined,
+  );
+}
+
+function needsFinder(
+  checker: ts.TypeChecker,
+  file: ts.SourceFile,
+  pathOfName: ReadonlyMap<string, string>,
+) {
   const imports = importBindings(file);
   const typeNames = new Set(file.statements.filter(isTypeStatement).flatMap(statementNames));
   const valueNames = new Set(
     file.statements.filter((item) => !isTypeStatement(item)).flatMap(statementNames),
   );
-  const shared = new Set<string>();
 
-  const needsOf = (group: Group): Needs => {
+  return (group: Group): Needs => {
     const bindings = new Map<string, Binding>();
     const globals = new Set<string>();
+    const shared = new Set<string>();
+    const bind = (name: string) => {
+      const imported = imports.get(name);
+      const home = pathOfName.get(name);
+      if (imported) {
+        const specifier = imported.specifier.startsWith('.')
+          ? relativeSpecifier(group.path, resolve(dirname(file.fileName), imported.specifier))
+          : imported.specifier;
+        bindings.set(name, { ...imported, specifier });
+      } else if (home && home !== group.path) {
+        shared.add(name);
+        bindings.set(name, {
+          specifier: relativeSpecifier(group.path, home),
+          clause: `{${name}}`,
+          isType: typeNames.has(name) && !valueNames.has(name),
+        });
+      }
+    };
     const visit = (node: ts.Node) => {
       if (ts.isIdentifier(node) && !isPropertyName(node)) {
         const found = checker.resolveName(node.text, node, ANY_MEANING, true);
         if (!found) {
           globals.add(node.text);
-        }
-        const isFileLevel = found?.declarations?.some(
-          (item) =>
-            item.getSourceFile() === file &&
-            ts.findAncestor(
-              item.parent,
-              (parent) => ts.isBlock(parent) || ts.isFunctionLike(parent),
-            ) === undefined,
-        );
-        const home = pathOfName.get(node.text);
-        const imported = imports.get(node.text);
-        if (isFileLevel && imported) {
-          const specifier = imported.specifier.startsWith('.')
-            ? relativeSpecifier(group.path, resolve(dirname(source), imported.specifier))
-            : imported.specifier;
-          bindings.set(node.text, { ...imported, specifier });
-        } else if (isFileLevel && home && home !== group.path) {
-          shared.add(node.text);
-          bindings.set(node.text, {
-            specifier: relativeSpecifier(group.path, home),
-            clause: `{${node.text}}`,
-            isType: typeNames.has(node.text) && !valueNames.has(node.text),
-          });
+        } else if (isDeclaredAtFileLevel(found, file)) {
+          bind(node.text);
         }
       }
       ts.forEachChild(node, visit);
     };
     group.statements.forEach(visit);
-    return { bindings: [...bindings.values()], globals };
+    return { bindings: [...bindings.values()], globals, shared };
   };
+}
 
+export function moveSymbols(project: Project, sourcePath: string, moves: Moves) {
+  const source = project.abs(sourcePath);
+  const isBarrel = basename(source) === 'index.ts';
+  const { file, groups, pathOfName } = groupStatements(project, source, moves);
+  const needsOf = needsFinder(project.program().getTypeChecker(), file, pathOfName);
   const needs = new Map(groups.map((group) => [group.path, needsOf(group)]));
   for (const group of groups) {
     const groupNeeds = needs.get(group.path);
@@ -326,6 +341,7 @@ export function moveSymbols(project: Project, sourcePath: string, moves: Moves) 
       assertNoClash(project, group, groupNeeds);
     }
   }
+  const shared = new Set([...needs.values()].flatMap((item) => [...item.shared]));
   const leaked = new Set(
     file.statements
       .filter((item) => !isExported(item))

@@ -252,7 +252,7 @@ export function routeGenerator(plop: PlopTypes.NodePlopAPI): void {
           }
           const method = s(a, 'method').toUpperCase();
           const routePath = s(a, 'path');
-          const { proc, touched } = appendRoute({
+          const { proc, access, touched } = appendRoute({
             coreSrc: coreSrc(),
             moduleDir: dir,
             method,
@@ -261,7 +261,7 @@ export function routeGenerator(plop: PlopTypes.NodePlopAPI): void {
             isPublic: s(a, 'access') === 'public',
           });
           format(touched);
-          return `added ${method} ${routePath} to ${name} as ${proc} - implement the handler and its e2e test, then pnpm regen`;
+          return `added ${method} ${routePath} to ${name} as ${proc} (${access}) - implement the handler and its e2e test, then pnpm regen`;
         },
       ];
     },
