@@ -60,20 +60,8 @@ type TrustedDeviceRevocation = {
   keepSessionId?: Session['id'] | undefined;
 };
 
-type AdminSecurityServiceContext = {
-  drizzle: DrizzleService;
-  auth: Auth;
-  events: EventBus;
-  sessions: SessionDeps;
-  trustedDevices: TrustedDeviceDeps;
-  identityReader: IdentityReader;
-  config: AdminSecurityConfig;
-  geoIp?: GeoIpAdapter | undefined;
-  mailDispatch: MailDispatchPort;
-};
-
 async function assertEnrolled(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   { userId, ip, userAgent }: AdminSessionContext,
 ): Promise<void> {
   if (!deps.config.requireTwoFactor) {
@@ -97,7 +85,7 @@ async function assertEnrolled(
 }
 
 async function assertSessionIntact(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   { userId, sessionId, ip, userAgent }: AdminSessionContext,
 ): Promise<void> {
   if (!deps.config.bindSessionToDevice || !sessionId) {
@@ -133,7 +121,7 @@ async function assertSessionIntact(
 }
 
 async function hasSuspiciousIpChange(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   sessionIp: string | null,
   requestIp: string | null,
 ): Promise<boolean> {
@@ -161,7 +149,7 @@ async function hasSuspiciousIpChange(
 }
 
 async function lookupCountry(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   ipAddress: string,
 ): Promise<string | null> {
   try {
@@ -173,7 +161,7 @@ async function lookupCountry(
 }
 
 async function endCompromisedSession(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   { userId, sessionId, ip, userAgent }: AdminSessionContext & { sessionId: Session['id'] },
   mismatch: 'user_agent' | 'ip',
 ): Promise<never> {
@@ -194,7 +182,7 @@ async function endCompromisedSession(
 }
 
 async function touchLastSeen(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   sessionId: Session['id'],
   lastSeenAt: Date | null,
 ): Promise<void> {
@@ -208,7 +196,7 @@ async function touchLastSeen(
 }
 
 async function status(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   userId: User['id'],
   userAgent: string | null,
 ): Promise<AdminSecurityStatus> {
@@ -239,7 +227,7 @@ async function status(
 }
 
 function listTrustedDevices(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   userId: User['id'],
   userAgent: string | null,
 ): Promise<TrustedDeviceItem[]> {
@@ -247,7 +235,7 @@ function listTrustedDevices(
 }
 
 async function revokeTrustedDevice(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   { keepSessionId, ...revocation }: TrustedDeviceRevocation,
 ) {
   const { userAgent } = await removeTrustedDevice(deps.trustedDevices, revocation);
@@ -257,7 +245,7 @@ async function revokeTrustedDevice(
 }
 
 async function endSessionsOnDevice(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   {
     userId,
     userAgent,
@@ -286,7 +274,7 @@ type TwoFactorReset = {
 };
 
 async function resetTwoFactor(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   { userId, actorId, reason, meta }: TwoFactorReset,
 ) {
   if (userId === actorId) {
@@ -297,7 +285,7 @@ async function resetTwoFactor(
 }
 
 async function resetPlayerTwoFactor(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   { userId, actorId, reason, meta }: TwoFactorReset,
 ) {
   const { clearedEnrolmentId } = await clearTwoFactor(deps, {
@@ -321,7 +309,7 @@ async function resetPlayerTwoFactor(
 }
 
 async function clearTwoFactor(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   { userId, actorId, reason, meta, forPlayer }: TwoFactorReset & { forPlayer: boolean },
 ): Promise<{ clearedEnrolmentId: string | null }> {
   const clearedEnrolmentId = await deps.drizzle.db.transaction(async (tx) => {
@@ -370,7 +358,7 @@ async function clearTwoFactor(
 }
 
 function isTrustedDevice(
-  deps: AdminSecurityServiceContext,
+  deps: AdminSecurityServiceDeps,
   userId: User['id'],
   userAgent: string | null,
 ): Promise<boolean> {
@@ -394,7 +382,7 @@ export function createAdminSecurityService({
         'IP changes will not end a session. Bind a geo-ip adapter or set the policy explicitly.',
     );
   }
-  const deps: AdminSecurityServiceContext = {
+  const deps: AdminSecurityServiceDeps = {
     mailDispatch,
     drizzle,
     auth,

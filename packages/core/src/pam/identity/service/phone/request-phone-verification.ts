@@ -12,17 +12,11 @@ import { nodeHeadersToHeaders } from '../../../shared/headers-mapper.js';
 import { generateCode, deliverOtp, hashCode } from '../../../shared/otp.js';
 import { type Session, user, phoneVerificationSession } from '../../schema/index.js';
 import { assertFreshReauthentication } from '../two-factor/assert-fresh-reauthentication.js';
+import { OtpCooldownError } from './phone.errors.js';
 import { phoneOtpPolicy } from './phone-otp-policy.js';
 import type { PhoneDeps } from './phone.types.js';
 
 const REQUEST_RATE_LIMIT = { limit: 3, windowMs: 15 * MINUTE_MS, onUnavailable: 'deny' } as const;
-
-export function phoneVerificationCooldownError(retryAfterMs: number) {
-  return new ORPCError('TOO_MANY_REQUESTS', {
-    message: 'A code was already sent. Please wait before requesting another.',
-    data: { retryAfterMs },
-  });
-}
 
 type PhoneVerificationRequest = {
   userId: User['id'];
@@ -66,7 +60,7 @@ export async function requestPhoneVerification(
     ? now.getTime() - existing.createdAt.getTime()
     : phoneOtpPolicy.resendCooldownMs;
   if (elapsedMs < phoneOtpPolicy.resendCooldownMs) {
-    throw phoneVerificationCooldownError(phoneOtpPolicy.resendCooldownMs - elapsedMs);
+    throw OtpCooldownError(phoneOtpPolicy.resendCooldownMs - elapsedMs);
   }
 
   await sendVerificationCode(deps, { userId, sessionId, phone: input.phone, now, expiresAt });

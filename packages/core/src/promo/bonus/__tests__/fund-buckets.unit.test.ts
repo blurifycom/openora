@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BONUS_GRANT_SOURCES, type BonusGrantSource } from '@openora/core/contracts';
-import { moneyCompare } from '@openora/core/server';
+import { moneyAdd, moneyCompare } from '@openora/core/server';
 import {
   DEFAULT_FUND_SETTINGS,
   allowedBuckets,
@@ -10,27 +10,16 @@ import {
   grantLocks,
   isDepleted,
   lockedFundsOf,
+  splitAcross,
   splitLocked,
-  splitReturn,
-  sumSplit,
   wageringBase,
   type FundBucket,
-  type FundSplit,
 } from '../service/shared/fund-bucket.js';
 
 const ALL = new Set<FundBucket>(['free', 'unlinked', 'linked', 'bonus']);
 const NO_BONUS = new Set<FundBucket>(['free', 'unlinked', 'linked']);
 
 const eq = (a: string, b: string) => moneyCompare(a, b) === 0;
-
-const expectSplit = (actual: FundSplit | null, expected: Partial<FundSplit>) => {
-  expect(actual).not.toBeNull();
-  for (const bucket of ['free', 'unlinked', 'linked', 'bonus'] as const) {
-    expect(eq(actual![bucket], expected[bucket] ?? '0'), `${bucket}: ${actual![bucket]}`).toBe(
-      true,
-    );
-  }
-};
 
 describe('deposit buckets', () => {
   it('links the whole deposit when the match is under the cap', () => {
@@ -96,30 +85,24 @@ describe('counters over the real balance', () => {
 });
 
 describe('proportional return', () => {
+  const total = (shares: readonly string[] | null) => (shares ?? []).reduce(moneyAdd, '0');
+
   it('returns a win in the shares the stake was paid', () => {
-    const r = splitReturn('200', { free: '0', unlinked: '25', linked: '25', bonus: '50' });
-    expectSplit(r, { unlinked: '50', linked: '50', bonus: '100' });
+    const shares = splitAcross('200', ['50', '25', '25', '0']);
+    expect(shares?.map(Number)).toEqual([100, 50, 50, 0]);
   });
 
-  it('puts the rounding residue on the most restricted bucket that paid', () => {
-    const paid: FundSplit = { free: '1', unlinked: '1', linked: '1', bonus: '0' };
-    const r = splitReturn('1', paid);
-    expect(eq(sumSplit(r), '1')).toBe(true);
-    expect(moneyCompare(r.linked, r.unlinked)).toBe(1);
-    expect(eq(r.unlinked, r.free)).toBe(true);
-    expect(eq(r.bonus, '0')).toBe(true);
+  it('puts the rounding residue on the first pot that paid', () => {
+    const shares = splitAcross('1', ['0', '1', '1', '1']);
+    expect(eq(total(shares), '1')).toBe(true);
+    const [empty, first, second, third] = shares!;
+    expect(eq(empty, '0')).toBe(true);
+    expect(moneyCompare(first, second)).toBe(1);
+    expect(eq(second, third)).toBe(true);
   });
 
-  it('sends the residue to C when C paid', () => {
-    const r = splitReturn('1', { free: '1', unlinked: '0', linked: '1', bonus: '1' });
-    expect(eq(sumSplit(r), '1')).toBe(true);
-    expect(moneyCompare(r.bonus, r.linked)).toBe(1);
-  });
-
-  it('returns everything as free money when nothing was attributed', () => {
-    expectSplit(splitReturn('7', { free: '0', unlinked: '0', linked: '0', bonus: '0' }), {
-      free: '7',
-    });
+  it('splits nothing when no pot paid', () => {
+    expect(splitAcross('7', ['0', '0'])).toBeNull();
   });
 });
 

@@ -3,10 +3,9 @@ import {
   createCell,
   type Cell,
   type GameCategoryRuleChange,
-  type JobQueueAdapter,
   type DomainEventPayload,
 } from '@openora/core/contracts';
-import { chunk, createLogger, DrizzleService, type EventBus } from '@openora/core/server';
+import { chunk, createLogger } from '@openora/core/server';
 import {
   GAME_CATEGORY_MEMBERSHIP_SWEEP_QUEUE,
   MEMBERSHIP_SWEEP_CRON,
@@ -17,7 +16,7 @@ import {
   GAME_CATEGORY_MEMBERSHIP_QUEUE,
 } from '../../contract/index.js';
 import { gameCategory, game, gameTagGame, type GameCategory } from '../../schema/index.js';
-import type { GameCategoryRuleDeps } from '../shared/game-category-rule-deps.js';
+import type { GameCategoryMembershipDeps } from '../shared/deps.js';
 import { isCategoryRuleAffected } from './resolve-rule-game-ids.js';
 
 const logger = createLogger('gaming');
@@ -65,14 +64,7 @@ export function mergeChanges(changes: readonly GameCategoryRuleChange[]): GameCa
   };
 }
 
-type GameCategoryMembershipTriggerServiceOptions = {
-  drizzle: DrizzleService;
-  events: EventBus;
-  jobQueue: JobQueueAdapter;
-  rules: GameCategoryRuleDeps;
-};
-
-type GameCategoryMembershipTriggerServiceDeps = GameCategoryMembershipTriggerServiceOptions & {
+type GameCategoryMembershipTriggerServiceDeps = GameCategoryMembershipDeps & {
   pendingChange: Cell<GameCategoryRuleChange | null>;
   isFlushScheduled: Cell<boolean>;
 };
@@ -297,7 +289,7 @@ export function createGameCategoryMembershipTriggerService({
   events,
   jobQueue,
   rules,
-}: GameCategoryMembershipTriggerServiceOptions) {
+}: GameCategoryMembershipDeps) {
   const deps: GameCategoryMembershipTriggerServiceDeps = {
     drizzle,
     events,

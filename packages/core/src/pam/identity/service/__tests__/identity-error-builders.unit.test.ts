@@ -3,7 +3,6 @@ import { ORPCError } from '@orpc/server';
 import { describe, expect, it } from 'vitest';
 import { OtpCancelledError, OtpCooldownError, OtpInvalidError } from '../phone/phone.errors.js';
 import { phoneOtpShadowKey } from '../phone/phone-otp-shadow-key.js';
-import { phoneVerificationCooldownError } from '../phone/request-phone-verification.js';
 import { phoneVerificationInvalidError } from '../phone/confirm-phone-verification.js';
 import { generatedAdminUsername } from '../registration/drizzle-user-commands.js';
 
@@ -69,13 +68,6 @@ describe('phone login errors', () => {
 });
 
 describe('phone verification errors', () => {
-  it('cooldown matches the login cooldown shape', () => {
-    const error = phoneVerificationCooldownError(1500);
-    expect(error.code).toBe('TOO_MANY_REQUESTS');
-    expect(error.data).toEqual({ retryAfterMs: 1500 });
-    expect(error.message).toBe(OtpCooldownError(1500).message);
-  });
-
   it('invalid does not say whether the code expired or was wrong', () => {
     const error = phoneVerificationInvalidError();
     expect(error.code).toBe('UNPROCESSABLE_CONTENT');

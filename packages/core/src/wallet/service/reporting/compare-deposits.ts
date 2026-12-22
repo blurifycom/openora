@@ -4,7 +4,6 @@ import {
   type PlayerSegmentReader,
   type IdentityReader,
   type ExchangeRateReader,
-  DAY_MS,
   type TagKey,
   type Player,
   MAX_PLAYER_SEGMENT_PAGE,
@@ -32,6 +31,7 @@ import {
 } from '../../contract/index.js';
 import { walletTransaction, wallet } from '../../schema/index.js';
 import { depositedAt } from '../shared/deposited-at.js';
+import { dayAfter } from './payments-flow.js';
 import { withQuoteCache, pricedInPivot } from '../shared/priced-in-pivot.js';
 
 export const SegmentTooLargeError = makeConflictError(
@@ -90,10 +90,8 @@ export function groupByUser(rows: readonly DepositRow[]): Map<User['id'], Deposi
 
 const startOf = (isoDay: string) => new Date(isoDay);
 
-const endOf = (isoDay: string) => new Date(Date.parse(isoDay) + DAY_MS);
-
 function inWindow({ from, to }: DepositWindow) {
-  return sql`${depositedAt()} >= ${startOf(from)}::timestamptz and ${depositedAt()} < ${endOf(to)}::timestamptz`;
+  return sql`${depositedAt()} >= ${startOf(from)}::timestamptz and ${depositedAt()} < ${dayAfter(to)}::timestamptz`;
 }
 
 export async function compareDeposits(

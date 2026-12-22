@@ -29,15 +29,6 @@ export const DEFAULT_FUND_SETTINGS: BonusFundSettings = {
   decimals: 18,
 };
 
-const EMPTY_SPLIT: FundSplit = {
-  free: MONEY_ZERO,
-  unlinked: MONEY_ZERO,
-  linked: MONEY_ZERO,
-  bonus: MONEY_ZERO,
-};
-
-const RESIDUE_ORDER: readonly FundBucket[] = ['bonus', 'linked', 'unlinked', 'free'];
-
 export function depositBuckets(args: {
   deposit: string;
   matchPercent: string;
@@ -130,18 +121,6 @@ export function allowedBuckets(
   return allowed;
 }
 
-export function splitReturn(amount: string, paid: FundSplit): FundSplit {
-  const shares = splitAcross(
-    amount,
-    RESIDUE_ORDER.map((bucket) => paid[bucket]),
-  );
-  if (shares === null) {
-    return { ...EMPTY_SPLIT, free: amount };
-  }
-  const [bonus, linked, unlinked, free] = shares as [string, string, string, string];
-  return { free, unlinked, linked, bonus };
-}
-
 export function splitAcross(amount: string, pots: readonly string[]): string[] | null {
   const total = pots.reduce((sum, pot) => moneyAdd(sum, pot), MONEY_ZERO);
   if (moneyCompare(total, MONEY_ZERO) <= 0) {
@@ -156,10 +135,6 @@ export function splitAcross(amount: string, pots: readonly string[]): string[] |
   );
   const target = pots.findIndex((pot) => moneyCompare(pot, MONEY_ZERO) > 0);
   return shares.map((share, i) => (i === target ? moneyAdd(share, residue) : share));
-}
-
-export function sumSplit(split: FundSplit): string {
-  return moneyAdd(moneyAdd(split.free, split.unlinked), moneyAdd(split.linked, split.bonus));
 }
 
 export function isDepleted(total: string, dust: string): boolean {

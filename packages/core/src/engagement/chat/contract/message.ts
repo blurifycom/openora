@@ -9,12 +9,12 @@ import {
 } from '@openora/core/contracts';
 import { MAX_MESSAGE_LENGTH } from './constants.js';
 import { ChatMessageSchema } from './shared.js';
-import { PageQuerySchema, SortOrderSchema, paginated } from '@openora/core/contracts/kit';
-
-const QueryBooleanSchema = z.preprocess(
-  (value) => (value === 'true' ? true : value === 'false' ? false : value),
-  z.boolean(),
-);
+import {
+  PageQuerySchema,
+  QueryBooleanSchema,
+  SortOrderSchema,
+  paginated,
+} from '@openora/core/contracts/kit';
 
 export const MessageContentSchema = z.string().trim().min(1).max(MAX_MESSAGE_LENGTH);
 
