@@ -348,3 +348,153 @@ export const handler = (shop: ShopService) => shop.priceOf;
   assert.equal(demo.has('pkg/src/shop/item/find-item.ts'), false);
   demo.remove();
 });
+
+const PORT_FILES = {
+  ...FILES,
+  [SERVICE]: `import { lateClock } from './clock.js';
+
+export interface Prices {
+  priceOf(id: string): number;
+  refresh?(at: number): void;
+}
+
+export class PriceService implements Prices {
+  static readonly NONE = { total: 0 };
+  private readonly clock = lateClock();
+
+  constructor(private readonly deps: { items: Map<string, number> }) {}
+
+  priceOf(id: string) {
+    return this.deps.items.get(id) ?? PriceService.NONE.total;
+  }
+
+  refresh(at: number) {
+    this.deps.items.set('at', at + this.clock.now());
+  }
+
+  known(ids: readonly string[]) {
+    return ids.filter((id) => this.deps.items.has(id));
+  }
+}
+`,
+  'pkg/src/shop/clock.ts': `export type LateClock = { now: () => number };
+
+export const lateClock = (): LateClock => ({ now: () => 1 });
+`,
+  [ROUTER]: `import { type Prices, PriceService } from './shop.service.js';
+
+let current: PriceService | undefined;
+
+export function route(items: Map<string, number>) {
+  current ??= new PriceService({ items });
+  current.refresh(2);
+  const port: Prices = current;
+  return [port.priceOf('a'), ...current.known(['a'])];
+}
+`,
+};
+
+const PORT_MANIFEST = {
+  ...MANIFEST,
+  classes: [
+    {
+      file: 'src/shop/shop.service.ts',
+      class: 'PriceService',
+      deps: 'PriceDeps',
+      port: 'createPrices',
+    },
+  ],
+  moves: {
+    'src/shop/shop.service.ts': {
+      'src/shop/price/deps.ts': ['Prices', 'PriceDeps', 'createPriceDeps', 'NONE'],
+      'src/shop/price/price-of.ts': ['priceOf', 'refresh', 'known'],
+      'src/shop/price/create-prices.ts': ['createPrices'],
+    },
+  },
+  rewritten: [],
+};
+
+test('a class behind a port becomes functions and one factory that callers use as the port', () => {
+  const demo = workspace(PORT_FILES, PORT_MANIFEST);
+  const { code, output } = demo.run('split.ts');
+  assert.equal(code, 0, output);
+  assert.equal(demo.typecheck(), '');
+  const factory = demo.read('pkg/src/shop/price/create-prices.ts');
+  assert.match(factory, /createPrices\(input: \{\s*items: Map<string, number>;?\s*\}\)/);
+  assert.match(
+    factory,
+    /Required<Prices> & \{\s*known: \(ids: readonly string\[\]\) => string\[\]/,
+  );
+  assert.match(factory, /priceOf: \(\.\.\.args\) => priceOf\(deps, \.\.\.args\)/);
+  assert.match(demo.read('pkg/src/shop/price/deps.ts'), /clock: LateClock;/);
+  const router = demo.read(ROUTER);
+  assert.match(router, /current \?\?= createPrices\(\{ items \}\)/);
+  assert.match(router, /current\.refresh\(2\)/);
+  const proof = demo.run('pure-move.ts');
+  assert.equal(proof.code, 0, proof.output);
+  demo.remove();
+});
+
+test('a class behind a port without a named factory stops the split', () => {
+  const [plan] = PORT_MANIFEST.classes;
+  const classes = [{ ...plan, port: undefined }];
+  const demo = workspace(PORT_FILES, { ...PORT_MANIFEST, classes });
+  const { code, output } = demo.run('split.ts');
+  assert.equal(code, 1);
+  assert.match(output, /name its factory in port, or keep the class/);
+  demo.remove();
+});
+
+const OPTIONAL_ROUTER = `import { ShopService } from './shop.service.js';
+
+const shops: { main?: ShopService } = {};
+const open = () => shops.main;
+
+export async function route() {
+  shops.main?.priceOf('a');
+  await open()?.priceOf('b');
+  const empty = new ShopService([]);
+  return [shops.main?.priceOf('c'), empty.priceOf('d')];
+}
+`;
+
+test('optional calls stay optional and an untyped deps object is checked against its type', () => {
+  const demo = workspace({ ...FILES, [ROUTER]: OPTIONAL_ROUTER });
+  const { code, output } = demo.run('split.ts');
+  assert.equal(code, 0, output);
+  assert.equal(demo.typecheck(), '');
+  const router = demo.read(ROUTER);
+  assert.match(router, /if \(shops\.main\) \{\s*priceOf\(shops\.main, 'a'\);\s*\}/);
+  assert.match(router, /const shop = open\(\);\s*if \(shop\) \{\s*await priceOf\(shop, 'b'\);/);
+  assert.match(router, /shops\.main && priceOf\(shops\.main, 'c'\)/);
+  assert.match(router, /const empty = \{ items: \[\] \} satisfies ShopDeps;/);
+  demo.remove();
+});
+
+test('the body comparison reads an optional call and a construction the way the split writes them', () => {
+  const plans = [{ file: 'a.ts', class: 'Shop', deps: 'ShopDeps' }];
+  const service = `class Shop {
+    constructor(private readonly items: string[]) {}
+    sell(id: string) { return this.items.push(id); }
+  }`;
+  const sell = 'function sell(deps: ShopDeps, id: string) { return deps.items.push(id); }';
+  const changed = (before, after) =>
+    compareBodies(
+      new Map([
+        ['a.ts', service],
+        ['c.ts', `function use(shop?: Shop) { ${before} }`],
+      ]),
+      new Map([
+        ['b.ts', sell],
+        ['c.ts', `function use(shop?: ShopDeps) { ${after} }`],
+      ]),
+      plans,
+    ).changed.map(({ name }) => name);
+  assert.deepEqual(changed("shop?.sell('a');", "if (shop) { sell(shop, 'a'); }"), []);
+  assert.deepEqual(changed("shop?.sell('a');", "sell(shop, 'a');"), ['use']);
+  assert.deepEqual(changed("return shop?.sell('a');", "return shop && sell(shop, 'a');"), []);
+  assert.deepEqual(changed("return shop?.sell('a');", "return other && sell(shop, 'a');"), ['use']);
+  const built = 'return new Shop(list);';
+  assert.deepEqual(changed(built, 'return { items: list } satisfies ShopDeps;'), []);
+  assert.deepEqual(changed(built, 'return { items: rest } satisfies ShopDeps;'), ['use']);
+});

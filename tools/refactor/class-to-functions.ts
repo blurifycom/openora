@@ -6,9 +6,12 @@ import {
   type Method,
   classShape,
   fieldsOf,
+  membersOf,
   nameCollisions,
+  withoutInlineImports,
 } from './class-shape.js';
 import { type Rewrite, functionName, renderNode } from './class-usage.js';
+import { portFactoryText } from './port-factory.js';
 import { type Edit, type Project, applyEdits, relativeSpecifier } from './project.js';
 
 function hasModifier(node: Method['node'], kind: ts.SyntaxKind) {
@@ -40,14 +43,20 @@ function renderClass(rewrite: Rewrite) {
     (item) => `${item.name}${item.isOptional ? '?' : ''}: ${item.type};`,
   );
   const render = (node: ts.Node) => renderNode(rewrite, node);
+  const constants = membersOf(declaration, from).constants.map((node) => {
+    const name = node.name.getText(from);
+    return `export const ${name}${from.text.slice(node.name.end, node.end)}`;
+  });
   const factory =
     construction.kind === 'factory'
       ? [factoryText(declaration, from, plan.deps, construction.name, render)]
       : [];
   return [
+    ...constants,
     `export type ${plan.deps} = {\n${bag.join('\n')}\n};`,
     ...factory,
     ...[...methods.values()].map((method) => renderMethod(rewrite, method)),
+    ...(plan.port ? [portFactoryText(shape, plan)] : []),
   ].join('\n\n');
 }
 
@@ -96,7 +105,8 @@ function rewriteFile(rewrite: Rewrite) {
     }))
     .filter((edit) => edit.text !== from.text.slice(edit.start, edit.end));
   if (from === shape.file) {
-    return [{ path: from.fileName, text: applyEdits(from.text, edits) }];
+    const { text, imports } = withoutInlineImports(applyEdits(from.text, edits));
+    return [{ path: from.fileName, text: [...imports, text].join('\n') }];
   }
   const existing = classImport(rewrite);
   if (edits.length === 0 && !existing) {

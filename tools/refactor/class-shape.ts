@@ -6,9 +6,11 @@ export type ClassPlan = {
   class: string;
   deps: string;
   rename?: Record<string, string>;
+  port?: string;
 };
 
 type Field = { name: string; type: string; isOptional: boolean };
+const INLINE_IMPORT = /import\(["']([^"']+)["']\)\.(\w+)/g;
 type MethodNode = ts.MethodDeclaration | ts.GetAccessorDeclaration;
 export type Method = { name: string; node: MethodNode };
 type Construction =
@@ -28,6 +30,9 @@ export type Shape = {
 
 export const DEPS = 'deps';
 
+const isStatic = (node: ts.PropertyDeclaration) =>
+  node.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.StaticKeyword) ?? false;
+
 export function membersOf(declaration: ts.ClassDeclaration, file: ts.SourceFile) {
   const unsupported = declaration.members.filter(
     (member) =>
@@ -45,7 +50,8 @@ export function membersOf(declaration: ts.ClassDeclaration, file: ts.SourceFile)
   return {
     methods: declaration.members.filter(isImplementation),
     ctor: declaration.members.find(ts.isConstructorDeclaration),
-    fields: declaration.members.filter(ts.isPropertyDeclaration),
+    fields: declaration.members.filter(ts.isPropertyDeclaration).filter((node) => !isStatic(node)),
+    constants: declaration.members.filter(ts.isPropertyDeclaration).filter(isStatic),
   };
 }
 
@@ -100,6 +106,13 @@ export function fieldsOf(
       }),
     );
   return [...promoted, ...own];
+}
+
+export function withoutInlineImports(text: string) {
+  const imports = [...text.matchAll(INLINE_IMPORT)].map(
+    ([, specifier, name]) => `import type { ${name} } from '${specifier}';`,
+  );
+  return { text: text.replace(INLINE_IMPORT, '$2'), imports: [...new Set(imports)] };
 }
 
 function constructionOf(
@@ -194,8 +207,15 @@ function targetClass(project: Project, plan: ClassPlan) {
   if (!declaration || !symbol) {
     throw new Error(`${plan.file} has no class ${plan.class}`);
   }
-  if (declaration.heritageClauses) {
-    throw new Error(`${plan.class} implements a port or extends a class, it stays a class`);
+  const isPortOnly =
+    plan.port !== undefined &&
+    declaration.heritageClauses?.every(
+      (clause) => clause.token === ts.SyntaxKind.ImplementsKeyword,
+    );
+  if (declaration.heritageClauses && !isPortOnly) {
+    throw new Error(
+      `${plan.class} implements a port or extends a class: name its factory in port, or keep the class`,
+    );
   }
   return { path, file, checker, declaration, symbol };
 }
@@ -217,13 +237,17 @@ export function classShape(project: Project, plan: ClassPlan): Shape {
   };
 }
 
-export function nameCollisions({ file, methods }: Shape, plan: ClassPlan) {
+export function nameCollisions({ declaration, file, methods }: Shape, plan: ClassPlan) {
   const taken = new Set([
     ...file.statements.flatMap(statementNames),
     ...file.statements.filter(ts.isImportDeclaration).flatMap(importedNames),
   ]);
-  const wanted = [...methods.keys()].map((method) => plan.rename?.[method] ?? method);
-  return [plan.deps, `create${plan.deps}`, ...wanted]
+  const constants = membersOf(declaration, file).constants.map((node) => node.name.getText(file));
+  const wanted = [
+    ...constants,
+    ...[...methods.keys()].map((method) => plan.rename?.[method] ?? method),
+  ];
+  return [plan.deps, `create${plan.deps}`, ...(plan.port ? [plan.port] : []), ...wanted]
     .filter((name) => taken.has(name))
     .map((name) => `${plan.file} already declares "${name}", choose another name`);
 }

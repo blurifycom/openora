@@ -16,7 +16,14 @@ if (!manifestPath) {
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
 const plans = manifest.classes ?? [];
 const rewritten = new Set(manifest.rewritten ?? []);
-const planned = new Set(plans.flatMap((plan) => [plan.class, plan.deps, `create${plan.deps}`]));
+const planned = new Set(
+  plans.flatMap((plan) => [
+    plan.class,
+    plan.deps,
+    `create${plan.deps}`,
+    ...(plan.port ? [plan.port] : []),
+  ]),
+);
 
 const print = (text: string) => process.stdout.write(`${text}\n`);
 const problems: string[] = [];
