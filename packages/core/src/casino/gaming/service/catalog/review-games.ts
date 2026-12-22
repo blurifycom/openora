@@ -1,3 +1,4 @@
+import { type DrizzleTx } from '@openora/core/server';
 import { inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import {
@@ -20,6 +21,30 @@ import {
   unplayableAmong,
 } from './resolve-game-scope.js';
 
+async function approvePending(tx: DrizzleTx, pendingIds: string[]) {
+  const changedGameIds = await approveGames(tx, pendingIds);
+  const dirtiedCategoryIds = await markCategoriesRankDirtyForGames(tx, changedGameIds);
+  const unplayableGameIds =
+    changedGameIds.length > 0 ? await unplayableAmong(tx, inArray(game.id, changedGameIds)) : [];
+  return { changedGameIds, dirtiedCategoryIds, unplayableGameIds };
+}
+
+async function declinePending(tx: DrizzleTx, pendingIds: string[]) {
+  const rows =
+    pendingIds.length > 0
+      ? await tx
+          .update(game)
+          .set({ reviewStatus: 'declined', reviewedAt: new Date() })
+          .where(inArray(game.id, pendingIds))
+          .returning({ id: game.id })
+      : [];
+  return {
+    changedGameIds: rows.map((row) => row.id),
+    dirtiedCategoryIds: [] as string[],
+    unplayableGameIds: [] as string[],
+  };
+}
+
 export async function reviewGames(
   deps: GameBulkDeps,
   { decision, actorId, ip, userAgent, ...target }: ReviewGamesInput & CatalogActor,
@@ -39,24 +64,10 @@ export async function reviewGames(
       providerGameFilter: pending,
     });
     const pendingIds = games.filter((row) => row.reviewStatus === 'pending').map((row) => row.id);
-    let changedGameIds: string[] = [];
-    let dirtiedCategoryIds: string[] = [];
-    let unplayableGameIds: string[] = [];
-    if (decision === 'approve') {
-      changedGameIds = await approveGames(tx, pendingIds);
-      dirtiedCategoryIds = await markCategoriesRankDirtyForGames(tx, changedGameIds);
-      unplayableGameIds =
-        changedGameIds.length > 0
-          ? await unplayableAmong(tx, inArray(game.id, changedGameIds))
-          : [];
-    } else if (pendingIds.length > 0) {
-      const rows = await tx
-        .update(game)
-        .set({ reviewStatus: 'declined', reviewedAt: new Date() })
-        .where(inArray(game.id, pendingIds))
-        .returning({ id: game.id });
-      changedGameIds = rows.map((row) => row.id);
-    }
+    const { changedGameIds, dirtiedCategoryIds, unplayableGameIds } =
+      decision === 'approve'
+        ? await approvePending(tx, pendingIds)
+        : await declinePending(tx, pendingIds);
     const notFound = { gameIds: notFoundGameIds, providerIds: notFoundProviderIds };
     if (changedGameIds.length > 0) {
       if (decision === 'approve') {

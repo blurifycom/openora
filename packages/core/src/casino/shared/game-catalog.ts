@@ -242,17 +242,10 @@ export function groupRows<Row, Key, Value>(
   keyOf: (row: Row) => Key,
   valueOf: (row: Row) => Value,
 ) {
-  const grouped = new Map<Key, Value[]>();
-  for (const row of rows) {
+  return rows.reduce((grouped, row) => {
     const key = keyOf(row);
-    const list = grouped.get(key);
-    if (list) {
-      list.push(valueOf(row));
-    } else {
-      grouped.set(key, [valueOf(row)]);
-    }
-  }
-  return grouped;
+    return grouped.set(key, [...(grouped.get(key) ?? []), valueOf(row)]);
+  }, new Map<Key, Value[]>());
 }
 
 export async function categoriesByGameIds(

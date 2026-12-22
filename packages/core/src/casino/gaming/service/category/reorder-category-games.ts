@@ -172,7 +172,7 @@ export async function updateCategoryPins(
       .filter(
         (row): row is { gameId: string; pinnedPosition: number } => row.pinnedPosition !== null,
       )
-      .sort((a, b) => a.pinnedPosition - b.pinnedPosition)
+      .toSorted((a, b) => a.pinnedPosition - b.pinnedPosition)
       .map((row) => ({ gameId: row.gameId, position: row.pinnedPosition }));
 
     await tx
@@ -194,7 +194,7 @@ export async function updateCategoryPins(
 
     await tx.update(gameCategory).set(rankDirtyPatch()).where(eq(gameCategory.id, id));
 
-    const after = [...pins].sort((a, b) => a.position - b.position);
+    const after = pins.toSorted((a, b) => a.position - b.position);
     await deps.events.emitInTransaction(tx, 'gaming.category.pins_updated', {
       categoryId: id,
       actorId,

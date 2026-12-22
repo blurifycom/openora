@@ -7,7 +7,7 @@ import {
   GameCategoryRuleClauseSchema,
   type GameCategoryRuleClause,
 } from '@openora/core/contracts';
-import { createLogger, pageToOffset } from '@openora/core/server';
+import { mapConcurrent, foldAsync, createLogger, pageToOffset } from '@openora/core/server';
 import { paramsJsonSchema } from '../../../shared/catalog-options.js';
 import { providerSummaryColumns } from '../../../shared/game-catalog.js';
 import {
@@ -73,6 +73,15 @@ export function resolveSearchRuleGameIds(
   });
 }
 
+async function resolveClause(ruleKey: string, resolve: () => Promise<unknown>) {
+  try {
+    return await resolve();
+  } catch (err) {
+    logger.warn({ err, ruleKey }, 'gaming.category.rule: resolve threw');
+    throw new GameCategoryRuleUnavailableError(`${ruleKey}: the rule could not be resolved`);
+  }
+}
+
 async function runRulePipeline(
   deps: GameCategoryRuleDeps,
   rule: GameCategoryRule,
@@ -80,43 +89,37 @@ async function runRulePipeline(
   cap: MatchCap,
 ): Promise<string[]> {
   const clauses = rule.map((clause) => bindRuleClause(deps, clause));
-  let candidateIds: string[] | null = null;
-  for (const { definition, params } of clauses) {
-    let resolved: unknown;
-    try {
-      resolved = await definition.resolve({ params, candidateIds, now });
-    } catch (err) {
-      logger.warn({ err, ruleKey: definition.key }, 'gaming.category.rule: resolve threw');
-      throw new GameCategoryRuleUnavailableError(
-        `${definition.key}: the rule could not be resolved`,
+  const matched = await foldAsync(clauses, {
+    seed: null as string[] | null,
+    until: (candidateIds) => candidateIds?.length === 0,
+    step: async (candidateIds, { definition, params }) => {
+      const resolved: unknown = await resolveClause(definition.key, () =>
+        definition.resolve({ params, candidateIds, now }),
       );
-    }
-    if (!Array.isArray(resolved)) {
-      throw new GameCategoryRuleInvalidError(
-        `${definition.key}: the rule returned no list of game ids`,
-      );
-    }
-    const allowed: ReadonlySet<string> | null = candidateIds ? new Set(candidateIds) : null;
-    const ids = resolved
-      .filter((id): id is string => UuidSchema.safeParse(id).success)
-      .map((id) => id.toLowerCase());
-    candidateIds = [...new Set(ids)].filter((id) => allowed === null || allowed.has(id));
-    if (candidateIds.length === 0) {
-      return [];
-    }
-    if (candidateIds.length > cap.max) {
-      throw cap.tooBroad(candidateIds.length);
-    }
-  }
-  return candidateIds ?? [];
+      if (!Array.isArray(resolved)) {
+        throw new GameCategoryRuleInvalidError(
+          `${definition.key}: the rule returned no list of game ids`,
+        );
+      }
+      const allowed: ReadonlySet<string> | null = candidateIds ? new Set(candidateIds) : null;
+      const ids = resolved
+        .filter((id): id is string => UuidSchema.safeParse(id).success)
+        .map((id) => id.toLowerCase());
+      const narrowed = [...new Set(ids)].filter((id) => allowed === null || allowed.has(id));
+      if (narrowed.length > cap.max) {
+        throw cap.tooBroad(narrowed.length);
+      }
+      return narrowed;
+    },
+  });
+  return matched ?? [];
 }
 
 export async function normalizeCategoryRule(
   deps: GameCategoryRuleDeps,
   rule: GameCategoryRule,
 ): Promise<GameCategoryRule> {
-  const normalized: GameCategoryRule = [];
-  for (const clause of rule) {
+  return mapConcurrent(rule, 1, async (clause) => {
     const { definition, params } = bindRuleClause(deps, clause);
     const issue = await validateRuleClause(clause.key, () => definition.validate?.(params));
     if (issue) {
@@ -126,9 +129,8 @@ export async function normalizeCategoryRule(
     if (!stored.success) {
       throw new GameCategoryRuleInvalidError(`${clause.key}: params must be plain JSON`);
     }
-    normalized.push(stored.data);
-  }
-  return normalized;
+    return stored.data;
+  });
 }
 
 export async function previewCategoryRule(

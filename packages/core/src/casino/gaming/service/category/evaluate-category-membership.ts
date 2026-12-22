@@ -55,7 +55,7 @@ export async function evaluateCategoryMembership(
   args: EvaluateArgs,
 ) {
   const { categoryId, authorizeRule } = args;
-  for (let attempt = 0; attempt < MAX_EVALUATE_ATTEMPTS; attempt += 1) {
+  for (const attempt of Array.from({ length: MAX_EVALUATE_ATTEMPTS }, (_, index) => index)) {
     const snapshot = await claimMembershipEvaluation(deps, categoryId);
     if (authorizeRule && snapshot.membershipRule) {
       await authorizeRule(snapshot.membershipRule);

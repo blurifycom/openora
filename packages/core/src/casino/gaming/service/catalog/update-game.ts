@@ -112,7 +112,7 @@ async function assertCategoriesAssignable(
   categoryIds: string[],
   diff: { toAdd: string[]; toRemove: string[] },
 ) {
-  const lookupIds = [...new Set([...categoryIds, ...diff.toRemove])].sort();
+  const lookupIds = [...new Set([...categoryIds, ...diff.toRemove])].toSorted();
   const rows =
     lookupIds.length > 0
       ? await tx

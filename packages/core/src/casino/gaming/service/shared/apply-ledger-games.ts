@@ -5,6 +5,7 @@ import {
   GamingUnknownGameError,
 } from '@openora/core/contracts';
 import {
+  chunk,
   type DrizzleDb,
   type DrizzleTx,
   type EventBus,
@@ -69,7 +70,7 @@ export async function emitLedgerGames(
   gameIds: readonly Game['id'][],
 ): Promise<void> {
   const uniqueIds = [...new Set(gameIds)];
-  for (let start = 0; start < uniqueIds.length; start += GAMES_CHANGED_EVENT_BATCH) {
+  for (const batch of chunk(uniqueIds, GAMES_CHANGED_EVENT_BATCH)) {
     const games = await tx
       .select({
         gameId: game.id,
@@ -80,7 +81,7 @@ export async function emitLedgerGames(
         version: game.ledgerVersion,
       })
       .from(game)
-      .where(inArray(game.id, uniqueIds.slice(start, start + GAMES_CHANGED_EVENT_BATCH)));
+      .where(inArray(game.id, batch));
     if (games.length > 0) {
       await events.emitInTransaction(tx, 'gaming.ledger_game.projected', { games });
     }

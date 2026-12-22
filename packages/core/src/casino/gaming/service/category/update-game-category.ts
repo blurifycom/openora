@@ -43,7 +43,7 @@ export async function updateGameCategory(
   const wantsSortChange =
     sortKey !== undefined || sortDirection !== undefined || sortParams !== undefined;
 
-  for (let attempt = 0; attempt < MAX_UPDATE_ATTEMPTS; attempt += 1) {
+  for (const _attempt of Array.from({ length: MAX_UPDATE_ATTEMPTS })) {
     const normalized = await normalizeMembershipPatch(deps, id, {
       membershipMode,
       membershipRule,

@@ -27,29 +27,41 @@ import {
   unplayableAmong,
 } from './resolve-game-scope.js';
 
+async function flipProviders(tx: DrizzleTx, providerIds: string[], isActive: boolean) {
+  if (providerIds.length === 0) {
+    return [];
+  }
+  const rows = await tx
+    .update(gameProvider)
+    .set({ isActive })
+    .where(and(inArray(gameProvider.id, providerIds), ne(gameProvider.isActive, isActive)))
+    .returning({ id: gameProvider.id });
+  return rows.map((row) => row.id);
+}
+
+async function flipGames(tx: DrizzleTx, gameIds: string[], isActive: boolean) {
+  if (gameIds.length === 0) {
+    return [];
+  }
+  const rows = await tx
+    .update(game)
+    .set({ isActive })
+    .where(inArray(game.id, gameIds))
+    .returning({ id: game.id });
+  return rows.map((row) => row.id);
+}
+
 async function setProvidersActive(
   tx: DrizzleTx,
   providerRows: Awaited<ReturnType<typeof resolveGameScope>>['providerRows'],
   mappingsByProvider: ReadonlyMap<string, GameProviderAggregatorMapping[]>,
   isActive: boolean,
 ) {
-  let changedProviderIds: string[] = [];
-  if (providerRows.length > 0) {
-    const rows = await tx
-      .update(gameProvider)
-      .set({ isActive })
-      .where(
-        and(
-          inArray(
-            gameProvider.id,
-            providerRows.map((row) => row.id),
-          ),
-          ne(gameProvider.isActive, isActive),
-        ),
-      )
-      .returning({ id: gameProvider.id });
-    changedProviderIds = rows.map((row) => row.id);
-  }
+  const changedProviderIds = await flipProviders(
+    tx,
+    providerRows.map((row) => row.id),
+    isActive,
+  );
   const changedProviderIdSet = new Set(changedProviderIds);
   const changedProviderSnapshots = providerRows
     .filter((row) => changedProviderIdSet.has(row.id))
@@ -79,20 +91,12 @@ async function setScopedGamesActive(
   const toPlainFlip = toFlip
     .filter((row) => !reviewSkippedIds.has(row.id) && !approvedIds.has(row.id))
     .map((row) => row.id);
-  const changedGameIds: string[] = [];
-  if (toPlainFlip.length > 0) {
-    const rows = await tx
-      .update(game)
-      .set({ isActive })
-      .where(inArray(game.id, toPlainFlip))
-      .returning({ id: game.id });
-    changedGameIds.push(...rows.map((row) => row.id));
-  }
+  const flippedGameIds = await flipGames(tx, toPlainFlip, isActive);
   const approvedGameIds = await approveGames(
     tx,
     toApprove.map((row) => row.id),
   );
-  changedGameIds.push(...approvedGameIds);
+  const changedGameIds = [...flippedGameIds, ...approvedGameIds];
   return {
     changedGameIds,
     approvedByStatus: groupIdsByStatus(toApprove, new Set(approvedGameIds)),
@@ -244,13 +248,14 @@ export function groupIdsByStatus(
   rows: readonly { id: string; reviewStatus: GameReviewStatus }[],
   keep: ReadonlySet<string>,
 ) {
-  const grouped = new Map<'pending' | 'declined', string[]>();
-  for (const row of rows) {
-    if (keep.has(row.id) && isUnreviewed(row.reviewStatus)) {
-      const ids = grouped.get(row.reviewStatus) ?? [];
-      ids.push(row.id);
-      grouped.set(row.reviewStatus, ids);
-    }
-  }
-  return [...grouped].map(([status, ids]) => [status, sortIds(ids)] as const);
+  const kept = rows.flatMap(({ id, reviewStatus }) =>
+    keep.has(id) && isUnreviewed(reviewStatus) ? [{ id, reviewStatus }] : [],
+  );
+  return [...new Set(kept.map((row) => row.reviewStatus))].map(
+    (status) =>
+      [
+        status,
+        sortIds(kept.filter((row) => row.reviewStatus === status).map((row) => row.id)),
+      ] as const,
+  );
 }

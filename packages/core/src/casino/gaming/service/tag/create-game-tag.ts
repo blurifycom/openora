@@ -61,10 +61,8 @@ export async function createGameTag(
     userAgent,
   }: CreateGameTagInput & CatalogActor,
 ) {
-  let record: typeof gameTag.$inferSelect;
-
-  try {
-    record = await deps.drizzle.db.transaction(async (tx) => {
+  const record = await deps.drizzle.db
+    .transaction(async (tx) => {
       const [existing] = await tx
         .select({ id: gameTag.id })
         .from(gameTag)
@@ -82,13 +80,13 @@ export async function createGameTag(
         userAgent: userAgent ?? null,
       });
       return created;
+    })
+    .catch((error: unknown) => {
+      if (isUniqueConstraintViolation(error)) {
+        throw new GameTagNameTakenError();
+      }
+      throw error;
     });
-  } catch (error) {
-    if (isUniqueConstraintViolation(error)) {
-      throw new GameTagNameTakenError();
-    }
-    throw error;
-  }
 
   return toGameTagDetail(record);
 }

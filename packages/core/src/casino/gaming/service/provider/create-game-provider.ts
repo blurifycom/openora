@@ -1,6 +1,6 @@
 import { type DrizzleTx } from '@openora/core/server';
 import { eq, and, ne, inArray } from 'drizzle-orm';
-import { type GameProviderAggregatorMapping, isAllowedHost } from '@openora/core/contracts';
+import { isAllowedHost } from '@openora/core/contracts';
 import { findOneOrThrow, uniqueConstraintName } from '@openora/core/server';
 import {
   type CatalogActor,
@@ -40,12 +40,8 @@ export async function createGameProvider(
     userAgent,
   }: CreateProviderInput & CatalogActor,
 ) {
-  let outcome: {
-    record: typeof gameProvider.$inferSelect;
-    mappings: GameProviderAggregatorMapping[];
-  };
-  try {
-    outcome = await deps.drizzle.db.transaction(async (tx) => {
+  const outcome = await deps.drizzle.db
+    .transaction(async (tx) => {
       const [existing] = await tx
         .select({ id: gameProvider.id })
         .from(gameProvider)
@@ -78,17 +74,17 @@ export async function createGameProvider(
         userAgent: userAgent ?? null,
       });
       return { record: created, mappings };
+    })
+    .catch((error: unknown) => {
+      const constraint = uniqueConstraintName(error);
+      if (constraint === 'game_provider_slug_key') {
+        throw new GameProviderSlugTakenError();
+      }
+      if (isMappingConstraint(constraint)) {
+        throw new GameProviderVendorIdTakenError();
+      }
+      throw error;
     });
-  } catch (error) {
-    const constraint = uniqueConstraintName(error);
-    if (constraint === 'game_provider_slug_key') {
-      throw new GameProviderSlugTakenError();
-    }
-    if (isMappingConstraint(constraint)) {
-      throw new GameProviderVendorIdTakenError();
-    }
-    throw error;
-  }
   return toProviderDetail(outcome.record, outcome.mappings, 0);
 }
 

@@ -6,6 +6,7 @@ import {
   type TypedContainer,
 } from '@openora/core/server';
 import {
+  createCell,
   ADMIN_GAME_REPORTING,
   GAME_CATEGORY_RULE_CATALOG,
   GAME_SORT_CATALOG,
@@ -30,7 +31,10 @@ import {
   evaluateCategoryMembership,
   evaluateMembershipJob,
 } from '../service/category/evaluate-category-membership.js';
-import { GameCategoryMembershipTriggerService } from '../service/category/game-category-membership-trigger.service.js';
+import {
+  createGameCategoryMembershipTriggerService,
+  type GameCategoryMembershipTriggerService,
+} from '../service/category/game-category-membership-trigger.service.js';
 import { rankGameCategory } from '../service/category/rank-game-category.js';
 import {
   rankOnGameUpdated,
@@ -72,12 +76,12 @@ function createMembershipServices(c: TypedContainer<CoreTokenCatalog>): Membersh
       jobQueue: c.get(JOB_QUEUE),
       rules,
     },
-    triggers: new GameCategoryMembershipTriggerService(
-      c.get(DRIZZLE),
-      c.get(EVENT_BUS),
-      c.get(JOB_QUEUE),
+    triggers: createGameCategoryMembershipTriggerService({
+      drizzle: c.get(DRIZZLE),
+      events: c.get(EVENT_BUS),
+      jobQueue: c.get(JOB_QUEUE),
       rules,
-    ),
+    }),
   };
 }
 
@@ -91,16 +95,23 @@ export function wireCategory(ctx: PluginContext<CoreTokenCatalog>) {
     ),
   );
 
-  let membershipRef: MembershipServices | null = null;
-  const membershipServices = (c: TypedContainer<CoreTokenCatalog>): MembershipServices =>
-    (membershipRef ??= createMembershipServices(c));
-  let rankingRef: GameSortRankingDeps | null = null;
-  let triggersRef: GameSortTriggerDeps | null = null;
-  let catalogCacheRef: CacheAdapter | undefined;
+  const membershipCell = createCell<MembershipServices | null>(null);
+  const membershipServices = (c: TypedContainer<CoreTokenCatalog>): MembershipServices => {
+    const built = membershipCell.get();
+    if (built) {
+      return built;
+    }
+    const made = createMembershipServices(c);
+    membershipCell.set(made);
+    return made;
+  };
+  const rankingCell = createCell<GameSortRankingDeps | null>(null);
+  const triggersCell = createCell<GameSortTriggerDeps | null>(null);
+  const catalogCache = createCell<CacheAdapter | undefined>(undefined);
 
-  const requireRanking = () => constructed(rankingRef, 'ranking service');
-  const requireTriggers = () => constructed(triggersRef, 'sort trigger service');
-  const requireMembership = () => constructed(membershipRef, 'membership services');
+  const requireRanking = () => constructed(rankingCell.get(), 'ranking service');
+  const requireTriggers = () => constructed(triggersCell.get(), 'sort trigger service');
+  const requireMembership = () => constructed(membershipCell.get(), 'membership services');
 
   subscribeCategoryTriggers(ctx, requireTriggers, () => requireMembership().triggers);
 
@@ -108,7 +119,7 @@ export function wireCategory(ctx: PluginContext<CoreTokenCatalog>) {
     ranking: requireRanking,
     sortTriggers: requireTriggers,
     membership: requireMembership,
-    cache: () => catalogCacheRef,
+    cache: () => catalogCache.get(),
   });
 
   const mount = (
@@ -116,14 +127,15 @@ export function wireCategory(ctx: PluginContext<CoreTokenCatalog>) {
     { schedules, cache }: { schedules: boolean; cache: CacheAdapter | undefined },
   ) => {
     const jobQueue = c.get(JOB_QUEUE);
-    catalogCacheRef = cache;
+    catalogCache.set(cache);
     const sortCatalog = c.get(GAME_SORT_CATALOG);
     const sorts = { catalog: sortCatalog };
-    rankingRef = { drizzle: c.get(DRIZZLE), sorts };
-    triggersRef = { drizzle: c.get(DRIZZLE), jobQueue, catalog: sortCatalog };
+    rankingCell.set({ drizzle: c.get(DRIZZLE), sorts });
+    const sortTriggers = { drizzle: c.get(DRIZZLE), jobQueue, catalog: sortCatalog };
+    triggersCell.set(sortTriggers);
     const { rules, membership, triggers } = membershipServices(c);
     if (schedules) {
-      scheduleRankSweep(triggersRef);
+      scheduleRankSweep(sortTriggers);
       triggers.scheduleSweep();
     }
     return {

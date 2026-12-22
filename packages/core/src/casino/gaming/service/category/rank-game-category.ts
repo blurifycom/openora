@@ -20,12 +20,11 @@ export function mergePinnedOrder(
   const rest = order.filter((id) => !pins.has(id));
   const pinned = order
     .filter((id) => pins.has(id))
-    .sort((a, b) => (pins.get(a) ?? 0) - (pins.get(b) ?? 0));
-  const result = [...rest];
-  for (const id of pinned) {
-    result.splice(Math.min(pins.get(id) ?? 0, result.length), 0, id);
-  }
-  return result;
+    .toSorted((a, b) => (pins.get(a) ?? 0) - (pins.get(b) ?? 0));
+  return pinned.reduce(
+    (result, id) => result.toSpliced(Math.min(pins.get(id) ?? 0, result.length), 0, id),
+    rest,
+  );
 }
 
 type RankClaim = Pick<GameCategory, 'rankSeq' | 'sortKey' | 'sortDirection' | 'sortParams'>;
@@ -36,21 +35,18 @@ export async function rankGameCategory(
   deps: GameSortRankingDeps,
   categoryId: GameCategory['id'],
 ): Promise<void> {
-  for (let attempt = 0; attempt < MAX_RANK_ATTEMPTS; attempt += 1) {
+  for (const _attempt of Array.from({ length: MAX_RANK_ATTEMPTS })) {
     const claim = await claimCategoryRank(deps, categoryId);
     if (!claim) {
       return;
     }
-    let orderedIds: string[] | null;
-    try {
-      orderedIds = await computeCategoryRank(deps, categoryId, claim);
-    } catch (err) {
+    const orderedIds = await computeCategoryRank(deps, categoryId, claim).catch((err: unknown) => {
       logger.warn(
         { err, categoryId, sortKey: claim.sortKey },
         'gaming.category.rank: sort failed, retaining previous ranks',
       );
-      orderedIds = null;
-    }
+      return null;
+    });
     const outcome = await finalizeCategoryRank(deps, categoryId, claim, orderedIds);
     if (outcome !== 'stale') {
       return;
@@ -100,14 +96,8 @@ async function computeCategoryRank(
   const ranked = await definition.rank({ categoryId, gameIds, direction, params });
 
   const memberIdSet = new Set(gameIds);
-  const seen = new Set<string>();
-  const definedOrder: string[] = [];
-  for (const id of ranked) {
-    if (memberIdSet.has(id) && !seen.has(id)) {
-      seen.add(id);
-      definedOrder.push(id);
-    }
-  }
+  const definedOrder = [...new Set(ranked)].filter((id) => memberIdSet.has(id));
+  const seen = new Set<string>(definedOrder);
   const omittedOrder = gameIds.filter((id) => !seen.has(id));
   const fullOrder = [...definedOrder, ...omittedOrder];
 
@@ -123,12 +113,13 @@ async function computeCategoryRank(
   );
   const playableOrder = fullOrder.filter((id) => playableIds.has(id));
   const unplayableOrder = fullOrder.filter((id) => !playableIds.has(id));
-  const pins = new Map<string, number>();
-  for (const row of memberRows) {
-    if (row.pinnedPosition !== null && playableIds.has(row.gameId)) {
-      pins.set(row.gameId, row.pinnedPosition);
-    }
-  }
+  const pins = new Map(
+    memberRows.flatMap((row) =>
+      row.pinnedPosition !== null && playableIds.has(row.gameId)
+        ? [[row.gameId, row.pinnedPosition] as const]
+        : [],
+    ),
+  );
   return [...mergePinnedOrder(playableOrder, pins), ...unplayableOrder];
 }
 

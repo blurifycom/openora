@@ -5,7 +5,7 @@ import type {
   GamingSetGameAvailabilityOutcome,
   GamingNotifyGamesChangedArgs,
 } from '@openora/core/contracts';
-import { type DrizzleTx, findOneOrThrow } from '@openora/core/server';
+import { mapConcurrent, chunk, type DrizzleTx, findOneOrThrow } from '@openora/core/server';
 import { markCategoriesRankDirtyForGames } from '../../../shared/game-catalog.js';
 import { GAMES_CHANGED_EVENT_BATCH } from '../../contract/index.js';
 import { game, gameTag, gameProvider, type Game } from '../../schema/index.js';
@@ -68,7 +68,11 @@ export async function notifyGamesChanged(
       previousTagIds.length,
       previousProviderIds.length,
     );
-    for (let start = 0; start < longest; start += GAMES_CHANGED_EVENT_BATCH) {
+    const starts = Array.from(
+      { length: Math.ceil(longest / GAMES_CHANGED_EVENT_BATCH) },
+      (_, index) => index * GAMES_CHANGED_EVENT_BATCH,
+    );
+    for (const start of starts) {
       const end = start + GAMES_CHANGED_EVENT_BATCH;
       await deps.events.emitInTransaction(tx, 'gaming.games.changed', {
         gameIds: changedGameIds.slice(start, end),
@@ -93,13 +97,16 @@ async function findExistingIds(
   ids: readonly string[],
 ) {
   const uniqueIds = [...new Set(ids)];
-  const found: string[] = [];
-  for (let start = 0; start < uniqueIds.length; start += GAMES_CHANGED_EVENT_BATCH) {
-    const rows = await deps.drizzle.db
-      .select({ id: column })
-      .from(table)
-      .where(inArray(column, uniqueIds.slice(start, start + GAMES_CHANGED_EVENT_BATCH)));
-    found.push(...rows.map((row) => String(row.id)));
-  }
-  return found;
+  const found = await mapConcurrent(
+    chunk(uniqueIds, GAMES_CHANGED_EVENT_BATCH),
+    1,
+    async (batch) => {
+      const rows = await deps.drizzle.db
+        .select({ id: column })
+        .from(table)
+        .where(inArray(column, batch));
+      return rows.map((row) => String(row.id));
+    },
+  );
+  return found.flat();
 }

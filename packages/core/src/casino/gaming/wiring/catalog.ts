@@ -7,6 +7,7 @@ import {
   type TypedContainer,
 } from '@openora/core/server';
 import {
+  createCell,
   ADMIN_GAME_REPORTING,
   GAME_ADAPTER,
   GAME_CATALOG_READER,
@@ -18,10 +19,10 @@ import {
   RNG_ADAPTER,
   WALLET_COMMANDS,
 } from '@openora/core/contracts';
-import { MockGameAdapter } from '../adapters/mock/mock-game-adapter.js';
-import { MockRngAdapter } from '../adapters/mock/mock-rng-adapter.js';
-import { GameCatalogReaderService } from '../adapters/game-catalog-reader.service.js';
-import { DrizzleAdminGameReporting } from '../admin-reporting.js';
+import { createMockGameAdapter } from '../adapters/mock/mock-game-adapter.js';
+import { createMockRngAdapter } from '../adapters/mock/mock-rng-adapter.js';
+import { createGameCatalogReaderService } from '../adapters/game-catalog-reader.service.js';
+import { createDrizzleAdminGameReporting } from '../admin-reporting.js';
 import {
   gameCategoriesTool,
   gamesFindTool,
@@ -43,10 +44,14 @@ import type { MembershipServices } from './category.js';
 import { allowedThumbnailHosts } from './shared.js';
 
 export function provideCatalogPorts(ctx: PluginContext<CoreTokenCatalog>) {
-  ctx.provide(GAME_ADAPTER, () => new MockGameAdapter());
-  ctx.provide(RNG_ADAPTER, () => new MockRngAdapter());
-  ctx.provide(ADMIN_GAME_REPORTING, (c) => new DrizzleAdminGameReporting(c.get(DRIZZLE)));
-  ctx.provide(GAME_CATALOG_READER, (c) => new GameCatalogReaderService(c.get(DRIZZLE)));
+  ctx.provide(GAME_ADAPTER, () => createMockGameAdapter());
+  ctx.provide(RNG_ADAPTER, () => createMockRngAdapter());
+  ctx.provide(ADMIN_GAME_REPORTING, (c) =>
+    createDrizzleAdminGameReporting({ drizzle: c.get(DRIZZLE) }),
+  );
+  ctx.provide(GAME_CATALOG_READER, (c) =>
+    createGameCatalogReaderService({ drizzle: c.get(DRIZZLE) }),
+  );
 
   ctx.mcp.tool(topGamesTool, (c) => {
     const reporting = c.get(ADMIN_GAME_REPORTING);
@@ -67,9 +72,13 @@ export function provideCatalogPorts(ctx: PluginContext<CoreTokenCatalog>) {
 }
 
 export function lazyGamingDeps() {
-  let deps: GamingDeps | null = null;
-  return (c: TypedContainer<CoreTokenCatalog>): GamingDeps =>
-    (deps ??= {
+  const deps = createCell<GamingDeps | null>(null);
+  return (c: TypedContainer<CoreTokenCatalog>): GamingDeps => {
+    const built = deps.get();
+    if (built) {
+      return built;
+    }
+    const made = {
       drizzle: c.get(DRIZZLE),
       events: c.get(EVENT_BUS),
       provider: c.get(GAME_ADAPTER),
@@ -79,7 +88,10 @@ export function lazyGamingDeps() {
       rgLimits: c.get(RG_LIMITS),
       gameGeoCheck: optionalPort(c, GAME_GEO_CHECK),
       allowedThumbnailHosts: allowedThumbnailHosts(c),
-    });
+    };
+    deps.set(made);
+    return made;
+  };
 }
 
 export function provideGamingCommands(

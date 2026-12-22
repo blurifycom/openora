@@ -151,9 +151,8 @@ export async function createGameCategory(
     await authorizeRule(membershipRule);
   }
   const rule = membershipRule ? await normalizeCategoryRule(deps.rules, membershipRule) : null;
-  let record: typeof gameCategory.$inferSelect;
-  try {
-    record = await deps.drizzle.db.transaction(async (tx) => {
+  const record = await deps.drizzle.db
+    .transaction(async (tx) => {
       const [existing] = await tx
         .select({ id: gameCategory.id })
         .from(gameCategory)
@@ -182,13 +181,13 @@ export async function createGameCategory(
         userAgent: userAgent ?? null,
       });
       return created;
+    })
+    .catch((error: unknown) => {
+      if (isUniqueConstraintViolation(error)) {
+        throw new GameCategorySlugTakenError();
+      }
+      throw error;
     });
-  } catch (error) {
-    if (isUniqueConstraintViolation(error)) {
-      throw new GameCategorySlugTakenError();
-    }
-    throw error;
-  }
   if (record.membershipMode === 'rule') {
     return evaluateCategoryAfterWrite(deps, record.id, { actorId, ip, userAgent }, authorizeRule);
   }

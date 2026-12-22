@@ -11,7 +11,7 @@ export function dedupe(ids: readonly string[] | undefined): string[] {
 }
 
 export function sortIds(ids: readonly string[]): string[] {
-  return [...ids].sort();
+  return ids.toSorted();
 }
 
 export function targetCondition(
@@ -50,7 +50,7 @@ export async function resolveGameScope(
   },
 ) {
   const condition = targetCondition(gameIds, providerIds, providerGameFilter);
-  for (let attempt = 0; attempt < MAX_SCOPE_ATTEMPTS; attempt++) {
+  for (const _attempt of Array.from({ length: MAX_SCOPE_ATTEMPTS })) {
     try {
       return await tx.transaction(async (tx2) => {
         const games = await tx2
@@ -65,15 +65,15 @@ export async function resolveGameScope(
           .orderBy(asc(game.id))
           .for(gameLockMode);
 
-        let providerRows: (typeof gameProvider.$inferSelect)[] = [];
-        if (providerIds.length > 0) {
-          providerRows = await tx2
-            .select()
-            .from(gameProvider)
-            .where(inArray(gameProvider.id, providerIds))
-            .orderBy(asc(gameProvider.id))
-            .for('update');
-        }
+        const providerRows: (typeof gameProvider.$inferSelect)[] =
+          providerIds.length > 0
+            ? await tx2
+                .select()
+                .from(gameProvider)
+                .where(inArray(gameProvider.id, providerIds))
+                .orderBy(asc(gameProvider.id))
+                .for('update')
+            : [];
 
         if (providerRows.length > 0) {
           const lockedIds = new Set(games.map((row) => row.id));

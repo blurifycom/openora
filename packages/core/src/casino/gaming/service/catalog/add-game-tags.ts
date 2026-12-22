@@ -1,3 +1,4 @@
+import { type DrizzleTx } from '@openora/core/server';
 import { inArray, sql } from 'drizzle-orm';
 import type { GameAddedTagLinks, GameAddedCategoryLinks } from '@openora/core/contracts';
 import { type CatalogActor, markCategoriesRankDirty } from '../../../shared/game-catalog.js';
@@ -16,6 +17,18 @@ import {
   assertWithinGameBulkCap,
   resolveGameScope,
 } from './resolve-game-scope.js';
+
+async function linkTagGames(tx: DrizzleTx, gameIds: string[], tagIds: string[]) {
+  const { rows } = await tx.execute<{ game_id: string; tag_id: string }>(sql`
+      INSERT INTO game_tag_game (game_id, tag_id)
+      SELECT g, t
+      FROM unnest(${sql.param(gameIds)}::uuid[]) AS g
+      CROSS JOIN unnest(${sql.param(tagIds)}::uuid[]) AS t
+      ON CONFLICT (game_id, tag_id) DO NOTHING
+      RETURNING game_id, tag_id
+    `);
+  return groupAddedLinks(rows, 'tag_id', 'tagIds');
+}
 
 export async function addGameTags(
   deps: GameBulkDeps,
@@ -47,18 +60,8 @@ export async function addGameTags(
     }
 
     const matchedGameIds = games.map((row) => row.id);
-    let addedLinks: GameAddedTagLinks = [];
-    if (matchedGameIds.length > 0) {
-      const { rows } = await tx.execute<{ game_id: string; tag_id: string }>(sql`
-          INSERT INTO game_tag_game (game_id, tag_id)
-          SELECT g, t
-          FROM unnest(${sql.param(matchedGameIds)}::uuid[]) AS g
-          CROSS JOIN unnest(${sql.param(tagIds)}::uuid[]) AS t
-          ON CONFLICT (game_id, tag_id) DO NOTHING
-          RETURNING game_id, tag_id
-        `);
-      addedLinks = groupAddedLinks(rows, 'tag_id', 'tagIds');
-    }
+    const addedLinks: GameAddedTagLinks =
+      matchedGameIds.length > 0 ? await linkTagGames(tx, matchedGameIds, tagIds) : [];
 
     const changedGameIds = addedLinks.map((link) => link.gameId);
     if (addedLinks.length > 0) {
@@ -88,6 +91,19 @@ export async function addGameTags(
     },
     notFound: { gameIds: outcome.notFoundGameIds, providerIds: outcome.notFoundProviderIds },
   };
+}
+
+async function linkCategoryGames(tx: DrizzleTx, gameIds: string[], categoryIds: string[]) {
+  await markCategoriesRankDirty(tx, categoryIds);
+  const { rows } = await tx.execute<{ game_id: string; category_id: string }>(sql`
+      INSERT INTO game_category_game (game_id, category_id)
+      SELECT g, c
+      FROM unnest(${sql.param(gameIds)}::uuid[]) AS g
+      CROSS JOIN unnest(${sql.param(categoryIds)}::uuid[]) AS c
+      ON CONFLICT (game_id, category_id) DO NOTHING
+      RETURNING game_id, category_id
+    `);
+  return groupAddedLinks(rows, 'category_id', 'categoryIds');
 }
 
 export async function addGameCategories(
@@ -130,19 +146,8 @@ export async function addGameCategories(
     }
 
     const matchedGameIds = games.map((row) => row.id);
-    let addedLinks: GameAddedCategoryLinks = [];
-    if (matchedGameIds.length > 0) {
-      await markCategoriesRankDirty(tx, categoryIds);
-      const { rows } = await tx.execute<{ game_id: string; category_id: string }>(sql`
-          INSERT INTO game_category_game (game_id, category_id)
-          SELECT g, c
-          FROM unnest(${sql.param(matchedGameIds)}::uuid[]) AS g
-          CROSS JOIN unnest(${sql.param(categoryIds)}::uuid[]) AS c
-          ON CONFLICT (game_id, category_id) DO NOTHING
-          RETURNING game_id, category_id
-        `);
-      addedLinks = groupAddedLinks(rows, 'category_id', 'categoryIds');
-    }
+    const addedLinks: GameAddedCategoryLinks =
+      matchedGameIds.length > 0 ? await linkCategoryGames(tx, matchedGameIds, categoryIds) : [];
 
     const changedGameIds = addedLinks.map((link) => link.gameId);
     if (addedLinks.length > 0) {
@@ -179,20 +184,15 @@ export function groupAddedLinks<K extends string>(
   linkColumn: string,
   linkKey: K,
 ): Array<{ gameId: string } & Record<K, string[]>> {
-  const byGame = new Map<string, string[]>();
-  for (const row of rows) {
-    const linkId = row[linkColumn] as string;
-    const list = byGame.get(row.game_id);
-    if (list) {
-      list.push(linkId);
-    } else {
-      byGame.set(row.game_id, [linkId]);
-    }
-  }
+  const byGame = rows.reduce(
+    (grouped, row) =>
+      grouped.set(row.game_id, [...(grouped.get(row.game_id) ?? []), row[linkColumn] as string]),
+    new Map<string, string[]>(),
+  );
   return [...byGame.entries()]
     .map(
       ([gameId, linkIds]) =>
         ({ gameId, [linkKey]: sortIds(linkIds) }) as { gameId: string } & Record<K, string[]>,
     )
-    .sort((a, b) => (a.gameId < b.gameId ? -1 : a.gameId > b.gameId ? 1 : 0));
+    .toSorted((a, b) => (a.gameId < b.gameId ? -1 : a.gameId > b.gameId ? 1 : 0));
 }

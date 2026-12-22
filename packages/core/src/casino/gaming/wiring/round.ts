@@ -7,7 +7,7 @@ import {
   type PluginContext,
   type TypedContainer,
 } from '@openora/core/server';
-import { JOB_QUEUE } from '@openora/core/contracts';
+import { createCell, JOB_QUEUE } from '@openora/core/contracts';
 import {
   LEDGER_GAME_RECONCILE_QUEUE,
   LEDGER_GAME_RECONCILE_INTERVAL_MS,
@@ -18,12 +18,13 @@ import { applyLedgerGames, reconcileLedgerGames } from '../service/shared/apply-
 const logger = createLogger('gaming');
 
 export function wireLedgerGames(ctx: PluginContext<CoreTokenCatalog>) {
-  let drizzleRef: DrizzleService | undefined;
+  const drizzle = createCell<DrizzleService | undefined>(undefined);
   const requireDrizzle = () => {
-    if (!drizzleRef) {
+    const bound = drizzle.get();
+    if (!bound) {
       throw new Error('gaming: ledger projection not constructed yet');
     }
-    return drizzleRef;
+    return bound;
   };
 
   ctx.events.on('gaming.ledger_game.projected', async ({ games }) => {
@@ -42,10 +43,10 @@ export function wireLedgerGames(ctx: PluginContext<CoreTokenCatalog>) {
   });
 
   return (c: TypedContainer<CoreTokenCatalog>, schedules: boolean) => {
-    drizzleRef = c.get(DRIZZLE);
+    drizzle.set(c.get(DRIZZLE));
     const bootBackfill = new AbortController();
     c.onDispose(() => bootBackfill.abort());
-    const db = drizzleRef.db;
+    const db = requireDrizzle().db;
     void retryUntilDone(() => reconcileLedgerGames(db), {
       signal: bootBackfill.signal,
       onFailure: (err, retryInMs) =>
