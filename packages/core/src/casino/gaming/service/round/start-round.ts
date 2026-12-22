@@ -5,14 +5,15 @@ import { type Game, gameRound } from '../../schema/index.js';
 import { getGame } from '../catalog/get-game.js';
 import { assertLedgerGame } from '../shared/apply-ledger-games.js';
 import type { GamingDeps } from '../shared/deps.js';
+import { INTERNAL_ROUND_PROVIDER } from './internal-round-provider.js';
+import { launchStakedRound } from './launch-staked-round.js';
 import {
   RgRestrictedError,
   GameGeoRestrictedError,
   InsufficientBalanceError,
+  StakeNotDebitedError,
   GameRoundNotFoundError,
 } from './round.errors.js';
-
-export const INTERNAL_ROUND_PROVIDER = 'internal';
 
 const INTERNAL_ROUND_PRODUCT = 'casino';
 
@@ -133,6 +134,9 @@ export async function startRound(
     if (!outcome.ok) {
       throw new InsufficientBalanceError(outcome.available, betAmount);
     }
+    if (!outcome.moved) {
+      throw new StakeNotDebitedError(roundId);
+    }
     const insertedRound = findOneOrThrow(
       await tx
         .insert(gameRound)
@@ -149,9 +153,7 @@ export async function startRound(
         .returning(),
       new GameRoundNotFoundError(gameId),
     );
-    if (outcome.moved) {
-      await emitStakeMovements(deps, tx, { userId, playerId, betAmount, currency, outcome });
-    }
+    await emitStakeMovements(deps, tx, { userId, playerId, betAmount, currency, outcome });
     await deps.events.emitInTransaction(tx, 'gaming.round.started', {
       roundId,
       gameId,
@@ -159,10 +161,10 @@ export async function startRound(
       playerId,
       currency,
     });
-    return insertedRound;
+    return { ...insertedRound, stakeTransactionId: outcome.transactionId };
   });
 
-  const { launchUrl, token } = await deps.provider.launchGame(gameId, userId, currency);
+  const { launchUrl, token } = await launchStakedRound(deps, round);
 
   return { roundId: round.id, launchUrl, token };
 }

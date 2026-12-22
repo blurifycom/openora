@@ -64,12 +64,8 @@ import {
 import { ComplianceService } from './service/compliance.service.js';
 import { ComplianceQueuesService } from './service/compliance-queues.service.js';
 import { toRgPlayerState } from './service/rg-player-state.service.js';
-import {
-  KycResubmissionAlreadyRequestedError,
-  KycVerificationService,
-  PlayerNotFoundError,
-} from './service/kyc.service.js';
-import { KycVerificationInProgressError } from './service/shared/shared.errors.js';
+import { KycVerificationService } from './service/kyc.service.js';
+import { enhancedKycRefusalCode } from './service/shared/shared.errors.js';
 import { RgService } from './service/rg.service.js';
 import {
   backfillRgLimits,
@@ -147,19 +143,6 @@ const KycExemptionJobSchema = z.object({
   userId: UuidSchema,
   countryCode: z.string().length(2).nullable(),
 });
-
-function enhancedKycRefusalCode(err: unknown) {
-  if (err instanceof PlayerNotFoundError) {
-    return 'player_not_found';
-  }
-  if (err instanceof KycResubmissionAlreadyRequestedError) {
-    return 'already_requested';
-  }
-  if (err instanceof KycVerificationInProgressError) {
-    return 'verification_in_progress';
-  }
-  throw err;
-}
 
 export default {
   id: 'compliance',

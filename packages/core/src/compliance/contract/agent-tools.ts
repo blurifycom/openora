@@ -86,7 +86,12 @@ export const requestEnhancedKycAction = defineActionType({
   iam: { resource: 'compliance', action: 'override-limit' },
   reversible: false,
   payloadSchema: RequestEnhancedKycPayloadSchema,
-  errors: ['player_not_found', 'already_requested', 'verification_in_progress'],
+  errors: [
+    'player_not_found',
+    'already_requested',
+    'verification_in_progress',
+    'underage_decision_landed',
+  ],
 });
 
 export const COMPLIANCE_QUEUE_MAX_ITEMS = 20;

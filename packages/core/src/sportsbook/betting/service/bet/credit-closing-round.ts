@@ -3,6 +3,7 @@ import type { DrizzleTx } from '@openora/core/server';
 import type { SportsbookBetRow } from '../../schema/index.js';
 import { LedgerRaceLost, ledgerMismatch } from './bet.errors.js';
 import type { BetKey, LedgerDeps, TxKey, WalletMove } from './bet.types.js';
+import { emitBonusCompletions } from './emit-bonus-completions.js';
 import { walletRef } from './wallet-ref.js';
 
 async function raceLostOnReplayMismatch<T>(
@@ -59,6 +60,7 @@ export async function creditClosingRound(
   if (!credit.moved) {
     throw raceLost(credit.replayedTransactionId);
   }
+  await emitBonusCompletions(deps, tx, bet, credit.completed);
   const move: WalletMove = {
     transactionId: credit.transactionId,
     amount,
@@ -66,5 +68,5 @@ export async function creditClosingRound(
     type,
     direction: 'credit',
   };
-  return { move, balance: credit.newBalance, completed: credit.completed ?? [] };
+  return { move, balance: credit.newBalance };
 }

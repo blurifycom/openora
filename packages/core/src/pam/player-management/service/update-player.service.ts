@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
-import type { PlayerStatus, Player, User } from '@openora/core/contracts';
+import type { AuditWritePort, PlayerStatus, Player, User } from '@openora/core/contracts';
+import { user } from '@openora/core/pam/schema/identity';
 import { player } from '@openora/core/pam/schema/profile';
 import { findOneOrThrow, type DrizzleTx } from '@openora/core/server';
 import { type PlayerDeps, getPlayer } from './list-players.service.js';
@@ -7,8 +8,10 @@ import { PlayerNotFoundError } from './player-management.errors.js';
 
 const BLOCKING_PLAYER_STATUSES = new Set<PlayerStatus>(['suspended', 'closed']);
 
+type AuditedPlayerDeps = PlayerDeps & { audit: AuditWritePort };
+
 export async function updatePlayer(
-  deps: PlayerDeps,
+  deps: AuditedPlayerDeps,
   playerId: Player['id'],
   data: { username?: string; status?: PlayerStatus; level?: number },
   actorId: User['id'],
@@ -24,6 +27,10 @@ export async function updatePlayer(
   const before = await deps.drizzle.db.transaction(async (trx) => {
     const locked = findOneOrThrow(
       await trx.select().from(player).where(eq(player.id, playerId)).for('update'),
+      new PlayerNotFoundError(playerId),
+    );
+    const { username } = findOneOrThrow(
+      await trx.select({ username: user.username }).from(user).where(eq(user.id, locked.userId)),
       new PlayerNotFoundError(playerId),
     );
     if (data.username !== undefined) {
@@ -51,6 +58,19 @@ export async function updatePlayer(
       });
       await deps.userCommands.publishPlayEligibility(locked.userId, trx);
     }
+    await deps.audit.recordInTransaction(trx, {
+      actorId,
+      actorType: 'admin',
+      action: 'admin.player.updated',
+      resourceType: 'player',
+      resourceId: playerId,
+      before: { username, status: locked.status, level: locked.level },
+      after: {
+        username: data.username ?? username,
+        status: data.status ?? locked.status,
+        level: data.level ?? locked.level,
+      },
+    });
     return locked;
   });
 
@@ -116,7 +136,11 @@ async function emitStatusTransition(
   await deps.events.emitInTransaction(trx, 'player.status.changed', transition);
 }
 
-export async function removePlayer(deps: PlayerDeps, playerId: Player['id'], actorId: User['id']) {
+export async function removePlayer(
+  deps: AuditedPlayerDeps,
+  playerId: Player['id'],
+  actorId: User['id'],
+) {
   const before = await deps.drizzle.db.transaction(async (trx) => {
     const locked = findOneOrThrow(
       await trx.select().from(player).where(eq(player.id, playerId)).for('update'),
@@ -133,6 +157,15 @@ export async function removePlayer(deps: PlayerDeps, playerId: Player['id'], act
       });
       await deps.userCommands.publishPlayEligibility(locked.userId, trx);
     }
+    await deps.audit.recordInTransaction(trx, {
+      actorId,
+      actorType: 'admin',
+      action: 'admin.player.removed',
+      resourceType: 'player',
+      resourceId: playerId,
+      before: { status: locked.status },
+      after: { status: 'closed' },
+    });
     return locked;
   });
   await deps.sessionCommands.revokeAll(before.userId, actorId);

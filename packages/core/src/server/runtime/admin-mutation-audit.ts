@@ -2,13 +2,16 @@ import { ORPCError, type Meta, type ProcedureClientInterceptorOptions } from '@o
 import { UuidSchema, type AuditWritePort } from '@openora/core/contracts';
 import { sha256Hex } from '../mcp/canonical-json.js';
 import { createLogger } from '../kernel/logger.js';
-import { getCurrentTraceId, getRequestAuditTrail } from '../kernel/request-context.js';
+import {
+  getCurrentTraceId,
+  getRequestAuditTrail,
+  isGuardDenial,
+} from '../kernel/request-context.js';
 import type { OssContext } from '../kernel/router-utils.js';
 
 const logger = createLogger('admin-mutation-audit');
 
 const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
-const DENIAL_STATUSES: ReadonlySet<number> = new Set([401, 403]);
 
 type ProcedureCall = Pick<
   ProcedureClientInterceptorOptions<OssContext, Record<never, never>, Meta>,
@@ -85,7 +88,7 @@ export function adminMutationAudit(audit: AuditWritePort) {
     try {
       output = await call.next();
     } catch (error) {
-      if (!(error instanceof ORPCError && DENIAL_STATUSES.has(error.status))) {
+      if (!isGuardDenial(error)) {
         await record(call, { result: 'failure', errorCode: errorCodeOf(error) });
       }
       throw error;

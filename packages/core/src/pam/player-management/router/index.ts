@@ -54,44 +54,20 @@ export function createPlayerRouter({
 
     update: os.update
       .use(requireAdmin(adminGuard, 'player', 'update'))
-      .handler(async ({ input, context }) => {
-        const adminId = context.admin.userId;
-        const before = await getPlayer(player, input.playerId);
-        const updated = await updatePlayer(
-          player,
+      .handler(({ input, context }) =>
+        updatePlayer(
+          { ...player, audit },
           input.playerId,
           { username: input.username, status: input.status, level: input.level },
-          adminId,
-        );
-        await audit.record({
-          actorId: adminId,
-          actorType: 'admin',
-          action: 'admin.player.updated',
-          resourceType: 'player',
-          resourceId: input.playerId,
-          before: { username: before.username, status: before.status, level: before.level },
-          after: { username: updated.username, status: updated.status, level: updated.level },
-        });
-        return updated;
-      }),
+          context.admin.userId,
+        ),
+      ),
 
     remove: os.remove
       .use(requireAdmin(adminGuard, 'player', 'ban'))
-      .handler(async ({ input, context }) => {
-        const adminId = context.admin.userId;
-        const before = await getPlayer(player, input.playerId);
-        const result = await removePlayer(player, input.playerId, adminId);
-        await audit.record({
-          actorId: adminId,
-          actorType: 'admin',
-          action: 'admin.player.removed',
-          resourceType: 'player',
-          resourceId: input.playerId,
-          before: { status: before.status },
-          after: { status: 'closed' },
-        });
-        return result;
-      }),
+      .handler(({ input, context }) =>
+        removePlayer({ ...player, audit }, input.playerId, context.admin.userId),
+      ),
 
     setAccountManager: os.setAccountManager
       .use(requireAdmin(adminGuard, 'player', 'update'))

@@ -1,7 +1,7 @@
 import type { AccountManagerIneligibleReason } from '@openora/core/contracts';
 import { createDomainError, makeNotFoundError } from '@openora/core/server';
 
-export const PlayerNotFoundError = makeNotFoundError('Player');
+export const PlayerNotFoundError = makeNotFoundError('Player', 'NOT_FOUND');
 
 export const AccountManagerIneligibleError = createDomainError<
   [reason: AccountManagerIneligibleReason],

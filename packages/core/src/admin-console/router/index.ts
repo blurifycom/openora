@@ -51,24 +51,12 @@ export function createBackofficeRouter(
         if (before.role !== 'player' || input.role !== undefined) {
           await adminGuard.assertSuperAdmin(context);
         }
-        const updated = await updateUser(
+        return updateUser(
           deps,
           { userId: input.userId, isActive: input.isActive, role: input.role },
           adminId,
-          { ip, userAgent },
+          { audit, ip, userAgent },
         );
-        await audit.record({
-          actorId: adminId,
-          actorType: 'admin',
-          action: 'admin.user.updated',
-          resourceType: 'user',
-          resourceId: input.userId,
-          before: { isActive: before.isActive, role: before.role },
-          after: { isActive: updated.isActive, role: updated.role },
-          ip,
-          userAgent,
-        });
-        return updated;
       }),
 
     listTransactions: os.listTransactions

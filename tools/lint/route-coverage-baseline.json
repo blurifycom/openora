@@ -162,7 +162,6 @@
   "POST /compliance/game-geo-rules/bulk/restrict",
   "POST /compliance/game-geo-rules/bulk/unrestrict",
   "POST /compliance/geo-rules",
-  "POST /compliance/kyc/bulk-approve",
   "POST /gaming/favorites",
   "POST /iam/assignments/force-logout",
   "POST /iam/effective-permissions",

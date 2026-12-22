@@ -75,3 +75,14 @@ export function noteAuditWrite(actorId: string | null | undefined): void {
 export function notePublishedTopic(topic: string): void {
   auditTrail()?.published.add(topic);
 }
+
+const guardDenials = new WeakSet<object>();
+
+export function noteGuardDenial<E extends object>(error: E): E {
+  guardDenials.add(error);
+  return error;
+}
+
+export function isGuardDenial(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && guardDenials.has(error);
+}

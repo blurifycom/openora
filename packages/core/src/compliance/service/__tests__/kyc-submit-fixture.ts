@@ -48,11 +48,12 @@ export function heldVendor() {
 export function kycSubmitFixture(db: TestDb) {
   const makeService = (submit: KycAdapter['submit']) => {
     const events = makeEventBus();
+    const audit = makeAuditWriter();
     const statusWriter = makeKycStatusWriter(db);
     const service = new KycVerificationService({
       drizzle: db.drizzle,
       events,
-      audit: makeAuditWriter(),
+      audit,
       kycAdapter: mock<KycAdapter>({ submit }),
       statusWriter,
       identityReader: mock<IdentityReader>({ getPlayerIdByUserId: vi.fn(async () => null) }),
@@ -64,7 +65,7 @@ export function kycSubmitFixture(db: TestDb) {
         getDepositsByCurrency: vi.fn(async () => [{ currency: PIVOT, total: '1500.00' }]),
       }),
     });
-    return { service, events, statusWriter };
+    return { service, events, audit, statusWriter };
   };
   return {
     async latest(userId: User['id'], tier: KycTier = 'basic') {
@@ -74,11 +75,11 @@ export function kycSubmitFixture(db: TestDb) {
     makeService,
     async submitHeld(userId: User['id'], tier: KycTier = 'basic') {
       const vendor = heldVendor();
-      const { service, events } = makeService(vendor.submit);
+      const { service, events, audit } = makeService(vendor.submit);
       const outcome = service.submit(userId, submission(tier));
       outcome.catch(() => undefined);
       await vendor.called;
-      return { vendor, service, events, outcome };
+      return { vendor, service, events, audit, outcome };
     },
     async seedPlayer(kycStatus: 'not_started' | 'approved' = 'not_started') {
       const seeded = await seedPlayerWithUser(db, { currency: PIVOT, kycStatus });
