@@ -157,13 +157,13 @@ test('guard-subagent no longer routes a prompt to docs just for naming AGENTS.md
   assert.equal(route('Fix the docs drift in the wallet guide').status, DENIED);
 });
 
-test('guard-vcs outside a repository still refuses a stack and a post', () => {
+test('guard-vcs outside a repository still refuses a post, not a PR on a feature base', () => {
   const vcs = (command) =>
     spawnSync('node', [hook('guard-vcs.mjs')], {
       cwd: outsideAnyRepo,
       input: JSON.stringify({ tool_input: { command }, cwd: outsideAnyRepo }),
     }).status;
-  assert.equal(vcs('gh pr create --base feat/a'), DENIED);
+  assert.equal(vcs('gh pr create --base feat/a'), ALLOWED);
   assert.equal(vcs('gh pr comment 1 -b x'), DENIED);
   assert.equal(vcs('gh pr create --fill'), ALLOWED);
 });

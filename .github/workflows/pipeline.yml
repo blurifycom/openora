@@ -1,10 +1,6 @@
 # Push pipeline: ci -> canary publish. One chained run per push.
 #
 # Dev commits land through the merge queue (tested there), so dev runs no CI here - only publish.
-# Every push to dev publishes an immutable CANARY build (`<next>-canary.<run>`, dist-tag `canary`) -
-# ALWAYS, independent of changesets: the base is the latest published stable patch-bumped so canary
-# always leads it, and the CI run number is a monotonic sha-free counter. Nothing is committed. This
-# is the rolling dev channel consumers track. Push to stage runs CI only.
 #
 # rc and stable are TAG-driven + changeset-driven (.github/workflows/release.yml): tag `vX.Y.Z-rc.N`
 # -> `rc`, tag `vX.Y.Z` -> `latest`. CodeQL stays a separate workflow.
@@ -56,18 +52,21 @@ jobs:
       # automation follow a platform change into consumer code with it.
       - run: pnpm gen:dep-graph
 
-      # Immutable canary build `<next>-canary.<run>`, published on EVERY dev push regardless of
-      # changesets: base = latest published stable, patch-bumped so canary always leads it; the run
-      # number is a monotonic sha-free counter. `changeset publish` needs no changesets - it ships any
-      # version not yet on npm, and `<run>` makes each unique. `--tag canary` keeps it off `latest`.
-      # Nothing is committed. (Stable/rc consume changesets - see release.yml.)
       - name: Publish canary
         run: |
-          LATEST=$(npm view @openora/core version 2>/dev/null || node -p "require('./packages/core/package.json').version")
-          NEXT=$(node -e 'const v=process.argv[1].split("-")[0].split(".").map(Number); console.log(v[0]+"."+v[1]+"."+(v[2]+1))' "$LATEST")
-          export VERSION="${NEXT}-canary.${RUN}"
+          CURRENT=$(node -p "require('./packages/core/package.json').version")
+          if [[ "$CURRENT" == *-* ]]; then
+            BASE="$CURRENT"
+            SEPARATOR=.
+          else
+            LATEST=$(npm view @openora/core version 2>/dev/null || echo "$CURRENT")
+            BASE=$(node -e 'const v=process.argv[1].split("-")[0].split(".").map(Number); console.log(v[0]+"."+v[1]+"."+(v[2]+1))' "$LATEST")
+            SEPARATOR=-
+          fi
+          export VERSION="${BASE}${SEPARATOR}canary.${RUN}"
           echo "Publishing canary $VERSION"
           node -e "for (const p of ['packages/core/package.json','packages/mcp/package.json','packages/create-openora/package.json']) { const fs=require('fs'); const j=JSON.parse(fs.readFileSync(p,'utf8')); j.version=process.env.VERSION; fs.writeFileSync(p, JSON.stringify(j,null,2)+'\n'); }"
+          rm -f .changeset/pre.json
           pnpm changeset publish --no-git-tag --tag canary
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -84,7 +83,7 @@ jobs:
     needs: snapshot
     runs-on: ubuntu-latest
     concurrency:
-      group: betfeel-bump
+      group: consumer-bump
       cancel-in-progress: true
     env:
       # Identified ONLY by secret VALUES (public repo). Unset -> the step no-ops.

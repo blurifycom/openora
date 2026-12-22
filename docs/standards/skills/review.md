@@ -26,7 +26,7 @@ A later round reads only the fix delta and re-checks only the review's own open 
 
 ## Verify round
 
-When `limits.reviewRounds` rounds are used and a round ended NO-GO, the reviewer's findings go to the implementer and exactly one verify round follows. The verify reviewer gets the previous round's findings and the diff from the last reviewed sha to HEAD, and judges only whether each finding is fixed and whether the fix introduced a new problem; it does not re-read the branch. Its record is a separate file, `.claude/reviews/<pr or branch>.verify.json`, never an overwrite of the round record, with `kind` `verify`, `round` `limits.reviewRounds` plus 1, and `previous`, the full sha the last full round reviewed. A GO there is valid for HEAD. The check rejects the record when `previous` is not an ancestor of HEAD or not the sha of full round `limits.reviewRounds`, when `base` differs, or when a second verify record names the same `previous`. A NO-GO verify record is final: the branch goes to a person, who reviews or pushes from their own terminal. A third full round is never run.
+When `limits.reviewRounds` rounds are used and a round ended NO-GO, the reviewer's findings go to the implementer and exactly one verify round follows. The verify reviewer gets the previous round's findings and the diff from the last reviewed sha to HEAD, and judges only whether each finding is fixed and whether the fix introduced a new problem; it does not re-read the branch. Its record is a separate file, `.claude/reviews/<pr or branch>.verify.json`, never an overwrite of the round record, with `kind` `verify`, `round` `limits.reviewRounds` plus 1, and `previous`, the full sha the last full round reviewed. A GO there is valid for HEAD. The check rejects the record when `previous` is not an ancestor of HEAD or not the sha of full round `limits.reviewRounds`, when `base` differs, or when a second verify record names the same `previous`. A NO-GO verify record is final: the branch is pushed and opened as a draft labelled `needs-human` with the open findings listed, and a person reviews it. A third full round is never run.
 
 ## Request trace
 
@@ -127,7 +127,7 @@ Default: a human-readable report whose draft comments a person posts by hand.
 - Order findings BLOCK, WARN, INFO; exactly one `VERDICT:` line, last.
 - In both forms, money, authz, data-loss, contract-break, unmet-acceptance, or trace BLOCK findings force NO-GO.
 
-After every review, `--ci` included, write `.claude/reviews/<pr or branch>.json` in the main checkout: `{ "sha": "<full head sha reviewed>", "base", "round", "model": "<model that reviewed>", "moneyPaths": [...], "verdict": "GO" | "NO-GO", "findings": [...] }`, the verdict as that bare word. A money diff needs `model` to be the money verifier. The `guard-vcs` hook lets a push or a new PR through only when one of these files records the current HEAD as GO. A verify round adds `"kind": "verify"` and `"previous"` and uses its own file, see the verify round.
+After every review, `--ci` included, write `.claude/reviews/<pr or branch>.json` in the main checkout: `{ "sha": "<full head sha reviewed>", "base", "round", "model": "<model that reviewed>", "moneyPaths": [...], "verdict": "GO" | "NO-GO", "findings": [...] }`, the verdict as that bare word. A money diff needs `model` to be the money verifier. The `guard-vcs` hook lets a push or a new PR through when one of these files records the commit it sends, GO or NO-GO, and `gh pr ready` only when one records the PR head as GO. A verify round adds `"kind": "verify"` and `"previous"` and uses its own file, see the verify round.
 
 ## Draft comments
 
@@ -145,5 +145,6 @@ Agent sessions never post on a PR (no review, comment, reply, or verdict note); 
 ## Rules
 
 - Never edit, commit or push outside `--fix`.
+- On a branch this session owns, a NO-GO is not a stop: apply the BLOCK and WARN fixes that hold as `--fix` does, commit them, and run the next round without asking. Only a money, audit, KYC, responsible-gambling or security finding goes to the user.
 - Several PRs in one run: one fresh reviewer per PR, state the count and a token estimate first, and flag two that migrate the same folder or edit the same function.
 - Every finding cites a rule doc or ADR.

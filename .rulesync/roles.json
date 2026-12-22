@@ -147,16 +147,9 @@
     "(^|[-_./])(wallets?|payments?|custody|ledger|bonus(es)?|limits?|kyc|aml|audit|self-exclusion|exclusions?|responsible-gambling|rng|on-ramp|swaps?|turnover|eligibility|aggregator|exchange-rate|sportsbook|promo|compliance|gaming-commands|rg|geo|money|outbox|sealed|deposits?|withdraw(s|al|als)?|wager(s|ing)?|payouts?|cashouts?|settle(d|ment|ments)?|balances?)([-_./]|$)"
   ],
   "locked": [
-    "^\\.github/",
     "^\\.husky/",
-    "^\\.gitleaks(\\.toml|ignore)$",
     "^\\.claude/settings\\.json$",
     "^\\.rulesync/(hooks/|hooks\\.json$|roles\\.json$)",
-    "^tools/sdlc/",
-    "^\\.dependency-cruiser\\.cjs$",
-    "^\\.oxlintrc[^/]*$",
-    "^commitlint\\.config\\.[cm]?js$",
-    "^\\.rulesync/skills/review/",
-    "^docs/standards/skills/"
+    "^\\.github/(workflows|actions)/"
   ]
 }

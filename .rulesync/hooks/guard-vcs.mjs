@@ -247,8 +247,33 @@ const reviewTarget = (segment, cwd) => {
   if (source && SHARED.test(source)) {
     return null;
   }
-  return { dir: cwd, opensReview: true, source };
+  return { dir: cwd, opensReview: true, isDraft: opensAsDraft(opens[3]), source };
 };
+
+const BOOLEAN_FLAG =
+  /^(?:--(?:draft|fill|fill-first|fill-verbose|web|dry-run|no-maintainer-edit|remove-source-branch|squash-before-merge|allow-collaboration|copy-issue-labels|yes|wip|no-editor)|-[dfwy]+)$/;
+
+const opensAsDraft = (args) =>
+  args
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .reduce(
+      ({ draft, skip }, arg) => {
+        if (skip) {
+          return { draft, skip: false };
+        }
+        const valued = arg.startsWith('-') && !arg.includes('=') && !BOOLEAN_FLAG.test(arg);
+        if (arg === '--draft' || arg === '--draft=true' || /^-[fwy]*d[fwy]*$/.test(arg)) {
+          return { draft: true, skip: false };
+        }
+        if (arg.startsWith('--draft=')) {
+          return { draft: false, skip: false };
+        }
+        return { draft, skip: valued };
+      },
+      { draft: false, skip: false },
+    ).draft;
 
 const sentCommit = (dir, source) =>
   source ? branchCommit(dir, source) : git(dir, 'rev-parse', 'HEAD');
@@ -304,32 +329,35 @@ const pushedCommits = (dir, pushArgs, pushOptions, raw) => {
   });
 };
 
-const approvedIn = (dir, head) => {
+const ANY_VERDICT = /^(?:APPROVED|GO|NO-GO)\b/i;
+const GO_VERDICT = /^(?:APPROVED|GO\b)/i;
+
+const verdictsIn = (dir, head) => {
   const reviews = join(dir, '.claude', 'reviews');
   if (!existsSync(reviews)) {
-    return false;
+    return [];
   }
   return readdirSync(reviews)
     .filter((name) => name.endsWith('.json'))
-    .some((name) => {
+    .flatMap((name) => {
       try {
         const state = JSON.parse(readFileSync(join(reviews, name), 'utf8'));
-        return (
-          String(state.sha ?? '').toLowerCase() === head &&
-          /^(?:APPROVED|GO\b)/i.test(String(state.verdict ?? ''))
-        );
+        const verdict = String(state.verdict ?? '');
+        return String(state.sha ?? '').toLowerCase() === head && ANY_VERDICT.test(verdict)
+          ? [verdict]
+          : [];
       } catch {
-        return false;
+        return [];
       }
     });
 };
 
-const isApproved = (dirs, head) =>
-  dirs.some((dir) => {
+const verdictsFor = (dirs, head) =>
+  dirs.flatMap((dir) => {
     try {
-      return approvedIn(dir, head);
+      return verdictsIn(dir, head);
     } catch {
-      return false;
+      return [];
     }
   });
 
@@ -379,7 +407,7 @@ const trustedCheck = (top, mainCheckout, base) => {
   return existsSync(rendered) && isRender ? { script: rendered } : undefined;
 };
 
-const runCheck = (top, mainCheckout, head, onlyVerdict = false) => {
+const runCheck = (top, mainCheckout, head, needsGo) => {
   const { base, hasRoles } = configuredBase(top, [mainCheckout, top]);
   if (!hasRoles) {
     return [];
@@ -399,7 +427,7 @@ const runCheck = (top, mainCheckout, head, onlyVerdict = false) => {
       trusted.script,
       'build',
       '--static',
-      '--verdict',
+      needsGo ? '--verdict' : '--reviewed',
       '--allow-locked',
       '--base',
       `origin/${base}`,
@@ -419,11 +447,6 @@ const runCheck = (top, mainCheckout, head, onlyVerdict = false) => {
     report = JSON.parse(child.stdout);
   } catch {
     report = { error: child.stderr.trim() };
-  }
-  if (onlyVerdict) {
-    return (report.checks ?? [])
-      .filter((entry) => entry.name === 'review-verdict' && !entry.pass)
-      .flatMap((entry) => entry.lines);
   }
   const failures = (report.checks ?? [])
     .filter((entry) => !entry.pass)
@@ -462,8 +485,8 @@ const pushesShared = (dir, pushArgs, branch) => {
   });
 };
 
-const requireApprovedReview = (
-  { dir, opensReview, pushArgs, pushOptions, sendsNothingNew, source },
+const requireReview = (
+  { dir, isDraft, opensReview, pushArgs, pushOptions, sendsNothingNew, source },
   raw,
 ) => {
   const branch = git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
@@ -500,16 +523,71 @@ const requireApprovedReview = (
     return;
   }
   for (const head of heads) {
-    if (!isApproved(checkouts, head)) {
-      const notes = runCheck(top, mainCheckout, head, true).filter(
-        (line) => !line.startsWith('no GO verdict'),
-      );
+    const verdicts = verdictsFor(checkouts, head);
+    if (verdicts.length === 0) {
       deny(
-        `Blocked: no APPROVED review of commit ${head.slice(0, 9)}.${notes.map((note) => ` ${note}.`).join('')} Run \`deliver\` for a ticket, or the \`review\` skill on this branch until it says APPROVED, then push. A person can still push from their own terminal.`,
+        `Blocked: no review of commit ${head.slice(0, 9)}. Run \`deliver\` for a ticket, or the \`review\` skill on this branch, then push. A GO or a NO-GO record is enough to push and open a draft; only \`gh pr ready\` needs GO. A person can still push from their own terminal.`,
       );
     }
-    runCheck(top, mainCheckout, head);
+    if (opensReview && !isDraft && !verdicts.some((verdict) => GO_VERDICT.test(verdict))) {
+      deny(
+        `Blocked: commit ${head.slice(0, 9)} has no GO review, so it opens only as a draft: add \`--draft\` and the \`needs-human\` label.`,
+      );
+    }
+    runCheck(top, mainCheckout, head, false);
   }
+};
+
+const GRAPHQL_READY = /\bmarkPullRequestReadyForReview\b/;
+
+const prHead = (cwd, args) => {
+  try {
+    return execFileSync(
+      'gh',
+      ['pr', 'view', ...args, '--json', 'headRefOid', '--jq', '.headRefOid'],
+      {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      },
+    )
+      .trim()
+      .toLowerCase();
+  } catch {
+    return '';
+  }
+};
+
+const NAMES_REPO = (args) => args.some((arg) => /^(?:-R|--repo(?:=.*)?|https?:\/\/.*)$/.test(arg));
+
+const requireGoForReady = (args, cwd) => {
+  const top = git(cwd, 'rev-parse', '--show-toplevel');
+  const common = git(cwd, 'rev-parse', '--git-common-dir');
+  if (!top || !common || !wiresReviewGate(top)) {
+    if (NAMES_REPO(args)) {
+      deny(
+        'Blocked: `gh pr ready` names a repository from outside its checkout, so its review cannot be checked. Run it from the PR branch checkout.',
+      );
+    }
+    return;
+  }
+  const head = prHead(cwd, args);
+  if (!/^[0-9a-f]{40}$/.test(head)) {
+    deny(
+      'Blocked: `gh pr ready` could not read the pull request head with `gh pr view`, so its review cannot be checked. Run it from the PR branch checkout, or name the PR.',
+    );
+  }
+  const mainCheckout = dirname(isAbsolute(common) ? common : resolve(cwd, common));
+  if (
+    !verdictsFor([...new Set([top, mainCheckout])], head).some((verdict) =>
+      GO_VERDICT.test(verdict),
+    )
+  ) {
+    deny(
+      `Blocked: \`gh pr ready\` needs a GO review of the PR head ${head.slice(0, 9)}. A NO-GO pull request stays a draft with the \`needs-human\` label until a person reviews it.`,
+    );
+  }
+  runCheck(top, mainCheckout, head, true);
 };
 
 const guardReviewAndMerge = (raw, startCwd) => {
@@ -532,26 +610,9 @@ const guardReviewAndMerge = (raw, startCwd) => {
       );
     }
     if (target) {
-      requireApprovedReview(target, raw);
+      requireReview(target, raw);
     }
     headMoved ||= MOVES_HEAD.test(segment) && !movesNothing(segment);
-  }
-};
-
-const PR_COMMAND = new RegExp(
-  String.raw`(?:^|[;&|\n(])\s*(?:(?:env\s+)?\w+=\S*\s+)*(?:(?:command|env|time|nohup)\s+)?(?:\S*\/)?gh${REPO}\s+pr${REPO}\s+(?:create|new|edit)\b([^;&|\n]*)`,
-  'g',
-);
-const BASE_FLAG = /\s(?:--base(?:=|\s+)|-[defw]*B(?:=|\s*))['"]?([^\s'"]+)/g;
-
-const refuseStackedBase = (raw) => {
-  const base = [...blankProse(raw).matchAll(PR_COMMAND)]
-    .flatMap((pr) => [...pr[1].matchAll(BASE_FLAG)].map((flag) => flag[1]))
-    .find((name) => !SHARED.test(name));
-  if (base) {
-    deny(
-      `Blocked: a PR based on \`${base}\` is a stack. Use \`gh stack\` (gh extension install github/gh-stack): \`gh stack init\` or \`gh stack init <branches...>\`, \`gh stack add <branch>\`, then \`gh stack submit --auto\` (layers open as drafts). Review each layer on its own; the merge bot merges.`,
-    );
   }
 };
 
@@ -574,6 +635,102 @@ const POST_MUTATION =
   /\b(?:addComment|addPullRequestReview\w*|submitPullRequestReview|updateIssueComment|updatePullRequestReview\w*|create(?:Diff|ImageDiff)?Note|createDiscussion|updateNote)\b/;
 const OPAQUE_QUERY = /query=["']?(?:@|\$(?!\(cat\s*<<)|`)|--input\b/;
 const SHELL_SCRIPT = /\b(?:ba|z|da)?sh\s+-\w*c\s+(["'])([\s\S]*?)\1/g;
+
+const READY_REPO = String.raw`(?:\s+(?:-R\s*|--repo(?:=|\s+))\S+)*`;
+const NAMED_COMMAND = String.raw`(?:\bg\s*h\b|\$\{?\w+\}?|\x60|\$\()[\s\S]*?\b`;
+const MENTIONS_READY = new RegExp(`${NAMED_COMMAND}pr${READY_REPO}\\s+ready\\b`);
+const MENTIONS_CREATE = new RegExp(
+  `${NAMED_COMMAND}(?:pr${READY_REPO}\\s+(?:create|new)|mr${READY_REPO}\\s+(?:create|new)|stack\\s+(?:submit|push))\\b`,
+);
+const PLAIN_ARG = String.raw`[\w./:#=@+-]+`;
+const PLAIN_READY = new RegExp(
+  `^gh((?:\\s+(?:-R\\s*|--repo(?:=|\\s+))${PLAIN_ARG})*)\\s+pr((?:\\s+(?:-R\\s*|--repo(?:=|\\s+))${PLAIN_ARG})*)\\s+ready((?:\\s+${PLAIN_ARG})*)\\s*$`,
+);
+const PLAIN_ONLY =
+  'Blocked: run `gh pr ready <number>` as a plain command of its own, with no wrapper, quotes or variables, so its review can be checked.';
+
+const HEREDOC_BODY = /(\bcat\s*)<<-?\s*(['"]?)(\w+)\2[^\n]*\n[\s\S]*?\n\s*\3(?=\s|\)|$)/g;
+const PROSE_VALUE =
+  /(\s(?:-[tbm]|--(?:title|body|message|description))(?:=|\s+))("(?:[^"\\]|\\.)*"|'[^']*')/g;
+const RUNS_CODE = /`|\$\((?!cat\s*<<)/;
+const literalHeredocs = (text) =>
+  text.replace(HEREDOC_BODY, (body, cat, quote) =>
+    quote || !RUNS_CODE.test(body.slice(cat.length)) ? `${cat}<<EOF` : body,
+  );
+const withoutProse = (command) =>
+  literalHeredocs(command).replace(PROSE_VALUE, (value, flag, quoted) =>
+    quoted.startsWith('"') && RUNS_CODE.test(literalHeredocs(quoted)) ? value : `${flag}x`,
+  );
+const FORGE_WORD = /^(?:\S*\/)?(?:gh|glab)$|^\$\{?\w+\}?$/;
+const dynamicSubcommand = (plain) =>
+  plain
+    .split(/&&|\|\||[;|&\n()]/)
+    .map((part) => part.trim().split(/\s+/))
+    .some((words) => {
+      const at = words.findIndex((word) => FORGE_WORD.test(word));
+      if (at === -1) {
+        return false;
+      }
+      const subcommand = [];
+      for (let i = at + 1; i < words.length && subcommand.length < 2; i += 1) {
+        if (/^(?:-R|--repo)$/.test(words[i])) {
+          i += 1;
+        } else if (!words[i].startsWith('-') || /[$`]/.test(words[i])) {
+          subcommand.push(words[i]);
+        }
+      }
+      const [group, verb = ''] = subcommand;
+      return (
+        /[$`]/.test(group ?? '') ||
+        (/^(?:pr|mr|stack|alias)$/.test(group ?? '') && /[$`]/.test(verb))
+      );
+    });
+const count = (pattern, text) => [...text.matchAll(new RegExp(pattern.source, 'g'))].length;
+
+const guardReady = (raw, cwd) => {
+  const joined = raw.replace(/\\\r?\n/g, ' ');
+  const plain = withoutProse(joined).replace(/['"\\]/g, '');
+  if (/\bgh\s+alias\s+(?:set|import)\b/.test(plain)) {
+    deny('Blocked: agent sessions add no gh aliases; an alias hides the command from the guards.');
+  }
+  const unquoted = joined.replace(/'[^']*'/g, "''");
+  if (
+    /\b(?:gh|glab)\s/.test(plain) &&
+    (GRAPHQL_READY.test(joined.replace(/['"\\]/g, '')) ||
+      (/\bgraphql\b/.test(plain) && /\bmutation\b/.test(joined) && /\$\{?\w|`/.test(unquoted)))
+  ) {
+    deny(
+      'Blocked: mark a draft ready with `gh pr ready`, and keep a GraphQL mutation in single quotes so the guards can read it.',
+    );
+  }
+  const command = blankProse(joined);
+  if (opensFromHead(raw, command) || opensFromHead(plain, blankProse(plain))) {
+    deny('Blocked: open a pull request with `gh pr create --draft`, which checks its review.');
+  }
+  if (dynamicSubcommand(plain)) {
+    deny(
+      'Blocked: spell out the gh or glab subcommand; a variable or substitution in it hides the command from the guards.',
+    );
+  }
+  const creates = segments(raw).filter((segment) => OPENS_REVIEW.test(segment)).length;
+  if (count(MENTIONS_CREATE, plain) > creates) {
+    deny(
+      'Blocked: run `gh pr create --draft` as a plain command, with no wrapper or variables, so its review can be checked.',
+    );
+  }
+  if (!MENTIONS_READY.test(plain)) {
+    return;
+  }
+  const ready = PLAIN_READY.exec(joined.trim());
+  if (!ready) {
+    deny(PLAIN_ONLY);
+  }
+  const args = `${ready[1]} ${ready[2]} ${ready[3]}`.split(/\s+/).filter(Boolean);
+  if (args.includes('--undo')) {
+    return;
+  }
+  requireGoForReady(args, cwd);
+};
 
 const methodsOf = (call) => {
   const explicit = [...call.matchAll(EXPLICIT_METHODS)].map((match) => match[1].toUpperCase());
@@ -623,8 +780,8 @@ try {
     deny('Blocked: only a person adds the sdlc:allow-locked label.');
   }
   requireVerifiedSource(raw, cwd);
+  guardReady(raw, cwd);
   guardReviewAndMerge(raw, cwd);
-  refuseStackedBase(raw);
   refuseReviewPosts(raw);
 } catch (error) {
   deny(

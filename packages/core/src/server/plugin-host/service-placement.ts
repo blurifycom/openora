@@ -1,8 +1,9 @@
 import { errorMessage } from '../kernel/error-message.js';
 import type { TokenCatalog } from '@openora/core/contracts';
 import { Container } from '../kernel/index.js';
-import type { ControlPort, Plugin } from './define-plugin.js';
+import type { ControlPort, Plugin, ServiceView } from './define-plugin.js';
 import {
+  assertDeclaredBindings,
   portName,
   serviceView,
   topoSort,
@@ -346,23 +347,45 @@ async function portBinders<C extends TokenCatalog>(
   );
   for (const plugin of order) {
     const isDropped = droppedPlugins.has(plugin.id);
-    const container = new Container<C>();
-    const registry = new ModuleRegistryImpl<C>(container, view);
-    registry.setOwner(plugin.id);
-    try {
-      await plugin.register(registry);
-    } catch (err) {
-      if (!(isDropped && selfRefusing.has(plugin.id) && err instanceof RemoteDomainSelfRefusal)) {
-        failed.push(` - ${plugin.id}: ${errorMessage(err)}`);
-      }
+    const probed = await probe(plugin, view, isDropped && selfRefusing.has(plugin.id));
+    const declared = home.has(plugin.id) ? undefined : plugin.bindsPorts;
+    if (probed.failure === undefined) {
+      assertDeclaredBindings(plugin, probed.ports);
+    }
+    const { ports, failure } =
+      declared === undefined || probed.failure === undefined
+        ? probed
+        : { ports: declared, failure: undefined };
+    if (failure !== undefined) {
+      failed.push(failure);
     }
     const into = isDropped ? droppedBinders : binders;
-    for (const port of container.boundTokens()) {
+    for (const port of ports) {
       into.set(port, [...(into.get(port) ?? []), plugin.id]);
       resolvedBinders.set(port, plugin.id);
     }
   }
   return { binders, droppedBinders, resolvedBinders, order: order.map((p) => p.id), failed };
+}
+
+async function probe<C extends TokenCatalog>(
+  plugin: Plugin<C>,
+  view: ServiceView,
+  selfRefusing: boolean,
+): Promise<{ ports: readonly symbol[]; failure: string | undefined }> {
+  const container = new Container<C>();
+  const registry = new ModuleRegistryImpl<C>(container, view);
+  registry.setOwner(plugin.id);
+  try {
+    await plugin.register(registry);
+    return { ports: container.boundTokens(), failure: undefined };
+  } catch (err) {
+    const expected = selfRefusing && err instanceof RemoteDomainSelfRefusal;
+    return {
+      ports: container.boundTokens(),
+      failure: expected ? undefined : ` - ${plugin.id}: ${errorMessage(err)}`,
+    };
+  }
 }
 
 function closure<C extends TokenCatalog>({

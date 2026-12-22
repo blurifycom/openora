@@ -61,52 +61,11 @@ pnpm gen route <module> <method> <path>
 Each scaffolded file marks editable regions with `// AGENT: implement here` - fill those,
 leave the wiring alone. After scaffolding a module/table: `pnpm regen && pnpm verify`.
 
-## Branch model
+## Branches
 
-| Branch                       | Purpose                                                                          |
-| ---------------------------- | -------------------------------------------------------------------------------- |
-| `dev`                        | Shared integration branch - the source of truth. Keep it green; MRs land here.   |
-| `stage`                      | Pre-prod / release-candidate. Promoted from `dev`; stable releases are cut here. |
-| `feat/*`, `fix/*`, `chore/*` | Short-lived topic branches. Branch off `dev`, open an MR back into `dev`.        |
-
-Flow: `feat/*` -> MR -> `dev` (publishes `canary`) -> promote to `stage` -> tag `vX.Y.Z-rc.N` for a
-release candidate (`rc`), `vX.Y.Z` for stable (`latest`). See [Releasing](#releasing-openora-to-npm) below.
-CI (`.github/workflows/ci.yml`) runs `verify` on every pull request and on
-pushes to `dev`.
-
-## Releasing (`@openora/*` to npm)
-
-Stable and rc versions are driven by [Changesets](https://github.com/changesets/changesets) - you
-never hand-edit a release version. Feature and fix PRs carry no changeset: once the work has landed,
-changesets for it go in their own PR (`pnpm changeset` -> pick patch/minor/major + a summary), so
-the bump and summary describe the finished change. The tooling computes the stable version from those. Canary builds ignore changesets and publish continuously (below). The two
-published packages (`@openora/core`, `@openora/mcp`) move together as a fixed group.
-
-```mermaid
-flowchart LR
-    PR["feat/* PR"] -->|merge| DEV[dev]
-    CS["changeset PR"] -->|merge| DEV
-    DEV -. push .-> CANARY(["npm canary<br/>x.y.z-canary.run"])
-    DEV ==>|promote| STAGE[stage]
-    STAGE -->|"tag vX.Y.Z-rc.N"| RC(["npm rc<br/>+ GitHub pre-release"])
-    STAGE -->|"tag vX.Y.Z"| LATEST(["npm latest<br/>+ GitHub Release"])
-```
-
-- **`dev` push -> `canary`** (automatic, always). Every merge to `dev` publishes an immutable build
-  (`x.y.z-canary.<run>`) under the `canary` dist-tag, independent of changesets - the base is the
-  latest published stable patch-bumped so canary always leads it, and `<run>` is the CI run number
-  (a monotonic, sha-free counter). Install with `pnpm add @openora/core@canary`. Nothing is committed;
-  this is the rolling dev channel consumers track.
-- **rc + stable are tag-driven from `stage`** (`.github/workflows/release.yml` - the tag name IS the
-  version):
-  - **rc**: `git tag vX.Y.Z-rc.N && git push origin vX.Y.Z-rc.N` -> publishes to the `rc` dist-tag +
-    a GitHub **pre-release**. A candidate for the upcoming `X.Y.Z`; changesets are left intact.
-  - **stable**: first `pnpm changeset version` (consumes changesets, bumps `@openora/*`, writes
-    CHANGELOGs) -> commit + push `stage` (and fast-forward `dev` so the trunk stays in sync), then
-    `git tag vX.Y.Z && git push origin vX.Y.Z` -> publishes `latest` + a GitHub Release.
-
-Auth is a single `NPM_TOKEN` repo secret (an npm automation / 2FA-bypass token). The downstream consumer
-and example-demo redeploys fire from the `canary` channel via repo secrets - all encrypted, none public.
+Branch off `dev` as `feat/*`, `fix/*` or `chore/*` and open the pull request back into `dev`. CI
+(`.github/workflows/ci.yml`) runs `verify` on every pull request. The branch model, canary builds
+and npm releases are for maintainers and live in [RELEASING.md](./RELEASING.md).
 
 ## Commits
 
@@ -130,15 +89,32 @@ chore(deps): bump zod to 3.24.0
 
 Full standard: [`.rulesync/rules/conventions.md`](.rulesync/rules/conventions.md) > Git and delivery.
 
-## Before you open an MR
+## Before you open a pull request
 
-```bash
-pnpm verify
-```
+A maintainer reviews from the description first. A pull request with an empty one waits until it
+has one, and the **Description has a goal** check stays red until it does. Every section but
+Goal is bullets or a table, at most three bullets each.
 
-Must pass. CI additionally runs a "no drift" check: it re-runs drizzle-kit + the catalog
-generator and fails on an uncommitted diff. So if you touched schemas or routes, run
-`pnpm regen` and commit the generated output.
+1. **Start from an issue.** Link it on the first line with `Closes #<issue>`. For anything bigger
+   than a typo or a small fix, open the issue first so the approach is agreed before you build it.
+2. **Run `pnpm verify` locally.** It is the same gate CI runs. If you touched schemas or routes,
+   run `pnpm regen` first and commit the generated output, or the drift check fails.
+3. **Sign off every commit** with `git commit -s` (see [License](#license-and-contributions)).
+4. **Fill in the description** from the template, at least the sections listed below.
+5. **Check the triage job summary.** A bot labels the pull request by risk and semver, and the
+   summary lists any extra section the diff needs (migration, env, endpoints). Edit the description
+   to add it; the check re-runs on every edit.
+
+What each section needs, at minimum:
+
+- **Goal** - one or two sentences: what was wrong or missing, and what this change does about it.
+- **Decisions** - each choice the issue did not settle: what you chose, what you didn't, and why. No real choice: one line saying the issue settled it.
+- **Why** (optional) - for a fix, where you found it, the cause, and how you reproduced it, as three bullets.
+- **What was tested** - the two or three cases most likely to break, not "tests pass".
+- **Consumer impact** - what changes for someone using `@openora/core`, and whether it breaks them.
+
+The full rules for each section are in
+[docs/standards/pr-description.md](./docs/standards/pr-description.md).
 
 ## House rules (the short version - full list in AGENTS.md)
 
@@ -161,7 +137,7 @@ This project is dual-licensed: **AGPL-3.0-only** ([LICENSE](./LICENSE)) or a
 commercial license from Blurify ([LICENSE-COMMERCIAL.md](./LICENSE-COMMERCIAL.md)).
 
 For the dual-license model to work, contributions must be available under both.
-By submitting a contribution (a commit, patch, or MR), you:
+By submitting a contribution (a commit, patch, or pull request), you:
 
 - License your contribution to the project and its users under the AGPL-3.0-only
   (inbound = outbound), and
@@ -174,7 +150,7 @@ permission), per the [Developer Certificate of Origin](https://developercertific
 Sign off your commits with `git commit -s` (adds a `Signed-off-by` line).
 
 You retain copyright in your contribution. If you cannot grant the commercial
-relicensing right above, say so in your MR so we can discuss before merging.
+relicensing right above, say so in your pull request so we can discuss before merging.
 
 ## Working with AI agents
 

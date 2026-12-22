@@ -78,12 +78,17 @@ for (const hooks of HOOKS) {
     assert.equal(push('a.md').status, 0);
     assert.match(push('.husky/pre-push').stderr, /locked path/);
     assert.equal(push('.husky/pre-push', {}, { SDLC_ALLOW_LOCKED: '1' }).status, 0);
-    assert.match(push('tools/sdlc/check.mjs').stderr, /locked path/);
+    assert.equal(push('tools/sdlc/check.mjs').status, 0);
     assert.match(push('src/wallet/a.ts', { model: 'claude-haiku-5-5' }).stderr, /money verifier/);
     assert.equal(push('src/wallet/a.ts', { model: 'claude-opus-5-5' }).status, 0);
     const late = push('a.md', { round: 3 });
-    assert.equal(late.status, DENIED);
-    assert.match(late.stderr, /past 2 review rounds/);
+    if (hooks === HOOKS[0]) {
+      assert.equal(late.status, 0);
+      assert.equal(push('a.md', { verdict: 'NO-GO' }).status, 0);
+    } else {
+      assert.equal(late.status, DENIED);
+      assert.match(late.stderr, /past 2 review rounds/);
+    }
   });
 }
 
@@ -161,7 +166,7 @@ for (const hooks of HOOKS) {
     ]) {
       const denied = pushing(sdlc, command);
       assert.equal(denied.status, DENIED, command);
-      assert.match(denied.stderr, /no (APPROVED|GO) review of commit/, command);
+      assert.match(denied.stderr, /no (?:(?:APPROVED|GO) )?review of commit/, command);
     }
   });
 
@@ -234,7 +239,15 @@ const afterCap = (sdlc) => {
   return { record, verify };
 };
 
-for (const hooks of HOOKS) {
+test('the openora push guard lets a branch push as a draft once the review rounds are spent', () => {
+  const sdlc = gate(HOOKS[0]);
+  const { verify } = afterCap(sdlc);
+  assert.equal(pushing(sdlc, 'git push origin topic').status, DENIED);
+  verify({ verdict: 'NO-GO' });
+  assert.equal(pushing(sdlc, 'git push origin topic').status, 0);
+});
+
+for (const hooks of HOOKS.slice(1)) {
   test(`the push guard allows one verify round once the review rounds are spent (${hooks})`, () => {
     const sdlc = gate(hooks);
     const { record, verify } = afterCap(sdlc);

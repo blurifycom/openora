@@ -412,6 +412,68 @@ describe('assertServiceComplete', () => {
       }),
     ).resolves.toBeUndefined();
   });
+
+  it('boots a control without a binder when a module homed elsewhere declares its ports and lacks its config', async () => {
+    await expect(
+      complete({
+        plugins: [
+          module('wallet', { controlPorts: [{ port: CONTROL, without: 'unchecked' }] }),
+          module('kyc-vendor', {
+            bindsPorts: [PAYMENT],
+            register: () => {
+              throw new Error('KYC_VENDOR_KEY is not set');
+            },
+          }),
+        ],
+        home: ['wallet'],
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('refuses a module homed elsewhere that registers a port its bindsPorts leaves out', async () => {
+    await expect(
+      complete({
+        plugins: [
+          module('wallet', { controlPorts: [{ port: CONTROL, without: 'unchecked' }] }),
+          module('kyc-vendor', { bindsPorts: [PAYMENT], register: binds(PAYMENT, CONTROL) }),
+        ],
+        home: ['wallet'],
+      }),
+    ).rejects.toThrow(/Plugin "kyc-vendor" binds CONTROL, which its `bindsPorts` does not declare/);
+  });
+
+  it('places the ports a module homed elsewhere registers, not the wider set it declares', async () => {
+    const plan = await selectServiceEntries(
+      selection({
+        plugins: [
+          binder('wallet', PAYMENT),
+          module('kyc-vendor', { bindsPorts: [PAYMENT, OPTIONAL], register: binds(OPTIONAL) }),
+        ],
+        home: ['wallet'],
+      }),
+    );
+    expect(plan.binders.get(PAYMENT)).toEqual(['wallet']);
+    expect(plan.binders.get(OPTIONAL)).toEqual(['kyc-vendor']);
+  });
+
+  it('refuses a control while a home module that declares its ports failed to register', async () => {
+    await expect(
+      complete({
+        plugins: [
+          module('wallet', { controlPorts: [{ port: CONTROL, without: 'unchecked' }] }),
+          module('kyc-vendor', {
+            bindsPorts: [PAYMENT],
+            register: () => {
+              throw new Error('KYC_VENDOR_KEY is not set');
+            },
+          }),
+        ],
+        home: ['wallet', 'kyc-vendor'],
+      }),
+    ).rejects.toThrow(
+      /wallet runs without CONTROL, and a module that failed to register may bind it[\s\S]*kyc-vendor: KYC_VENDOR_KEY is not set/,
+    );
+  });
 });
 
 describe('selectServiceEntries with a domain reached remotely', () => {
@@ -509,7 +571,7 @@ describe('selectServiceEntries with a domain reached remotely', () => {
     );
   });
 
-  it('refuses a control when a module dropped for a remote domain failed to register', async () => {
+  it('refuses a control when a module dropped for a remote domain without declared ports failed to register', async () => {
     const install = moneyInstall();
     const sel = selection({
       ...install,
@@ -528,6 +590,52 @@ describe('selectServiceEntries with a domain reached remotely', () => {
     });
     await expect(assertComplete(sel)).rejects.toThrow(
       /tag runs without CONTROL, and a module that failed to register may bind it: withdrawals unscreened[\s\S]*failed to register[\s\S]*screener: screener needs a secret/,
+    );
+  });
+
+  it('boots a routes-only control without a binder when a dropped module that declares its ports lacks its config', async () => {
+    const install = moneyInstall();
+    const sel = selection({
+      ...install,
+      plugins: [
+        ...install.plugins,
+        module('tag', {
+          controlPorts: [{ port: CONTROL, without: 'withdrawals unscreened', routesOnly: true }],
+        }),
+        module('custody-vendor', {
+          dependsOn: ['wallet'],
+          bindsPorts: [PAYMENT],
+          register: () => {
+            throw new Error('CUSTODY_VENDOR_KEY is not set');
+          },
+        }),
+      ],
+      home: [...install.home, 'tag'],
+      bound: [REQUIRED],
+    });
+    await expect(assertComplete(sel)).resolves.toBeUndefined();
+  });
+
+  it('refuses a control a dropped module declares without registering it', async () => {
+    const install = moneyInstall();
+    const sel = selection({
+      ...install,
+      plugins: [
+        ...install.plugins,
+        module('tag', { controlPorts: [{ port: CONTROL, without: 'withdrawals unscreened' }] }),
+        module('screener', {
+          dependsOn: ['wallet'],
+          bindsPorts: [CONTROL],
+          register: () => {
+            throw new Error('SCREENER_KEY is not set');
+          },
+        }),
+      ],
+      home: [...install.home, 'tag'],
+      bound: [REQUIRED],
+    });
+    await expect(assertComplete(sel)).rejects.toThrow(
+      /tag runs without CONTROL \(bound by screener, which is not loaded because it depends on the money modules this service reaches remotely\): withdrawals unscreened/,
     );
   });
 

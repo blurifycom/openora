@@ -1,0 +1,142 @@
+name: PR triage
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, edited, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: pr-triage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/pr
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Fetch PR files and body
+        id: fetch
+        run: |
+          echo "TRIAGE_DIR=$RUNNER_TEMP/pr-triage" >> "$GITHUB_ENV"
+          TRIAGE_DIR="$RUNNER_TEMP/pr-triage"
+          mkdir -p "$TRIAGE_DIR"
+          ok=true
+          gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" > "$TRIAGE_DIR/files.json" || ok=false
+          gh api "repos/$REPO/pulls/$PR_NUMBER" > "$TRIAGE_DIR/pr.json" || ok=false
+          if [ "$ok" = true ]; then
+            jq -r '.body // ""' "$TRIAGE_DIR/pr.json" > "$TRIAGE_DIR/body.md" || ok=false
+            jq '[.labels[].name]' "$TRIAGE_DIR/pr.json" > "$TRIAGE_DIR/labels.json" || ok=false
+            jq -r '.changed_files' "$TRIAGE_DIR/pr.json" > "$TRIAGE_DIR/count.txt" || ok=false
+          fi
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+      - name: Classify
+        env:
+          FETCH_OK: ${{ steps.fetch.outputs.ok }}
+        run: |
+          classify() {
+            if [ "$FETCH_OK" = true ] \
+              && node tools/pr/classify.mjs --files "$TRIAGE_DIR/files.json" --expected-count "$(cat "$TRIAGE_DIR/count.txt")" "$@" > "$TRIAGE_DIR/out.tmp"; then
+              cat "$TRIAGE_DIR/out.tmp"
+            elif [ "$FETCH_OK" = true ]; then
+              node tools/pr/classify.mjs --error "classifier rejected the PR file list" "$@"
+            else
+              node tools/pr/classify.mjs --error "GitHub API request for the PR failed" "$@"
+            fi
+          }
+          classify > "$TRIAGE_DIR/classify.json"
+          classify --markdown --head-sha "$HEAD_SHA" > "$TRIAGE_DIR/summary.md"
+          [ -f "$TRIAGE_DIR/body.md" ] || : > "$TRIAGE_DIR/body.md"
+          [ -f "$TRIAGE_DIR/labels.json" ] || echo '[]' > "$TRIAGE_DIR/labels.json"
+      - name: Check description
+        run: |
+          set +e
+          node tools/pr/description-check.mjs --classify "$TRIAGE_DIR/classify.json" --body "$TRIAGE_DIR/body.md" --labels "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/check.txt" 2>&1
+          status=$?
+          set -e
+          {
+            echo
+            echo '### Description check (report only)'
+            echo
+            if [ "$status" -eq 0 ]; then echo 'Passed.'; else echo 'Needs work:'; fi
+            echo
+            echo '```text'
+            cat "$TRIAGE_DIR/check.txt"
+            echo '```'
+          } >> "$TRIAGE_DIR/summary.md"
+          cat "$TRIAGE_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Add labels
+        continue-on-error: true
+        run: |
+          jq -c '{labels: .labels}' "$TRIAGE_DIR/classify.json" \
+            | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
+      - name: Set semver label
+        run: |
+          node tools/pr/semver-check.mjs --resolve --classify "$TRIAGE_DIR/classify.json" --body "$TRIAGE_DIR/body.md" --labels "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/resolve.json"
+          jq -r '.remove[] | @uri' "$TRIAGE_DIR/resolve.json" | while read -r label; do
+            gh api -X DELETE "repos/$REPO/issues/$PR_NUMBER/labels/$label" > /dev/null
+          done
+          if [ "$(jq '.add | length' "$TRIAGE_DIR/resolve.json")" -gt 0 ]; then
+            jq -c '{labels: .add}' "$TRIAGE_DIR/resolve.json" \
+              | gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" --input - > /dev/null
+          fi
+          jq --slurpfile r "$TRIAGE_DIR/resolve.json" '(. - $r[0].remove) + $r[0].add' "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/labels.next.json"
+          mv "$TRIAGE_DIR/labels.next.json" "$TRIAGE_DIR/labels.json"
+      - name: Check semver label
+        run: |
+          set +e
+          node tools/pr/semver-check.mjs --classify "$TRIAGE_DIR/classify.json" --body "$TRIAGE_DIR/body.md" --labels "$TRIAGE_DIR/labels.json" > "$TRIAGE_DIR/semver.txt" 2>&1
+          status=$?
+          set -e
+          echo "$status" > "$TRIAGE_DIR/semver.status"
+          {
+            echo
+            echo '### Semver label (blocking)'
+            echo
+            if [ "$status" -eq 0 ]; then echo 'Passed.'; else echo 'Failed, the job stays red until fixed:'; fi
+            echo
+            echo '```text'
+            cat "$TRIAGE_DIR/semver.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Enforce semver label
+        run: exit "$(cat "$TRIAGE_DIR/semver.status")"
+
+  goal:
+    name: Description has a goal
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/pr
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Require a filled Goal section
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$BODY" > "$RUNNER_TEMP/body.md"
+          node tools/pr/description-check.mjs --required '## Goal' --body "$RUNNER_TEMP/body.md"

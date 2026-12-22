@@ -51,6 +51,7 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
   private _tools: RegisteredMcpTool<C>[] = [];
   private _actions: RegisteredActionType<C>[] = [];
   private _sealedBound = new Set<symbol>();
+  private _bindings = new Map<string, symbol[]>();
   private _owner = UNKNOWN_OWNER;
   private _requiredOnly = new Set<string>();
   private _withheld: WithheldRegistration[] = [];
@@ -89,6 +90,14 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
     this._owner = pluginId ?? UNKNOWN_OWNER;
   }
 
+  boundBy(pluginId: string): readonly symbol[] {
+    return this._bindings.get(pluginId) ?? [];
+  }
+
+  private recordBinding(token: symbol): void {
+    this._bindings.set(this._owner, [...this.boundBy(this._owner), token]);
+  }
+
   provide = <T extends Token<unknown>>(
     token: T,
     factory: (container: TypedContainer<C>) => TokenValue<T>,
@@ -104,6 +113,7 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
       );
     }
     this.container.registerUnsafe(token, factory);
+    this.recordBinding(token);
   };
 
   provideSealed = <T extends SealedToken<unknown>>(
@@ -118,6 +128,7 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
     }
     this._sealedBound.add(token);
     this.container.registerSealedUnsafe(token, factory);
+    this.recordBinding(token);
   };
 
   routers = {
