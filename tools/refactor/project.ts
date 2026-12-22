@@ -143,3 +143,15 @@ export function statementNames(statement: ts.Statement): string[] {
     ts.isEnumDeclaration(statement);
   return isNamed && statement.name ? [statement.name.text] : [];
 }
+
+const DIRECTIVE_TAGS: ReadonlySet<string> = new Set(['deprecated', 'alias']);
+
+export const directivesOf = (node: ts.Node) =>
+  ts
+    .getJSDocTags(node)
+    .filter((tag) => DIRECTIVE_TAGS.has(tag.tagName.text))
+    .map((tag) => {
+      const text = ts.getTextOfJSDocComment(tag.comment)?.trim();
+      return `/** @${[tag.tagName.text, text].filter(Boolean).join(' ')} */\n`;
+    })
+    .join('');

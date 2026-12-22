@@ -200,6 +200,22 @@ for (const [title, path, from, to, expected] of HAND_EDITS) {
   });
 }
 
+test('a deprecated tag moves with its declaration and the check notices when it is lost', () => {
+  const tag = '/** @deprecated Use `priceOf`. */';
+  const demo = workspace({
+    ...FILES,
+    [SERVICE]: FILES[SERVICE].replace('function withTax', `${tag}\nfunction withTax`),
+  });
+  demo.run('split.ts');
+  assert.match(demo.read(PRICE), /@deprecated Use `priceOf`\. \*\/\n(export )?function withTax/);
+  assert.equal(demo.run('pure-move.ts').code, 0);
+  demo.edit(PRICE, `${tag}\n`, '');
+  const { code, output } = demo.run('pure-move.ts');
+  assert.equal(code, 1, output);
+  assert.match(output, /changed {2}withTax/);
+  demo.remove();
+});
+
 test('a listed file is shown to the reader instead of failing the check', () => {
   const demo = workspace({ ...FILES, ...ROUNDING }, { ...MANIFEST, rewritten: [ROUTER, 'Scale'] });
   demo.run('split.ts');

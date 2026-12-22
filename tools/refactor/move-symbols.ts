@@ -4,6 +4,7 @@ import {
   type Edit,
   type Project,
   applyEdits,
+  directivesOf,
   relativeSpecifier,
   statementNames,
 } from './project.js';
@@ -357,7 +358,7 @@ export function moveSymbols(project: Project, sourcePath: string, moves: Moves) 
   for (const group of groups) {
     const blocks = group.statements.map((item) => {
       const isLeaked = statementNames(item).some((name) => leaked.has(name));
-      return `${isLeaked ? 'export ' : ''}${item.getText(file)}`;
+      return `${directivesOf(item)}${isLeaked ? 'export ' : ''}${item.getText(file)}`;
     });
     const isSource = group.path === source;
     const existing = isSource ? '' : project.read(group.path);

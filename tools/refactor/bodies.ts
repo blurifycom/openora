@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import type { ClassPlan } from './class-shape.js';
-import { statementNames } from './project.js';
+import { directivesOf, statementNames } from './project.js';
 
 export type Sources = ReadonlyMap<string, string>;
 type Units = Map<string, string[]>;
@@ -150,7 +150,10 @@ function statementUnits(statement: ts.Statement, naming: Naming): [string, strin
   if (plan) {
     return statement.members.filter(splitMember).map((member) => {
       const name = member.name.getText();
-      return [plan.rename?.[name] ?? name, functionTokens(member, naming)];
+      return [
+        plan.rename?.[name] ?? name,
+        [directivesOf(member), ...functionTokens(member, naming)],
+      ];
     });
   }
   const names = statementNames(statement).join(',');
@@ -158,7 +161,7 @@ function statementUnits(statement: ts.Statement, naming: Naming): [string, strin
     ? 'default'
     : statement.getText().split('\n')[0]?.slice(0, 80);
   const title = `${statement.getSourceFile().fileName} ${label}`;
-  return [[names || title, statementTokens(statement, naming)]];
+  return [[names || title, [directivesOf(statement), ...statementTokens(statement, naming)]]];
 }
 
 function unitsOf(files: readonly ts.SourceFile[], naming: Naming) {
