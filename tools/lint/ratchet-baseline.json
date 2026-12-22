@@ -127,8 +127,7 @@
   "packages/core/src/compliance/service/kyc.service.ts": {
     "max-lines": 1101,
     "max-lines-per-function:KycVerificationService.handleDeposit": 98,
-    "max-params:KycVerificationService.overrideStatus": 5,
-    "unique-export-name:PlayerNotFoundError": 1
+    "max-params:KycVerificationService.overrideStatus": 5
   },
   "packages/core/src/compliance/service/rg-monitoring.service.ts": {
     "max-params:RgMonitoringService.spendFor": 6
@@ -145,6 +144,9 @@
     "max-params:RgService.activateCoolingOff": 5,
     "max-params:RgService.activateSelfExclusion": 5,
     "max-params:RgService.setPlayerLimit": 5
+  },
+  "packages/core/src/compliance/service/shared/shared.errors.ts": {
+    "unique-export-name:PlayerNotFoundError": 1
   },
   "packages/core/src/contracts/adapters/admin-game-reporting.ts": {
     "unique-export-name:GamePerformanceFilter": 1,

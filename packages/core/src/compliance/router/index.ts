@@ -38,12 +38,11 @@ import {
   LimitNotFoundError,
   LimitOwnershipError,
 } from '../service/compliance.service.js';
+import { KycVerificationService, toPlayerSummaryView } from '../service/kyc.service.js';
 import {
-  KycVerificationService,
+  KycVerificationInProgressError,
   PlayerNotFoundError,
-  toPlayerSummaryView,
-} from '../service/kyc.service.js';
-import { KycVerificationInProgressError } from '../service/shared/shared.errors.js';
+} from '../service/shared/shared.errors.js';
 import {
   RgService,
   ExclusionNotFoundError,

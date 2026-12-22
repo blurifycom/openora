@@ -4,7 +4,6 @@ import {
   createDomainError,
   createLogger,
   findOneOrThrow,
-  makeConflictError,
   makeNotFoundError,
   mapConcurrent,
   reportError,
@@ -25,7 +24,6 @@ import {
   type KycStatusWriter,
   type KycStatusTransition,
   type KycTier,
-  KYC_TIERS,
   type KycVendorStatus,
   type KycStatus,
   type PlatformConfig,
@@ -53,7 +51,6 @@ import {
   endKycSubmissionClaim,
   insertKycSubmission,
   isHeldUnderage,
-  isStandingKycVerification,
   isSupersededKycSubmission,
   refuseLiveKycSubmission,
   supersedesKycSubmission,
@@ -66,7 +63,23 @@ import {
   type KycSubmission,
   type RecordedKycSubmission,
 } from './kyc-submission-claim.service.js';
-import { KycVerificationInProgressError } from './shared/shared.errors.js';
+import {
+  approvalStands,
+  auditDecisionNotApplied,
+  latestVerification,
+  lockPlayerRow,
+  requirePlayerRowForUpdate,
+  underageHolds,
+  underageHoldsOfReference,
+  underageLandedSince,
+  withStaffDecisionLock,
+  type UnderageHolds,
+} from './shared/underage-holds.js';
+import {
+  KycResubmissionAlreadyRequestedError,
+  KycUnderageDecisionLandedError,
+  KycVerificationInProgressError,
+} from './shared/shared.errors.js';
 import { CumulativeDepositReKycTrigger, type ReKycTrigger } from './re-kyc-trigger.js';
 
 const logger = createLogger('compliance-kyc');
@@ -82,6 +95,7 @@ type KycVendorDecisionDetails = {
 type KycReconcileDecision = KycVendorDecisionDetails & {
   vendorStatus: KycVendorStatus;
   dob: VendorDateOfBirth;
+  underageLanded: boolean;
 };
 
 type KycReconcileOutcome = { row: KycVerification; changed: boolean; repeatsApproval: boolean };
@@ -90,14 +104,7 @@ const DEFAULT_PROVIDER = 'mock';
 const MANUAL_PROVIDER = 'manual';
 const BULK_APPROVE_CONCURRENCY = 10;
 
-export const PlayerNotFoundError = makeNotFoundError('Player');
-
 const KycVerificationNotFoundError = makeNotFoundError('KycVerification');
-
-export const KycResubmissionAlreadyRequestedError = makeConflictError(
-  'KycResubmissionAlreadyRequestedError',
-  'A resubmission is already requested for this tier',
-);
 
 const KycReferenceOwnerMismatchError = createDomainError<[referenceId: string]>(
   'KycReferenceOwnerMismatchError',
@@ -308,6 +315,7 @@ export class KycVerificationService {
   }
 
   async submit(userId: User['id'], input: SubmitKycInput, meta?: ClientMeta) {
+    const heldBefore = await underageHolds(this.drizzle.db, [userId]);
     const opened = await this.openSubmission(userId, input.tier);
     if (!opened.claim) {
       return { ...toDto(opened.previous), verificationUrl: undefined };
@@ -319,7 +327,7 @@ export class KycVerificationService {
         input.documents.map((d) => ({ type: d.type, frontUrl: d.frontUrl, backUrl: d.backUrl })),
         input.tier,
       );
-      return await this.recordSubmission({ claim, input, meta, result });
+      return await this.recordSubmission({ claim, input, meta, result }, heldBefore);
     } catch (err) {
       await endKycSubmissionClaim(this.drizzle.db, claim).catch((releaseErr: unknown) =>
         logger.error({ err: releaseErr, userId, tier: input.tier }, 'kyc claim release failed'),
@@ -330,7 +338,7 @@ export class KycVerificationService {
 
   private openSubmission(userId: User['id'], tier: KycTier) {
     return withKycSubmitLock(this.drizzle.db, userId, tier, async (trx) => {
-      const previous = await this.latestVerification(userId, tier, trx);
+      const previous = await latestVerification(trx, userId, tier);
       if (previous && KYC_IN_PROGRESS_STATUSES.has(previous.status)) {
         logger.info(
           { userId, tier, existingId: previous.id },
@@ -342,13 +350,19 @@ export class KycVerificationService {
     });
   }
 
-  private recordSubmission({ claim, input, result, meta }: KycSubmission) {
+  private recordSubmission(
+    { claim, input, result, meta }: KycSubmission,
+    heldBefore: UnderageHolds,
+  ) {
     const { userId, tier } = claim;
     const dob = this.readVendorDateOfBirth(result.referenceId, result.dateOfBirth);
     return withKycSubmitLock(this.drizzle.db, userId, tier, async (trx) => {
       const ended = await endKycSubmissionClaim(trx, claim);
-      const latest = await this.latestVerification(userId, tier, trx);
-      const superseded = await supersedesKycSubmission(trx, latest, claim, ended);
+      await lockPlayerRow(trx, userId);
+      const latest = await latestVerification(trx, userId, tier);
+      const superseded =
+        (await supersedesKycSubmission(trx, latest, claim, ended)) ||
+        (await underageLandedSince(trx, userId, heldBefore));
       const { status, reason } = gateVendorDecision(result.status, result.checks, dob);
       const outcome = {
         provider: this.provider,
@@ -362,7 +376,7 @@ export class KycVerificationService {
       if (superseded && !dob.underage) {
         logger.warn(
           { userId, tier, referenceId: result.referenceId, latestReferenceId: latest?.referenceId },
-          'kyc submission result closed: a later verification of the tier stands',
+          'kyc submission result closed: a later verification or an underage decision stands',
         );
         const closed = await closeSupersededKycSubmission(trx, claim, outcome);
         return { ...toDto(latest ?? closed), verificationUrl: undefined };
@@ -412,8 +426,14 @@ export class KycVerificationService {
   async reconcile(
     referenceId: string,
     vendorStatus: KycVendorStatus,
-    opts: KycVendorDecisionDetails & { tier?: KycTier; dateOfBirth?: string } = {},
+    opts: KycVendorDecisionDetails & {
+      tier?: KycTier;
+      dateOfBirth?: string;
+      heldBefore?: UnderageHolds;
+    } = {},
   ) {
+    const heldBefore =
+      opts.heldBefore ?? (await underageHoldsOfReference(this.drizzle.db, referenceId));
     const dob = this.readVendorDateOfBirth(referenceId, opts.dateOfBirth);
     const outcomes = await withKycReferenceLock(this.drizzle.db, referenceId, async (trx) => {
       const rows = await trx
@@ -430,10 +450,14 @@ export class KycVerificationService {
       if (rows.some((row) => row.userId !== ownerUserId)) {
         throw new KycReferenceOwnerMismatchError(referenceId);
       }
+      await lockPlayerRow(trx, ownerUserId);
+      const underageLanded = await underageLandedSince(trx, ownerUserId, heldBefore);
       const targetRows = opts.tier ? rows.filter((row) => row.tier === opts.tier) : rows;
       const reconciled: KycReconcileOutcome[] = [];
       for (const row of targetRows) {
-        reconciled.push(await this.reconcileRow(trx, row, { ...opts, vendorStatus, dob }));
+        reconciled.push(
+          await this.reconcileRow(trx, row, { ...opts, vendorStatus, dob, underageLanded }),
+        );
       }
 
       const anyChanged = reconciled.some((outcome) => outcome.changed);
@@ -487,7 +511,7 @@ export class KycVerificationService {
   private async reconcileRow(
     trx: KycDb,
     row: KycVerification,
-    { dob, ...decision }: KycReconcileDecision,
+    { dob, underageLanded, ...decision }: KycReconcileDecision,
   ): Promise<KycReconcileOutcome> {
     const persistedChecks = decision.checks ?? row.checks ?? undefined;
     const gated = gateVendorDecision(decision.vendorStatus, persistedChecks, dob);
@@ -522,8 +546,13 @@ export class KycVerificationService {
       return { row, changed: false, repeatsApproval: false };
     }
 
+    if (underageLanded && status === 'approved') {
+      await auditDecisionNotApplied(trx, this.audit, { ...row, status, source: 'webhook' });
+      return { row, changed: false, repeatsApproval: false };
+    }
+
     const previousStatus = dob.underage
-      ? ((await this.latestVerification(row.userId, row.tier, trx))?.status ?? null)
+      ? ((await latestVerification(trx, row.userId, row.tier))?.status ?? null)
       : row.status;
     const updated = findOneOrThrow(
       await trx
@@ -570,11 +599,17 @@ export class KycVerificationService {
     receivedAt?: Date,
     webhookTier?: KycTier,
   ) {
+    const heldBefore = await underageHoldsOfReference(this.drizzle.db, referenceId);
     const riskSignals = this.kycAdapter.resolveRiskSignals
       ? await this.kycAdapter.resolveRiskSignals(referenceId)
       : undefined;
     if (!this.kycAdapter.resolveDecision) {
-      return this.reconcile(referenceId, status, { tier: webhookTier, riskSignals, receivedAt });
+      return this.reconcile(referenceId, status, {
+        tier: webhookTier,
+        riskSignals,
+        receivedAt,
+        heldBefore,
+      });
     }
     const decision = await this.kycAdapter.resolveDecision(referenceId);
     if (webhookTier && decision.tier && webhookTier !== decision.tier) {
@@ -588,6 +623,7 @@ export class KycVerificationService {
       riskSignals,
       receivedAt,
       dateOfBirth: decision.dateOfBirth,
+      heldBefore,
     });
   }
 
@@ -653,7 +689,7 @@ export class KycVerificationService {
       approvals: KycVerification[];
     },
   ): Promise<boolean> {
-    if (!(await this.approvalStands(trx, signal.userId, approvals))) {
+    if (!(await approvalStands(trx, signal.userId, approvals))) {
       return false;
     }
     const playerId = await this.statusWriter.fillDateOfBirth?.(signal.userId, dateOfBirth, trx);
@@ -725,7 +761,7 @@ export class KycVerificationService {
     if (!current || normalizeKycStatus(current.kycStatus) !== 'approved') {
       return false;
     }
-    const latest = await this.latestVerification(userId, 'basic', tx);
+    const latest = await latestVerification(tx, userId, 'basic');
     if (latest?.triggeredBy === 'exemption') {
       return false;
     }
@@ -763,11 +799,7 @@ export class KycVerificationService {
 
     await withKycSubmitLock(this.drizzle.db, userId, 'basic', async (trx) => {
       await refuseLiveKycSubmission(trx, userId, 'basic');
-      const [current] = await trx
-        .select({ id: player.id, kycStatus: player.kycStatus })
-        .from(player)
-        .where(eq(player.userId, userId))
-        .for('update');
+      const current = await lockPlayerRow(trx, userId);
       if (!current || !(await this.isReverifyCandidate(userId, current, trx))) {
         return;
       }
@@ -891,7 +923,7 @@ export class KycVerificationService {
   }
 
   async assertEnhancedKycRequestable(userId: User['id']) {
-    const latest = await this.latestVerification(userId, 'advanced');
+    const latest = await latestVerification(this.drizzle.db, userId, 'advanced');
     if (latest?.status === 'resubmission_requested') {
       throw new KycResubmissionAlreadyRequestedError();
     }
@@ -924,13 +956,14 @@ export class KycVerificationService {
     reason: string;
     actorId: User['id'];
   }) {
-    return withKycSubmitLock(this.drizzle.db, params.userId, params.tier, (trx) =>
-      this.applyResubmissionRequest(trx, params),
+    return withStaffDecisionLock(this.drizzle.db, params, (trx, current) =>
+      this.applyResubmissionRequest(trx, current, params),
     );
   }
 
   private async applyResubmissionRequest(
     trx: KycDb,
+    current: Pick<Player, 'kycStatus'>,
     {
       userId,
       tier,
@@ -943,9 +976,8 @@ export class KycVerificationService {
       actorId: User['id'];
     },
   ) {
-    const current = await this.requirePlayerRowForUpdate(userId, trx);
     await refuseLiveKycSubmission(trx, userId, tier);
-    const latest = await this.latestVerification(userId, tier, trx);
+    const latest = await latestVerification(trx, userId, tier);
     const currentStatus = tier === 'basic' ? current.kycStatus : latest?.status;
     if (currentStatus === 'resubmission_requested') {
       return { row: latest ? toDto(latest) : null, changed: false };
@@ -982,21 +1014,27 @@ export class KycVerificationService {
     reason: string,
     actorId: User['id'],
   ) {
-    const outcome = await withKycSubmitLock(this.drizzle.db, userId, tier, async (trx) => {
-      const current = await this.requirePlayerRowForUpdate(userId, trx);
-      const latest = await this.latestVerification(userId, tier, trx);
+    return this.decideOverride({ userId, tier, status, reason, actorId });
+  }
+
+  private async decideOverride(params: {
+    userId: User['id'];
+    tier: KycTier;
+    status: KycOverrideStatus;
+    reason: string;
+    actorId: User['id'];
+    heldBefore?: UnderageHolds;
+  }) {
+    const { userId, tier, status, reason, actorId } = params;
+    return withStaffDecisionLock(this.drizzle.db, params, async (trx, current) => {
+      const latest = await latestVerification(trx, userId, tier);
       const currentStatus = tier === 'basic' ? current.kycStatus : latest?.status;
       if (
         latest &&
         currentStatus &&
         normalizeKycStatus(currentStatus) === normalizeKycStatus(status)
       ) {
-        return {
-          row: toDto(latest),
-          playerTransition: null,
-          previousStatus: currentStatus ?? null,
-          changed: false,
-        };
+        return toDto(latest);
       }
       const applied = await this.applyManualDecision(trx, {
         userId,
@@ -1018,9 +1056,8 @@ export class KycVerificationService {
         reason,
         source: 'manual',
       });
-      return { ...applied, previousStatus: currentStatus ?? null, changed: true };
+      return applied.row;
     });
-    return outcome.row;
   }
 
   async bulkApprove(
@@ -1029,13 +1066,23 @@ export class KycVerificationService {
     reason: string,
     actorId: User['id'],
   ): Promise<BulkApproveKycResult[]> {
+    const heldBefore = await underageHolds(this.drizzle.db, userIds);
     return mapConcurrent(userIds, BULK_APPROVE_CONCURRENCY, async (userId) => {
       try {
-        await this.overrideStatus(userId, tier, 'approved', reason, actorId);
+        await this.decideOverride({
+          userId,
+          tier,
+          status: 'approved',
+          reason,
+          actorId,
+          heldBefore,
+        });
         return { userId, success: true, error: null };
       } catch (err) {
         logger.error({ err, userId }, 'bulk KYC approve failed for player');
-        return { userId, success: false, error: 'Failed to approve KYC' };
+        const error =
+          err instanceof KycUnderageDecisionLandedError ? err.message : 'Failed to approve KYC';
+        return { userId, success: false, error };
       }
     });
   }
@@ -1044,9 +1091,19 @@ export class KycVerificationService {
     userId: User['id'],
     params: { countryCode: string | null; reason: 'global_disabled' | 'country_exempt' },
   ): Promise<void> {
+    const heldBefore = await underageHolds(this.drizzle.db, [userId]);
     await withKycSubmitLock(this.drizzle.db, userId, 'basic', async (trx) => {
-      const current = await this.requirePlayerRowForUpdate(userId, trx);
-      const existing = await this.latestVerification(userId, 'basic', trx);
+      const current = await requirePlayerRowForUpdate(trx, userId);
+      if (await underageLandedSince(trx, userId, heldBefore)) {
+        await auditDecisionNotApplied(trx, this.audit, {
+          userId,
+          tier: 'basic',
+          status: 'approved',
+          source: 'exemption',
+        });
+        return;
+      }
+      const existing = await latestVerification(trx, userId, 'basic');
       if (existing) {
         return;
       }
@@ -1105,67 +1162,5 @@ export class KycVerificationService {
         auditRecorded: true,
       });
     });
-  }
-
-  private async requirePlayerRowForUpdate(userId: User['id'], tx: KycDb) {
-    const rows = await tx
-      .select({ id: player.id, kycStatus: player.kycStatus })
-      .from(player)
-      .where(eq(player.userId, userId))
-      .for('update');
-    const row = rows[0];
-    if (!row) {
-      throw new PlayerNotFoundError(userId);
-    }
-    return row;
-  }
-
-  private async approvalStands(
-    trx: KycDb,
-    userId: User['id'],
-    approvals: KycVerification[],
-  ): Promise<boolean> {
-    if (approvals.length === 0) {
-      return false;
-    }
-    const [lockedPlayer] = await trx
-      .select({ id: player.id })
-      .from(player)
-      .where(eq(player.userId, userId))
-      .for('update');
-    if (!lockedPlayer) {
-      return false;
-    }
-    const latest: (KycVerification | null)[] = [];
-    for (const tier of KYC_TIERS) {
-      latest.push(await this.latestVerification(userId, tier, trx));
-    }
-    const basicPassed = latest.some(
-      (row) =>
-        row?.tier === 'basic' &&
-        (normalizeKycStatus(row.status) === 'approved' || row.status === 'manually_overridden'),
-    );
-    const heldUnderage = latest.some((row) => row !== null && isHeldUnderage(row));
-    return (
-      basicPassed &&
-      !heldUnderage &&
-      approvals.some((approval) => latest.some((row) => row?.id === approval.id))
-    );
-  }
-
-  private async latestVerification(userId: User['id'], tier: KycTier, tx: KycDb = this.drizzle.db) {
-    const rows = await tx
-      .select()
-      .from(kycVerification)
-      .where(
-        and(
-          eq(kycVerification.userId, userId),
-          eq(kycVerification.tier, tier),
-          isStandingKycVerification,
-        ),
-      )
-      .orderBy(desc(kycVerification.createdAt))
-      .limit(1);
-    return rows[0] ?? null;
   }
 }

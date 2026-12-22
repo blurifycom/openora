@@ -1,10 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
-import { DRIZZLE, loadExtensions } from '@openora/core/server';
+import { and, eq } from 'drizzle-orm';
+import { auditLog } from '@openora/core/audit/schema';
+import { DRIZZLE, loadExtensions, withAdvisoryXactLock } from '@openora/core/server';
+import { waitForAdvisoryLockWaiter } from '@openora/core/testing';
 import { player } from '@openora/core/pam/schema/profile';
-import { bootE2e, closeE2e, eventually, registerAndMaterializePlayer, type E2e } from '../index.js';
+import {
+  asAdmin,
+  bootE2e,
+  closeE2e,
+  eventually,
+  flushAudit,
+  registerAndMaterializePlayer,
+  type E2e,
+} from '../index.js';
 import { kycAdapterState } from '../test-kyc-adapter-plugin.js';
 
 const UNDERAGE = `${new Date().getUTCFullYear() - 10}-01-01`;
@@ -114,4 +124,70 @@ it('rejects and suspends on an underage submission, ending the session', async (
   await eventually(async () => (await account.client.get('/compliance/kyc/me')).status === 401);
   const row = await accountStatus(account.userId);
   expect(row?.kycStatus).toBe('rejected');
+});
+
+async function landUnderageWhileWaiting(
+  account: Awaited<ReturnType<typeof newPlayer>>,
+  request: () => Promise<Response>,
+) {
+  const { answer } = await db().transaction((trx) =>
+    withAdvisoryXactLock(trx, `kyc-submit:${account.userId}:basic`, async () => {
+      const answer = request();
+      await waitForAdvisoryLockWaiter({ drizzle: e2e.app.container.get(DRIZZLE) });
+      kycAdapterState.result = { status: 'approved', dateOfBirth: UNDERAGE };
+      const landed = await account.client.post('/compliance/kyc', {
+        ...SUBMISSION,
+        tier: 'advanced',
+      });
+      expect(landed.status).toBe(200);
+      return { answer };
+    }),
+  );
+  return answer;
+}
+
+it('refuses a staff approval that waited while an underage decision landed', async () => {
+  const admin = await asAdmin(e2e.app.app);
+  const account = await newPlayer();
+  const statusBefore = (await accountStatus(account.userId))?.kycStatus;
+  const path = `/compliance/players/${account.userId}/kyc/override`;
+
+  const res = await landUnderageWhileWaiting(account, () =>
+    admin.post(path, { tier: 'basic', status: 'approved', reason: 'documents seen' }),
+  );
+
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ code: 'CONFLICT' });
+  expect((await accountStatus(account.userId))?.kycStatus).toBe(statusBefore);
+  await flushAudit(e2e.app);
+  const refusals = await db()
+    .select({ after: auditLog.after, actorId: auditLog.actorId })
+    .from(auditLog)
+    .where(and(eq(auditLog.resourceId, account.userId), eq(auditLog.result, 'failure')));
+  expect(refusals).toMatchObject([{ after: { errorCode: 'CONFLICT' } }]);
+});
+
+it('approves the other players of a bulk approval that waited on an underage one', async () => {
+  const admin = await asAdmin(e2e.app.app);
+  const account = await newPlayer();
+  const other = await newPlayer();
+  const statusBefore = (await accountStatus(account.userId))?.kycStatus;
+
+  const res = await landUnderageWhileWaiting(account, () =>
+    admin.post('/compliance/kyc/bulk-approve', {
+      userIds: [account.userId, other.userId],
+      tier: 'basic',
+      reason: 'documents seen',
+    }),
+  );
+
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({
+    results: [
+      { userId: account.userId, success: false },
+      { userId: other.userId, success: true, error: null },
+    ],
+  });
+  expect((await accountStatus(account.userId))?.kycStatus).toBe(statusBefore);
+  expect((await accountStatus(other.userId))?.kycStatus).toBe('approved');
 });

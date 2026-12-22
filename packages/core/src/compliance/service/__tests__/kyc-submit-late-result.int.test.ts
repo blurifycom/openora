@@ -478,3 +478,153 @@ it('makes a staff override wait for the submission being recorded', async () => 
 
   expect(await kyc.playerStatus(userId)).toBe('approved');
 });
+
+describe('an underage decision that lands while another decision is in flight', () => {
+  const RACE_LOST = { name: 'KycUnderageDecisionLandedError' };
+
+  async function openSession(userId: User['id'], referenceId: string, tier: KycTier) {
+    const { vendor, service, outcome } = await kyc.submitHeld(userId, tier);
+    vendor.resolve({ referenceId, status: 'pending' });
+    await outcome;
+    return service;
+  }
+
+  async function landUnderage(userId: User['id'], tier: KycTier = 'advanced') {
+    const service = await openSession(userId, `underage-${tier}`, tier);
+    await service.reconcile(`underage-${tier}`, 'approved', { dateOfBirth: UNDERAGE_BIRTH_DATE });
+  }
+
+  async function landUnderageWhileWaiting(userId: User['id'], action: () => Promise<unknown>) {
+    const { settled } = await withKycSubmitLock(db.drizzle.db, userId, 'basic', async () => {
+      const settled = Promise.allSettled([action()]);
+      await waitForAdvisoryLockWaiter(db);
+      await landUnderage(userId);
+      return { settled };
+    });
+    const [outcome] = await settled;
+    return outcome;
+  }
+
+  const basicRows = async (userId: User['id']) =>
+    (await kyc.verifications(userId)).filter((row) => row.tier === 'basic');
+
+  it('refuses the staff approval queued behind it on the same tier', async () => {
+    const userId = await kyc.seedPlayer();
+    const service = await openSession(userId, 'first-session', 'basic');
+    const queued = await withKycSubmitLock(db.drizzle.db, userId, 'basic', async () => {
+      const underage = service.reconcile('first-session', 'approved', {
+        dateOfBirth: UNDERAGE_BIRTH_DATE,
+      });
+      await waitForAdvisoryLockWaiter(db);
+      const approval = Promise.allSettled([
+        service.overrideStatus(userId, 'basic', 'approved', 'documents seen', randomUUID()),
+      ]);
+      await waitForAdvisoryLockWaiter(db, { waiters: 2 });
+      return { underage, approval };
+    });
+    await queued.underage;
+
+    expect(await queued.approval).toMatchObject([{ status: 'rejected', reason: RACE_LOST }]);
+    expect(await kyc.playerStatus(userId)).toBe('rejected');
+    expect(await kyc.verifications(userId)).toMatchObject([{ decisionReason: 'underage' }]);
+  });
+
+  it('refuses the staff approval waiting on the other tier', async () => {
+    const userId = await kyc.seedPlayer();
+    const { service } = kyc.makeService(heldVendor().submit);
+
+    const outcome = await landUnderageWhileWaiting(userId, () =>
+      service.overrideStatus(userId, 'basic', 'approved', 'documents seen', randomUUID()),
+    );
+
+    expect(outcome).toMatchObject({ status: 'rejected', reason: RACE_LOST });
+    expect(await kyc.playerStatus(userId)).toBe('not_started');
+    expect(await basicRows(userId)).toEqual([]);
+  });
+
+  it('refuses the staff resubmission request waiting on the other tier', async () => {
+    const userId = await kyc.seedPlayer();
+    const { service } = kyc.makeService(heldVendor().submit);
+
+    const outcome = await landUnderageWhileWaiting(userId, () =>
+      service.requestResubmission(userId, 'basic', 'blurred document', randomUUID()),
+    );
+
+    expect(outcome).toMatchObject({ status: 'rejected', reason: RACE_LOST });
+    expect(await basicRows(userId)).toEqual([]);
+  });
+
+  it('refuses only the held player of a bulk approval', async () => {
+    const userId = await kyc.seedPlayer();
+    const otherUserId = await kyc.seedPlayer();
+    const { service } = kyc.makeService(heldVendor().submit);
+
+    const outcome = await landUnderageWhileWaiting(userId, () =>
+      service.bulkApprove([userId, otherUserId], 'basic', 'documents seen', randomUUID()),
+    );
+
+    expect(outcome).toMatchObject({
+      status: 'fulfilled',
+      value: [
+        { userId, success: false },
+        { userId: otherUserId, success: true },
+      ],
+    });
+    expect(await kyc.playerStatus(userId)).toBe('not_started');
+    expect(await kyc.playerStatus(otherUserId)).toBe('approved');
+  });
+
+  it('refuses the waiting exemption, audited and without a retry', async () => {
+    const userId = await kyc.seedPlayer();
+    const { service, audit } = kyc.makeService(heldVendor().submit);
+
+    const outcome = await landUnderageWhileWaiting(userId, () =>
+      service.applyExemption(userId, { countryCode: null, reason: 'global_disabled' }),
+    );
+
+    expect(outcome).toMatchObject({ status: 'fulfilled' });
+    expect(await kyc.playerStatus(userId)).toBe('not_started');
+    expect(await basicRows(userId)).toEqual([]);
+    expect(audit.recordInTransaction).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        action: 'compliance.kyc.decision_not_applied',
+        after: expect.objectContaining({ source: 'exemption' }),
+        result: 'failure',
+      }),
+    );
+  });
+
+  it('closes a submission of the other tier that is still at the vendor', async () => {
+    const userId = await kyc.seedPlayer();
+    const { vendor, outcome } = await kyc.submitHeld(userId);
+    await landUnderage(userId);
+
+    vendor.resolve({ referenceId: 'held-session', status: 'approved' });
+    await outcome;
+
+    expect(await kyc.playerStatus(userId)).toBe('not_started');
+    expect(await basicRows(userId)).toMatchObject([{ decisionReason: 'submission_superseded' }]);
+  });
+
+  it('keeps a vendor approval waiting on the other tier from being applied', async () => {
+    const userId = await kyc.seedPlayer();
+    const service = await openSession(userId, 'open-session', 'basic');
+
+    await landUnderageWhileWaiting(userId, () => service.reconcile('open-session', 'approved'));
+
+    expect(await kyc.playerStatus(userId)).toBe('pending');
+    expect(await basicRows(userId)).toMatchObject([{ status: 'pending' }]);
+  });
+
+  it('leaves a staff approval that starts after it as a decision of the staff', async () => {
+    const userId = await kyc.seedPlayer();
+    const { service } = kyc.makeService(heldVendor().submit);
+    await landUnderage(userId, 'basic');
+
+    await service.overrideStatus(userId, 'basic', 'approved', 'date corrected', randomUUID());
+
+    expect(await kyc.playerStatus(userId)).toBe('approved');
+    expect(await kyc.latest(userId)).toMatchObject({ status: 'approved', triggeredBy: 'manual' });
+  });
+});
