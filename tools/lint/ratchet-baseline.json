@@ -1,6 +1,5 @@
 {
-  "apps/mcp-server-dev/src/main.ts": {
-    "max-lines": 1074,
+  "apps/mcp-server-dev/src/intent.ts": {
     "max-lines-per-function:buildPlaybook": 81
   },
   "packages/core/generators/src/config.ts": {
@@ -438,10 +437,6 @@
   "packages/core/src/react/context/sse-realtime-client.ts": {
     "max-lines-per-function:createSseRealtimeClientAdapter": 152
   },
-  "packages/core/src/scripts/seed-demo-data.ts": {
-    "max-lines": 789,
-    "max-lines-per-function:seedDemoData": 329
-  },
   "packages/core/src/server/auth/admin-guard.ts": {
     "max-params:AdminGuard.constructor": 7,
     "max-params:AdminGuard.emitUnauthorized": 6
@@ -473,17 +468,17 @@
     "max-params:RedisStreamsBroker.dispatch": 6,
     "max-params:RedisStreamsBroker.reclaimPending": 5
   },
-  "packages/core/src/server/mcp/contract-validation.ts": {
-    "max-lines": 619
-  },
   "packages/core/src/server/observability/provider-metrics.ts": {
     "max-lines-per-function:createProviderMetrics": 117
   },
+  "packages/core/src/server/plugin-host/service-completeness.ts": {
+    "max-lines-per-function:assertServiceComplete": 96
+  },
   "packages/core/src/server/plugin-host/service-placement.ts": {
+    "max-lines-per-function:createServiceDefinition": 81
+  },
+  "packages/core/src/server/plugin-host/service-selection.ts": {
     "max-depth:closure": 4,
-    "max-lines": 629,
-    "max-lines-per-function:assertServiceComplete": 96,
-    "max-lines-per-function:createServiceDefinition": 81,
     "max-params:portBinders": 6
   },
   "packages/core/src/server/runtime/internal-client.ts": {
@@ -618,12 +613,8 @@
     "unique-export-name:PlayerNotFoundError": 1,
     "unique-export-name:railFor": 1
   },
-  "packages/mcp/src/main.ts": {
-    "max-lines": 659,
+  "packages/mcp/src/playbook.ts": {
     "max-lines-per-function:buildConsumerPlaybook": 87
-  },
-  "tools/gen/gen-catalog.ts": {
-    "max-lines": 633
   },
   "tools/pr/classify.mjs": {
     "max-lines-per-function:classify": 130

@@ -1,8 +1,61 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { loadCatalog } from './catalog.js';
-import { classifyIntent } from './intent.js';
+import { classifyIntent, type IntentKind } from './intent.js';
 import { REQUIREMENTS_INTERVIEW, buildConsumerPlaybook } from './playbook.js';
+
+const ONBOARDING_ROLE = [
+  '## Your role',
+  'You are a requirements interviewer and orchestrator, NOT the implementer. Your one human-facing job is to collect thorough requirements from the user. Everything after that - scaffolding, code, tests - you delegate via the Task tool: `planner`, an implementer briefed with `.rulesync/skills/deliver/implementer.md`, and `tester`. Keep the user out of the loop after requirements are confirmed, except to resolve genuine decisions only they can make.',
+].join('\n');
+
+function askedOnboardingText(ask: string, resolved: IntentKind, playbook: string): string {
+  return [
+    '# Onboarding',
+    `The user opened with: **${ask}**  (looks like: ${resolved})`,
+    '',
+    ONBOARDING_ROLE,
+    '',
+    '## Step 1: gather requirements (the important part)',
+    'That opening line is a starting point, not a spec. Interview the user now:',
+    '',
+    REQUIREMENTS_INTERVIEW,
+    '',
+    '## Step 2: delegate everything',
+    'Once requirements are confirmed, call `enhance-intent` (ask = the confirmed requirements summary, kind = the detected kind), then follow its playbook - which hands the work to the agents. Do not implement directly.',
+    '',
+    playbook,
+  ].join('\n');
+}
+
+function openOnboardingText(modules: readonly string[]): string {
+  return [
+    '# Onboarding - follow this script',
+    '',
+    ONBOARDING_ROLE,
+    '',
+    '## Step 1: high-level intent (AskUserQuestion, single-select)',
+    'Present AT MOST 4 options - AskUserQuestion rejects more, and it auto-adds an "Other" for anything else. This only routes the playbook, so keep it light:',
+    'Question: "What do you want to build?"',
+    '- New feature or behavior (bonus, campaign, player flow) -> kind: feature',
+    '- Swap a vendor adapter (payment / KYC / notifications) -> kind: adapter',
+    '- Add a UI page (player or backoffice) -> kind: ui-page',
+    '- Explore / not sure -> kind: unsure',
+    'A one-off API route or anything else: map the free-text answer to the closest kind (route -> feature, or unsure); enhance-intent will refine it.',
+    '',
+    '## Step 2: requirements interview (spend most of your effort here)',
+    REQUIREMENTS_INTERVIEW,
+    '',
+    '## Step 3: delegate everything',
+    'Call `enhance-intent` (ask = the confirmed requirements summary, kind = step 1). Then follow its playbook, which delegates to the agents:',
+    '- `planner` formalizes requirements + acceptance criteria (and may surface gaps - if so, ask the user those, then continue).',
+    '- an implementer builds it (`pnpm gen ...`, code).',
+    '- `tester` writes/runs the E2E test.',
+    'You orchestrate; you do not write feature code yourself.',
+    '',
+    `Platform modules: ${modules.join(', ') || '(catalog not loaded)'}`,
+  ].join('\n');
+}
 
 function registerEnhanceIntent(server: McpServer) {
   server.registerTool(
@@ -70,80 +123,18 @@ function registerStart(server: McpServer) {
       },
     },
     async ({ ask }) => {
-      const loaded = loadCatalog();
-      const catalog = loaded?.catalog;
+      const catalog = loadCatalog()?.catalog;
       const modules = catalog?.modules.map((m) => `${m.group}/${m.id}`) ?? [];
       const tokens = catalog?.adapters.map((a) => a.token) ?? [];
 
-      const role = [
-        '## Your role',
-        'You are a requirements interviewer and orchestrator, NOT the implementer. Your one human-facing job is to collect thorough requirements from the user. Everything after that - scaffolding, code, tests - you delegate via the Task tool: `planner`, an implementer briefed with `.rulesync/skills/deliver/implementer.md`, and `tester`. Keep the user out of the loop after requirements are confirmed, except to resolve genuine decisions only they can make.',
-      ].join('\n');
-
       if (ask) {
         const resolved = classifyIntent(ask);
-        const playbook = buildConsumerPlaybook(resolved, {
-          modules,
-          tokens,
-        });
-        return {
-          content: [
-            {
-              type: 'text' as const,
-              text: [
-                '# Onboarding',
-                `The user opened with: **${ask}**  (looks like: ${resolved})`,
-                '',
-                role,
-                '',
-                '## Step 1: gather requirements (the important part)',
-                'That opening line is a starting point, not a spec. Interview the user now:',
-                '',
-                REQUIREMENTS_INTERVIEW,
-                '',
-                '## Step 2: delegate everything',
-                'Once requirements are confirmed, call `enhance-intent` (ask = the confirmed requirements summary, kind = the detected kind), then follow its playbook - which hands the work to the agents. Do not implement directly.',
-                '',
-                playbook,
-              ].join('\n'),
-            },
-          ],
-        };
+        const playbook = buildConsumerPlaybook(resolved, { modules, tokens });
+        const text = askedOnboardingText(ask, resolved, playbook);
+        return { content: [{ type: 'text' as const, text }] };
       }
 
-      return {
-        content: [
-          {
-            type: 'text' as const,
-            text: [
-              '# Onboarding - follow this script',
-              '',
-              role,
-              '',
-              '## Step 1: high-level intent (AskUserQuestion, single-select)',
-              'Present AT MOST 4 options - AskUserQuestion rejects more, and it auto-adds an "Other" for anything else. This only routes the playbook, so keep it light:',
-              'Question: "What do you want to build?"',
-              '- New feature or behavior (bonus, campaign, player flow) -> kind: feature',
-              '- Swap a vendor adapter (payment / KYC / notifications) -> kind: adapter',
-              '- Add a UI page (player or backoffice) -> kind: ui-page',
-              '- Explore / not sure -> kind: unsure',
-              'A one-off API route or anything else: map the free-text answer to the closest kind (route -> feature, or unsure); enhance-intent will refine it.',
-              '',
-              '## Step 2: requirements interview (spend most of your effort here)',
-              REQUIREMENTS_INTERVIEW,
-              '',
-              '## Step 3: delegate everything',
-              'Call `enhance-intent` (ask = the confirmed requirements summary, kind = step 1). Then follow its playbook, which delegates to the agents:',
-              '- `planner` formalizes requirements + acceptance criteria (and may surface gaps - if so, ask the user those, then continue).',
-              '- an implementer builds it (`pnpm gen ...`, code).',
-              '- `tester` writes/runs the E2E test.',
-              'You orchestrate; you do not write feature code yourself.',
-              '',
-              `Platform modules: ${modules.join(', ') || '(catalog not loaded)'}`,
-            ].join('\n'),
-          },
-        ],
-      };
+      return { content: [{ type: 'text' as const, text: openOnboardingText(modules) }] };
     },
   );
 }

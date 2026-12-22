@@ -57,10 +57,9 @@ export function readAdapterTokens(): string[] {
   return out.sort();
 }
 
-export function buildPlaybook(
-  kind: IntentKind,
-  ctx: { modules: string[]; tokens: string[] },
-): string {
+type PlaybookContext = { modules: string[]; tokens: string[] };
+
+export function buildPlaybook(kind: IntentKind, ctx: PlaybookContext): string {
   const moduleList = ctx.modules.length
     ? ctx.modules.map((m) => `- ${m}`).join('\n')
     : '- (none yet)';
