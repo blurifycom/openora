@@ -1,7 +1,7 @@
 import * as z from 'zod';
 import { and, eq, sql, type SQL, gt } from 'drizzle-orm';
 import { queue, type User } from '@openora/core/contracts';
-import { moneyScaleBy, type DrizzleDb, moneyAdd } from '@openora/core/server';
+import { moneyScaleBy, type DrizzleDb, moneyAdd, foldAsync, walkPages } from '@openora/core/server';
 import { walletTurnoverEntry, walletTurnover } from '../../schema/index.js';
 import { type WalletTurnoverDeps, turnoverOn } from './deps.js';
 import { readTurnoverRow, lockTurnoverRow, writeTurnoverRow } from './lock-turnover-row.js';
@@ -130,33 +130,15 @@ export async function priceAllPending(deps: WalletTurnoverDeps): Promise<void> {
     .from(walletTurnoverEntry)
     .innerJoin(walletTurnover, eq(walletTurnover.userId, walletTurnoverEntry.userId))
     .where(eq(walletTurnoverEntry.status, 'pending'));
-  const rates = new Map<string, string>();
-  const priceable: SQL[] = [];
-  for (const { currency, pivotCurrency } of pairs) {
-    const rate = await rateTo(deps, currency, pivotCurrency, db);
-    if (rate !== null) {
-      rates.set(rateKey(currency, pivotCurrency), rate);
-      priceable.push(sql`(${currency}, ${pivotCurrency})`);
-    }
-  }
+  const { rates, priceable } = await quotePairs(deps, db, pairs);
   if (priceable.length === 0) {
     return;
   }
-  let after: User['id'] | undefined;
-  for (;;) {
-    const users = await db
-      .selectDistinct({ userId: walletTurnoverEntry.userId })
-      .from(walletTurnoverEntry)
-      .innerJoin(walletTurnover, eq(walletTurnover.userId, walletTurnoverEntry.userId))
-      .where(
-        and(
-          eq(walletTurnoverEntry.status, 'pending'),
-          sql`(${walletTurnoverEntry.currency}, ${walletTurnover.pivotCurrency}) in (${sql.join(priceable, sql`, `)})`,
-          after === undefined ? undefined : gt(walletTurnoverEntry.userId, after),
-        ),
-      )
-      .orderBy(walletTurnoverEntry.userId)
-      .limit(PRICING_PAGE);
+  const pages = walkPages({
+    read: (after: User['id'] | null) => readPricingUsers(db, priceable, after),
+    next: (users) => (users.length < PRICING_PAGE ? null : users.at(-1)?.userId),
+  });
+  for await (const users of pages) {
     for (const { userId } of users) {
       try {
         await db.transaction((tx) => pricePending(deps, tx, userId, rates));
@@ -167,10 +149,40 @@ export async function priceAllPending(deps: WalletTurnoverDeps): Promise<void> {
         );
       }
     }
-    const last = users.at(-1);
-    if (users.length < PRICING_PAGE || last === undefined) {
-      return;
-    }
-    after = last.userId;
   }
+}
+
+function quotePairs(
+  deps: WalletTurnoverDeps,
+  db: DrizzleDb,
+  pairs: readonly { currency: string; pivotCurrency: string }[],
+) {
+  return foldAsync(pairs, {
+    seed: { rates: new Map<string, string>(), priceable: Array<SQL>() },
+    step: async (quoted, { currency, pivotCurrency }) => {
+      const rate = await rateTo(deps, currency, pivotCurrency, db);
+      return rate === null
+        ? quoted
+        : {
+            rates: new Map([...quoted.rates, [rateKey(currency, pivotCurrency), rate]]),
+            priceable: [...quoted.priceable, sql`(${currency}, ${pivotCurrency})`],
+          };
+    },
+  });
+}
+
+function readPricingUsers(db: DrizzleDb, priceable: readonly SQL[], after: User['id'] | null) {
+  return db
+    .selectDistinct({ userId: walletTurnoverEntry.userId })
+    .from(walletTurnoverEntry)
+    .innerJoin(walletTurnover, eq(walletTurnover.userId, walletTurnoverEntry.userId))
+    .where(
+      and(
+        eq(walletTurnoverEntry.status, 'pending'),
+        sql`(${walletTurnoverEntry.currency}, ${walletTurnover.pivotCurrency}) in (${sql.join([...priceable], sql`, `)})`,
+        after === null ? undefined : gt(walletTurnoverEntry.userId, after),
+      ),
+    )
+    .orderBy(walletTurnoverEntry.userId)
+    .limit(PRICING_PAGE);
 }

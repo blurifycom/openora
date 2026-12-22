@@ -1,5 +1,5 @@
 import type { BonusCompletion, Uuid } from '@openora/core/contracts';
-import { type DrizzleDb, moneyCompare } from '@openora/core/server';
+import { type DrizzleDb, moneyCompare, foldAsync } from '@openora/core/server';
 import type { Wallet } from '../../schema/index.js';
 import { writeLedgerRow } from '../ledger-row/write-ledger-row.js';
 import { creditWalletBalance } from '../shared/credit-wallet-balance.js';
@@ -20,13 +20,13 @@ export async function convertAll(
     balance: string;
   },
 ): Promise<string> {
-  let newBalance = balance;
-  for (const completion of completed) {
-    if (moneyCompare(completion.convertedAmount, '0') > 0) {
-      newBalance = await convertBonus(deps, txn, debitRow, completion);
-    }
-  }
-  return newBalance;
+  return foldAsync(completed, {
+    seed: balance,
+    step: (current, completion) =>
+      moneyCompare(completion.convertedAmount, '0') > 0
+        ? convertBonus(deps, txn, debitRow, completion)
+        : current,
+  });
 }
 
 async function convertBonus(

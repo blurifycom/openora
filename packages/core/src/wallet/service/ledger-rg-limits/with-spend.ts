@@ -5,7 +5,7 @@ import {
   type LimitPeriod,
   RgRateUnavailableError,
 } from '@openora/core/contracts';
-import { moneyCompare, sumInPivot, moneyAdd } from '@openora/core/server';
+import { moneyCompare, sumInPivot, moneyAdd, foldAsync } from '@openora/core/server';
 import {
   walletTransaction,
   wallet,
@@ -150,13 +150,14 @@ export async function spendFor(
 ): Promise<string> {
   const conn = db as RgLimitsDb;
   const [{ spent }] = await withSpend(conn, userId, [{ type, period, from }]);
-  let used = '0';
-  for (const row of spent) {
-    const priced = await sumInPivot([row], limitCurrency, deps.rates, conn);
-    if (priced === null) {
-      throw new RgRateUnavailableError(type, period, row.currency, limitCurrency);
-    }
-    used = moneyAdd(used, priced);
-  }
-  return used;
+  return foldAsync(spent, {
+    seed: '0',
+    step: async (used, row) => {
+      const priced = await sumInPivot([row], limitCurrency, deps.rates, conn);
+      if (priced === null) {
+        throw new RgRateUnavailableError(type, period, row.currency, limitCurrency);
+      }
+      return moneyAdd(used, priced);
+    },
+  });
 }

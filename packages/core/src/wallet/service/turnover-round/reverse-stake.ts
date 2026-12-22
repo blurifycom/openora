@@ -27,7 +27,7 @@ export async function reverseStake(
     return;
   }
   const t = walletTransaction;
-  const { reversesTransactionId, externalRoundId, amount } = reversal;
+  const { reversesTransactionId, externalRoundId } = reversal;
   const scope =
     externalRoundId === undefined
       ? reversesTransactionId === undefined
@@ -41,32 +41,8 @@ export async function reverseStake(
     return;
   }
   const sums = await roundSums(db, reversal.userId, scope);
-  let share = '0';
-  if (reversesTransactionId === undefined) {
-    if (isPositiveMoney(sums.staked)) {
-      share = moneyMultiplyDivide(moneyAdd(sums.counted, sums.deferred), amount, sums.staked);
-    }
-  } else {
-    const [bet] = await db
-      .select({
-        amount: t.amount,
-        contribution: t.turnoverContribution,
-        state: t.turnoverState,
-      })
-      .from(t)
-      .where(
-        and(
-          eq(t.id, reversesTransactionId),
-          eq(t.walletId, reversal.walletId),
-          afterLastClear(reversal.userId),
-        ),
-      );
-    if (bet?.contribution && bet.state !== 'reversal' && isPositiveMoney(bet.amount)) {
-      share = moneyMultiplyDivide(bet.contribution, amount, bet.amount);
-    }
-  }
-  share = minMoney(
-    share,
+  const share = minMoney(
+    await requestedShare(db, reversal, sums),
     maxZero(moneySubtract(moneyAdd(sums.counted, sums.deferred), sums.reversed)),
   );
   if (!isPositiveMoney(share)) {
@@ -84,4 +60,28 @@ export async function reverseStake(
   if (moneyCompare(delta, '0') < 0) {
     await moveProgress(deps, db, reversal.userId, delta);
   }
+}
+
+async function requestedShare(
+  db: DrizzleDb,
+  { reversesTransactionId, amount, walletId, userId }: TurnoverReversal,
+  sums: Awaited<ReturnType<typeof roundSums>>,
+): Promise<string> {
+  if (reversesTransactionId === undefined) {
+    return isPositiveMoney(sums.staked)
+      ? moneyMultiplyDivide(moneyAdd(sums.counted, sums.deferred), amount, sums.staked)
+      : '0';
+  }
+  const t = walletTransaction;
+  const [bet] = await db
+    .select({
+      amount: t.amount,
+      contribution: t.turnoverContribution,
+      state: t.turnoverState,
+    })
+    .from(t)
+    .where(and(eq(t.id, reversesTransactionId), eq(t.walletId, walletId), afterLastClear(userId)));
+  return bet?.contribution && bet.state !== 'reversal' && isPositiveMoney(bet.amount)
+    ? moneyMultiplyDivide(bet.contribution, amount, bet.amount)
+    : '0';
 }

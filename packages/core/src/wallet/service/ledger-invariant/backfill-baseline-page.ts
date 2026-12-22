@@ -70,28 +70,27 @@ export async function backfillBaselinePage(
         as inserted
     from p left join priced pr on pr.id = p.id
     order by p.id`);
-  const mismatches: BackfillMismatch[] = [];
-  let skipped = 0;
-  for (const row of rows) {
-    if (row.unpriced === null || row.amount === null) {
-      continue;
-    }
-    if (Number(row.unpriced) > 0) {
-      skipped += 1;
-    } else if (!row.inserted && row.estimate !== null) {
-      mismatches.push({
-        walletId: row.wallet_id,
-        currency: row.currency,
-        amount: row.amount,
-        estimate: row.estimate,
-      });
-    }
-  }
+  const judged = rows.flatMap((row) =>
+    row.unpriced === null || row.amount === null
+      ? []
+      : [{ ...row, unpriced: Number(row.unpriced), amount: row.amount }],
+  );
   return {
     lastId: rows.at(-1)?.id ?? null,
     scanned: rows.length,
     inserted: rows.filter((row) => row.inserted).length,
-    skipped,
-    mismatches,
+    skipped: judged.filter((row) => row.unpriced > 0).length,
+    mismatches: judged.flatMap((row) =>
+      row.unpriced > 0 || row.inserted || row.estimate === null
+        ? []
+        : [
+            {
+              walletId: row.wallet_id,
+              currency: row.currency,
+              amount: row.amount,
+              estimate: row.estimate,
+            },
+          ],
+    ),
   };
 }

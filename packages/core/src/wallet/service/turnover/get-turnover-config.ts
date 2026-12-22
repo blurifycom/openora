@@ -50,14 +50,13 @@ export async function updateTurnoverConfig(
       .where(eq(walletTurnoverConfig.singletonKey, CONFIG_KEY))
       .for('update');
     const before = current?.productPercent ?? {};
-    const next: ProductOverrides = {};
-    for (const product of WAGER_PRODUCTS) {
-      const change = productPercent[product];
-      const value = change === undefined ? before[product] : change;
-      if (value !== undefined && value !== null) {
-        next[product] = value;
-      }
-    }
+    const next: ProductOverrides = Object.fromEntries(
+      WAGER_PRODUCTS.flatMap((product) => {
+        const change = productPercent[product];
+        const value = change === undefined ? before[product] : change;
+        return value === undefined || value === null ? [] : [[product, value]];
+      }),
+    );
     await tx
       .update(walletTurnoverConfig)
       .set({ productPercent: next, updatedBy: adminId })

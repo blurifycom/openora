@@ -1,6 +1,6 @@
 import { eq, sql, inArray, and, lt } from 'drizzle-orm';
 import { type RgLimitsSnapshot, RgLimitsSnapshotSchema, type User } from '@openora/core/contracts';
-import { type DrizzleTx, withAdvisoryXactLocks } from '@openora/core/server';
+import { type DrizzleTx, withAdvisoryXactLocks, foldAsync } from '@openora/core/server';
 import { ledgerUserLimitVersion, ledgerUserLimit, ledgerSessionLimit } from '../../schema/index.js';
 import type { ProjectionComparison } from '../ledger-play-eligibility/reconcile-eligibility.js';
 import { beat } from '../shared/assert-fresh.js';
@@ -113,37 +113,40 @@ export async function reconcileRgLimits(
     (snapshot) => (versionOf.get(snapshot.userId) ?? -1) < snapshot.version,
   );
 
-  let written = 0;
-  for (const snapshot of newer) {
-    const wrote = await deps.drizzle.db.transaction((tx) =>
-      withAdvisoryXactLocks(tx, slotsOf(snapshot), async () => {
-        const inserted = await tx
-          .insert(ledgerUserLimitVersion)
-          .values({ userId: snapshot.userId, version: snapshot.version })
-          .onConflictDoNothing()
+  return foldAsync(newer, {
+    seed: 0,
+    step: async (written, snapshot) =>
+      written + ((await applyNewerRgLimits(deps, snapshot)) ? 1 : 0),
+  });
+}
+
+function applyNewerRgLimits(deps: RgLimitsDeps, snapshot: RgLimitsSnapshot): Promise<boolean> {
+  return deps.drizzle.db.transaction((tx) =>
+    withAdvisoryXactLocks(tx, slotsOf(snapshot), async () => {
+      const inserted = await tx
+        .insert(ledgerUserLimitVersion)
+        .values({ userId: snapshot.userId, version: snapshot.version })
+        .onConflictDoNothing()
+        .returning({ userId: ledgerUserLimitVersion.userId });
+      if (inserted.length === 0) {
+        const updated = await tx
+          .update(ledgerUserLimitVersion)
+          .set({ version: snapshot.version, updatedAt: sql`now()` })
+          .where(
+            and(
+              eq(ledgerUserLimitVersion.userId, snapshot.userId),
+              lt(ledgerUserLimitVersion.version, snapshot.version),
+            ),
+          )
           .returning({ userId: ledgerUserLimitVersion.userId });
-        if (inserted.length === 0) {
-          const updated = await tx
-            .update(ledgerUserLimitVersion)
-            .set({ version: snapshot.version, updatedAt: sql`now()` })
-            .where(
-              and(
-                eq(ledgerUserLimitVersion.userId, snapshot.userId),
-                lt(ledgerUserLimitVersion.version, snapshot.version),
-              ),
-            )
-            .returning({ userId: ledgerUserLimitVersion.userId });
-          if (updated.length === 0) {
-            return false;
-          }
+        if (updated.length === 0) {
+          return false;
         }
-        await replaceProjection(tx, snapshot);
-        return true;
-      }),
-    );
-    written += wrote ? 1 : 0;
-  }
-  return written;
+      }
+      await replaceProjection(tx, snapshot);
+      return true;
+    }),
+  );
 }
 
 export async function driftedRgLimits(

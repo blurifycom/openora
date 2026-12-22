@@ -43,6 +43,41 @@ export async function answer<T>(run: () => Promise<T>): Promise<T | LedgerV1Refu
   }
 }
 
+function storableRefusal(err: unknown): LedgerApiRefusal {
+  const refusal = refusalOf(err);
+  if (!refusal || refusal.reason === 'fingerprint_mismatch') {
+    throw err;
+  }
+  return refusal;
+}
+
+async function refuseKeyed(
+  tx: DrizzleTx,
+  {
+    key,
+    operation,
+    print,
+    refusal,
+  }: {
+    key: LedgerKey;
+    operation: LedgerV1KeyedOperation;
+    print: string;
+    refusal: LedgerApiRefusal;
+  },
+): Promise<LedgerV1Refused> {
+  const refused = refusal.toAnswer();
+  if (!STORES_REFUSAL[refusal.reason]) {
+    return refused;
+  }
+  await storeRequest(tx, key, {
+    operation,
+    fingerprint: print,
+    targetRefId: refusal.tombstoneRef ?? null,
+    response: refused,
+  });
+  return refused;
+}
+
 export function keyed(
   deps: LedgerApiContext,
   {
@@ -81,25 +116,9 @@ export function keyed(
             ? refused.data
             : { status: 'replayed', ...LedgerV1MoveSchema.parse(stored.response) };
         }
-        let applied: Awaited<ReturnType<typeof move>>;
-        try {
-          applied = await tx.transaction((savepoint) => move(savepoint));
-        } catch (err) {
-          const refusal = refusalOf(err);
-          if (!refusal || refusal.reason === 'fingerprint_mismatch') {
-            throw err;
-          }
-          const refused = refusal.toAnswer();
-          if (!STORES_REFUSAL[refusal.reason]) {
-            return refused;
-          }
-          await storeRequest(tx, key, {
-            operation,
-            fingerprint: print,
-            targetRefId: refusal.tombstoneRef ?? null,
-            response: refused,
-          });
-          return refused;
+        const applied = await tx.transaction((savepoint) => move(savepoint)).catch(storableRefusal);
+        if (applied instanceof LedgerApiRefusal) {
+          return refuseKeyed(tx, { key, operation, print, refusal: applied });
         }
         await storeRequest(tx, key, {
           operation,
