@@ -52,7 +52,7 @@ import { createIdentityRouter } from '../router/index.js';
 import { dispatchOtpMail } from '../service/email/dispatch-otp-mail.js';
 import { AdminSecurityService } from '../service/device/admin-security.service.js';
 
-import { WithdrawalPinService } from '../service/withdrawal-pin/withdrawal-pin.service.js';
+import { WithdrawalPinService } from '../service/security/withdrawal-pin.service.js';
 import { account, session, smsOtpSession, twoFactor, user, verification } from '../schema/index.js';
 import { DrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
 import { LoginEnforcementService } from '../service/login/login-enforcement.service.js';
@@ -73,7 +73,7 @@ import { PlayEligibilityPublisher } from '../service/eligibility/play-eligibilit
 import { TwoFactorDeliveryService } from '../service/two-factor/two-factor-delivery.service.js';
 
 import { TwoFactorSetupPolicyService } from '../service/two-factor/two-factor-setup-policy.service.js';
-import { getSecurityControls } from '../service/preferences/get-security-controls.js';
+import { getSecurityControls } from '../service/security/get-security-controls.js';
 
 const password = 'a-test-passphrase';
 let testDb: TestDb;
@@ -234,14 +234,21 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     makeRouter: () => {
       const realtime = new RedisPubSubRealtimeTransport(redis.client, randomUUID());
       return createIdentityRouter(
-        identity,
-        sessions,
-        phoneLogin,
-        { ...serviceDeps, sms },
+        {
+          identity,
+          sessions,
+          phoneLogin,
+          phoneVerification: { ...serviceDeps, sms },
+          realtime,
+          adminSecurity: new AdminSecurityService({
+            ...serviceDeps,
+            config,
+            sessions,
+            trustedDevices,
+          }),
+          withdrawalPin: new WithdrawalPinService({ ...serviceDeps, hmacSecret: randomUUID() }),
+        },
         new AdminGuard(drizzle, undefined),
-        realtime,
-        new AdminSecurityService({ ...serviceDeps, config, sessions, trustedDevices }),
-        new WithdrawalPinService({ ...serviceDeps, hmacSecret: randomUUID() }),
       );
     },
   };

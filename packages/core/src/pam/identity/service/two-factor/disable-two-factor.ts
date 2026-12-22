@@ -4,7 +4,7 @@ import type { Disable2faInput } from '@openora/core/contracts';
 import { type NodeHeaders, extractClientMeta, assertRateLimit } from '@openora/core/server';
 import { nodeHeadersToHeaders } from '../../../shared/headers-mapper.js';
 import { user } from '../../schema/index.js';
-import { securityControlsFor } from '../preferences/read-security-controls.js';
+import { securityControlsFor } from '../security/read-security-controls.js';
 import { revokeAllSessions } from '../session/revoke-all-sessions.js';
 import { authApi, SUCCESS } from '../shared/auth-api.js';
 import { currentUserId } from '../shared/current-user-id.js';

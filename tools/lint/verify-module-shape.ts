@@ -90,6 +90,8 @@ const placedFiles = readdirSync(coreSrc, { recursive: true, encoding: 'utf8' })
   .filter(({ base }) => base.includes('.'));
 
 const MAX_FILES_IN_FOLDER = 12;
+const NOT_A_GROUP = /^(?:index|shared|agent-tools|internal-.+)$/;
+const groupOfFile = (base: string) => base.replace(/(?:\.router)?\.ts$/, '');
 const UNCOUNTED_LAYERS = new Set(['__tests__', 'drizzle']);
 
 const layerPath = ({
@@ -105,7 +107,12 @@ const layerPath = ({
 function crowdedLayers(): Baseline {
   const counts = new Map<string, number>();
   for (const place of placedFiles) {
-    if (!place.isInTestFolder && place.groups.length === 0 && !UNCOUNTED_LAYERS.has(place.layer)) {
+    if (
+      !place.isInTestFolder &&
+      place.groups.length === 0 &&
+      !UNCOUNTED_LAYERS.has(place.layer) &&
+      !NOT_A_GROUP.test(groupOfFile(place.base))
+    ) {
       counts.set(layerPath(place), (counts.get(layerPath(place)) ?? 0) + 1);
     }
   }
@@ -115,8 +122,6 @@ function crowdedLayers(): Baseline {
       .map(([folder, count]) => [folder, { 'files-in-layer': count }]),
   );
 }
-
-const NOT_A_GROUP = /^(?:index|shared|agent-tools|internal-.+)$/;
 
 function strayGroups(): Baseline {
   const serviceGroups = new Map<string, Set<string>>();
@@ -132,7 +137,7 @@ function strayGroups(): Baseline {
         ({ layer, isInTestFolder }) => ['router', 'contract'].includes(layer) && !isInTestFolder,
       )
       .filter(({ module, groups, base }) => {
-        const group = groups[0] ?? base.replace(/(?:\.router)?\.ts$/, '');
+        const group = groups[0] ?? groupOfFile(base);
         const owned = serviceGroups.get(module);
         const isOwnFile = group === module.split('/').at(-1);
         return owned !== undefined && !isOwnFile && !NOT_A_GROUP.test(group) && !owned.has(group);

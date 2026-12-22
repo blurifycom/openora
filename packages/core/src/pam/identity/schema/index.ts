@@ -226,9 +226,4 @@ export const adminTrustedDevice = pgTable(
 
 export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
-export type SmsOtpSession = typeof smsOtpSession.$inferSelect;
-export type PhoneVerificationSession = typeof phoneVerificationSession.$inferSelect;
-export type Account = typeof account.$inferSelect;
-export type Verification = typeof verification.$inferSelect;
-export type TwoFactor = typeof twoFactor.$inferSelect;
 export type AdminTrustedDevice = typeof adminTrustedDevice.$inferSelect;

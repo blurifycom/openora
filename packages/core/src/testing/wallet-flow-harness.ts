@@ -43,13 +43,13 @@ import { KycWithdrawalGate } from '../compliance/adapters/kyc-withdrawal-gate.js
 import { adminRole, adminRoleAssignment, adminRolePermission } from '../iam/schema/index.js';
 import { DbAdminPermissionResolver } from '../iam/service/iam.service.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
-import { hashWithdrawalPin } from '../pam/identity/service/withdrawal-pin/hash-withdrawal-pin.js';
+import { hashWithdrawalPin } from '../pam/identity/service/security/hash-withdrawal-pin.js';
 import { user } from '@openora/core/pam/schema/identity';
 
 import {
   WithdrawalPinService,
   type WithdrawalPinServiceDeps,
-} from '../pam/identity/service/withdrawal-pin/withdrawal-pin.service.js';
+} from '../pam/identity/service/security/withdrawal-pin.service.js';
 import { TagService } from '../pam/tag/index.js';
 import { FundLockService } from '../promo/bonus/service/fund-lock.service.js';
 import { GrantLifecycleService } from '../promo/bonus/service/grant-lifecycle.service.js';

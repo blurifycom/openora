@@ -59,8 +59,8 @@ import { MockKycAdapter } from './adapters/mock/mock-kyc-adapter.js';
 import { MockSmsAdapter } from './adapters/mock/mock-sms-adapter.js';
 import { TwoFactorDeliveryService } from './service/two-factor/two-factor-delivery.service.js';
 
-import { WithdrawalPinService } from './service/withdrawal-pin/withdrawal-pin.service.js';
-import { MIN_WITHDRAWAL_PIN_SECRET_LENGTH } from './service/withdrawal-pin/hash-withdrawal-pin.js';
+import { WithdrawalPinService } from './service/security/withdrawal-pin.service.js';
+import { MIN_WITHDRAWAL_PIN_SECRET_LENGTH } from './service/security/hash-withdrawal-pin.js';
 import {
   DrizzleAdminUserDirectory,
   DrizzleMailRecipientDirectory,
@@ -69,11 +69,11 @@ import { IdentityReaderService } from './adapters/identity-reader.service.js';
 import { DrizzleAccountReader } from './adapters/account-reader.service.js';
 import { createInternalAccountsRouter } from './router/internal-accounts.router.js';
 import { createInternalSessionRouter } from './router/internal-sessions.router.js';
+import { createIdentityRouter } from './router/index.js';
 import {
-  createIdentityRouter,
   sessionEventsChannel,
   type SessionEventsPush,
-} from './router/index.js';
+} from './service/session/session-events-channel.js';
 import { createIdentityDeps } from './service/shared/create-identity-deps.js';
 import { revokeAllSessions } from './service/session/revoke-all-sessions.js';
 import { AdminSecurityService } from './service/device/admin-security.service.js';
@@ -456,57 +456,61 @@ export default {
       realtimeTransport = c.get(REALTIME_TRANSPORT);
       const sessions = makeSessionService(c);
       return createIdentityRouter(
-        createIdentityDeps({
-          drizzle: c.get(DRIZZLE),
-          events: c.get(EVENT_BUS),
-          audit: c.get(AUDIT_WRITER),
-          identityReader: c.get(IDENTITY_READER),
-          mailDispatch: c.get(MAIL_DISPATCH),
-          options: c.has(IDENTITY_OPTIONS) ? c.get(IDENTITY_OPTIONS) : undefined,
-          limiter: c.get(RATE_LIMITER),
-          platformConfig: c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined,
-          avatarPolicy: c.has(AVATAR_POLICY) ? c.get(AVATAR_POLICY) : undefined,
-          geoCheck: c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : undefined,
-          playerProvisioning: c.has(PLAYER_PROVISIONING) ? c.get(PLAYER_PROVISIONING) : undefined,
-          cache: c.get(CACHE),
-          trustedDevices: makeTrustedDevices(c),
-          twoFactorLockout: makeTwoFactorLockout(c),
-          twoFactorDelivery: new TwoFactorDeliveryService({
+        {
+          identity: createIdentityDeps({
             drizzle: c.get(DRIZZLE),
+            events: c.get(EVENT_BUS),
+            audit: c.get(AUDIT_WRITER),
+            identityReader: c.get(IDENTITY_READER),
             mailDispatch: c.get(MAIL_DISPATCH),
-            sms: c.get(SMS_ADAPTER),
+            options: c.has(IDENTITY_OPTIONS) ? c.get(IDENTITY_OPTIONS) : undefined,
+            limiter: c.get(RATE_LIMITER),
+            platformConfig: c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG) : undefined,
+            avatarPolicy: c.has(AVATAR_POLICY) ? c.get(AVATAR_POLICY) : undefined,
+            geoCheck: c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : undefined,
+            playerProvisioning: c.has(PLAYER_PROVISIONING) ? c.get(PLAYER_PROVISIONING) : undefined,
+            cache: c.get(CACHE),
+            trustedDevices: makeTrustedDevices(c),
+            twoFactorLockout: makeTwoFactorLockout(c),
+            twoFactorDelivery: new TwoFactorDeliveryService({
+              drizzle: c.get(DRIZZLE),
+              mailDispatch: c.get(MAIL_DISPATCH),
+              sms: c.get(SMS_ADAPTER),
+            }),
+            twoFactorIssuer: c.has(IGAMING_CONFIG)
+              ? c.get(IGAMING_CONFIG).branding.name
+              : undefined,
+            sessions,
+            playEligibility: makePlayEligibilityPublisher(c),
+            social: resolveSocialAuthConfig(),
           }),
-          twoFactorIssuer: c.has(IGAMING_CONFIG) ? c.get(IGAMING_CONFIG).branding.name : undefined,
           sessions,
-          playEligibility: makePlayEligibilityPublisher(c),
-          social: resolveSocialAuthConfig(),
-        }),
-        sessions,
-        {
-          drizzle: c.get(DRIZZLE),
-          events: c.get(EVENT_BUS),
-          sms: c.get(SMS_ADAPTER),
-          limiter: c.get(RATE_LIMITER),
-          auth: c.get(AUTH_SESSION).auth,
-          cache: c.get(CACHE),
-          options: c.has(IDENTITY_OPTIONS) ? c.get(IDENTITY_OPTIONS) : undefined,
-          playerProvisioning: c.has(PLAYER_PROVISIONING) ? c.get(PLAYER_PROVISIONING) : undefined,
-          geoCheck: c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : undefined,
-        },
-        {
-          drizzle: c.get(DRIZZLE),
-          events: c.get(EVENT_BUS),
-          sms: c.get(SMS_ADAPTER),
-          limiter: c.get(RATE_LIMITER),
-          auth: c.get(AUTH_SESSION).auth,
-          identityReader: c.get(IDENTITY_READER),
-          twoFactorLockout: makeTwoFactorLockout(c),
-          trustedDeviceDays: adminSecurityConfig(c).trustedDeviceDays,
+          phoneLogin: {
+            drizzle: c.get(DRIZZLE),
+            events: c.get(EVENT_BUS),
+            sms: c.get(SMS_ADAPTER),
+            limiter: c.get(RATE_LIMITER),
+            auth: c.get(AUTH_SESSION).auth,
+            cache: c.get(CACHE),
+            options: c.has(IDENTITY_OPTIONS) ? c.get(IDENTITY_OPTIONS) : undefined,
+            playerProvisioning: c.has(PLAYER_PROVISIONING) ? c.get(PLAYER_PROVISIONING) : undefined,
+            geoCheck: c.has(GEO_CHECK_COMMANDS) ? c.get(GEO_CHECK_COMMANDS) : undefined,
+          },
+          phoneVerification: {
+            drizzle: c.get(DRIZZLE),
+            events: c.get(EVENT_BUS),
+            sms: c.get(SMS_ADAPTER),
+            limiter: c.get(RATE_LIMITER),
+            auth: c.get(AUTH_SESSION).auth,
+            identityReader: c.get(IDENTITY_READER),
+            twoFactorLockout: makeTwoFactorLockout(c),
+            trustedDeviceDays: adminSecurityConfig(c).trustedDeviceDays,
+          },
+          realtime: realtimeTransport,
+          adminSecurity: resolveAdminSecurity(c),
+          withdrawalPin: makeWithdrawalPin(c, withdrawalPinHmacSecret),
         },
         c.get(ADMIN_GUARD),
-        realtimeTransport,
-        resolveAdminSecurity(c),
-        makeWithdrawalPin(c, withdrawalPinHmacSecret),
       );
     });
   },

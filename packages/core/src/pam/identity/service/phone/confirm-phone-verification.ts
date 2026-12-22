@@ -10,7 +10,7 @@ import {
 import { assertRateLimit, isUniqueConstraintViolation } from '@openora/core/server';
 import { hashCode } from '../../../shared/otp.js';
 import { type Session, phoneVerificationSession, user } from '../../schema/index.js';
-import { getSecurityControls } from '../preferences/get-security-controls.js';
+import { getSecurityControls } from '../security/get-security-controls.js';
 import type { PhoneVerificationDeps } from './phone.types.js';
 
 const MAX_VERIFY_ATTEMPTS = 5;

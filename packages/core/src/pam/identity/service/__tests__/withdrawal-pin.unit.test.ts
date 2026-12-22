@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { hashWithdrawalPin } from '../withdrawal-pin/hash-withdrawal-pin.js';
-import { pinMatches } from '../withdrawal-pin/withdrawal-pin.service.js';
+import { hashWithdrawalPin } from '../security/hash-withdrawal-pin.js';
+import { pinMatches } from '../security/withdrawal-pin.service.js';
 
 const SECRET = 'a'.repeat(32);
 

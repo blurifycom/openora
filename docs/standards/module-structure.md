@@ -21,7 +21,7 @@ A layer that outgrows one folder splits into groups, one level deep, with the sa
 - Error classes live in the `*.errors.ts` of their group; any other class has its file to itself.
 - An `index.ts` only imports and re-exports; in `contract/` and `router/` it also composes the groups.
 - `plugin.ts` and `wiring/` pass the database on and never query it.
-- A layer folder holds at most 12 files directly, then it splits into groups. A `router/` or `contract/` group has the name of a `service/` group.
+- A layer folder holds at most 12 files directly (`index.ts`, `shared.ts`, `agent-tools.ts` and `internal-*` do not count), then it splits into groups. A `router/` or `contract/` group has the name of a `service/` group.
 - An exported name is declared once in `packages/core/src`.
 
 A module's agent surface keeps the same split: tool and action-type contracts (`defineMcpTool` / `defineActionType`) in `contract/agent-tools.ts`, the registration and its factory in `plugin.ts` (`ctx.mcp.tool`, `ctx.actions.register`), the logic in the service. The MCP kernel serves them and refuses at boot a shape it cannot serve, naming the fix. A handler signals a declared error code by throwing `McpToolError`; anything else reaches the caller as an internal error. The kernel does not re-run a precondition before execution, so an executor re-checks its own state under its own lock, and a replay while its effect still holds performs nothing and answers `already_applied`. Core stores no proposals, so executors key on that state, which may record the proposal id (an agent's note does), and whatever stores proposals must not re-execute one it recorded as executed. ADR-0042.

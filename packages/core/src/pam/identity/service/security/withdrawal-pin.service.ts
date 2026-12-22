@@ -26,7 +26,7 @@ import {
 } from '@openora/core/server';
 import { nodeHeadersToHeaders } from '../../../shared/headers-mapper.js';
 import { user } from '../../schema/index.js';
-import { getSecurityControls } from '../preferences/get-security-controls.js';
+import { getSecurityControls } from './get-security-controls.js';
 import { assertFreshReauthentication } from '../two-factor/assert-fresh-reauthentication.js';
 import type { TwoFactorLockoutDeps } from '../two-factor/two-factor.types.js';
 import { hashWithdrawalPin } from './hash-withdrawal-pin.js';
