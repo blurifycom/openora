@@ -29,14 +29,14 @@ export type IdentityDeps = {
   events: EventBus;
   audit: AuditWritePort;
   identityReader: IdentityReader;
-  mailDispatch?: MailDispatchPort;
+  mailDispatch: MailDispatchPort;
   options?: IdentityServiceOptions;
-  limiter?: RateLimiterAdapter<RateLimitKey>;
+  limiter: RateLimiterAdapter<RateLimitKey>;
   platformConfig?: PlatformConfig;
   avatarPolicy?: AvatarPolicy;
   playerProvisioning?: PlayerProvisioning;
   geoCheck?: GeoCheckCommands;
-  cache?: CacheAdapter;
+  cache: CacheAdapter;
   existingAccountSignUps: Set<string>;
   trustedDevices: TrustedDeviceDeps;
   twoFactorLockout: TwoFactorLockoutDeps;

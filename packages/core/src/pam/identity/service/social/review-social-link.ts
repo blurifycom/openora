@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { User } from '@openora/core/contracts';
+import type { ClientMeta, User } from '@openora/core/contracts';
 import { getCurrentClientMeta } from '@openora/core/server';
 import { user } from '../../schema/index.js';
 import type { IdentityDeps } from '../shared/deps.js';
@@ -14,15 +14,24 @@ export async function reviewSocialLink(deps: IdentityDeps, { userId }: { userId:
   if (!linked) {
     return 'unknown' as const;
   }
-  if (!matchesAudience(linked.role, 'player')) {
-    const { ip, userAgent } = getCurrentClientMeta();
-    deps.events.emit('identity.user.login.failed', {
-      email: linked.email,
-      reason: 'audience_mismatch',
-      ip,
-      userAgent,
-    });
-    return 'account_restricted' as const;
+  return refuseNonPlayerAudience(deps, linked, getCurrentClientMeta())
+    ? ('account_restricted' as const)
+    : null;
+}
+
+export function refuseNonPlayerAudience(
+  deps: IdentityDeps,
+  { email, role }: Pick<typeof user.$inferSelect, 'email' | 'role'>,
+  { ip, userAgent }: ClientMeta,
+) {
+  if (matchesAudience(role, 'player')) {
+    return false;
   }
-  return null;
+  deps.events.emit('identity.user.login.failed', {
+    email,
+    reason: 'audience_mismatch',
+    ip,
+    userAgent,
+  });
+  return true;
 }

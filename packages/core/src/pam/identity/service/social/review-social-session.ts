@@ -2,6 +2,7 @@ import { ORPCError } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import {
   type User,
+  type ClientMeta,
   SocialProviderSchema,
   makeRateLimitKey,
   RATE_LIMIT_KEYS,
@@ -19,9 +20,9 @@ import { assertCountryAllowed } from '../eligibility/assert-country-allowed.js';
 import { authApi } from '../shared/auth-api.js';
 import type { IdentityDeps } from '../shared/deps.js';
 import { identityLogger } from '../shared/identity-logger.js';
-import { matchesAudience } from '../shared/matches-audience.js';
 import { resolveTwoFactorMethod } from '../two-factor/resolve-two-factor-method.js';
 import { SocialServerContextSchema } from './parse-social-context.js';
+import { refuseNonPlayerAudience } from './review-social-link.js';
 
 export async function reviewSocialSession(
   deps: IdentityDeps,
@@ -38,7 +39,6 @@ export async function reviewSocialSession(
   },
 ): Promise<SocialSessionVerdict> {
   const meta = getCurrentClientMeta();
-  const { ip, userAgent } = meta;
   const [account] = await deps.drizzle.db
     .select({
       id: user.id,
@@ -57,31 +57,55 @@ export async function reviewSocialSession(
   if (!account) {
     return { kind: 'refuse', error: 'unknown' };
   }
-  if (!matchesAudience(account.role, 'player')) {
-    deps.events.emit('identity.user.login.failed', {
-      email: account.email,
-      reason: 'audience_mismatch',
-      ip,
-      userAgent,
-    });
-    return { kind: 'refuse', error: 'account_restricted' };
+  const gate = await checkSocialAccountAccess(deps, account, meta);
+  if (gate.error !== null) {
+    return { kind: 'refuse', error: gate.error };
+  }
+  const { playerId } = gate;
+  if (!account.emailVerified) {
+    await sendSocialEmailVerification(deps, account.email);
+    return { kind: 'refuse', error: 'email_verification_required' };
+  }
+  if (account.twoFactorEnabled) {
+    return { kind: 'two_factor', twoFactorMethod: await resolveTwoFactorMethod(deps, account.id) };
+  }
+  await completeSocialSignIn(deps, {
+    userId,
+    sessionToken,
+    provider,
+    serverContext,
+    playerId,
+    meta,
+  });
+  return { kind: 'allow' };
+}
+
+async function checkSocialAccountAccess(
+  deps: IdentityDeps,
+  account: Parameters<typeof assertLoginNotBlocked>[1] &
+    Pick<typeof user.$inferSelect, 'email' | 'role' | 'lockoutUntil'>,
+  meta: ClientMeta,
+) {
+  if (refuseNonPlayerAudience(deps, account, meta)) {
+    return { error: 'account_restricted' as const };
   }
   if (
     (deps.options?.lockout?.enabled ?? true) &&
     account.lockoutUntil &&
     account.lockoutUntil > new Date()
   ) {
-    return { kind: 'refuse', error: 'account_restricted' };
+    return { error: 'account_restricted' as const };
   }
   let playerId: string | null;
   try {
     playerId = await assertLoginNotBlocked(deps, account, meta);
   } catch (err) {
     if (err instanceof ORPCError && err.code === 'FORBIDDEN') {
-      return { kind: 'refuse', error: 'account_restricted' };
+      return { error: 'account_restricted' as const };
     }
     throw err;
   }
+  const { ip, userAgent } = meta;
   try {
     await assertCountryAllowed(deps.geoCheck, account, ip, (countryCode) => {
       deps.events.emit('identity.user.login.failed', {
@@ -94,17 +118,31 @@ export async function reviewSocialSession(
     });
   } catch (err) {
     if (err instanceof ORPCError && err.code === 'FORBIDDEN') {
-      return { kind: 'refuse', error: 'registration_unavailable' };
+      return { error: 'registration_unavailable' as const };
     }
     throw err;
   }
-  if (!account.emailVerified) {
-    await sendSocialEmailVerification(deps, account.email);
-    return { kind: 'refuse', error: 'email_verification_required' };
-  }
-  if (account.twoFactorEnabled) {
-    return { kind: 'two_factor', twoFactorMethod: await resolveTwoFactorMethod(deps, account.id) };
-  }
+  return { error: null, playerId };
+}
+
+async function completeSocialSignIn(
+  deps: IdentityDeps,
+  {
+    userId,
+    sessionToken,
+    provider,
+    serverContext,
+    playerId,
+    meta: { ip, userAgent },
+  }: {
+    userId: User['id'];
+    sessionToken: string;
+    provider: string;
+    serverContext: SocialServerContext;
+    playerId: string | null;
+    meta: ClientMeta;
+  },
+) {
   const method = SocialProviderSchema.parse(provider);
   await deps.drizzle.db
     .update(session)
@@ -124,15 +162,14 @@ export async function reviewSocialSession(
     ip,
     userAgent,
   });
-  return { kind: 'allow' };
 }
 
 async function sendSocialEmailVerification(deps: IdentityDeps, email: string) {
-  const quota = await deps.limiter?.consume(
+  const quota = await deps.limiter.consume(
     makeRateLimitKey(RATE_LIMIT_KEYS.EMAIL_VERIFICATION, email),
     EMAIL_VERIFICATION_RATE_LIMIT,
   );
-  if (quota && !quota.allowed) {
+  if (!quota.allowed) {
     return;
   }
   const response = await authApi(deps).sendVerificationOTP({

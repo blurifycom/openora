@@ -1,9 +1,7 @@
 import { mapErrors } from '@openora/core/server';
 import { AvatarRefusedError } from '@openora/core/contracts';
-import { AvatarHostNotAllowedError } from '../service/profile/profile.errors.js';
 import { getMe } from '../service/profile/get-me.js';
 import { updateProfile } from '../service/profile/update-profile.js';
-import { UnsupportedLanguageError } from '../../shared/language.js';
 import { type IdentityOs, type IdentityRouterDeps } from './shared.js';
 
 export function profileRouter(os: IdentityOs, { identity }: IdentityRouterDeps) {
@@ -16,9 +14,8 @@ export function profileRouter(os: IdentityOs, { identity }: IdentityRouterDeps) 
     }),
 
     updateProfile: os.updateProfile.handler(({ input, context }) =>
-      mapErrors(
-        { BAD_REQUEST: [UnsupportedLanguageError, AvatarHostNotAllowedError, AvatarRefusedError] },
-        () => updateProfile(identity, input, context.request.headers),
+      mapErrors({ BAD_REQUEST: AvatarRefusedError }, () =>
+        updateProfile(identity, input, context.request.headers),
       ),
     ),
   };

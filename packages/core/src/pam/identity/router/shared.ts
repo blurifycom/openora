@@ -11,16 +11,13 @@ import { identityContract } from '../contract/index.js';
 import type { User } from '../schema/index.js';
 import type { AdminSecurityService } from '../service/device/admin-security.service.js';
 import { findAccountRole } from '../service/login/account-role.js';
-import type { PhoneLoginDeps, PhoneVerificationDeps } from '../service/phone/phone.types.js';
-import type { SessionDeps } from '../service/session/session.types.js';
+import type { PhoneDeps } from '../service/phone/phone.types.js';
 import type { IdentityDeps } from '../service/shared/deps.js';
 import type { WithdrawalPinService } from '../service/security/withdrawal-pin.service.js';
 
 export type IdentityRouterDeps = {
   identity: IdentityDeps;
-  sessions: SessionDeps;
-  phoneLogin: PhoneLoginDeps;
-  phoneVerification: PhoneVerificationDeps;
+  phone: PhoneDeps;
   realtime: RealtimeTransport;
   adminSecurity: AdminSecurityService;
   withdrawalPin: WithdrawalPinService;

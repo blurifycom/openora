@@ -187,6 +187,13 @@ test('admin-guard-first refuses to hand only the admin part of a contract to a g
   assert.deepEqual(lint('admin-guard-first', ROUTER, whole), []);
 });
 
+test('admin-guard-first lets a guarded handler pass the admin caller to a helper', () => {
+  const code = `export const r = os.revoke
+  .use(requireAdmin(adminGuard, 'sessions', 'revoke'))
+  .handler(({ context }) => revoke(actorFields(context.admin)));`;
+  assert.deepEqual(lint('admin-guard-first', ROUTER, code), []);
+});
+
 test('admin-guard-first accepts the guard as the first awaited statement', () => {
   const source = `export const a = os.withdrawals.list.handler(async ({ input, context }) => {
   await adminGuard.assert(context, 'withdrawal', 'view');

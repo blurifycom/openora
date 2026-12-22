@@ -155,11 +155,14 @@ const ADMIN_PROCEDURE_SEGMENT = /^(?:admin|backoffice)/i;
 
 const IMPLEMENTERS = new Set(['implement', 'implementContract']);
 
+const isContextAdmin = (node) => memberChainNames(node).join('.') === 'context.admin';
+
 function handedOverAdminPath(call, aliases) {
   if (call.callee.type !== 'Identifier' || IMPLEMENTERS.has(call.callee.name)) {
     return undefined;
   }
   return call.arguments
+    .filter((argument) => !isContextAdmin(argument))
     .map((argument) => procedureOf(argument, aliases).path)
     .find((path) => ADMIN_PROCEDURE_SEGMENT.test(path.at(-1) ?? ''));
 }

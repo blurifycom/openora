@@ -10,7 +10,7 @@ const COMPLIANCE_CORE = [
   'compliance/service/rg.service.ts',
 ];
 const AUDIT_PLUGIN = 'audit/plugin.ts';
-const IDENTITY_SERVICE = 'pam/identity/service/identity.service.ts';
+const IDENTITY_SERVICE = 'pam/identity/service/**/*.ts';
 
 const SHARDS = {
   'wallet-service-a': [`${WALLET_SERVICE}:1-2295`],

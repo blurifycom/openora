@@ -9,12 +9,9 @@ import { assertRateLimit } from '@openora/core/server';
 import { generateCode, hashCode, deliverOtp } from '../../../shared/otp.js';
 import { user, smsOtpSession } from '../../schema/index.js';
 import { phoneOtpShadowKey, phoneShadowGet, phoneShadowSet } from './phone-otp-shadow-key.js';
+import { phoneOtpPolicy } from './phone-otp-policy.js';
 import { OtpCooldownError } from './phone.errors.js';
-import type { PhoneLoginDeps } from './phone.types.js';
-
-export const OTP_TTL_MS = 5 * MINUTE_MS;
-
-const RESEND_COOLDOWN_MS = MINUTE_MS;
+import type { PhoneDeps } from './phone.types.js';
 
 const OTP_REQUEST_RATE_LIMIT = {
   limit: 3,
@@ -23,15 +20,15 @@ const OTP_REQUEST_RATE_LIMIT = {
 } as const;
 
 export async function requestPhoneLoginOtp(
-  deps: PhoneLoginDeps,
+  deps: PhoneDeps,
   input: PhoneLoginRequestInput & ClientMeta,
 ): Promise<PhoneLoginRequestOutput> {
   const { phone } = input;
   await assertRateLimit(deps.limiter, `phone-otp-req:${phone}`, OTP_REQUEST_RATE_LIMIT);
 
   const now = Date.now();
-  const expiresAt = new Date(now + OTP_TTL_MS);
-  const resendAfter = new Date(now + RESEND_COOLDOWN_MS);
+  const expiresAt = new Date(now + phoneOtpPolicy.ttlMs);
+  const resendAfter = new Date(now + phoneOtpPolicy.resendCooldownMs);
 
   const [account] = await deps.drizzle.db
     .select({
@@ -46,8 +43,8 @@ export async function requestPhoneLoginOtp(
   if (!account || !account.phoneVerified || account.twoFactorEnabled) {
     const key = phoneOtpShadowKey(phone);
     const shadow = await phoneShadowGet(deps, key);
-    if (shadow && now - shadow.createdAt < RESEND_COOLDOWN_MS) {
-      throw OtpCooldownError(RESEND_COOLDOWN_MS - (now - shadow.createdAt));
+    if (shadow && now - shadow.createdAt < phoneOtpPolicy.resendCooldownMs) {
+      throw OtpCooldownError(phoneOtpPolicy.resendCooldownMs - (now - shadow.createdAt));
     }
     await phoneShadowSet(deps, key, { createdAt: now, failedAttempts: 0 });
     return { expiresAt: expiresAt.toISOString(), resendAfter: resendAfter.toISOString() };
@@ -59,8 +56,8 @@ export async function requestPhoneLoginOtp(
     .where(and(eq(smsOtpSession.userId, account.id), gt(smsOtpSession.expiresAt, new Date())))
     .limit(1);
 
-  if (existing && now - existing.createdAt.getTime() < RESEND_COOLDOWN_MS) {
-    throw OtpCooldownError(RESEND_COOLDOWN_MS - (now - existing.createdAt.getTime()));
+  if (existing && now - existing.createdAt.getTime() < phoneOtpPolicy.resendCooldownMs) {
+    throw OtpCooldownError(phoneOtpPolicy.resendCooldownMs - (now - existing.createdAt.getTime()));
   }
 
   const code = generateCode();

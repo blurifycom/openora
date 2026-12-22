@@ -6,9 +6,6 @@ export function adminPasswordResetMarkerKey(email: string): string {
 }
 
 export async function isAdminPasswordReset(deps: IdentityDeps, email: string): Promise<boolean> {
-  if (!deps.cache) {
-    return false;
-  }
   const key = adminPasswordResetMarkerKey(email);
   try {
     const isAdmin = (await deps.cache.get<boolean>(key)) === true;

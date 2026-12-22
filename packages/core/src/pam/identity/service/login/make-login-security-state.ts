@@ -1,6 +1,10 @@
-import type { LoginSecurityState } from '@openora/core/contracts';
+import type { IdentityServiceOptions, LoginSecurityState } from '@openora/core/contracts';
 
-export const DEFAULT_MAX_LOGIN_ATTEMPTS = 5;
+const DEFAULT_MAX_LOGIN_ATTEMPTS = 5;
+
+export function maxLoginAttempts(options: IdentityServiceOptions | undefined) {
+  return options?.lockout?.maxAttempts ?? DEFAULT_MAX_LOGIN_ATTEMPTS;
+}
 
 export function isActiveLockout(lockoutUntil: Date | null | undefined, nowMs = Date.now()) {
   return lockoutUntil !== null && lockoutUntil !== undefined && lockoutUntil.getTime() > nowMs;
@@ -22,4 +26,12 @@ export function makeLoginSecurityState({
     attemptsRemaining: active ? 0 : Math.max(maxAttempts - failedLoginAttempts, 0),
     lockoutUntil: active ? (lockoutUntil?.toISOString() ?? null) : null,
   };
+}
+
+export function makeUnlockedSecurityState(options: IdentityServiceOptions | undefined) {
+  return makeLoginSecurityState({
+    failedLoginAttempts: 0,
+    maxAttempts: maxLoginAttempts(options),
+    lockoutUntil: null,
+  });
 }

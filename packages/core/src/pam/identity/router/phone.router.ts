@@ -6,26 +6,22 @@ import { confirmPhoneVerification } from '../service/phone/confirm-phone-verific
 import { OtpDeliveryFailedError } from '../../shared/otp.js';
 import { type IdentityOs, type IdentityRouterDeps, requireSessionId } from './shared.js';
 
-export function phoneRouter(os: IdentityOs, { phoneLogin, phoneVerification }: IdentityRouterDeps) {
+export function phoneRouter(os: IdentityOs, { phone }: IdentityRouterDeps) {
   return {
     phoneLoginRequest: os.phoneLoginRequest.handler(({ input, context }) =>
       mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
-        requestPhoneLoginOtp(phoneLogin, { ...input, ...context.clientMeta }),
+        requestPhoneLoginOtp(phone, { ...input, ...context.clientMeta }),
       ),
     ),
 
     phoneLoginVerify: os.phoneLoginVerify.handler(({ input, context }) => {
-      return verifyPhoneLoginOtp(
-        phoneLogin,
-        { ...input, ...context.clientMeta },
-        context.resHeaders,
-      );
+      return verifyPhoneLoginOtp(phone, { ...input, ...context.clientMeta }, context.resHeaders);
     }),
 
     phoneVerification: {
       request: os.phoneVerification.request.handler(({ input, context }) =>
         mapErrors({ SERVICE_UNAVAILABLE: OtpDeliveryFailedError }, () =>
-          requestPhoneVerification(phoneVerification, {
+          requestPhoneVerification(phone, {
             userId: getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
             sessionId: requireSessionId(context),
             input,
@@ -36,7 +32,7 @@ export function phoneRouter(os: IdentityOs, { phoneLogin, phoneVerification }: I
       ),
 
       confirm: os.phoneVerification.confirm.handler(({ input, context }) =>
-        confirmPhoneVerification(phoneVerification, {
+        confirmPhoneVerification(phone, {
           userId: getUserId(context, STAFF_ALLOWED_DURING_TWO_FACTOR_SETUP),
           sessionId: requireSessionId(context),
           input,

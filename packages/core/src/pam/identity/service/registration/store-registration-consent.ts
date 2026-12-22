@@ -1,11 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import { eq } from 'drizzle-orm';
-import type {
-  PlayerProvisioning,
-  User,
-  ClientMeta,
-  RegistrationAcquisition,
-} from '@openora/core/contracts';
+import type { PlayerProvisioning } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import { user } from '../../schema/index.js';
 import type { IdentityDeps } from '../shared/deps.js';
@@ -23,11 +18,7 @@ export async function storeRegistrationConsent(
   const { playerId, consentStored } = await recordRegistrationConsent(
     deps,
     provisioning,
-    registrant.userId,
-    registrant.termsVersion,
-    registrant.consentAt,
-    registrant.meta,
-    registrant.acquisition,
+    registrant,
     async (tx, createdPlayerId) => {
       await deps.events.emitInTransaction(
         tx,
@@ -45,11 +36,7 @@ export async function storeRegistrationConsent(
 async function recordRegistrationConsent(
   deps: IdentityDeps,
   provisioning: PlayerProvisioning,
-  userId: User['id'],
-  termsVersion: string,
-  now: Date,
-  { ip, userAgent }: ClientMeta,
-  acquisition: RegistrationAcquisition | undefined,
+  { userId, termsVersion, consentAt, meta: { ip, userAgent }, acquisition }: Registrant,
   onCreated: (tx: unknown, playerId: string) => Promise<void>,
 ) {
   let outcome: Awaited<ReturnType<PlayerProvisioning['createForRegistration']>>;
@@ -58,8 +45,8 @@ async function recordRegistrationConsent(
       {
         userId,
         termsVersion,
-        termsAcceptedAt: now,
-        ageAcceptedAt: now,
+        termsAcceptedAt: consentAt,
+        ageAcceptedAt: consentAt,
         registrationIp: ip,
         registrationUserAgent: userAgent,
         ...(acquisition ? { acquisition } : {}),

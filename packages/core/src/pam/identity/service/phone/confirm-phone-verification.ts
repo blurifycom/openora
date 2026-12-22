@@ -11,9 +11,8 @@ import { assertRateLimit, isUniqueConstraintViolation } from '@openora/core/serv
 import { hashCode } from '../../../shared/otp.js';
 import { type Session, phoneVerificationSession, user } from '../../schema/index.js';
 import { getSecurityControls } from '../security/get-security-controls.js';
-import type { PhoneVerificationDeps } from './phone.types.js';
-
-const MAX_VERIFY_ATTEMPTS = 5;
+import { phoneOtpPolicy } from './phone-otp-policy.js';
+import type { PhoneDeps } from './phone.types.js';
 
 const REAUTH_TTL_MS = 5 * MINUTE_MS;
 
@@ -24,7 +23,7 @@ export function phoneVerificationInvalidError() {
 }
 
 export async function confirmPhoneVerification(
-  deps: PhoneVerificationDeps,
+  deps: PhoneDeps,
   {
     userId,
     sessionId,
@@ -62,22 +61,47 @@ export async function confirmPhoneVerification(
   }
 
   if (hashCode(input.code) !== otp.codeHash) {
-    const [attempt] = await deps.drizzle.db
-      .update(phoneVerificationSession)
-      .set({ failedAttempts: sql`${phoneVerificationSession.failedAttempts} + 1` })
-      .where(eq(phoneVerificationSession.id, otp.id))
-      .returning({ failedAttempts: phoneVerificationSession.failedAttempts });
-    if (attempt !== undefined && attempt.failedAttempts >= MAX_VERIFY_ATTEMPTS) {
-      await deps.drizzle.db
-        .delete(phoneVerificationSession)
-        .where(eq(phoneVerificationSession.id, otp.id));
-    }
+    await recordWrongCode(deps, otp.id);
     throw phoneVerificationInvalidError();
   }
 
-  let previousPhoneVerified = false;
+  const { previousPhoneVerified } = await applyVerifiedPhone(deps, { otp, userId });
+  const controls = await getSecurityControls(deps.drizzle, userId, deps.trustedDeviceDays);
+  if (!controls) {
+    throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
+  }
+  deps.events.emit('identity.phone.verified', {
+    userId,
+    playerId: await deps.identityReader.getPlayerIdByUserIdSafe(userId),
+    previousPhoneVerified,
+    ip: meta.ip,
+    userAgent: meta.userAgent,
+  });
+  return controls;
+}
+
+async function recordWrongCode(
+  deps: PhoneDeps,
+  otpId: (typeof phoneVerificationSession.$inferSelect)['id'],
+) {
+  const [attempt] = await deps.drizzle.db
+    .update(phoneVerificationSession)
+    .set({ failedAttempts: sql`${phoneVerificationSession.failedAttempts} + 1` })
+    .where(eq(phoneVerificationSession.id, otpId))
+    .returning({ failedAttempts: phoneVerificationSession.failedAttempts });
+  if (attempt !== undefined && attempt.failedAttempts >= phoneOtpPolicy.maxVerifyAttempts) {
+    await deps.drizzle.db
+      .delete(phoneVerificationSession)
+      .where(eq(phoneVerificationSession.id, otpId));
+  }
+}
+
+async function applyVerifiedPhone(
+  deps: PhoneDeps,
+  { otp, userId }: { otp: { id: string; phone: string }; userId: User['id'] },
+) {
   try {
-    await deps.drizzle.db.transaction(async (tx) => {
+    return await deps.drizzle.db.transaction(async (tx) => {
       const [consumed] = await tx
         .delete(phoneVerificationSession)
         .where(eq(phoneVerificationSession.id, otp.id))
@@ -98,7 +122,7 @@ export async function confirmPhoneVerification(
       if (!updated) {
         throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
       }
-      previousPhoneVerified = before?.phoneVerified ?? false;
+      return { previousPhoneVerified: before?.phoneVerified ?? false };
     });
   } catch (error) {
     if (isUniqueConstraintViolation(error, 'user_phoneNumber_unique')) {
@@ -106,16 +130,4 @@ export async function confirmPhoneVerification(
     }
     throw error;
   }
-  const controls = await getSecurityControls(deps.drizzle, userId, deps.trustedDeviceDays);
-  if (!controls) {
-    throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
-  }
-  deps.events.emit('identity.phone.verified', {
-    userId,
-    playerId: await deps.identityReader.getPlayerIdByUserIdSafe(userId),
-    previousPhoneVerified,
-    ip: meta.ip,
-    userAgent: meta.userAgent,
-  });
-  return controls;
 }

@@ -5,6 +5,7 @@ import {
   type RegistrationFailureReason,
   type RegisterInput,
   type ClientMeta,
+  type User,
 } from '@openora/core/contracts';
 import { type NodeHeaders, extractClientMeta, assertRateLimit } from '@openora/core/server';
 import { nodeHeadersToHeaders } from '../../../shared/headers-mapper.js';
@@ -55,34 +56,11 @@ export async function registerUser(
 ) {
   const { ip, userAgent } = extractClientMeta(reqHeaders);
   const meta = { ip, userAgent };
-  const registration = deps.platformConfig?.registration;
-  const provisioning = deps.playerProvisioning;
-  if (!registration || !provisioning) {
-    emitRegistrationFailed(deps, 'registration_disabled', input, meta);
-    throw new ORPCError('FORBIDDEN', { message: 'Registration is unavailable' });
-  }
-  try {
-    await assertRateLimit(
-      deps.limiter,
-      `register:${input.email.toLowerCase()}`,
-      REGISTER_RATE_LIMIT,
-    );
-    await assertRateLimit(deps.limiter, `register-ip:${ip ?? 'unknown'}`, REGISTER_RATE_LIMIT);
-  } catch (err) {
-    emitRegistrationFailed(deps, 'rate_limited', input, meta);
-    throw err;
-  }
-  const registrationGeo = deps.geoCheck ? await deps.geoCheck.checkAccess(ip) : null;
-  if (registrationGeo && !registrationGeo.allowed) {
-    emitRegistrationFailed(deps, 'geo_blocked', input, meta);
-    throw new ORPCError('FORBIDDEN', { message: 'Registration is unavailable' });
-  }
-  try {
-    assertUsernameAllowed(input.username, deps.platformConfig?.reservedUsernames);
-  } catch (err) {
-    emitRegistrationFailed(deps, 'username_blocked', input, meta);
-    throw err;
-  }
+  const { registration, provisioning, countryCode } = await assertRegistrationAllowed(
+    deps,
+    input,
+    meta,
+  );
   const headers = nodeHeadersToHeaders(reqHeaders);
   const authResponse = await authApi(deps).signUpEmail({
     body: {
@@ -95,23 +73,10 @@ export async function registerUser(
     asResponse: true,
   });
   if (!authResponse.ok) {
-    const existingUserId = (await isUserInsertFailure(authResponse))
-      ? await findUserIdByEmail(deps, input.email)
-      : null;
-    if (existingUserId) {
-      identityLogger.warn(
-        { existingUserId, status: authResponse.status },
-        'sign-up lost a concurrent same-email race - answered as a known address',
-      );
-      emitRegistrationFailed(deps, 'email_already_registered', input, meta);
-      return { status: 'check-email' as const };
+    const answer = await answerFailedSignUp(deps, { input, meta, authResponse });
+    if (answer) {
+      return answer;
     }
-    if (await findUserIdByUsername(deps, input.username)) {
-      emitRegistrationFailed(deps, 'username_taken', input, meta);
-      throw new UsernameConflictError();
-    }
-    emitRegistrationFailed(deps, 'error', input, meta);
-    await ensureOk(authResponse, { genericMessage: 'Registration is unavailable' });
   }
   const body = (await authResponse.json()) as { user: BetterAuthUser };
   if ((await findUserIdByEmail(deps, input.email)) !== body.user.id) {
@@ -129,7 +94,7 @@ export async function registerUser(
     meta,
     acquisition: input.acquisition,
     timezone: input.timezone,
-    countryCode: registrationGeo?.countryCode ?? null,
+    countryCode,
   };
   let consent: StoredRegistrationConsent;
   try {
@@ -139,18 +104,89 @@ export async function registerUser(
     throw err;
   }
   await finishRegistration(deps, registrant, consent);
+  await sendVerificationCode(deps, { email: input.email, userId: body.user.id, headers });
+  return { status: 'check-email' as const };
+}
+
+async function assertRegistrationAllowed(
+  deps: IdentityDeps,
+  input: RegisterInput,
+  meta: ClientMeta,
+) {
+  const registration = deps.platformConfig?.registration;
+  const provisioning = deps.playerProvisioning;
+  if (!registration || !provisioning) {
+    emitRegistrationFailed(deps, 'registration_disabled', input, meta);
+    throw new ORPCError('FORBIDDEN', { message: 'Registration is unavailable' });
+  }
+  try {
+    await assertRateLimit(
+      deps.limiter,
+      `register:${input.email.toLowerCase()}`,
+      REGISTER_RATE_LIMIT,
+    );
+    await assertRateLimit(deps.limiter, `register-ip:${meta.ip ?? 'unknown'}`, REGISTER_RATE_LIMIT);
+  } catch (err) {
+    emitRegistrationFailed(deps, 'rate_limited', input, meta);
+    throw err;
+  }
+  const geo = deps.geoCheck ? await deps.geoCheck.checkAccess(meta.ip) : null;
+  if (geo && !geo.allowed) {
+    emitRegistrationFailed(deps, 'geo_blocked', input, meta);
+    throw new ORPCError('FORBIDDEN', { message: 'Registration is unavailable' });
+  }
+  try {
+    assertUsernameAllowed(input.username, deps.platformConfig?.reservedUsernames);
+  } catch (err) {
+    emitRegistrationFailed(deps, 'username_blocked', input, meta);
+    throw err;
+  }
+  return { registration, provisioning, countryCode: geo?.countryCode ?? null };
+}
+
+async function answerFailedSignUp(
+  deps: IdentityDeps,
+  {
+    input,
+    meta,
+    authResponse,
+  }: { input: RegisterInput; meta: ClientMeta; authResponse: globalThis.Response },
+) {
+  const existingUserId = (await isUserInsertFailure(authResponse))
+    ? await findUserIdByEmail(deps, input.email)
+    : null;
+  if (existingUserId) {
+    identityLogger.warn(
+      { existingUserId, status: authResponse.status },
+      'sign-up lost a concurrent same-email race - answered as a known address',
+    );
+    emitRegistrationFailed(deps, 'email_already_registered', input, meta);
+    return { status: 'check-email' as const };
+  }
+  if (await findUserIdByUsername(deps, input.username)) {
+    emitRegistrationFailed(deps, 'username_taken', input, meta);
+    throw new UsernameConflictError();
+  }
+  emitRegistrationFailed(deps, 'error', input, meta);
+  await ensureOk(authResponse, { genericMessage: 'Registration is unavailable' });
+  return null;
+}
+
+async function sendVerificationCode(
+  deps: IdentityDeps,
+  { email, userId, headers }: { email: string; userId: User['id']; headers: Headers },
+) {
   const otpResponse = await authApi(deps).sendVerificationOTP({
-    body: { email: input.email, type: 'email-verification' },
+    body: { email, type: 'email-verification' },
     headers,
     asResponse: true,
   });
   if (!otpResponse.ok) {
     identityLogger.error(
-      { userId: body.user.id, status: otpResponse.status },
+      { userId, status: otpResponse.status },
       'verification code could not be sent - player must request a new one',
     );
   }
-  return { status: 'check-email' as const };
 }
 
 async function findUserIdByEmail(deps: IdentityDeps, email: string) {

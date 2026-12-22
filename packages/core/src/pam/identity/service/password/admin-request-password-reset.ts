@@ -25,7 +25,7 @@ export async function adminRequestPasswordReset(
   const email = existingUser.email.toLowerCase();
 
   try {
-    await deps.cache?.set(adminPasswordResetMarkerKey(email), true, { ttlMs: 120_000 });
+    await deps.cache.set(adminPasswordResetMarkerKey(email), true, { ttlMs: 120_000 });
   } catch (err) {
     identityLogger.warn({ email, err }, 'admin password reset marker cache write failed');
   }

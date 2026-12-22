@@ -107,6 +107,7 @@ export const RULES = {
         `${CORE}/**/rg-*`,
         `${CORE}/**/*-rg-*`,
         `${CORE}/**/*{self-exclusion,responsible,play-eligibility,session-limit,cooling}*`,
+        `${CORE}/pam/identity/service/eligibility/**`,
       ],
     },
     {
@@ -182,7 +183,7 @@ export const RULES = {
         `${CORE}/wallet/service/{ledger-play-eligibility.service.ts,ledger-play-eligibility/**}`,
         `${CORE}/wallet/service/{ledger-rg-limits.service.ts,ledger-rg-limits/**}`,
         `${CORE}/compliance/service/{rg-limits-publisher.service.ts,rg-limits-publisher/**}`,
-        `${CORE}/pam/identity/service/{play-eligibility.service.ts,play-eligibility/**}`,
+        `${CORE}/pam/identity/service/eligibility/**`,
         `${CORE}/money-remote/service/{remote-money-port.service.ts,remote-money-port/**}`,
       ],
     },

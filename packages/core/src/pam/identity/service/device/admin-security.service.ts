@@ -49,7 +49,15 @@ export type AdminSecurityServiceDeps = {
   identityReader: IdentityReader;
   config: AdminSecurityConfig;
   geoIp?: GeoIpAdapter | undefined;
-  mailDispatch?: MailDispatchPort | undefined;
+  mailDispatch: MailDispatchPort;
+};
+
+type TrustedDeviceRevocation = {
+  userId: User['id'];
+  deviceId: AdminTrustedDevice['id'];
+  actorId: User['id'];
+  meta?: ClientMeta | undefined;
+  keepSessionId?: Session['id'] | undefined;
 };
 
 export class AdminSecurityService implements AdminSecurityPolicy {
@@ -61,7 +69,7 @@ export class AdminSecurityService implements AdminSecurityPolicy {
   private readonly identityReader: IdentityReader;
   private readonly config: AdminSecurityConfig;
   private readonly geoIp?: GeoIpAdapter | undefined;
-  private readonly mailDispatch?: MailDispatchPort | undefined;
+  private readonly mailDispatch: MailDispatchPort;
 
   constructor({
     drizzle,
@@ -190,7 +198,7 @@ export class AdminSecurityService implements AdminSecurityPolicy {
     { userId, sessionId, ip, userAgent }: AdminSessionContext & { sessionId: Session['id'] },
     mismatch: 'user_agent' | 'ip',
   ): Promise<never> {
-    await revokeSession(this.sessions, userId, sessionId, undefined, { ip, userAgent });
+    await revokeSession(this.sessions, { userId, id: sessionId, meta: { ip, userAgent } });
     await revokeTrustForDevice(this.trustedDevices, userId, userAgent, undefined);
     this.events.emit('identity.session.fingerprint_mismatch', {
       userId,
@@ -247,39 +255,28 @@ export class AdminSecurityService implements AdminSecurityPolicy {
     return listTrustedDevices(this.trustedDevices, userId, userAgent);
   }
 
-  async revokeTrustedDevice(
-    userId: User['id'],
-    deviceId: AdminTrustedDevice['id'],
-    actorId: User['id'],
-    meta?: ClientMeta,
-    keepSessionId?: Session['id'],
-  ) {
-    const { userAgent } = await revokeTrustedDevice(
-      this.trustedDevices,
-      userId,
-      deviceId,
-      actorId,
-      meta,
-    );
-    await this.endSessionsOnDevice(userId, userAgent, actorId, meta, keepSessionId);
+  async revokeTrustedDevice({ keepSessionId, ...revocation }: TrustedDeviceRevocation) {
+    const { userAgent } = await revokeTrustedDevice(this.trustedDevices, revocation);
+    const { userId, actorId, meta } = revocation;
+    await this.endSessionsOnDevice({ userId, userAgent, actorId, meta, keepSessionId });
     return { success: true as const };
   }
 
-  private async endSessionsOnDevice(
-    userId: User['id'],
-    deviceUserAgent: string | null,
-    actorId: User['id'],
-    meta?: ClientMeta,
-    keepSessionId?: Session['id'],
-  ): Promise<void> {
+  private async endSessionsOnDevice({
+    userId,
+    userAgent,
+    actorId,
+    meta,
+    keepSessionId,
+  }: Omit<TrustedDeviceRevocation, 'deviceId'> & { userAgent: string | null }): Promise<void> {
     const active = await this.drizzle.db
       .select({ id: session.id, userAgent: session.userAgent })
       .from(session)
       .where(and(eq(session.userId, userId), gt(session.expiresAt, sql`now()`)));
 
     for (const row of active) {
-      if (row.id !== keepSessionId && isSameDevice(row.userAgent, deviceUserAgent)) {
-        await revokeSession(this.sessions, userId, row.id, actorId, meta);
+      if (row.id !== keepSessionId && isSameDevice(row.userAgent, userAgent)) {
+        await revokeSession(this.sessions, { userId, id: row.id, actorId, meta });
       }
     }
   }
@@ -288,7 +285,7 @@ export class AdminSecurityService implements AdminSecurityPolicy {
     if (userId === actorId) {
       throw new SelfTwoFactorResetError();
     }
-    await this.clearTwoFactor(userId, actorId, reason, meta, { forPlayer: false });
+    await this.clearTwoFactor({ userId, actorId, reason, meta, forPlayer: false });
     return { success: true as const };
   }
 
@@ -298,12 +295,16 @@ export class AdminSecurityService implements AdminSecurityPolicy {
     reason: string,
     meta?: ClientMeta,
   ) {
-    const { clearedEnrolmentId } = await this.clearTwoFactor(userId, actorId, reason, meta, {
+    const { clearedEnrolmentId } = await this.clearTwoFactor({
+      userId,
+      actorId,
+      reason,
+      meta,
       forPlayer: true,
     });
 
     try {
-      await this.mailDispatch?.toUser({
+      await this.mailDispatch.toUser({
         userId,
         template: { key: 'twoFactorReset', data: { occurredAt: new Date().toISOString() } },
         idempotencyKey: `two-factor-reset:${clearedEnrolmentId ?? userId}`,
@@ -314,13 +315,19 @@ export class AdminSecurityService implements AdminSecurityPolicy {
     return { success: true as const };
   }
 
-  private async clearTwoFactor(
-    userId: User['id'],
-    actorId: User['id'],
-    reason: string,
-    meta: ClientMeta | undefined,
-    { forPlayer }: { forPlayer: boolean },
-  ): Promise<{ clearedEnrolmentId: string | null }> {
+  private async clearTwoFactor({
+    userId,
+    actorId,
+    reason,
+    meta,
+    forPlayer,
+  }: {
+    userId: User['id'];
+    actorId: User['id'];
+    reason: string;
+    meta: ClientMeta | undefined;
+    forPlayer: boolean;
+  }): Promise<{ clearedEnrolmentId: string | null }> {
     const clearedEnrolmentId = await this.drizzle.db.transaction(async (tx) => {
       const [account] = await tx
         .select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled })

@@ -205,7 +205,6 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
       sms,
     }),
   });
-  const phoneLogin = { drizzle, events, limiter, cache, auth, sms };
   const serviceDeps = {
     drizzle,
     events,
@@ -216,6 +215,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     mailDispatch,
     trustedDeviceDays: config.trustedDeviceDays,
   };
+  const phone = { ...serviceDeps, sms, cache };
   return {
     db,
     events,
@@ -225,7 +225,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     mailDispatch,
     toUserMail,
     toAddressMail,
-    phoneLogin,
+    phone,
     smsCodes,
     registrationIp,
     requestHeaders,
@@ -236,9 +236,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
       return createIdentityRouter(
         {
           identity,
-          sessions,
-          phoneLogin,
-          phoneVerification: { ...serviceDeps, sms },
+          phone,
           realtime,
           adminSecurity: new AdminSecurityService({
             ...serviceDeps,
@@ -418,7 +416,7 @@ it.each([60_000, 300_000, 900_000])(
 );
 
 it('replaces a five-minute phone login code and spends the replacement once', async () => {
-  const { db, player, phoneLogin, smsCodes } = await credentialWorld();
+  const { db, player, phone: phoneDeps, smsCodes } = await credentialWorld();
   const phone = `+1202${randomInt(2_000_000, 10_000_000)}`;
   const request = { phone, ip: null, userAgent: null };
   await db
@@ -426,7 +424,7 @@ it('replaces a five-minute phone login code and spends the replacement once', as
     .set({ phoneNumber: phone, phoneVerified: true })
     .where(eq(user.id, player.id));
 
-  await requestPhoneLoginOtp(phoneLogin, request);
+  await requestPhoneLoginOtp(phoneDeps, request);
   const readOtp = () => db.select().from(smsOtpSession).where(eq(smsOtpSession.userId, player.id));
   const [first] = await readOtp();
   expect((first?.expiresAt.getTime() ?? 0) - (first?.createdAt.getTime() ?? 0)).toBeCloseTo(
@@ -437,7 +435,7 @@ it('replaces a five-minute phone login code and spends the replacement once', as
     .update(smsOtpSession)
     .set({ createdAt: new Date(Date.now() - 60_000) })
     .where(eq(smsOtpSession.userId, player.id));
-  await requestPhoneLoginOtp(phoneLogin, request);
+  await requestPhoneLoginOtp(phoneDeps, request);
   const [previousCode, currentCode] = smsCodes;
   if (!previousCode || !currentCode) {
     throw new Error('Missing phone login codes');
@@ -445,7 +443,7 @@ it('replaces a five-minute phone login code and spends the replacement once', as
   const [replacement] = await readOtp();
   expect(replacement?.createdAt.getTime()).toBeGreaterThan(first?.createdAt.getTime() ?? 0);
   const verify = (code: string) =>
-    verifyPhoneLoginOtp(phoneLogin, { ...request, code }, new Headers());
+    verifyPhoneLoginOtp(phoneDeps, { ...request, code }, new Headers());
   expect(replacement?.failedAttempts).toBe(0);
   if (previousCode !== currentCode) {
     await expect(verify(previousCode)).rejects.toMatchObject({ data: { reason: 'wrong_code' } });

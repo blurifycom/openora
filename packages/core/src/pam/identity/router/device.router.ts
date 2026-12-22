@@ -1,17 +1,14 @@
 import {
   type AdminGuard,
+  actorFields,
   mapErrors,
+  requireAdmin,
   getUserId,
   getSessionId,
   STAFF_ALLOWED,
 } from '@openora/core/server';
 import { UserNotFoundError } from '../service/shared/shared.errors.js';
 import { trustCurrentDevice } from '../service/device/trust-current-device.js';
-import {
-  TrustedDeviceNotFoundError,
-  SelfTwoFactorResetError,
-  TwoFactorNotEnabledError,
-} from '../service/device/device.errors.js';
 import { type IdentityOs, type IdentityRouterDeps } from './shared.js';
 
 export function deviceRouter(
@@ -38,60 +35,50 @@ export function deviceRouter(
 
       revokeTrustedDevice: os.adminSecurity.revokeTrustedDevice.handler(({ input, context }) => {
         const userId = getUserId(context, STAFF_ALLOWED);
-        return mapErrors({ NOT_FOUND: TrustedDeviceNotFoundError }, () =>
-          adminSecurity.revokeTrustedDevice(
-            userId,
-            input.id,
-            userId,
-            context.clientMeta,
-            getSessionId(context, STAFF_ALLOWED),
-          ),
-        );
+        return adminSecurity.revokeTrustedDevice({
+          userId,
+          deviceId: input.id,
+          actorId: userId,
+          meta: context.clientMeta,
+          keepSessionId: getSessionId(context, STAFF_ALLOWED),
+        });
       }),
 
       resetUserTwoFactor: os.adminSecurity.resetUserTwoFactor.handler(
         async ({ input, context }) => {
-          const caller = await adminGuard.assertSuperAdmin(context, {
+          const admin = await adminGuard.assertSuperAdmin(context, {
             resource: 'player',
             action: 'resetTwoFactor',
           });
-          return mapErrors(
-            { NOT_FOUND: UserNotFoundError, CONFLICT: SelfTwoFactorResetError },
-            () =>
-              adminSecurity.resetTwoFactor(input.userId, caller.userId, input.reason, {
-                ip: caller.ip,
-                userAgent: caller.userAgent,
-              }),
+          const { actorId, ...meta } = actorFields(admin);
+          return mapErrors({ NOT_FOUND: UserNotFoundError }, () =>
+            adminSecurity.resetTwoFactor(input.userId, actorId, input.reason, meta),
           );
         },
       ),
 
-      resetPlayerTwoFactor: os.adminSecurity.resetPlayerTwoFactor.handler(
-        async ({ input, context }) => {
-          const caller = await adminGuard.assert(context, 'player', 'update');
-          return mapErrors(
-            { NOT_FOUND: UserNotFoundError, CONFLICT: TwoFactorNotEnabledError },
-            () =>
-              adminSecurity.resetPlayerTwoFactor(input.userId, caller.userId, input.reason, {
-                ip: caller.ip,
-                userAgent: caller.userAgent,
-              }),
+      resetPlayerTwoFactor: os.adminSecurity.resetPlayerTwoFactor
+        .use(requireAdmin(adminGuard, 'player', 'update'))
+        .handler(({ input, context }) => {
+          const { actorId, ...meta } = actorFields(context.admin);
+          return mapErrors({ NOT_FOUND: UserNotFoundError }, () =>
+            adminSecurity.resetPlayerTwoFactor(input.userId, actorId, input.reason, meta),
           );
-        },
-      ),
+        }),
 
       revokeUserTrustedDevice: os.adminSecurity.revokeUserTrustedDevice.handler(
         async ({ input, context }) => {
-          const caller = await adminGuard.assertSuperAdmin(context, {
+          const admin = await adminGuard.assertSuperAdmin(context, {
             resource: 'player',
             action: 'revokeTrustedDevice',
           });
-          return mapErrors({ NOT_FOUND: TrustedDeviceNotFoundError }, () =>
-            adminSecurity.revokeTrustedDevice(input.userId, input.id, caller.userId, {
-              ip: caller.ip,
-              userAgent: caller.userAgent,
-            }),
-          );
+          const { actorId, ...meta } = actorFields(admin);
+          return adminSecurity.revokeTrustedDevice({
+            userId: input.userId,
+            deviceId: input.id,
+            actorId,
+            meta,
+          });
         },
       ),
     },

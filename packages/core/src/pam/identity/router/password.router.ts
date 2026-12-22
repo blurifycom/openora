@@ -29,7 +29,10 @@ export function passwordRouter(
     resetPassword: os.resetPassword.handler(({ input }) => resetPassword(identity, input)),
 
     changePassword: os.changePassword.handler(({ input, context }) =>
-      changePassword(identity, input, context.request.headers, context.resHeaders, {
+      changePassword(identity, {
+        input,
+        reqHeaders: context.request.headers,
+        resHeaders: context.resHeaders,
         userId: getUserId(context, STAFF_ALLOWED),
         sessionId: requireSessionId(context),
       }),

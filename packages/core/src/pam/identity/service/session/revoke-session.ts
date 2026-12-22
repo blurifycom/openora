@@ -5,10 +5,17 @@ import type { SessionDeps } from './session.types.js';
 
 export async function revokeSession(
   deps: SessionDeps,
-  userId: User['id'],
-  id: string,
-  actorId?: User['id'],
-  meta?: ClientMeta,
+  {
+    userId,
+    id,
+    actorId,
+    meta,
+  }: {
+    userId: User['id'];
+    id: string;
+    actorId?: User['id'] | undefined;
+    meta?: ClientMeta | undefined;
+  },
 ) {
   const updated = await endSignIn(deps, userId, id);
 

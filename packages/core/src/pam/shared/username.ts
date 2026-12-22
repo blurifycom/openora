@@ -1,7 +1,7 @@
 import { createDomainError, hasProfanity } from '@openora/core/server';
 
 export const UsernameBlockedError = createDomainError<[]>(
-  'UsernameBlockedError',
+  { name: 'UsernameBlockedError', code: 'BAD_REQUEST' },
   () => 'Username is not allowed',
   { reason: 'prohibited_language', field: 'username' },
 );

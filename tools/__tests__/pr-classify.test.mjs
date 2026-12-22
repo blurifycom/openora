@@ -322,6 +322,9 @@ test('the remote money port, the RNG port and a sealed token named in a plugin a
       'risk:sealed',
     ).includes('sealed-implementation'),
   );
+  const eligibility = classify([file(`${CORE}/pam/identity/service/eligibility/snapshot-of.ts`)]);
+  assert.ok(rulesFor(eligibility, 'risk:sealed').includes('sealed-implementation'));
+  assert.ok(rulesFor(eligibility, 'risk:compliance').includes('compliance-rg'));
   assert.ok(
     rulesFor(classify([file(`${CORE}/contracts/adapters/rng.ts`)]), 'risk:sealed').includes(
       'sealed-token-port',

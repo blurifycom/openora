@@ -12,11 +12,8 @@ import { nodeHeadersToHeaders } from '../../../shared/headers-mapper.js';
 import { generateCode, deliverOtp, hashCode } from '../../../shared/otp.js';
 import { type Session, user, phoneVerificationSession } from '../../schema/index.js';
 import { assertFreshReauthentication } from '../two-factor/assert-fresh-reauthentication.js';
-import type { PhoneVerificationDeps } from './phone.types.js';
-
-const OTP_TTL_MS = 5 * MINUTE_MS;
-
-const RESEND_COOLDOWN_MS = MINUTE_MS;
+import { phoneOtpPolicy } from './phone-otp-policy.js';
+import type { PhoneDeps } from './phone.types.js';
 
 const REQUEST_RATE_LIMIT = { limit: 3, windowMs: 15 * MINUTE_MS, onUnavailable: 'deny' } as const;
 
@@ -27,23 +24,59 @@ export function phoneVerificationCooldownError(retryAfterMs: number) {
   });
 }
 
+type PhoneVerificationRequest = {
+  userId: User['id'];
+  sessionId: Session['id'];
+  input: PhoneVerificationRequestInput;
+  reqHeaders: NodeHeaders;
+  meta: ClientMeta;
+};
+
 export async function requestPhoneVerification(
-  deps: PhoneVerificationDeps,
-  {
-    userId,
-    sessionId,
-    input,
-    reqHeaders,
-    meta,
-  }: {
-    userId: User['id'];
-    sessionId: Session['id'];
-    input: PhoneVerificationRequestInput;
-    reqHeaders: NodeHeaders;
-    meta: ClientMeta;
-  },
+  deps: PhoneDeps,
+  request: PhoneVerificationRequest,
 ): Promise<PhoneVerificationRequestOutput> {
+  const { userId, sessionId, input } = request;
   await assertRateLimit(deps.limiter, `phone-verification-request:${userId}`, REQUEST_RATE_LIMIT);
+  await assertReauthenticatedPlayer(deps, request);
+
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + phoneOtpPolicy.ttlMs);
+  const accepted = {
+    expiresAt: expiresAt.toISOString(),
+    resendAfter: new Date(now.getTime() + phoneOtpPolicy.resendCooldownMs).toISOString(),
+  };
+  const [phoneOwner] = await deps.drizzle.db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.phoneNumber, input.phone))
+    .limit(1);
+  if (phoneOwner && phoneOwner.id !== userId) {
+    return accepted;
+  }
+
+  const [existing] = await deps.drizzle.db
+    .select({ createdAt: phoneVerificationSession.createdAt })
+    .from(phoneVerificationSession)
+    .where(
+      and(eq(phoneVerificationSession.userId, userId), gt(phoneVerificationSession.expiresAt, now)),
+    )
+    .limit(1);
+  const elapsedMs = existing
+    ? now.getTime() - existing.createdAt.getTime()
+    : phoneOtpPolicy.resendCooldownMs;
+  if (elapsedMs < phoneOtpPolicy.resendCooldownMs) {
+    throw phoneVerificationCooldownError(phoneOtpPolicy.resendCooldownMs - elapsedMs);
+  }
+
+  await sendVerificationCode(deps, { userId, sessionId, phone: input.phone, now, expiresAt });
+  return accepted;
+}
+
+async function assertReauthenticatedPlayer(
+  deps: PhoneDeps,
+  { userId, input, reqHeaders, meta }: PhoneVerificationRequest,
+) {
   const [caller] = await deps.drizzle.db
     .select({ role: user.role, twoFactorEnabled: user.twoFactorEnabled })
     .from(user)
@@ -68,63 +101,42 @@ export async function requestPhoneVerification(
     twoFactorEnabled: caller.twoFactorEnabled ?? false,
     meta,
   });
+}
 
-  const now = new Date();
-  const [phoneOwner] = await deps.drizzle.db
-    .select({ id: user.id })
-    .from(user)
-    .where(eq(user.phoneNumber, input.phone))
-    .limit(1);
-  if (phoneOwner && phoneOwner.id !== userId) {
-    return {
-      expiresAt: new Date(now.getTime() + OTP_TTL_MS).toISOString(),
-      resendAfter: new Date(now.getTime() + RESEND_COOLDOWN_MS).toISOString(),
-    };
-  }
-
-  const [existing] = await deps.drizzle.db
-    .select({ createdAt: phoneVerificationSession.createdAt })
-    .from(phoneVerificationSession)
-    .where(
-      and(eq(phoneVerificationSession.userId, userId), gt(phoneVerificationSession.expiresAt, now)),
-    )
-    .limit(1);
-  const elapsedMs = existing ? now.getTime() - existing.createdAt.getTime() : RESEND_COOLDOWN_MS;
-  if (elapsedMs < RESEND_COOLDOWN_MS) {
-    throw phoneVerificationCooldownError(RESEND_COOLDOWN_MS - elapsedMs);
-  }
-
+async function sendVerificationCode(
+  deps: PhoneDeps,
+  {
+    userId,
+    sessionId,
+    phone,
+    now,
+    expiresAt,
+  }: {
+    userId: User['id'];
+    sessionId: Session['id'];
+    phone: string;
+    now: Date;
+    expiresAt: Date;
+  },
+) {
   const code = generateCode();
-  await deliverOtp(() => deps.sms.sendOtp({ to: input.phone, code }), {
+  await deliverOtp(() => deps.sms.sendOtp({ to: phone, code }), {
     flow: 'phone_verification',
     channel: 'sms',
     userId,
   });
-  const expiresAt = new Date(now.getTime() + OTP_TTL_MS);
+  const pending = {
+    sessionId,
+    phone,
+    codeHash: hashCode(code),
+    reauthenticatedAt: now,
+    expiresAt,
+  };
   await deps.drizzle.db
     .insert(phoneVerificationSession)
-    .values({
-      userId,
-      sessionId,
-      phone: input.phone,
-      codeHash: hashCode(code),
-      reauthenticatedAt: now,
-      expiresAt,
-    })
+    .values({ userId, ...pending })
     .onConflictDoUpdate({
       target: phoneVerificationSession.userId,
-      set: {
-        sessionId,
-        phone: input.phone,
-        codeHash: hashCode(code),
-        reauthenticatedAt: now,
-        expiresAt,
-        failedAttempts: 0,
-        createdAt: now,
-      },
+      set: { ...pending, failedAttempts: 0, createdAt: now },
     });
-  return {
-    expiresAt: expiresAt.toISOString(),
-    resendAfter: new Date(now.getTime() + RESEND_COOLDOWN_MS).toISOString(),
-  };
 }

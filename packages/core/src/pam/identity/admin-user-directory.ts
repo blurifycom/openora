@@ -113,7 +113,7 @@ export class DrizzleAdminUserDirectory implements AdminUserDirectory {
   }: AdminUserListOptions) {
     const db = this.drizzle.db;
     const where = and(
-      search ? ilike(user.email, `%${search}%`) : undefined,
+      search ? ilike(user.email, likeContains(search)) : undefined,
       staffOnly ? ne(user.role, 'player') : undefined,
       userIds ? inArray(user.id, [...userIds]) : undefined,
       status ? eq(user.isActive, status === 'active') : undefined,

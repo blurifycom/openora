@@ -21,24 +21,13 @@ export async function requestEmailChange(
   const headers = nodeHeadersToHeaders(reqHeaders);
   const meta = extractClientMeta(reqHeaders);
   const { ip } = meta;
-  const userId = await currentUserId(deps, headers);
-  await assertRateLimit(
-    deps.limiter,
-    `change-email:${userId ?? 'anonymous'}`,
-    EMAIL_VERIFICATION_RATE_LIMIT,
-  );
-  if (!userId) {
-    throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
-  }
-  const newEmail = input.newEmail.toLowerCase();
-  await assertRateLimit(
-    deps.limiter,
-    `change-email-target:${userId}:${newEmail}`,
-    EMAIL_VERIFICATION_RATE_LIMIT,
-  );
-  if (ip) {
-    await assertRateLimit(deps.limiter, `change-email-ip:${ip}`, EMAIL_VERIFICATION_RATE_LIMIT);
-  }
+  const { userId } = await assertEmailChangeCaller(deps, {
+    headers,
+    ip,
+    newEmail: input.newEmail,
+    keyPrefix: 'change-email',
+    rateLimit: EMAIL_VERIFICATION_RATE_LIMIT,
+  });
   const [caller] = await deps.drizzle.db
     .select({ twoFactorEnabled: user.twoFactorEnabled })
     .from(user)
@@ -66,4 +55,33 @@ export async function requestEmailChange(
   await ensureOk(res);
   forwardCookies(res, resHeaders);
   return SUCCESS;
+}
+
+export async function assertEmailChangeCaller(
+  deps: IdentityDeps,
+  {
+    headers,
+    ip,
+    newEmail,
+    keyPrefix,
+    rateLimit,
+  }: {
+    headers: Headers;
+    ip: string | null;
+    newEmail: string;
+    keyPrefix: 'change-email' | 'confirm-email-change';
+    rateLimit: Parameters<typeof assertRateLimit>[2];
+  },
+) {
+  const userId = await currentUserId(deps, headers);
+  await assertRateLimit(deps.limiter, `${keyPrefix}:${userId ?? 'anonymous'}`, rateLimit);
+  if (!userId) {
+    throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in.' });
+  }
+  const target = newEmail.toLowerCase();
+  await assertRateLimit(deps.limiter, `${keyPrefix}-target:${userId}:${target}`, rateLimit);
+  if (ip) {
+    await assertRateLimit(deps.limiter, `${keyPrefix}-ip:${ip}`, rateLimit);
+  }
+  return { userId, newEmail: target };
 }

@@ -73,13 +73,21 @@ async function revokeMcpTokensAfterCredentialChange(
 
 export async function changePassword(
   deps: IdentityDeps,
-  input: ChangePasswordInput,
-  reqHeaders: NodeHeaders,
-  resHeaders: Headers,
-  caller: { userId: User['id']; sessionId: Session['id'] },
+  {
+    input,
+    reqHeaders,
+    resHeaders,
+    userId,
+    sessionId,
+  }: {
+    input: ChangePasswordInput;
+    reqHeaders: NodeHeaders;
+    resHeaders: Headers;
+    userId: User['id'];
+    sessionId: Session['id'];
+  },
 ) {
   const headers = nodeHeadersToHeaders(reqHeaders);
-  const { userId, sessionId } = caller;
   await assertRateLimit(deps.limiter, `change-password:${userId}`, CHANGE_PASSWORD_RATE_LIMIT);
   const res = await authApi(deps).changePassword({
     body: {
@@ -93,6 +101,44 @@ export async function changePassword(
   await ensureOk(res);
   forwardCookies(res, resHeaders);
   const sweepDeadline = new Date();
+  const rotatedToken = await restoreDontRememberExpiry(deps, res, headers);
+  const { ip, userAgent } = extractClientMeta(reqHeaders);
+  const [, playerId] = await Promise.all([
+    deps.drizzle.db.update(user).set({ passwordMeetsPolicy: true }).where(eq(user.id, userId)),
+    deps.identityReader.getPlayerIdByUserIdSafe(userId),
+  ]);
+  deps.events.emit('identity.password.changed', {
+    userId,
+    playerId,
+    ip: ip ?? null,
+    userAgent: userAgent ?? null,
+  });
+  const emitSessionsRevoked = () =>
+    deps.events.emit('identity.sessions.revoked_all', {
+      userId,
+      playerId,
+      actorId: userId,
+      ip: ip ?? null,
+      userAgent: userAgent ?? null,
+      exceptSessionId: sessionId,
+    });
+  emitSessionsRevoked();
+  if (rotatedToken) {
+    scheduleRacedSessionSweep(
+      deps,
+      { userId, sparedToken: rotatedToken, deadline: sweepDeadline },
+      emitSessionsRevoked,
+    );
+  }
+  await revokeMcpTokensAfterCredentialChange(deps, userId, { ip, userAgent });
+  return SUCCESS;
+}
+
+async function restoreDontRememberExpiry(
+  deps: IdentityDeps,
+  res: globalThis.Response,
+  headers: Headers,
+): Promise<Session['token'] | null> {
   const rotatedToken =
     ((await res.json().catch(() => ({}))) as { token?: string | null }).token ?? null;
   const rotated = rotatedToken
@@ -110,51 +156,27 @@ export async function changePassword(
       .set({ expiresAt: new Date(Date.now() + DONT_REMEMBER_SESSION_TTL_MS) })
       .where(eq(session.id, rotated.id));
   }
-  const { ip, userAgent } = extractClientMeta(reqHeaders);
-  const [, playerId] = await Promise.all([
-    deps.drizzle.db.update(user).set({ passwordMeetsPolicy: true }).where(eq(user.id, userId)),
-    deps.identityReader.getPlayerIdByUserIdSafe(userId),
-  ]);
-  deps.events.emit('identity.password.changed', {
-    userId,
-    playerId,
-    ip: ip ?? null,
-    userAgent: userAgent ?? null,
-  });
-  deps.events.emit('identity.sessions.revoked_all', {
-    userId,
-    playerId,
-    actorId: userId,
-    ip: ip ?? null,
-    userAgent: userAgent ?? null,
-    exceptSessionId: sessionId,
-  });
-  if (rotatedToken) {
-    const timer = setTimeout(() => {
-      void sweepRacedSessionsAfterPasswordChange(deps.drizzle.db, {
-        userId,
-        sparedToken: rotatedToken,
-        deadline: sweepDeadline,
+  return rotatedToken;
+}
+
+function scheduleRacedSessionSweep(
+  deps: IdentityDeps,
+  params: { userId: User['id']; sparedToken: Session['token']; deadline: Date },
+  onSwept: () => void,
+) {
+  const timer = setTimeout(() => {
+    void sweepRacedSessionsAfterPasswordChange(deps.drizzle.db, params)
+      .then((deletedIds) => {
+        if (deletedIds.length > 0) {
+          onSwept();
+        }
       })
-        .then((deletedIds) => {
-          if (deletedIds.length === 0) {
-            return;
-          }
-          deps.events.emit('identity.sessions.revoked_all', {
-            userId,
-            playerId,
-            actorId: userId,
-            ip: ip ?? null,
-            userAgent: userAgent ?? null,
-            exceptSessionId: sessionId,
-          });
-        })
-        .catch((err: unknown) => {
-          identityLogger.warn({ err, userId }, 'post-password-change session sweep failed');
-        });
-    }, RACED_SESSION_SWEEP_DELAY_MS);
-    timer.unref?.();
-  }
-  await revokeMcpTokensAfterCredentialChange(deps, userId, { ip, userAgent });
-  return SUCCESS;
+      .catch((err: unknown) => {
+        identityLogger.warn(
+          { err, userId: params.userId },
+          'post-password-change session sweep failed',
+        );
+      });
+  }, RACED_SESSION_SWEEP_DELAY_MS);
+  timer.unref?.();
 }

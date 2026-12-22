@@ -6,10 +6,17 @@ import type { TrustedDeviceDeps } from './device.types.js';
 
 export async function revokeTrustedDevice(
   deps: TrustedDeviceDeps,
-  userId: User['id'],
-  deviceId: AdminTrustedDevice['id'],
-  actorId: User['id'],
-  meta?: ClientMeta,
+  {
+    userId,
+    deviceId,
+    actorId,
+    meta,
+  }: {
+    userId: User['id'];
+    deviceId: AdminTrustedDevice['id'];
+    actorId: User['id'];
+    meta?: ClientMeta | undefined;
+  },
 ): Promise<{ success: true; userAgent: string | null }> {
   const revoked = await deps.drizzle.db
     .update(adminTrustedDevice)

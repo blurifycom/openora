@@ -1,6 +1,6 @@
 import { gt, sql, eq, ilike, and, asc, desc, count } from 'drizzle-orm';
 import type { PaginationOptions } from '@openora/core/contracts';
-import { pageToOffset } from '@openora/core/server';
+import { likeContains, pageToOffset } from '@openora/core/server';
 import type { SessionSortBy, ActiveSessionItem } from '../../contract/index.js';
 import { session, user } from '../../schema/index.js';
 import { notIdledOut } from './not-idled-out.js';
@@ -28,7 +28,7 @@ export async function listAllActiveSessions(
     filters.push(eq(user.role, role));
   }
   if (query) {
-    filters.push(ilike(user.email, `%${query}%`));
+    filters.push(ilike(user.email, likeContains(query)));
   }
   const where = and(...filters);
   const dir = (sortOrder ?? 'desc') === 'asc' ? asc : desc;

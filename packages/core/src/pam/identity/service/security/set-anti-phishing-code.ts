@@ -72,7 +72,7 @@ export async function setAntiPhishingCode(
     userAgent,
   });
   try {
-    await deps.mailDispatch?.toAddress({
+    await deps.mailDispatch.toAddress({
       email: caller.email,
       locale: caller.language,
       ownerUserId: userId,

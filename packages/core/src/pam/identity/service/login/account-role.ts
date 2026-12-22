@@ -15,10 +15,6 @@ export async function findAccountRole(deps: IdentityDeps, userId: User['id']) {
 }
 
 export async function accountRole(deps: IdentityDeps, userId: User['id']) {
-  const [row] = await deps.drizzle.db
-    .select({ role: user.role })
-    .from(user)
-    .where(eq(user.id, userId))
-    .limit(1);
-  return row ?? NO_ROLE;
+  const role = await findAccountRole(deps, userId);
+  return role === null ? NO_ROLE : { role };
 }

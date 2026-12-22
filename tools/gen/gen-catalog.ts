@@ -160,7 +160,7 @@ function collectAdapters(): AdapterInfo[] {
     const boundIn = moduleSrc
       .filter(({ src }) =>
         new RegExp(
-          `(provideSealed\\(\\s*${token}\\b|provide\\(\\s*${token}\\b|provide:\\s*${token}\\b|\\.get\\(\\s*${token}\\b|@Inject\\(\\s*${token}\\s*\\))`,
+          `(provideSealed\\(\\s*${token}\\b|provide\\(\\s*${token}\\b|provide:\\s*${token}\\b|\\.get\\(\\s*${token}\\b|optionalPort\\(\\s*\\w+,\\s*${token}\\b|@Inject\\(\\s*${token}\\s*\\))`,
         ).test(src),
       )
       .map(({ f }) => f.replace(`${repoRoot}/`, ''))
