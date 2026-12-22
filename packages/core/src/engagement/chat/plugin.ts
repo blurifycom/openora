@@ -1,3 +1,8 @@
+import {
+  ChatRoomNotMemberError,
+  ChatPlayerBannedError,
+  ChatRoomNotFoundError,
+} from './service/shared/shared.errors.js';
 import { randomUUID } from 'node:crypto';
 import * as z from 'zod';
 import {
@@ -11,17 +16,17 @@ import {
   mapErrors,
   parseInternalCallers,
   RemoteDomainSelfRefusal,
+  type CoreTokenCatalog,
+  type DrizzleService,
+  type DrizzleTx,
+  type InternalClient,
+  type Plugin,
+  type ServiceView,
 } from '@openora/core/server';
-import type {
-  CoreTokenCatalog,
-  DrizzleService,
-  DrizzleTx,
-  InternalClient,
-  Plugin,
-  ServiceView,
-} from '@openora/core/server';
-import type { ChatContextRooms, EventEnvelope, JobQueueAdapter } from '@openora/core/contracts';
 import {
+  type ChatContextRooms,
+  type EventEnvelope,
+  type JobQueueAdapter,
   isoDay,
   JOB_QUEUE,
   domainEventSchemas,
@@ -50,28 +55,40 @@ import {
   CHAT_MODERATION_EXPIRY_DEFAULT_CRON,
   UuidSchema,
 } from '@openora/core/contracts';
-import { ChatService, ChatRoomNotMemberError } from './service/chat.service.js';
 import {
-  ChatModerationService,
-  ChatPlayerBannedError,
-  ChatRoomNotFoundError,
-} from './service/chat-moderation.service.js';
-import { ChatRoomMembershipService } from './service/chat-room-membership.service.js';
-import { ChatContextRoomService } from './service/chat-context-room.service.js';
-import { ChatRoomInviteService } from './service/chat-room-invite.service.js';
-import { ChatRoomBanService } from './service/chat-room-ban.service.js';
-import { ChatRoomMuteService } from './service/chat-room-mute.service.js';
-import { ChatRoomRestrictionService } from './service/chat-room-restriction.service.js';
-import { ChatModerationExpiryService } from './service/chat-moderation-expiry.service.js';
-import { ChatRoomPurgeService } from './service/chat-room-purge.service.js';
-import { ChatSystemCardService } from './service/chat-system-card.service.js';
-import { applyContextRoomCommand } from './service/chat-context-room-command.service.js';
-import { RemoteAccountReader } from './service/remote-account-reader.service.js';
-import { RemoteAdminPermissionResolver } from './service/remote-admin-permission-resolver.service.js';
-import { RemoteAdminSecurityPolicy } from './service/remote-admin-security.service.js';
-import { RemoteSessionResolver } from './service/remote-session-resolver.service.js';
+  createChatDeps,
+  createMembershipDeps,
+  type MembershipDeps,
+} from './service/shared/deps.js';
+import { verifyRoomAccess } from './service/access/verify-room-access.js';
+import { ChatModerationService } from './service/moderation/chat-moderation-service.js';
+import {
+  handleAccountClosed,
+  handleAccountReopened,
+} from './service/membership/handle-account-closed.js';
+
+import { expireLapsedInvites } from './service/membership/expire-lapsed-invites.js';
+import {
+  createRoomInviteDeps,
+  type RoomInviteDeps,
+} from './service/membership/room-invite-deps.js';
+
+import {
+  sweepExpiredModeration,
+  type ModerationExpiryDeps,
+} from './service/moderation/sweep-expired-moderation.js';
+import { listDueRooms, purgeRoom, type RoomPurgeDeps } from './service/room/purge-room.js';
+import { applySystemCard, type SystemCardDeps } from './service/message/apply-system-card.js';
+import { applyContextRoomCommand } from './service/room/apply-context-room-command.js';
+import { RemoteAccountReader } from './service/remote/remote-account-reader.js';
+import { RemoteAdminPermissionResolver } from './service/remote/remote-admin-permission-resolver.js';
+import { RemoteAdminSecurityPolicy } from './service/remote/remote-admin-security-policy.js';
+import { RemoteSessionResolver } from './service/remote/remote-session-resolver.js';
 import { createChatRouter } from './router/index.js';
 import { createInternalBlocksRouter } from './router/internal-blocks.router.js';
+import { createChatSystemWriter } from './wiring/message.js';
+import { createChatBlockWriter } from './wiring/relation.js';
+import { createChatContextRooms } from './wiring/room.js';
 
 const CHAT_MODERATION_EXPIRY_QUEUE = queue('chat-moderation-expiry');
 const CHAT_ROOM_PURGE_SCAN_QUEUE = queue('chat-room-purge-scan');
@@ -136,6 +153,7 @@ function identityClient(service: ServiceView): InternalClient | null {
 const SESSION_PURGE_CHANNEL = 'chat:session-purge';
 const SessionPurgeSchema = AuthContextSchema.pick({ userId: true });
 type SessionPurge = z.infer<typeof SessionPurgeSchema>;
+
 const SESSION_ENDING_EVENTS = [
   'identity.session.revoked',
   'identity.sessions.revoked_all',
@@ -190,8 +208,8 @@ export default {
         });
       }
     }
-    let expiryRef: ChatModerationExpiryService | undefined;
-    let inviteRef: ChatRoomInviteService | undefined;
+    let expiryRef: ModerationExpiryDeps | undefined;
+    let inviteRef: RoomInviteDeps | undefined;
     ctx.provide(CHAT_REALTIME_TRANSPORT, (c) => c.get(REALTIME_TRANSPORT));
     ctx.provide(CHAT_REALTIME_CLIENT_AUTHORIZER, (c) => c.get(REALTIME_CLIENT_AUTHORIZER));
     ctx.provide(CHAT_CONTEXT_SEND_POLICY, () => ({ check: async () => ({ allowed: true }) }));
@@ -208,7 +226,7 @@ export default {
     const createChatService = (
       c: Parameters<typeof ctx.routers.add>[1] extends (c: infer C) => unknown ? C : never,
     ) =>
-      new ChatService({
+      createChatDeps({
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         transport: c.get(CHAT_REALTIME_TRANSPORT),
@@ -227,32 +245,33 @@ export default {
     const createMembershipService = (
       c: Parameters<typeof ctx.routers.add>[1] extends (c: infer C) => unknown ? C : never,
     ) =>
-      new ChatRoomMembershipService(
+      createMembershipDeps(
         c.get(DRIZZLE),
         c.get(EVENT_BUS),
         c.get(AUDIT_WRITER),
         c.get(CHAT_REALTIME_TRANSPORT),
         c.get(ACCOUNT_READER),
       );
-    ctx.provide(CHAT_SYSTEM_WRITER, createChatService);
-    ctx.provide(CHAT_BLOCK_WRITER, createChatService);
-    ctx.provide(CHAT_BLOCK_READER, createChatService);
-    ctx.provide(
-      CHAT_CONTEXT_ROOMS,
-      (c) =>
-        new ChatContextRoomService({
-          drizzle: c.get(DRIZZLE),
-          audit: c.get(AUDIT_WRITER),
-          events: c.get(EVENT_BUS),
-          accounts: c.get(ACCOUNT_READER),
-          transport: c.get(CHAT_REALTIME_TRANSPORT),
-          systemWriter: c.get(CHAT_SYSTEM_WRITER),
-        }),
+    ctx.provide(CHAT_SYSTEM_WRITER, (c) => createChatSystemWriter(createChatService(c)));
+    ctx.provide(CHAT_BLOCK_WRITER, (c) => createChatBlockWriter(createChatService(c)));
+    ctx.provide(CHAT_BLOCK_READER, (c) => createChatBlockWriter(createChatService(c)));
+    ctx.provide(CHAT_CONTEXT_ROOMS, (c) =>
+      createChatContextRooms({
+        drizzle: c.get(DRIZZLE),
+        audit: c.get(AUDIT_WRITER),
+        events: c.get(EVENT_BUS),
+        accounts: c.get(ACCOUNT_READER),
+        transport: c.get(CHAT_REALTIME_TRANSPORT),
+        systemWriter: c.get(CHAT_SYSTEM_WRITER),
+      }),
     );
     ctx.provide(CHAT_CONTEXT_ROOM_COMMANDS, (c) => c.get(CHAT_CONTEXT_ROOMS));
     const blockReaderCallerNames = parseInternalCallers(process.env['CHAT_BLOCK_READER_CALLERS']);
     ctx.routers.addInternal('chat', (c) =>
-      createInternalBlocksRouter(createChatService(c), blockReaderCallerNames),
+      createInternalBlocksRouter(
+        createChatBlockWriter(createChatService(c)),
+        blockReaderCallerNames,
+      ),
     );
     ctx.provide(CHAT_ROOM_ACCESS, (c) => ({
       verifyRoomAccess: async (roomId, viewerId, tx) => {
@@ -262,7 +281,7 @@ export default {
             FORBIDDEN: [ChatRoomNotMemberError, ChatPlayerBannedError],
           },
           () =>
-            createChatService(c).verifyRoomAccess(roomId, viewerId, tx as DrizzleTx | undefined),
+            verifyRoomAccess(createChatService(c), roomId, viewerId, tx as DrizzleTx | undefined),
         );
       },
     }));
@@ -275,7 +294,7 @@ export default {
           logger.warn('chat-moderation-expiry sweep skipped - service not constructed');
           return;
         }
-        const { mutes, bans, cooldowns } = await expiryRef.sweep();
+        const { mutes, bans, cooldowns } = await sweepExpiredModeration(expiryRef);
         if (mutes > 0 || bans > 0 || cooldowns > 0) {
           logger.info({ mutes, bans, cooldowns }, 'chat moderation expiry recorded');
         }
@@ -290,15 +309,15 @@ export default {
           logger.warn('chat-room-invite-expiry sweep skipped - service not constructed');
           return;
         }
-        const expired = await inviteRef.expireLapsedInvites();
+        const expired = await expireLapsedInvites(inviteRef);
         if (expired > 0) {
           logger.info({ expired }, 'chat room invites expired');
         }
       },
     });
 
-    let membershipRef: ChatRoomMembershipService | null = null;
-    let purgeRef: ChatRoomPurgeService | null = null;
+    let membershipRef: MembershipDeps | null = null;
+    let purgeRef: RoomPurgeDeps | null = null;
     let jobQueueRef: JobQueueAdapter | null = null;
 
     const requireJobQueue = (): JobQueueAdapter => {
@@ -325,14 +344,14 @@ export default {
       );
     };
 
-    let systemCardRef: ChatSystemCardService | null = null;
+    let systemCardRef: SystemCardDeps | null = null;
 
     ctx.events.on('chat.system_message.upserted', async (payload) => {
       if (!systemCardRef) {
         throw new Error('chat system card: service not constructed yet');
       }
       const card = domainEventSchemas['chat.system_message.upserted'].parse(payload);
-      const outcome = await systemCardRef.apply(card);
+      const outcome = await applySystemCard(systemCardRef, card);
       if (outcome === 'conflict') {
         logger.error(
           { messageId: card.messageId, roomId: card.roomId },
@@ -401,7 +420,7 @@ export default {
         if (!membershipRef) {
           throw new Error('chat account-closed: service not constructed yet');
         }
-        await membershipRef.handleAccountClosed({
+        await handleAccountClosed(membershipRef, {
           userId: payload.userId,
           closedAt: new Date(payload.closedAt),
         });
@@ -421,7 +440,7 @@ export default {
         if (!membershipRef) {
           throw new Error('chat account-reopened: service not constructed yet');
         }
-        await membershipRef.handleAccountReopened({ userId: payload.userId });
+        await handleAccountReopened(membershipRef, { userId: payload.userId });
       },
       onDeadLetter: (jobCtx, error) => {
         logger.error(
@@ -439,7 +458,7 @@ export default {
           throw new Error('chat room purge: service not constructed yet');
         }
         const queueRef = jobQueueRef;
-        const due = await purgeRef.listDueRooms(CHAT_ROOM_PURGE_BATCH);
+        const due = await listDueRooms(purgeRef, CHAT_ROOM_PURGE_BATCH);
         const tick = isoDay(new Date());
         for (const roomId of due) {
           await queueRef
@@ -466,7 +485,7 @@ export default {
         if (!purgeRef) {
           throw new Error('chat room purge: service not constructed yet');
         }
-        await purgeRef.purgeRoom(payload.roomId);
+        await purgeRoom(purgeRef, payload.roomId);
       },
       onDeadLetter: (jobCtx, error) => {
         logger.error(
@@ -478,7 +497,7 @@ export default {
 
     ctx.routers.add('chat', (c, options) => {
       const chatService = createChatService(c);
-      expiryRef = new ChatModerationExpiryService(c.get(DRIZZLE), c.get(AUDIT_WRITER));
+      expiryRef = { drizzle: c.get(DRIZZLE), audit: c.get(AUDIT_WRITER) };
       const expiryCron =
         (c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).chat.moderationExpiry?.cron : undefined) ??
         CHAT_MODERATION_EXPIRY_DEFAULT_CRON;
@@ -496,14 +515,14 @@ export default {
       }
       const membershipService = createMembershipService(c);
       membershipRef = membershipService;
-      purgeRef = new ChatRoomPurgeService(
-        c.get(DRIZZLE),
-        c.get(EVENT_BUS),
-        c.get(CHAT_REALTIME_TRANSPORT),
-        c.get(AUDIT_WRITER),
-      );
+      purgeRef = {
+        drizzle: c.get(DRIZZLE),
+        events: c.get(EVENT_BUS),
+        transport: c.get(CHAT_REALTIME_TRANSPORT),
+        audit: c.get(AUDIT_WRITER),
+      };
       jobQueueRef = c.get(JOB_QUEUE);
-      systemCardRef = new ChatSystemCardService(c.get(DRIZZLE), c.get(CHAT_REALTIME_TRANSPORT));
+      systemCardRef = { drizzle: c.get(DRIZZLE), transport: c.get(CHAT_REALTIME_TRANSPORT) };
       contextRoomsRef = c.get(CHAT_CONTEXT_ROOMS);
       drizzleRef = c.get(DRIZZLE);
       if (schedules) {
@@ -516,7 +535,7 @@ export default {
           )
           .catch((err: unknown) => logger.error({ err }, 'chat-room-purge schedule failed'));
       }
-      inviteRef = new ChatRoomInviteService(
+      inviteRef = createRoomInviteDeps(
         c.get(DRIZZLE),
         c.get(EVENT_BUS),
         c.get(ACCOUNT_READER),
@@ -539,15 +558,15 @@ export default {
         chatService,
         membershipService,
         inviteService: inviteRef,
-        roomBanService: new ChatRoomBanService(
-          c.get(DRIZZLE),
-          c.get(EVENT_BUS),
-          c.get(AUDIT_WRITER),
-          c.get(CHAT_REALTIME_TRANSPORT),
-          playerIdsOf(c.get(ACCOUNT_READER), logger),
-        ),
-        roomMuteService: new ChatRoomMuteService(c.get(DRIZZLE), c.get(AUDIT_WRITER)),
-        restrictionService: new ChatRoomRestrictionService(c.get(DRIZZLE), c.get(ACCOUNT_READER)),
+        roomBanService: {
+          drizzle: c.get(DRIZZLE),
+          events: c.get(EVENT_BUS),
+          audit: c.get(AUDIT_WRITER),
+          transport: c.get(CHAT_REALTIME_TRANSPORT),
+          identityReader: playerIdsOf(c.get(ACCOUNT_READER), logger),
+        },
+        roomMuteService: { drizzle: c.get(DRIZZLE), audit: c.get(AUDIT_WRITER) },
+        restrictionService: { drizzle: c.get(DRIZZLE), accounts: c.get(ACCOUNT_READER) },
         moderationService: c.get(CHAT_MODERATION),
         authorizer: c.get(CHAT_REALTIME_CLIENT_AUTHORIZER),
         adminGuard: c.get(ADMIN_GUARD),

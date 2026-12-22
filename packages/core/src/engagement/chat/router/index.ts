@@ -1,3 +1,20 @@
+import {
+  ChatRoomNotModeratorError,
+  ChatRoomSelfModerationError,
+  ChatRoomLastModeratorError,
+  ChatRoomOwnerCannotLeaveError,
+  ChatRoomJoinCodeNotFoundError,
+  ChatRoomBannedError,
+  ChatRoomNotMemberError,
+  ChatMessageNotFoundError,
+  ChatPlayerMutedError,
+  ChatPlayerBannedError,
+  ChatAdminPrivateRoomModerationError,
+  ChatRoomInviteOnlyError,
+  ChatRoomLockedError,
+  ChatRoomNotFoundError,
+  ChatSystemMessageProtectedError,
+} from '../service/shared/shared.errors.js';
 import { randomUUID } from 'node:crypto';
 import { implement } from '@orpc/server';
 import { populateContractRouterPaths } from '@orpc/contract';
@@ -30,36 +47,78 @@ import {
   type ChatRoomStreamEvent,
 } from '../contract/index.js';
 import {
-  ChatService,
   ChatRoomOwnershipError,
-  ChatRoomNotModeratorError,
-  ChatRoomSelfModerationError,
-  ChatRoomLastModeratorError,
-  ChatRoomOwnerCannotLeaveError,
   ChatRoomLimitReachedError,
   ChatRoomProtectedError,
+  ChatRoomSlugConflictError,
+  ChatRoomRuleNotFoundError,
+} from '../service/room/room.errors.js';
+import {
   ChatMessageBlockedError,
   ChatAttachmentRejectedError,
-  ChatSelfBlockError,
-  ChatSelfIgnoreError,
-  ChatRoomSlugConflictError,
-  ChatRoomJoinCodeNotFoundError,
-  ChatRoomBannedError,
-  ChatRoomNotMemberError,
-  ChatRoomRuleNotFoundError,
-} from '../service/chat.service.js';
+} from '../service/message/message.errors.js';
+import { ChatSelfBlockError, ChatSelfIgnoreError } from '../service/relation/relation.errors.js';
+import { verifyChannelAccess } from '../service/access/verify-room-access.js';
+import { subscribeRoom, subscribeSignals } from '../service/stream/subscribe-room.js';
+import { listRooms, listModeratedRooms, getRoom } from '../service/room/list-rooms.js';
+import { getRoomMessages, getGlobalMessages } from '../service/message/get-room-messages.js';
+import { sendRoomMessage, sendGlobalMessage } from '../service/message/send-room-message.js';
+import { deleteOwnMessage } from '../service/message/delete-own-message.js';
 import {
-  ChatMessageNotFoundError,
-  ChatPlayerMutedError,
-  ChatPlayerBannedError,
-  ChatAdminPrivateRoomModerationError,
-  ChatRoomInviteOnlyError,
-  ChatRoomLockedError,
-  ChatRoomNotFoundError,
-  ChatSystemMessageProtectedError,
-} from '../service/chat-moderation.service.js';
-import { ChatRoomMembershipService } from '../service/chat-room-membership.service.js';
-import { ChatRoomInviteService } from '../service/chat-room-invite.service.js';
+  listAdminRoomMessages,
+  listAdminMessages,
+} from '../service/message/list-admin-messages.js';
+import {
+  getOnlineCount,
+  listRoomUsers,
+  listRoomBlockedUsers,
+  listRoomMembers,
+} from '../service/membership/list-room-users.js';
+import {
+  listBlockedUsers,
+  blockUser,
+  unblockUser,
+  adminListBlockedUsers,
+} from '../service/relation/block-user.js';
+import {
+  listIgnoredUsers,
+  ignoreUser,
+  unignoreUser,
+  adminListIgnoredUsers,
+} from '../service/relation/ignore-user.js';
+import {
+  createPrivateRoom,
+  deletePrivateRoom,
+  updatePrivateRoom,
+} from '../service/room/create-private-room.js';
+import {
+  listRoomRules,
+  createRoomRule,
+  deleteRoomRule,
+  adminCreateRoomRule,
+  adminDeleteRoomRule,
+} from '../service/room/create-room-rule.js';
+import { updateRoomRule, adminUpdateRoomRule } from '../service/room/update-room-rule.js';
+import {
+  getRoomConfiguration,
+  updateRoomConfiguration,
+  adminUpdateRoomConfiguration,
+} from '../service/room/get-room-configuration.js';
+import { createRoom, updateRoom, deleteRoom } from '../service/room/create-room.js';
+import { listAdminRooms } from '../service/room/list-admin-rooms.js';
+import { type ChatDeps, type MembershipDeps } from '../service/shared/deps.js';
+
+import { joinRoom, joinPublicRoom, adminJoinRoom } from '../service/membership/join-room.js';
+import { leaveRoom, removeRoomMember } from '../service/membership/leave-room.js';
+import { setMemberRole } from '../service/membership/set-member-role.js';
+import { inviteToRoom } from '../service/membership/invite-to-room.js';
+import {
+  searchRoomInviteCandidates,
+  getRoomInviteStatuses,
+  listMyRoomInvites,
+} from '../service/membership/list-my-room-invites.js';
+import { acceptRoomInvite, declineRoomInvite } from '../service/membership/accept-room-invite.js';
+import { type RoomInviteDeps } from '../service/membership/room-invite-deps.js';
 import {
   ChatRoomInviteForbiddenError,
   ChatRoomInviteNotFoundError,
@@ -69,10 +128,17 @@ import {
   ChatRoomInviteeBannedError,
   ChatRoomInviteeNotPlayerError,
   ChatRoomInviterBlockedError,
-} from '../service/errors/chat-room-invite.errors.js';
-import { ChatRoomBanService } from '../service/chat-room-ban.service.js';
-import { ChatRoomMuteService } from '../service/chat-room-mute.service.js';
-import { ChatRoomRestrictionService } from '../service/chat-room-restriction.service.js';
+} from '../service/membership/membership.errors.js';
+import { banMember, unbanMember, type RoomBanDeps } from '../service/moderation/ban-member.js';
+import {
+  muteRoomMember,
+  unmuteRoomMember,
+  type RoomMuteDeps,
+} from '../service/moderation/mute-room-member.js';
+import {
+  listRoomRestrictions,
+  type RoomRestrictionDeps,
+} from '../service/moderation/list-room-restrictions.js';
 
 const MODERATION_TARGET_ERRORS = {
   NOT_FOUND: ChatRoomNotFoundError,
@@ -80,6 +146,7 @@ const MODERATION_TARGET_ERRORS = {
 };
 
 const chat = populateContractRouterPaths({ chat: chatContract }).chat;
+
 const JOIN_ROOM_RATE_LIMIT = {
   limit: 5,
   windowMs: 15 * 60 * 1_000,
@@ -137,12 +204,12 @@ export function createChatRouter({
   adminGuard,
   limiter,
 }: {
-  chatService: ChatService;
-  membershipService: ChatRoomMembershipService;
-  inviteService: ChatRoomInviteService;
-  roomBanService: ChatRoomBanService;
-  roomMuteService: ChatRoomMuteService;
-  restrictionService: ChatRoomRestrictionService;
+  chatService: ChatDeps;
+  membershipService: MembershipDeps;
+  inviteService: RoomInviteDeps;
+  roomBanService: RoomBanDeps;
+  roomMuteService: RoomMuteDeps;
+  restrictionService: RoomRestrictionDeps;
   moderationService: ChatModeration;
   authorizer: RealtimeClientAuthorizer;
   adminGuard: AdminGuard;
@@ -164,7 +231,7 @@ export function createChatRouter({
         NOT_FOUND: ChatRoomNotFoundError,
         FORBIDDEN: [ChatRoomNotMemberError, ChatPlayerBannedError],
       },
-      () => chatService.verifyChannelAccess(input.roomId ?? null, resolveViewerId(context)),
+      () => verifyChannelAccess(chatService, input.roomId ?? null, resolveViewerId(context)),
     );
 
   const openRoomStream = async (
@@ -174,7 +241,7 @@ export function createChatRouter({
   ) => {
     const roomId = await authorizeChannel(input, context);
     return createEventStreamGenerator<ChatRoomStreamEvent>(
-      (push) => chatService.subscribeRoom(roomId, push, resolveViewerId(context)),
+      (push) => subscribeRoom(chatService, roomId, push, resolveViewerId(context)),
       {
         signal,
         endAfter: isAccessRevoked,
@@ -196,11 +263,11 @@ export function createChatRouter({
 
   return os.router({
     listRooms: os.listRooms.handler(({ context }) => {
-      return chatService.listRooms(resolveViewerId(context));
+      return listRooms(chatService, resolveViewerId(context));
     }),
 
     listModeratedRooms: os.listModeratedRooms.handler(({ input, context }) =>
-      chatService.listModeratedRooms({ ...input, viewerId: viewerId(context) }),
+      listModeratedRooms(chatService, { ...input, viewerId: viewerId(context) }),
     ),
 
     getRoomMessages: os.getRoomMessages.handler(({ input, context }) => {
@@ -211,7 +278,7 @@ export function createChatRouter({
           FORBIDDEN: [ChatRoomNotMemberError, ChatPlayerMutedError, ChatPlayerBannedError],
         },
         () =>
-          chatService.getRoomMessages({
+          getRoomMessages(chatService, {
             roomId: input.roomId,
             limit: input.limit,
             before: input.before,
@@ -239,7 +306,7 @@ export function createChatRouter({
           BAD_REQUEST: [ChatMessageBlockedError, ChatAttachmentRejectedError],
         },
         () =>
-          chatService.sendRoomMessage({
+          sendRoomMessage(chatService, {
             userId,
             roomId: input.roomId,
             content: input.content,
@@ -260,20 +327,20 @@ export function createChatRouter({
             ChatSystemMessageProtectedError,
           ],
         },
-        () => chatService.deleteMessage(input.id, userId, context.clientMeta),
+        () => deleteOwnMessage(chatService, input.id, userId, context.clientMeta),
       );
     }),
 
     adminListRoomMessages: os.adminListRoomMessages.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'chat-moderation', 'view');
       return mapErrors({ NOT_FOUND: ChatRoomNotFoundError }, () =>
-        chatService.listAdminRoomMessages(input),
+        listAdminRoomMessages(chatService, input),
       );
     }),
 
     adminListMessages: os.adminListMessages.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'chat-moderation', 'view');
-      return chatService.listAdminMessages(input);
+      return listAdminMessages(chatService, input);
     }),
 
     adminDeleteMessage: os.adminDeleteMessage.handler(async ({ input, context }) => {
@@ -289,7 +356,7 @@ export function createChatRouter({
 
     getGlobalMessages: os.getGlobalMessages.handler(({ context }) =>
       mapErrors({ FORBIDDEN: ChatPlayerBannedError }, () =>
-        chatService.getGlobalMessages(undefined, resolveViewerId(context)),
+        getGlobalMessages(chatService, undefined, resolveViewerId(context)),
       ),
     ),
 
@@ -306,7 +373,7 @@ export function createChatRouter({
           FORBIDDEN: [ChatPlayerMutedError, ChatPlayerBannedError],
         },
         () =>
-          chatService.sendGlobalMessage({
+          sendGlobalMessage(chatService, {
             userId,
             content: input.content,
             attachment: input.attachment ?? null,
@@ -325,7 +392,7 @@ export function createChatRouter({
           channels: [chatChannel(null)],
         });
       }
-      const rooms = await chatService.listRooms(viewerId);
+      const rooms = await listRooms(chatService, viewerId);
       const globalRoom = rooms.find((room) => room.slug === GLOBAL_CHAT_ROOM_ID);
       const channels = [
         ...(globalRoom && !globalRoom.isBanned ? [chatChannel(null)] : []),
@@ -353,7 +420,7 @@ export function createChatRouter({
     streamSignals: os.streamSignals.handler(async ({ input, signal, context }) => {
       const roomId = await authorizeChannel(input, context);
       return createEventStreamGenerator(
-        (push) => chatService.subscribeSignals(roomId, push, resolveViewerId(context)),
+        (push) => subscribeSignals(chatService, roomId, push, resolveViewerId(context)),
         {
           signal,
           endAfter: (event) => event.name === ACCESS_REVOKED_SIGNAL,
@@ -365,43 +432,43 @@ export function createChatRouter({
     }),
 
     getOnlineCount: os.getOnlineCount.handler(async ({ input, context }) =>
-      chatService.getOnlineCount(await authorizeChannel(input, context)),
+      getOnlineCount(chatService, await authorizeChannel(input, context)),
     ),
 
     listBlockedUsers: os.listBlockedUsers.handler(({ input, context }) =>
-      chatService.listBlockedUsers({ blockerId: viewerId(context), ...input }),
+      listBlockedUsers(chatService, { blockerId: viewerId(context), ...input }),
     ),
 
     blockUser: os.blockUser.handler(({ input, context }) => {
       const userId = viewerId(context);
       return mapErrors({ BAD_REQUEST: ChatSelfBlockError }, () =>
-        chatService.blockUser(userId, input.blockedId, context.clientMeta),
+        blockUser(chatService, userId, input.blockedId, context.clientMeta),
       );
     }),
 
     unblockUser: os.unblockUser.handler(({ input, context }) => {
-      return chatService.unblockUser(viewerId(context), input.blockedId, context.clientMeta);
+      return unblockUser(chatService, viewerId(context), input.blockedId, context.clientMeta);
     }),
 
     listIgnoredUsers: os.listIgnoredUsers.handler(({ input, context }) =>
-      chatService.listIgnoredUsers({ ignorerId: viewerId(context), ...input }),
+      listIgnoredUsers(chatService, { ignorerId: viewerId(context), ...input }),
     ),
 
     ignoreUser: os.ignoreUser.handler(({ input, context }) => {
       const userId = viewerId(context);
       return mapErrors({ BAD_REQUEST: ChatSelfIgnoreError }, () =>
-        chatService.ignoreUser(userId, input.ignoredId, context.clientMeta),
+        ignoreUser(chatService, userId, input.ignoredId, context.clientMeta),
       );
     }),
 
     unignoreUser: os.unignoreUser.handler(({ input, context }) => {
-      return chatService.unignoreUser(viewerId(context), input.ignoredId, context.clientMeta);
+      return unignoreUser(chatService, viewerId(context), input.ignoredId, context.clientMeta);
     }),
 
     createPrivateRoom: os.createPrivateRoom.handler(({ input, context }) => {
       const userId = viewerId(context);
       return mapErrors({ CONFLICT: ChatRoomLimitReachedError }, () =>
-        chatService.createPrivateRoom({ userId, name: input.name, ...context.clientMeta }),
+        createPrivateRoom(chatService, { userId, name: input.name, ...context.clientMeta }),
       );
     }),
 
@@ -410,7 +477,7 @@ export function createChatRouter({
       return mapErrors(
         { NOT_FOUND: ChatRoomNotFoundError, FORBIDDEN: ChatRoomOwnershipError },
         () =>
-          chatService.deletePrivateRoom({ roomId: input.roomId, userId, ...context.clientMeta }),
+          deletePrivateRoom(chatService, { roomId: input.roomId, userId, ...context.clientMeta }),
       );
     }),
 
@@ -427,7 +494,7 @@ export function createChatRouter({
           FORBIDDEN: [ChatRoomBannedError, ChatRoomLockedError, ChatRoomInviteOnlyError],
         },
         () =>
-          membershipService.joinRoom({ userId, joinCode: input.joinCode, ...context.clientMeta }),
+          joinRoom(membershipService, { userId, joinCode: input.joinCode, ...context.clientMeta }),
       );
     }),
 
@@ -444,14 +511,18 @@ export function createChatRouter({
           FORBIDDEN: [ChatRoomBannedError, ChatRoomLockedError, ChatRoomInviteOnlyError],
         },
         () =>
-          membershipService.joinPublicRoom({ roomId: input.roomId, userId, ...context.clientMeta }),
+          joinPublicRoom(membershipService, {
+            roomId: input.roomId,
+            userId,
+            ...context.clientMeta,
+          }),
       );
     }),
 
     adminJoinRoom: os.adminJoinRoom.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'chat-room', 'update');
       return mapErrors({ NOT_FOUND: ChatRoomNotFoundError }, () =>
-        membershipService.adminJoinRoom({ roomId: input.roomId, userId, ip, userAgent }),
+        adminJoinRoom(membershipService, { roomId: input.roomId, userId, ip, userAgent }),
       );
     }),
 
@@ -463,7 +534,7 @@ export function createChatRouter({
           NOT_FOUND: ChatRoomNotFoundError,
           FORBIDDEN: ChatRoomNotMemberError,
         },
-        () => membershipService.leaveRoom({ userId, roomId: input.roomId, ...context.clientMeta }),
+        () => leaveRoom(membershipService, { userId, roomId: input.roomId, ...context.clientMeta }),
       );
     }),
 
@@ -487,7 +558,7 @@ export function createChatRouter({
           CONFLICT: [ChatRoomInviteeAlreadyMemberError, ChatRoomInvitePendingError],
         },
         () =>
-          inviteService.inviteToRoom({
+          inviteToRoom(inviteService, {
             actorId,
             roomId: input.roomId,
             userId: input.userId,
@@ -507,7 +578,7 @@ export function createChatRouter({
         return mapErrors(
           { NOT_FOUND: ChatRoomNotFoundError, FORBIDDEN: ChatRoomInviteForbiddenError },
           () =>
-            inviteService.searchRoomInviteCandidates({
+            searchRoomInviteCandidates(inviteService, {
               actorId,
               ...input,
               ...context.clientMeta,
@@ -525,12 +596,12 @@ export function createChatRouter({
       );
       return mapErrors(
         { NOT_FOUND: ChatRoomNotFoundError, FORBIDDEN: ChatRoomInviteForbiddenError },
-        () => inviteService.getRoomInviteStatuses({ actorId, ...input, ...context.clientMeta }),
+        () => getRoomInviteStatuses(inviteService, { actorId, ...input, ...context.clientMeta }),
       );
     }),
 
     listMyRoomInvites: os.listMyRoomInvites.handler(({ context }) =>
-      inviteService.listMyRoomInvites(viewerId(context)),
+      listMyRoomInvites(inviteService, viewerId(context)),
     ),
 
     acceptRoomInvite: os.acceptRoomInvite.handler(({ input, context }) => {
@@ -541,7 +612,7 @@ export function createChatRouter({
           FORBIDDEN: [ChatRoomBannedError, ChatRoomLockedError, ChatRoomInviterBlockedError],
         },
         () =>
-          inviteService.acceptRoomInvite({
+          acceptRoomInvite(inviteService, {
             userId,
             inviteId: input.inviteId,
             ...context.clientMeta,
@@ -552,7 +623,7 @@ export function createChatRouter({
     declineRoomInvite: os.declineRoomInvite.handler(({ input, context }) => {
       const userId = viewerId(context);
       return mapErrors({ NOT_FOUND: ChatRoomInviteNotFoundError }, () =>
-        inviteService.declineRoomInvite({
+        declineRoomInvite(inviteService, {
           userId,
           inviteId: input.inviteId,
           ...context.clientMeta,
@@ -566,7 +637,7 @@ export function createChatRouter({
           NOT_FOUND: ChatRoomNotFoundError,
           FORBIDDEN: [ChatRoomNotMemberError, ChatPlayerBannedError],
         },
-        () => chatService.getRoom({ roomId: input.roomId, viewerId: resolveViewerId(context) }),
+        () => getRoom(chatService, { roomId: input.roomId, viewerId: resolveViewerId(context) }),
       ),
     ),
 
@@ -576,13 +647,13 @@ export function createChatRouter({
           NOT_FOUND: ChatRoomNotFoundError,
           FORBIDDEN: [ChatRoomNotMemberError, ChatPlayerBannedError],
         },
-        () => chatService.listRoomRules(input.roomId, resolveViewerId(context)),
+        () => listRoomRules(chatService, input.roomId, resolveViewerId(context)),
       ),
     ),
 
     updatePrivateRoom: os.updatePrivateRoom.handler(({ input, context }) =>
       mapErrors({ NOT_FOUND: ChatRoomNotFoundError, FORBIDDEN: ChatRoomOwnershipError }, () =>
-        chatService.updatePrivateRoom({
+        updatePrivateRoom(chatService, {
           ...input,
           actorId: viewerId(context),
           ...context.clientMeta,
@@ -597,7 +668,7 @@ export function createChatRouter({
           FORBIDDEN: [ChatRoomNotMemberError, ChatRoomNotModeratorError],
         },
         () =>
-          chatService.createRoomRule({
+          createRoomRule(chatService, {
             ...input,
             actorId: viewerId(context),
             ...context.clientMeta,
@@ -609,7 +680,7 @@ export function createChatRouter({
       mapErrors(
         { FORBIDDEN: ChatRoomNotModeratorError, BAD_REQUEST: ChatRoomRuleNotFoundError },
         () =>
-          chatService.updateRoomRule({
+          updateRoomRule(chatService, {
             ...input,
             actorId: viewerId(context),
             ...context.clientMeta,
@@ -621,7 +692,7 @@ export function createChatRouter({
       mapErrors(
         { FORBIDDEN: ChatRoomNotModeratorError, BAD_REQUEST: ChatRoomRuleNotFoundError },
         () =>
-          chatService.deleteRoomRule({
+          deleteRoomRule(chatService, {
             ...input,
             actorId: viewerId(context),
             ...context.clientMeta,
@@ -635,13 +706,13 @@ export function createChatRouter({
           NOT_FOUND: ChatRoomNotFoundError,
           FORBIDDEN: [ChatRoomNotMemberError, ChatPlayerBannedError],
         },
-        () => chatService.getRoomConfiguration(input.roomId, resolveViewerId(context)),
+        () => getRoomConfiguration(chatService, input.roomId, resolveViewerId(context)),
       ),
     ),
 
     updateRoomConfiguration: os.updateRoomConfiguration.handler(({ input, context }) =>
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
-        chatService.updateRoomConfiguration({
+        updateRoomConfiguration(chatService, {
           ...input,
           actorId: viewerId(context),
           ...context.clientMeta,
@@ -651,13 +722,13 @@ export function createChatRouter({
 
     listRoomUsers: os.listRoomUsers.handler(({ input, context }) =>
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
-        chatService.listRoomUsers({ ...input, actorId: viewerId(context) }),
+        listRoomUsers(chatService, { ...input, actorId: viewerId(context) }),
       ),
     ),
 
     listRoomBlockedUsers: os.listRoomBlockedUsers.handler(({ input, context }) =>
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
-        chatService.listRoomBlockedUsers({ ...input, actorId: viewerId(context) }),
+        listRoomBlockedUsers(chatService, { ...input, actorId: viewerId(context) }),
       ),
     ),
 
@@ -670,7 +741,7 @@ export function createChatRouter({
           BAD_REQUEST: ChatRoomSelfModerationError,
         },
         () =>
-          membershipService.removeMember({
+          removeRoomMember(membershipService, {
             moderatorId,
             roomId: input.roomId,
             userId: input.userId,
@@ -687,7 +758,7 @@ export function createChatRouter({
           BAD_REQUEST: ChatRoomSelfModerationError,
         },
         () =>
-          membershipService.setMemberRole({
+          setMemberRole(membershipService, {
             actorId: viewerId(context),
             roomId: input.roomId,
             userId: input.userId,
@@ -706,7 +777,7 @@ export function createChatRouter({
           BAD_REQUEST: ChatRoomSelfModerationError,
         },
         () =>
-          roomBanService.banMember({
+          banMember(roomBanService, {
             moderatorId,
             roomId: input.roomId,
             userId: input.userId,
@@ -719,7 +790,7 @@ export function createChatRouter({
 
     unbanRoomMember: os.unbanRoomMember.handler(({ input, context }) =>
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
-        roomBanService.unbanMember({
+        unbanMember(roomBanService, {
           ...input,
           moderatorId: viewerId(context),
           ...context.clientMeta,
@@ -731,7 +802,7 @@ export function createChatRouter({
       mapErrors(
         { FORBIDDEN: ChatRoomNotModeratorError, BAD_REQUEST: ChatRoomSelfModerationError },
         () =>
-          roomMuteService.muteRoomMember({
+          muteRoomMember(roomMuteService, {
             roomId: input.roomId,
             userId: input.userId,
             moderatorId: viewerId(context),
@@ -744,7 +815,7 @@ export function createChatRouter({
 
     unmuteRoomMember: os.unmuteRoomMember.handler(({ input, context }) =>
       mapErrors({ FORBIDDEN: ChatRoomNotModeratorError }, () =>
-        roomMuteService.unmuteRoomMember({
+        unmuteRoomMember(roomMuteService, {
           ...input,
           moderatorId: viewerId(context),
           ...context.clientMeta,
@@ -759,7 +830,7 @@ export function createChatRouter({
           FORBIDDEN: [ChatRoomNotMemberError, ChatPlayerBannedError],
         },
         () =>
-          chatService.listRoomMembers({
+          listRoomMembers(chatService, {
             roomId: input.roomId,
             viewerId: viewerId(context),
           }),
@@ -769,7 +840,7 @@ export function createChatRouter({
     createRoom: os.createRoom.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'chat-room', 'create');
       return mapErrors({ CONFLICT: ChatRoomSlugConflictError }, () =>
-        chatService.createRoom({ ...input, actorId: userId, ip, userAgent }),
+        createRoom(chatService, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -780,40 +851,40 @@ export function createChatRouter({
           NOT_FOUND: ChatRoomNotFoundError,
           CONFLICT: [ChatRoomSlugConflictError, ChatRoomProtectedError],
         },
-        () => chatService.updateRoom({ ...input, actorId: userId, ip, userAgent }),
+        () => updateRoom(chatService, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
     listAdminRooms: os.listAdminRooms.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'chat-room', 'view');
-      return chatService.listAdminRooms(input);
+      return listAdminRooms(chatService, input);
     }),
 
     adminListRoomRestrictions: os.adminListRoomRestrictions.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'chat-moderation', 'view');
       return mapErrors({ NOT_FOUND: ChatRoomNotFoundError }, () =>
-        restrictionService.listRoomRestrictions(input),
+        listRoomRestrictions(restrictionService, input),
       );
     }),
 
     adminCreateRoomRule: os.adminCreateRoomRule.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'chat-room', 'update');
       return mapErrors({ NOT_FOUND: ChatRoomNotFoundError }, () =>
-        chatService.adminCreateRoomRule({ ...input, actorId: userId, ip, userAgent }),
+        adminCreateRoomRule(chatService, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
     adminUpdateRoomRule: os.adminUpdateRoomRule.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'chat-room', 'update');
       return mapErrors({ NOT_FOUND: [ChatRoomNotFoundError, ChatRoomRuleNotFoundError] }, () =>
-        chatService.adminUpdateRoomRule({ ...input, actorId: userId, ip, userAgent }),
+        adminUpdateRoomRule(chatService, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
     adminDeleteRoomRule: os.adminDeleteRoomRule.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'chat-room', 'update');
       return mapErrors({ NOT_FOUND: [ChatRoomNotFoundError, ChatRoomRuleNotFoundError] }, () =>
-        chatService.adminDeleteRoomRule({ ...input, actorId: userId, ip, userAgent }),
+        adminDeleteRoomRule(chatService, { ...input, actorId: userId, ip, userAgent }),
       );
     }),
 
@@ -821,7 +892,7 @@ export function createChatRouter({
       async ({ input, context }) => {
         const { userId, ip, userAgent } = await adminGuard.assert(context, 'chat-room', 'update');
         return mapErrors({ NOT_FOUND: ChatRoomNotFoundError }, () =>
-          chatService.adminUpdateRoomConfiguration({ ...input, actorId: userId, ip, userAgent }),
+          adminUpdateRoomConfiguration(chatService, { ...input, actorId: userId, ip, userAgent }),
         );
       },
     ),
@@ -829,18 +900,18 @@ export function createChatRouter({
     deleteRoom: os.deleteRoom.handler(async ({ input, context }) => {
       const { userId, ip, userAgent } = await adminGuard.assert(context, 'chat-room', 'delete');
       return mapErrors({ NOT_FOUND: ChatRoomNotFoundError, CONFLICT: ChatRoomProtectedError }, () =>
-        chatService.deleteRoom(input.id, userId, { ip, userAgent }),
+        deleteRoom(chatService, input.id, userId, { ip, userAgent }),
       );
     }),
 
     adminListBlockedUsers: os.adminListBlockedUsers.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'chat-moderation', 'view');
-      return chatService.adminListBlockedUsers(input);
+      return adminListBlockedUsers(chatService, input);
     }),
 
     adminListIgnoredUsers: os.adminListIgnoredUsers.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'chat-moderation', 'view');
-      return chatService.adminListIgnoredUsers(input);
+      return adminListIgnoredUsers(chatService, input);
     }),
 
     adminMute: os.adminMute.handler(async ({ input, context }) => {

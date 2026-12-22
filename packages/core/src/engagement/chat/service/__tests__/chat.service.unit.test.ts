@@ -1,15 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Account } from '@openora/core/contracts';
-import {
-  ChatMessageBlockedError,
-  gateContent,
-  latestExpiry,
-  parseMentionedUsernames,
-  visibleInRoster,
-} from '../chat.service.js';
-import { assertNotSelfModeration } from '../chat-room-moderation.service.js';
-import { ChatRoomSelfModerationError } from '../errors/chat-moderation.errors.js';
+import { ChatMessageBlockedError } from '../message/message.errors.js';
+import { gateContent } from '../message/send-room-message.js';
+import { latestExpiry } from '../room/list-rooms.js';
+import { parseMentionedUsernames } from '../message/emit-mentions.js';
+import { visibleInRoster } from '../membership/list-room-users.js';
+import { assertNotSelfModeration } from '../moderation/assert-room-moderator.js';
+import { ChatRoomSelfModerationError } from '../shared/shared.errors.js';
 
 const USER = 'a1b2c3d4-0000-4000-8000-000000000001';
 const OTHER = 'a1b2c3d4-0000-4000-8000-000000000002';

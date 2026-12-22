@@ -22,20 +22,25 @@ import {
   chatRoom,
   chatRoomMember,
 } from '../schema/index.js';
-import { ChatModerationExpiryService } from '../service/chat-moderation-expiry.service.js';
-import { ChatModerationService } from '../service/chat-moderation.service.js';
-import { ChatRoomBanService } from '../service/chat-room-ban.service.js';
-import { ChatRoomInviteService } from '../service/chat-room-invite.service.js';
-import { ChatRoomMembershipService } from '../service/chat-room-membership.service.js';
-import { ChatRoomMuteService } from '../service/chat-room-mute.service.js';
-import { ChatRoomRestrictionService } from '../service/chat-room-restriction.service.js';
-import { ChatService } from '../service/chat.service.js';
+import {
+  recordLapsedRow,
+  sweepExpiredModeration,
+} from '../service/moderation/sweep-expired-moderation.js';
+import { ChatModerationService } from '../service/moderation/chat-moderation-service.js';
+
+import { createRoomInviteDeps } from '../service/membership/room-invite-deps.js';
+import {
+  createMembershipDeps,
+  type MembershipDeps,
+  createChatDeps,
+} from '../service/shared/deps.js';
+import { handleAccountClosed } from '../service/membership/handle-account-closed.js';
 
 let db: TestDb;
 let redis: TestRedis;
 let harness: ReturnType<typeof engagementFlowHarness>;
 let moderation: ChatModerationService;
-let membership: ChatRoomMembershipService;
+let membership: MembershipDeps;
 let router: ReturnType<typeof createChatRouter>;
 
 const clientMeta = { ip: null, userAgent: null };
@@ -47,8 +52,8 @@ beforeAll(async () => {
   harness = engagementFlowHarness(db, redis);
   const { accounts, audit, events, identity, realtime } = harness;
   moderation = new ChatModerationService(drizzle, realtime, audit, events);
-  membership = new ChatRoomMembershipService(drizzle, events, audit, realtime, accounts);
-  const chat = new ChatService({
+  membership = createMembershipDeps(drizzle, events, audit, realtime, accounts);
+  const chat = createChatDeps({
     drizzle,
     events,
     audit,
@@ -62,10 +67,10 @@ beforeAll(async () => {
   router = createChatRouter({
     chatService: chat,
     membershipService: membership,
-    inviteService: new ChatRoomInviteService(drizzle, events, accounts, membership),
-    roomBanService: new ChatRoomBanService(drizzle, events, audit, realtime, identity),
-    roomMuteService: new ChatRoomMuteService(drizzle, audit),
-    restrictionService: new ChatRoomRestrictionService(drizzle, accounts),
+    inviteService: createRoomInviteDeps(drizzle, events, accounts, membership),
+    roomBanService: { drizzle, events, audit, transport: realtime, identityReader: identity },
+    roomMuteService: { drizzle, audit },
+    restrictionService: { drizzle, accounts },
     moderationService: moderation,
     authorizer: new SseClientAuthorizer(),
     adminGuard: new AdminGuard(drizzle, undefined),
@@ -198,7 +203,7 @@ describe('chat moderation', () => {
 
     await db.drizzle.db.update(user).set({ isActive: false }).where(eq(user.id, owner.id));
     const closedAt = new Date();
-    await membership.handleAccountClosed({ userId: owner.id, closedAt });
+    await handleAccountClosed(membership, { userId: owner.id, closedAt });
 
     const rows = await roomRows();
     expect(rows.filter((row) => row.role === 'owner').map((row) => row.userId)).toEqual([first.id]);
@@ -255,10 +260,10 @@ describe('chat moderation', () => {
         .values({ ...penalty(b.id, null), scope: '__all', mutedBy: admin.id })
         .returning({ id: chatMute.id }),
     ]);
-    const expiry = new ChatModerationExpiryService(db.drizzle, harness.audit);
+    const expiry = { drizzle: db.drizzle, audit: harness.audit };
 
-    await expiry.sweep();
-    await expiry.sweep();
+    await sweepExpiredModeration(expiry);
+    await sweepExpiredModeration(expiry);
     await drainAuditOutbox(db.drizzle.db);
 
     const search = async (q: string) =>
@@ -295,10 +300,11 @@ describe('chat moderation', () => {
     if (!row) {
       throw new Error('mute not inserted');
     }
-    const expiry = new ChatModerationExpiryService(db.drizzle, harness.audit);
+    const expiry = { drizzle: db.drizzle, audit: harness.audit };
 
-    await expiry.sweep();
-    const claimedByOverlappingSweep = await expiry['recordOne'](
+    await sweepExpiredModeration(expiry);
+    const claimedByOverlappingSweep = await recordLapsedRow(
+      expiry,
       chatMute,
       'chat.mute.expired',
       'chat_mute',
