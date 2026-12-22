@@ -93,3 +93,5 @@ export {
   projectionHeartbeatEveryMs,
 } from './projection-heartbeat.js';
 export { errorMessage } from './error-message.js';
+export { foldAsync } from './fold-async.js';
+export { walkPages } from './walk-pages.js';

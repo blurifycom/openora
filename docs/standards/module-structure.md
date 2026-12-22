@@ -65,13 +65,16 @@ Lint-enforced by `oss-module-shape/no-relative-zone-escape` (folded domains AND 
 
 ## Reuse these shared helpers (do not re-roll)
 
-| Need                                         | Use                                                                                             | From                      |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------- |
-| first-row-or-throw                           | `findOneOrThrow(await db.select()..., new XNotFoundError(id))`                                  | `@openora/core/server`    |
-| page offset                                  | `pageToOffset(page, limit)`                                                                     | `@openora/core/server`    |
-| ownership guard                              | `assertOwnership(row.userId, callerId, error)`                                                  | `@openora/core/server`    |
-| row -> DTO (Date/Decimal -> string)          | `serializeRow(row, { dateFields: [...], decimalFields: [...] })`                                | `@openora/core/server`    |
-| not-found / ownership / conflict error class | `makeNotFoundError('Entity')` / `makeOwnershipError('Entity')` / `makeConflictError(name, msg)` | `@openora/core/server`    |
-| a vendor protocol's own error reply          | `throw wireErrorResponse(status, body, { cause })` (400-599, JSON body, no oRPC envelope)       | `@openora/core/server`    |
-| push subscription -> SSE async generator     | `createEventStreamGenerator((push) => svc.subscribe(push), { signal, prime })`                  | `@openora/core/server`    |
-| canonical id/userId/pagination input         | `IdInputSchema` / `UserIdInputSchema` / `PageQuerySchema`                                       | `@openora/core/contracts` |
+| Need                                              | Use                                                                                             | From                      |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------- |
+| first-row-or-throw                                | `findOneOrThrow(await db.select()..., new XNotFoundError(id))`                                  | `@openora/core/server`    |
+| page offset                                       | `pageToOffset(page, limit)`                                                                     | `@openora/core/server`    |
+| ownership guard                                   | `assertOwnership(row.userId, callerId, error)`                                                  | `@openora/core/server`    |
+| row -> DTO (Date/Decimal -> string)               | `serializeRow(row, { dateFields: [...], decimalFields: [...] })`                                | `@openora/core/server`    |
+| not-found / ownership / conflict error class      | `makeNotFoundError('Entity')` / `makeOwnershipError('Entity')` / `makeConflictError(name, msg)` | `@openora/core/server`    |
+| a vendor protocol's own error reply               | `throw wireErrorResponse(status, body, { cause })` (400-599, JSON body, no oRPC envelope)       | `@openora/core/server`    |
+| push subscription -> SSE async generator          | `createEventStreamGenerator((push) => svc.subscribe(push), { signal, prime })`                  | `@openora/core/server`    |
+| accumulate over a loop that awaits                | `foldAsync(items, { seed, step, until })`, one step after the other, `until` stops early        | `@openora/core/server`    |
+| read a table page by page after a cursor          | `walkPages({ read, next })`, an async generator that `foldAsync` or `for await` consumes        | `@openora/core/server`    |
+| state that has to live (connection, timer, cache) | `createCell(initial)` with `get`, `set` and `update`                                            | `@openora/core/contracts` |
+| canonical id/userId/pagination input              | `IdInputSchema` / `UserIdInputSchema` / `PageQuerySchema`                                       | `@openora/core/contracts` |
