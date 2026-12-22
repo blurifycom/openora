@@ -32,10 +32,6 @@
   "packages/core/src/audit/migrate.ts": {
     "max-lines-per-function:migrate": 99
   },
-  "packages/core/src/audit/plugin.ts": {
-    "max-lines": 1370,
-    "max-lines-per-function:mapEventToRecord": 1205
-  },
   "packages/core/src/audit/router/index.ts": {
     "index-is-barrel": 1
   },
@@ -50,7 +46,7 @@
     "max-lines-per-function:shipAuditBatch": 86
   },
   "packages/core/src/audit/service/audit.service.ts": {
-    "max-lines": 763
+    "max-lines": 748
   },
   "packages/core/src/casino/gaming/adapters/rules/index.ts": {
     "index-is-barrel": 1
@@ -712,7 +708,7 @@
     "unique-export-name:balanceOf": 1
   },
   "packages/core/src/testing/wallet-flow-harness.ts": {
-    "max-lines-per-function:walletWorld": 141,
+    "max-lines-per-function:walletWorld": 139,
     "unique-export-name:balanceOf": 1
   },
   "packages/core/src/wallet/contract/index.ts": {

@@ -40,9 +40,11 @@ import {
   AuditSnapshotSchema,
   type AuditListFilters,
   type AuditExportFilters,
+  type AuditSnapshot,
   type MyRgHistoryEntry,
   type MyRgHistoryFilters,
 } from '../contract/index.js';
+import { isRecord } from './shared/is-record.js';
 
 const RG_LIMIT_ACTION_PREFIX = 'rg.limit.';
 const RG_LIMIT_CONFIRMED = 'rg.limit.change_confirmed';
@@ -51,10 +53,6 @@ const isConfirmedRaise = (action: string, after: unknown) =>
   action === RG_LIMIT_CONFIRMED && isRecord(after) && after['kind'] === 'increase';
 
 const notConfirmedRaise = sql`not (${auditLog.action} = ${RG_LIMIT_CONFIRMED} and coalesce(${auditLog.after}->>'kind', '') = 'increase')`;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function pick<T>(
   schema: { safeParse: (v: unknown) => { success: boolean; data?: T } },
@@ -304,8 +302,9 @@ async function chainCount(db: DrizzleDb | DrizzleTx, filters: AuditExportFilters
 
 const toDto = (row: AuditLog) => serializeRow(row, { dateFields: ['createdAt'] });
 
-export type RecordInput = Parameters<AuditWritePort['record']>[0] & {
-  result?: string | null;
+export type RecordInput = Omit<Parameters<AuditWritePort['record']>[0], 'before' | 'after'> & {
+  before?: AuditSnapshot;
+  after?: AuditSnapshot;
 };
 
 export const OutboxEntrySchema = z.object({

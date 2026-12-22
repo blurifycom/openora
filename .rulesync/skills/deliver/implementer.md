@@ -18,7 +18,7 @@ You start no subagents. Write no code comments anywhere: inline, JSDoc, tests or
 - Zod schemas live in the module's `contract/` or `schemas/` or in core contracts; types are inferred.
 - Services throw shared-factory domain errors; routers map them.
 - Tables live in the module's `schema/index.ts`, with no cross-module foreign keys; `pnpm regen` after schema edits; never hand-edit a migration.
-- Every state-changing action is audited, on its failure and refund branches too: a domain event declared in `domainEventSchemas` with its topic in `SUBSCRIBED_TOPICS` (`packages/core/src/audit/plugin.ts`), or `AUDIT_WRITER.record(...)`.
+- Every state-changing action is audited, on its failure and refund branches too: a domain event declared in `domainEventSchemas` with its topic in `SUBSCRIBED_TOPICS` (`packages/core/src/audit/contract/event-record/subscribed-topics.ts`), or `AUDIT_WRITER.record(...)`.
 - A new or changed route has one E2E in `packages/testing` with a happy and a hostile path; nothing mocks the database or a sibling service.
 - No speculative abstraction, vendor shortcut or compatibility shim.
 

@@ -9,7 +9,7 @@ const COMPLIANCE_CORE = [
   'compliance/service/kyc.service.ts',
   'compliance/service/rg.service.ts',
 ];
-const AUDIT_PLUGIN = 'audit/plugin.ts';
+const AUDIT_EVENTS = ['audit/plugin.ts', 'audit/service/event-record/**/*.ts'];
 const IDENTITY_SERVICE = 'pam/identity/service/**/*.ts';
 
 const SHARDS = {
@@ -23,8 +23,8 @@ const SHARDS = {
   ],
   'compliance-core': COMPLIANCE_CORE,
   'compliance-rest': ['compliance/**/*.ts', ...COMPLIANCE_CORE.map((file) => `!${file}`)],
-  'audit-plugin': [AUDIT_PLUGIN],
-  'audit-rest': ['audit/**/*.ts', `!${AUDIT_PLUGIN}`],
+  'audit-plugin': AUDIT_EVENTS,
+  'audit-rest': ['audit/**/*.ts', ...AUDIT_EVENTS.map((file) => `!${file}`)],
   'identity-service': [IDENTITY_SERVICE],
   'identity-rest': ['pam/identity/**/*.ts', `!${IDENTITY_SERVICE}`],
   'promo-gamification': ['promo/gamification/**/*.ts'],
