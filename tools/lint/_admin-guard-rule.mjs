@@ -53,7 +53,8 @@ function procedureOf(node, aliases) {
     return { contract: [...contract, ...path], path: [], middlewares: [] };
   }
   const procedure = procedureOf(node.callee.object, aliases);
-  const [middleware] = node.arguments;
+  const [argument] = node.arguments;
+  const middleware = aliases.get(argument?.name)?.init ?? argument;
   const isRouteMiddleware =
     node.callee.property.name === 'use' &&
     (procedure.path.length > 0 || isRequireAdminCall(middleware));
@@ -118,6 +119,17 @@ function isCoreRouterFile(file) {
 
 const ADMIN_PROCEDURE_SEGMENT = /^(?:admin|backoffice)/i;
 
+const IMPLEMENTERS = new Set(['implement', 'implementContract']);
+
+function handedOverAdminPath(call, aliases) {
+  if (call.callee.type !== 'Identifier' || IMPLEMENTERS.has(call.callee.name)) {
+    return undefined;
+  }
+  return call.arguments
+    .map((argument) => procedureOf(argument, aliases).path)
+    .find((path) => ADMIN_PROCEDURE_SEGMENT.test(path.at(-1) ?? ''));
+}
+
 const REMEDY =
   'Put `.use(requireAdmin(adminGuard, <resource>, <action>))` first on the procedure, or make ' +
   '`await adminGuard.assert(context, <resource>, <action>)` (or assertSuperAdmin) the first ' +
@@ -153,6 +165,7 @@ export const adminGuardFirst = {
     }
     const aliases = new Map();
     const handlers = [];
+    const calls = [];
     const guarded = new Set();
     return {
       VariableDeclarator(node) {
@@ -163,11 +176,25 @@ export const adminGuardFirst = {
         if (FUNCTION_NODE_TYPES.has(fn?.type) && isHandlerCallWith(node, fn)) {
           handlers.push({ fn, chain: node.callee.object });
         }
+        calls.push(node);
         if (isAdminGuardCall(node)) {
           guarded.add(enclosingHandler(node));
         }
       },
       'Program:exit'() {
+        for (const node of calls) {
+          const path = handedOverAdminPath(node, aliases)?.join('.');
+          if (path) {
+            reportUnlessBaselined(context, 'admin-guard-first', `${node.callee.name}(${path})`, {
+              node,
+              message: cite(
+                `${node.callee.name} receives only the ${path} part of the contract, so its file ` +
+                  'no longer shows that the routes are admin routes. Pass the whole implementer.',
+                DOCS.moduleStructure,
+              ),
+            });
+          }
+        }
         for (const { fn, chain } of handlers) {
           const procedure = procedureOf(chain, aliases);
           const problem = guardProblem(procedure, fn, guarded.has(fn));

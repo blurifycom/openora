@@ -139,6 +139,39 @@ test('admin-guard-first follows an alias back to the admin contract', () => {
   }
 });
 
+test('admin-guard-first follows a named requireAdmin', () => {
+  const can = "const canView = requireAdmin(adminGuard, 'wallet', 'view'); export const r = os.";
+  const handler = 'handler(async ({ input }) => list(input));';
+  assert.deepEqual(
+    lint('admin-guard-first', ROUTER, `${can}admin.list.use(canView).${handler}`),
+    [],
+  );
+  assert.match(
+    lint('admin-guard-first', ROUTER, `${can}list.use(audit).use(canView).${handler}`)[0],
+    /list route runs another middleware before requireAdmin/,
+  );
+  assert.match(
+    lint(
+      'admin-guard-first',
+      ROUTER,
+      `const canView = audit; ${can.split('; ')[1]}admin.list.use(canView).${handler}`,
+    )[0],
+    /admin\.list handler does not call adminGuard/,
+  );
+});
+
+test('admin-guard-first refuses to hand only the admin part of a contract to a group router', () => {
+  for (const part of ['os.admin', 'staff']) {
+    const code = `const staff = os.admin; export const r = walletRouter(${part}, deps, adminGuard);`;
+    assert.match(
+      lint('admin-guard-first', ROUTER, code)[0],
+      /walletRouter receives only the admin/,
+    );
+  }
+  const whole = 'export const r = walletRouter(os, deps, adminGuard);';
+  assert.deepEqual(lint('admin-guard-first', ROUTER, whole), []);
+});
+
 test('admin-guard-first accepts the guard as the first awaited statement', () => {
   const source = `export const a = os.withdrawals.list.handler(async ({ input, context }) => {
   await adminGuard.assert(context, 'withdrawal', 'view');
