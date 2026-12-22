@@ -4,7 +4,7 @@ import {
   type EmailRenderContext,
   type MailTemplate,
 } from '@openora/core/contracts';
-import { DefaultEmailTemplateRenderer } from '@openora/core/mail';
+import { createDefaultEmailTemplateRenderer } from '@openora/core/mail';
 import { globalStore } from './global-store.js';
 
 type RenderedWith = { template: MailTemplate; context: EmailRenderContext | undefined };
@@ -25,7 +25,7 @@ export default {
   dependsOn: ['mail'],
   register(ctx) {
     ctx.provide(EMAIL_TEMPLATE_RENDERER, () => {
-      const renderer = new DefaultEmailTemplateRenderer();
+      const renderer = createDefaultEmailTemplateRenderer();
       return {
         render(template, locale, recipientName, antiPhishingCode, context) {
           rendered.push({ template, context });
