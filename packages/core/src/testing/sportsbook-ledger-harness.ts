@@ -20,6 +20,8 @@ import { usdPivotRates } from './exchange-rates.js';
 import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
 import { ledgerPlayEligibility, walletBalance, walletTransaction } from '../wallet/schema/index.js';
 import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
+import { bonusGrantPort } from '../promo/bonus/wiring/grant.js';
+import { bonusWageringPort } from '../promo/bonus/wiring/wagering.js';
 import { createTestDb, type TestDb } from './real-infra.js';
 import { seedWalletWithBalance } from './seed-wallet.js';
 import { seedPlayerWithUser } from './seed-player.js';
@@ -50,9 +52,12 @@ export async function bootLedger() {
   const walletReader = new WalletReaderService({ drizzle, pivotCurrency: 'USD' });
   const rates = usdPivotRates(drizzle);
   const rgLimits = new LedgerRgLimitsService(drizzle, rates);
+  const grants = bonusGrantPort({ audit, concurrency: 'multiple' });
   const walletCommands = new WalletCommandsService(playEligibility, audit, {
     identityReader: identity,
     rgLimits,
+    bonusWagering: bonusWageringPort({ audit }),
+    bonusGrants: grants,
   });
   const config = { drizzle, audit };
   const debts = { drizzle, events, audit, identity, wallet: walletCommands, walletReader };
@@ -74,7 +79,7 @@ export async function bootLedger() {
     currencies: [{ currency: 'USD', decimals: 2 }],
     promotions: { enabled: true, maxPromotionStakeUsd: null, funder: {} },
   });
-  return { testDb, ledger, debts, walletCommands, rgLimits };
+  return { testDb, ledger, debts, walletCommands, rgLimits, grants };
 }
 
 export const money = (amount: number | string) => {

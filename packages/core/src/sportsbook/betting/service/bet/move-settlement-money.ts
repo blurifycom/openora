@@ -1,4 +1,4 @@
-import type { BonusCompletion, WalletTransactionType } from '@openora/core/contracts';
+import type { WalletTransactionType } from '@openora/core/contracts';
 import { type DrizzleTx, isPositiveMoney, moneyAdd, moneySubtract } from '@openora/core/server';
 import type { SportsbookBetRow } from '../../schema/index.js';
 import { cancelDebtForVoid } from '../debt/cancel-debt-for-void.js';
@@ -8,6 +8,7 @@ import type { DebtChange } from '../shared/shared.types.js';
 import { betCurrencyBalance } from './bet-currency-balance.js';
 import type { LedgerDeps, SettleArgs, WalletMove } from './bet.types.js';
 import { creditClosingRound } from './credit-closing-round.js';
+import { emitBonusCompletions } from './emit-bonus-completions.js';
 import { ledgerMismatch } from './bet.errors.js';
 import { stakeToReverse } from './stake-to-reverse.js';
 import { walletRef } from './wallet-ref.js';
@@ -23,7 +24,6 @@ type SettlementMoney = {
   moves: WalletMove[];
   balance: string;
   debtChange: DebtChange | undefined;
-  completed: readonly BonusCompletion[];
 };
 
 async function reverseVoidedStake(
@@ -51,7 +51,7 @@ async function reverseVoidedStake(
   };
 }
 
-async function payOut(
+export async function moveSettlementMoney(
   deps: LedgerDeps,
   tx: DrizzleTx,
   { settled, args, creditType, debt }: Settlement,
@@ -91,7 +91,6 @@ async function payOut(
     moves: [credit.move, ...debits],
     balance: offset ? offset.newBalance : credit.balance,
     debtChange: offset ? offset.change : reversal.debtChange,
-    completed: credit.completed,
   };
 }
 
@@ -107,27 +106,9 @@ async function closeSettledRound(
     currency: settled.currency,
     providerRef: { providerName: ref.providerName, externalRoundId: ref.externalRoundId },
   });
+  await emitBonusCompletions(deps, tx, settled, closed?.completed);
   return {
     moves: [],
     balance: closed?.newBalance ?? (await betCurrencyBalance(deps, tx, settled)),
-    completed: closed?.completed ?? [],
   };
-}
-
-export async function moveSettlementMoney(
-  deps: LedgerDeps,
-  tx: DrizzleTx,
-  settlement: Settlement,
-): Promise<Omit<SettlementMoney, 'completed'>> {
-  const { completed, ...money } = await payOut(deps, tx, settlement);
-  const { settled } = settlement;
-  for (const { grantId, convertedAmount } of completed) {
-    await deps.events.emitInTransaction(tx, 'promo.bonus.completed', {
-      userId: settled.userId,
-      grantId,
-      currency: settled.currency,
-      convertedAmount,
-    });
-  }
-  return money;
 }
