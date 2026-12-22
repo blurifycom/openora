@@ -64,7 +64,7 @@ export async function assertFreshReauthentication({
 }: {
   drizzle: DrizzleService;
   auth: Auth;
-  twoFactorLockout?: TwoFactorLockoutService;
+  twoFactorLockout: TwoFactorLockoutService;
   userId: User['id'];
   headers: Headers;
   currentPassword: string;
@@ -83,7 +83,7 @@ export async function assertFreshReauthentication({
     });
   }
 
-  await twoFactorLockout?.assertNotLocked(userId);
+  await twoFactorLockout.assertNotLocked(userId);
   const api = auth.api as unknown as TwoFactorVerifyApi;
   const challengeMethod = await resolveChallengeMethod(drizzle, userId);
   const verification = await verifyChallengeCode(
@@ -93,10 +93,10 @@ export async function assertFreshReauthentication({
     headers,
   );
   if (!verification.ok) {
-    await twoFactorLockout?.recordFailure(userId, challengeMethod, meta);
+    await twoFactorLockout.recordFailure(userId, challengeMethod, meta);
     throw new ORPCError('UNAUTHORIZED', { message: 'Invalid second-factor code.' });
   }
-  await twoFactorLockout?.reset(userId);
+  await twoFactorLockout.reset(userId);
 }
 
 export type FreshReauthenticationServiceDeps = {

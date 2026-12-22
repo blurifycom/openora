@@ -79,8 +79,8 @@ export class SessionService {
   private readonly drizzle: DrizzleService;
   private readonly events: EventBus;
   private readonly identityReader: IdentityReader;
-  private readonly mcpTokens: McpTokenRevocation | undefined;
-  private readonly sessionLimitClock: SessionLimitClockPort | undefined;
+  private readonly mcpTokens?: McpTokenRevocation | undefined;
+  private readonly sessionLimitClock?: SessionLimitClockPort | undefined;
 
   constructor({
     drizzle,

@@ -3,6 +3,7 @@ import { onTestFinished } from 'vitest';
 import { createRouterClient } from '@orpc/server';
 import { and, eq, sql } from 'drizzle-orm';
 import {
+  AdminSecurityConfigSchema,
   DEFAULT_PAYMENT_PROVIDER,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
@@ -44,7 +45,11 @@ import { DbAdminPermissionResolver } from '../iam/service/iam.service.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { hashWithdrawalPin } from '../pam/identity/service/withdrawal-pin-hash.service.js';
 import { user } from '@openora/core/pam/schema/identity';
-import { WithdrawalPinService } from '../pam/identity/service/withdrawal-pin.service.js';
+import { TwoFactorLockoutService } from '../pam/identity/service/two-factor-lockout.service.js';
+import {
+  WithdrawalPinService,
+  type WithdrawalPinServiceDeps,
+} from '../pam/identity/service/withdrawal-pin.service.js';
 import { TagService } from '../pam/tag/index.js';
 import { FundLockService } from '../promo/bonus/service/fund-lock.service.js';
 import { GrantLifecycleService } from '../promo/bonus/service/grant-lifecycle.service.js';
@@ -64,6 +69,29 @@ import { WalletService, type WalletServiceDeps } from '../wallet/service/wallet.
 
 const clientMeta = { ip: null, userAgent: null };
 const pinSecret = 'wallet-integration-withdrawal-pin';
+
+function withdrawalPinService({
+  drizzle,
+  events,
+  limiter,
+  identityReader,
+}: Pick<WithdrawalPinServiceDeps, 'drizzle' | 'events' | 'limiter' | 'identityReader'>) {
+  return new WithdrawalPinService({
+    drizzle,
+    events,
+    limiter,
+    identityReader,
+    auth: createAuth({ db: drizzle.db }),
+    hmacSecret: pinSecret,
+    trustedDeviceDays: 30,
+    twoFactorLockout: new TwoFactorLockoutService({
+      drizzle,
+      events,
+      identityReader,
+      config: AdminSecurityConfigSchema.parse({}).twoFactorLockout,
+    }),
+  });
+}
 
 export function walletWorld(
   db: TestDb,
@@ -95,15 +123,7 @@ export function walletWorld(
   });
   const playEligibility = new LedgerPlayEligibilityService(drizzle);
   const limiter = new RedisRateLimiter(redis.client);
-  const withdrawalSecurity = new WithdrawalPinService({
-    drizzle,
-    events,
-    limiter,
-    identityReader,
-    auth: createAuth({ db: drizzle.db }),
-    hmacSecret: pinSecret,
-    trustedDeviceDays: 30,
-  });
+  const withdrawalSecurity = withdrawalPinService({ drizzle, events, limiter, identityReader });
   const payment: PaymentAdapter = {
     processDeposit: async () => ({ status: 'completed', externalId: randomUUID() }),
     processWithdrawal: async () => ({ status: 'completed', externalId: randomUUID() }),

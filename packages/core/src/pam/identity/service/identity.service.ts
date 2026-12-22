@@ -486,11 +486,11 @@ export type IdentityServiceDeps = {
   geoCheck?: GeoCheckCommands;
   playerProvisioning?: PlayerProvisioning;
   cache?: CacheAdapter;
-  trustedDevices?: TrustedDeviceService;
-  twoFactorLockout?: TwoFactorLockoutService;
+  trustedDevices: TrustedDeviceService;
+  twoFactorLockout: TwoFactorLockoutService;
   twoFactorDelivery: TwoFactorDeliveryService;
   twoFactorIssuer?: string;
-  sessions?: SessionService;
+  sessions: SessionService;
   playEligibility: PlayEligibilityPublisher;
   social?: SocialAuthConfig;
 };
@@ -560,10 +560,10 @@ export class IdentityService {
   private readonly geoCheck?: GeoCheckCommands;
   private readonly cache?: CacheAdapter;
   private readonly existingAccountSignUps = new Set<string>();
-  private readonly trustedDevices?: TrustedDeviceService;
-  private readonly twoFactorLockout?: TwoFactorLockoutService;
+  private readonly trustedDevices: TrustedDeviceService;
+  private readonly twoFactorLockout: TwoFactorLockoutService;
   private readonly twoFactorDelivery: TwoFactorDeliveryService;
-  private readonly sessions?: SessionService;
+  private readonly sessions: SessionService;
   private readonly playEligibility: PlayEligibilityPublisher;
   private readonly social?: SocialAuthConfig;
 
@@ -670,7 +670,7 @@ export class IdentityService {
 
   private async endSessionsAfterPasswordReset(userId: User['id'], meta: ClientMeta) {
     try {
-      await this.sessions?.endSessionsAfterPasswordReset(userId, meta);
+      await this.sessions.endSessionsAfterPasswordReset(userId, meta);
     } catch (err) {
       identityLogger.error({ err, userId }, 'Ending the sessions after a password reset failed');
     }
@@ -678,7 +678,7 @@ export class IdentityService {
 
   private async revokeMcpTokensAfterCredentialChange(userId: User['id'], meta: ClientMeta) {
     try {
-      await this.sessions?.revokeMcpTokens(userId, userId, meta);
+      await this.sessions.revokeMcpTokens(userId, userId, meta);
     } catch (err) {
       identityLogger.error({ err, userId }, 'MCP token revocation after a password change failed');
     }
@@ -760,7 +760,7 @@ export class IdentityService {
     const controls = await getSecurityControls(
       this.drizzle,
       userId,
-      this.trustedDevices?.getTrustedDeviceDays() ?? 0,
+      this.trustedDevices.getTrustedDeviceDays(),
     );
     if (!controls) {
       throw new UserNotFoundError(userId);
@@ -1549,7 +1549,7 @@ export class IdentityService {
       if (body.twoFactorRedirect || !body.user || !body.token) {
         return {
           twoFactorRedirect: true,
-          trustedDeviceDays: this.trustedDevices?.getTrustedDeviceDays() ?? 0,
+          trustedDeviceDays: this.trustedDevices.getTrustedDeviceDays(),
           ...(existingUser
             ? { twoFactorMethod: await this.resolveTwoFactorMethod(existingUser.id) }
             : {}),
@@ -1941,7 +1941,7 @@ export class IdentityService {
     const session = await this.auth.api.getSession({ headers });
     const userId = (session?.user as BetterAuthUser | undefined)?.id;
     if (userId && session) {
-      await this.sessions?.endSignIn(userId, session.session.id);
+      await this.sessions.endSignIn(userId, session.session.id);
     }
     const authResponse = await this.auth.api.signOut({ headers, asResponse: true });
     this.forwardCookies(authResponse, resHeaders);
@@ -2013,12 +2013,12 @@ export class IdentityService {
     const pendingCookie = await this.twoFactorPendingCookie(headers);
     const userId =
       (await this.currentUserId(headers)) ??
-      (await this.twoFactorLockout?.resolvePendingUserId(pendingCookie));
+      (await this.twoFactorLockout.resolvePendingUserId(pendingCookie));
     if (!userId) {
       throw new ORPCError('UNAUTHORIZED', { message: 'Not signed in' });
     }
     await assertRateLimit(this.limiter, `send2faOtp:${userId}`, SEND_2FA_OTP_RATE_LIMIT);
-    await this.twoFactorLockout?.assertNotLocked(userId);
+    await this.twoFactorLockout.assertNotLocked(userId);
     return { maskedDestination: await this.sendOtpForCurrentMethod(userId, headers, resHeaders) };
   }
 
@@ -2171,9 +2171,9 @@ export class IdentityService {
     await assertRateLimit(this.limiter, `verify2fa:${twoFactorKey}`, VERIFY_2FA_RATE_LIMIT);
 
     const challengedUserId =
-      sessionUserId ?? (await this.twoFactorLockout?.resolvePendingUserId(pendingCookie));
+      sessionUserId ?? (await this.twoFactorLockout.resolvePendingUserId(pendingCookie));
     if (challengedUserId) {
-      await this.twoFactorLockout?.assertNotLocked(challengedUserId);
+      await this.twoFactorLockout.assertNotLocked(challengedUserId);
     }
     if (challengedUserId && !sessionUserId) {
       await assertCountryAllowed(this.geoCheck, await this.accountRole(challengedUserId), ip);
@@ -2187,7 +2187,7 @@ export class IdentityService {
     const body = { code: input.code, trustDevice };
     const res = await this.verifyChallengeCode(input.method, body, headers);
     if (!res.ok && challengedUserId && !isLostBackupCodeRace(res)) {
-      await this.twoFactorLockout?.recordFailure(challengedUserId, input.method, {
+      await this.twoFactorLockout.recordFailure(challengedUserId, input.method, {
         ip,
         userAgent,
       });
@@ -2212,7 +2212,7 @@ export class IdentityService {
       await this.assertChallengedAccountNotBlocked(challengedUserId, { ip, userAgent });
     }
     if (challengedUserId) {
-      await this.twoFactorLockout?.reset(challengedUserId);
+      await this.twoFactorLockout.reset(challengedUserId);
     }
     this.forwardCookies(res, resHeaders);
     const userId = challengedUserId ?? (await this.currentUserId(headers));
@@ -2253,7 +2253,7 @@ export class IdentityService {
         });
       }
       if (trustDevice) {
-        await this.trustedDevices?.trust(userId, { ip, userAgent });
+        await this.trustedDevices.trust(userId, { ip, userAgent });
         trustGranted = true;
       }
       await captureTimezone(this.playerProvisioning, userId, input.timezone);
@@ -2304,7 +2304,7 @@ export class IdentityService {
     const challengeHeaders = new Headers(headers);
     challengeHeaders.set('cookie', requestCookieHeader(signIn));
 
-    await this.twoFactorLockout?.assertNotLocked(userId);
+    await this.twoFactorLockout.assertNotLocked(userId);
 
     const challengeMethod = await resolveChallengeMethod(this.drizzle, userId);
     if (challengeMethod !== 'totp') {
@@ -2318,13 +2318,13 @@ export class IdentityService {
       challengeHeaders,
     );
     if (!verified.ok) {
-      await this.twoFactorLockout?.recordFailure(userId, challengeMethod, { ip, userAgent });
+      await this.twoFactorLockout.recordFailure(userId, challengeMethod, { ip, userAgent });
     }
     await ensureOk(verified);
-    await this.twoFactorLockout?.reset(userId);
+    await this.twoFactorLockout.reset(userId);
 
     this.forwardCookies(verified, resHeaders);
-    await this.trustedDevices?.trust(userId, { ip, userAgent });
+    await this.trustedDevices.trust(userId, { ip, userAgent });
     const playerId = await this.identityReader.getPlayerIdByUserIdSafe(userId);
     this.events.emit('identity.2fa.verified', {
       userId,
@@ -2359,14 +2359,14 @@ export class IdentityService {
     code: string;
     method: StepUpMethod;
   }): Promise<TwoFactorChallengeMethod> {
-    await this.twoFactorLockout?.assertNotLocked(userId);
+    await this.twoFactorLockout.assertNotLocked(userId);
     const challengeMethod =
       method === 'backup_code' ? 'backup_code' : await resolveChallengeMethod(this.drizzle, userId);
     if (challengeMethod === 'backup_code') {
       try {
         await assertAccountPassword({ drizzle: this.drizzle, auth: this.auth, userId, password });
       } catch (err) {
-        await this.twoFactorLockout?.recordFailure(userId, challengeMethod, meta);
+        await this.twoFactorLockout.recordFailure(userId, challengeMethod, meta);
         throw err;
       }
     }
@@ -2379,10 +2379,10 @@ export class IdentityService {
       throw new ORPCError('CONFLICT', { message: 'This backup code has just been used.' });
     }
     if (!res.ok) {
-      await this.twoFactorLockout?.recordFailure(userId, challengeMethod, meta);
+      await this.twoFactorLockout.recordFailure(userId, challengeMethod, meta);
     }
     await ensureOk(res, { genericMessage: 'Invalid authenticator code' });
-    await this.twoFactorLockout?.reset(userId);
+    await this.twoFactorLockout.reset(userId);
     this.events.emit('identity.2fa.verified', {
       userId,
       playerId: await this.identityReader.getPlayerIdByUserIdSafe(userId),
@@ -2428,7 +2428,7 @@ export class IdentityService {
     this.forwardCookies(res, resHeaders);
     const body = (await res.json()) as { backupCodes: string[] };
 
-    await this.trustedDevices?.revokeAllForUser(userId, userId);
+    await this.trustedDevices.revokeAllForUser(userId, userId);
 
     this.events.emit('identity.2fa.backup_codes_regenerated', {
       userId,
@@ -2478,8 +2478,8 @@ export class IdentityService {
     this.forwardCookies(res, resHeaders);
     await this.setTwoFactorMethod(userId, null);
 
-    await this.trustedDevices?.revokeAllForUser(userId, userId);
-    await this.sessions?.revokeAllSessions(userId, userId, { ip, userAgent });
+    await this.trustedDevices.revokeAllForUser(userId, userId);
+    await this.sessions.revokeAllSessions(userId, userId, { ip, userAgent });
     await this.drizzle.db
       .update(user)
       .set({ requireTwoFactorOnLogin: false })
@@ -2753,7 +2753,7 @@ export class IdentityService {
       .set({ requireTwoFactorOnLogin: input.enabled })
       .where(eq(user.id, userId));
     if (input.enabled) {
-      await this.trustedDevices?.revokeAllForUser(userId, userId);
+      await this.trustedDevices.revokeAllForUser(userId, userId);
     }
     this.events.emit('identity.security.require_two_factor.updated', {
       userId,
@@ -3102,8 +3102,8 @@ export class IdentityService {
       .catch((err: unknown) =>
         identityLogger.error({ err, userId }, 'email-change notice (new address) enqueue failed'),
       );
-    await this.trustedDevices?.revokeAllForUser(userId, userId);
-    await this.sessions?.revokeAllSessions(userId, userId, meta);
+    await this.trustedDevices.revokeAllForUser(userId, userId);
+    await this.sessions.revokeAllSessions(userId, userId, meta);
     if (before.loginWithdrawalAlertsEnabled) {
       await this.drizzle.db
         .update(user)

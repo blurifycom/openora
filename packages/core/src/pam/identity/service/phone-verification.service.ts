@@ -53,7 +53,7 @@ export type PhoneVerificationServiceDeps = {
   limiter: RateLimiterAdapter;
   auth: Auth;
   identityReader: IdentityReader;
-  twoFactorLockout?: TwoFactorLockoutService;
+  twoFactorLockout: TwoFactorLockoutService;
   trustedDeviceDays: number;
 };
 
@@ -64,7 +64,7 @@ export class PhoneVerificationService {
   private readonly limiter: RateLimiterAdapter;
   private readonly auth: Auth;
   private readonly identityReader: IdentityReader;
-  private readonly twoFactorLockout?: TwoFactorLockoutService;
+  private readonly twoFactorLockout: TwoFactorLockoutService;
   private readonly trustedDeviceDays: number;
 
   constructor({

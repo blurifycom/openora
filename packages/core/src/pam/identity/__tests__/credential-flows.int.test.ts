@@ -161,11 +161,19 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     identityReader,
     config: config.twoFactorLockout,
   });
+  const trustedDevices = new TrustedDeviceService({
+    drizzle,
+    events,
+    identityReader,
+    trustedDeviceDays: config.trustedDeviceDays,
+  });
   const identity = new IdentityService({
     drizzle,
     events,
     audit,
     sessions,
+    trustedDevices,
+    twoFactorLockout,
     playerProvisioning: container.get(PLAYER_PROVISIONING),
     platformConfig,
     ...(loginIpLimit === undefined
@@ -186,7 +194,6 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
       mailDispatch,
       sms,
     }),
-    twoFactorLockout,
   });
   const phoneLogin = new PhoneLoginService({ drizzle, events, limiter, cache, auth, sms });
   const serviceDeps = {
@@ -215,7 +222,6 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     resolver,
     loginEnforcement: new LoginEnforcementService(sessions, playEligibility),
     makeRouter: () => {
-      const trustedDevices = new TrustedDeviceService(serviceDeps);
       const realtime = new RedisPubSubRealtimeTransport(redis.client, randomUUID());
       return createIdentityRouter(
         identity,

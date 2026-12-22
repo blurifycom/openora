@@ -57,7 +57,7 @@ export type WithdrawalPinServiceDeps = {
   limiter: RateLimiterAdapter;
   auth: Auth;
   identityReader: IdentityReader;
-  twoFactorLockout?: TwoFactorLockoutService;
+  twoFactorLockout: TwoFactorLockoutService;
   mailDispatch?: MailDispatchPort | undefined;
   hmacSecret: string;
   trustedDeviceDays: number;
@@ -69,7 +69,7 @@ export class WithdrawalPinService implements WithdrawalSecurity {
   private readonly limiter: RateLimiterAdapter;
   private readonly auth: Auth;
   private readonly identityReader: IdentityReader;
-  private readonly twoFactorLockout?: TwoFactorLockoutService;
+  private readonly twoFactorLockout: TwoFactorLockoutService;
   private readonly mailDispatch?: MailDispatchPort | undefined;
   private readonly hmacSecret: string;
   private readonly trustedDeviceDays: number;
