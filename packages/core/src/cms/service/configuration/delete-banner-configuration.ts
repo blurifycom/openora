@@ -1,6 +1,5 @@
 import { eq } from 'drizzle-orm';
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { withAdvisoryXactLock, findOneOrThrow } from '@openora/core/server';
+import { withAdvisoryXactLock, type AdminCaller } from '@openora/core/server';
 import {
   bannerConfiguration as bannerConfigurationTable,
   bannerSchedule as bannerScheduleTable,
@@ -13,23 +12,20 @@ import {
   withBannerImageUrlLocks,
 } from '../shared/with-banner-image-url-locks.js';
 import {
-  BannerConfigurationNotFoundError,
   BannerConfigurationIsDefaultError,
   BannerConfigurationHasScheduleError,
 } from './configuration.errors.js';
+import { actorFields } from '../shared/actor-fields.js';
+import { findBannerConfiguration } from './find-banner-configuration.js';
 
 export async function deleteBannerConfiguration(
   deps: CmsDeps,
   id: string,
-  actorId: User['id'],
-  meta?: ClientMeta,
+  actor: AdminCaller,
 ): Promise<{ success: true }> {
   const droppedImageUrls = await deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLock(tx, bannerConfigurationMutationLockKey(id), async () => {
-      const existing = findOneOrThrow(
-        await tx.select().from(bannerConfigurationTable).where(eq(bannerConfigurationTable.id, id)),
-        new BannerConfigurationNotFoundError(id),
-      );
+      const existing = await findBannerConfiguration(tx, id);
       if (existing.isDefault) {
         throw new BannerConfigurationIsDefaultError();
       }
@@ -57,9 +53,7 @@ export async function deleteBannerConfiguration(
   deps.events.emit('cms.banner.configuration.deleted', {
     bannerConfigurationId: id,
     droppedImageUrls,
-    actorId,
-    ip: meta?.ip ?? null,
-    userAgent: meta?.userAgent ?? null,
+    ...actorFields(actor),
   });
   return { success: true };
 }

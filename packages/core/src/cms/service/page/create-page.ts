@@ -1,9 +1,9 @@
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { findOneOrThrow, invalidate } from '@openora/core/server';
+import { findOneOrThrow, invalidate, type AdminCaller } from '@openora/core/server';
 import { page as pageTable } from '../../schema/index.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { PageNotFoundError } from './page.errors.js';
 import { pageCacheKey, toPage } from './page.mappers.js';
+import { actorFields } from '../shared/actor-fields.js';
 
 export async function createPage(
   deps: CmsDeps,
@@ -13,8 +13,7 @@ export async function createPage(
     content?: unknown;
     publishedAt?: string;
   },
-  actorId: User['id'],
-  meta?: ClientMeta,
+  actor: AdminCaller,
 ) {
   const record = findOneOrThrow(
     await deps.drizzle.db
@@ -31,16 +30,14 @@ export async function createPage(
   await invalidate(deps.cache, pageCacheKey(input.slug));
   deps.events.emit('cms.page.created', {
     pageId: record.id,
-    actorId,
-    ip: meta?.ip ?? null,
-    userAgent: meta?.userAgent ?? null,
+    ...actorFields(actor),
   });
   if (record.publishedAt) {
     deps.events.emit('cms.page.published', {
       pageId: record.id,
       slug: record.slug,
-      ip: meta?.ip ?? null,
-      userAgent: meta?.userAgent ?? null,
+      ip: actor.ip,
+      userAgent: actor.userAgent,
     });
   }
   return toPage(record);

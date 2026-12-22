@@ -428,8 +428,6 @@
     "packages/core/src/audit/service/audit.service.ts:HashVersionPendingError",
     "packages/core/src/casino/gaming/service/game-category-rule.service.ts:GameSearchRuleTooBroadError",
     "packages/core/src/casino/gaming/service/gaming.service.ts:GameGeoRestrictedError",
-    "packages/core/src/cms/service/configuration/configuration.errors.ts:BannerConfigurationImageCountError",
-    "packages/core/src/cms/service/schedule/schedule.errors.ts:BannerScheduleOverlapError",
     "packages/core/src/common/errors/errors.base.ts:AppError",
     "packages/core/src/compliance/service/rg-self-service.service.ts:CooldownNotElapsedError",
     "packages/core/src/compliance/service/rg-self-service.service.ts:LimitChangeExpiredError",

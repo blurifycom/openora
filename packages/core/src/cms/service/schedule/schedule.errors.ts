@@ -1,39 +1,35 @@
 import { makeConflictError, createDomainError, makeNotFoundError } from '@openora/core/server';
 
 export const DefaultBannerCannotBeScheduledError = makeConflictError(
-  'DefaultBannerCannotBeScheduledError',
+  { name: 'DefaultBannerCannotBeScheduledError', code: 'CONFLICT' },
   'Set a different placement default before scheduling this configuration',
   { reason: 'defaultConfiguration' },
 );
 
 export const BannerScheduleExtensionError = createDomainError<[]>(
-  'BannerScheduleExtensionError',
+  { name: 'BannerScheduleExtensionError', code: 'BAD_REQUEST' },
   () => 'The new end must not be later than the current schedule end',
   { reason: 'scheduleExtension' },
 );
 
-export const BannerScheduleNotFoundError = makeNotFoundError('BannerSchedule');
+export const BannerScheduleNotFoundError = makeNotFoundError('BannerSchedule', 'NOT_FOUND');
 
 export const BannerScheduleInvalidRangeError = createDomainError<[reason: string]>(
-  'BannerScheduleInvalidRangeError',
+  { name: 'BannerScheduleInvalidRangeError', code: 'BAD_REQUEST' },
   (reason) => `Invalid banner schedule range: ${reason}`,
 );
 
 export const BannerScheduleExpiredError = makeConflictError(
-  'BannerScheduleExpiredError',
+  { name: 'BannerScheduleExpiredError', code: 'CONFLICT' },
   'An expired banner schedule cannot be resumed',
 );
 
-export type BannerScheduleOverlapData = { startsAt: string; endsAt: string };
-
-export class BannerScheduleOverlapError extends Error {
-  readonly data: BannerScheduleOverlapData;
-
-  constructor(startsAt: Date | string, endsAt: Date | string) {
-    const startsAtIso = startsAt instanceof Date ? startsAt.toISOString() : startsAt;
-    const endsAtIso = endsAt instanceof Date ? endsAt.toISOString() : endsAt;
-    super(`This placement already has a schedule for ${startsAtIso} - ${endsAtIso}`);
-    this.name = 'BannerScheduleOverlapError';
-    this.data = { startsAt: startsAtIso, endsAt: endsAtIso };
-  }
-}
+export const BannerScheduleOverlapError = createDomainError<
+  [startsAt: Date, endsAt: Date],
+  { startsAt: string; endsAt: string }
+>(
+  { name: 'BannerScheduleOverlapError', code: 'CONFLICT' },
+  (startsAt, endsAt) =>
+    `This placement already has a schedule for ${startsAt.toISOString()} - ${endsAt.toISOString()}`,
+  (startsAt, endsAt) => ({ startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() }),
+);

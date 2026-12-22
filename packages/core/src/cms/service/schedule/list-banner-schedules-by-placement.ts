@@ -1,10 +1,10 @@
-import { eq, asc, sql, inArray } from 'drizzle-orm';
+import { eq, asc } from 'drizzle-orm';
 import {
   bannerSchedule as bannerScheduleTable,
   bannerConfiguration as bannerConfigurationTable,
-  bannerImage as bannerImageTable,
 } from '../../schema/index.js';
 import { toBannerConfigurationSummary } from '../configuration/configuration.mappers.js';
+import { imageCountsByConfiguration } from '../configuration/image-counts-by-configuration.js';
 import { imageCountBoundsFor } from '../configuration/image-count-bounds-for.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { toBannerSchedule } from './schedule.mappers.js';
@@ -20,20 +20,9 @@ export async function listBannerSchedulesByPlacement(deps: CmsDeps, placement: s
     .where(eq(bannerConfigurationTable.placement, placement))
     .orderBy(asc(bannerScheduleTable.startsAt));
 
-  const configIds = rows.map((r) => r.configuration.id);
-  const counts = configIds.length
-    ? await deps.drizzle.db
-        .select({
-          bannerConfigurationId: bannerImageTable.bannerConfigurationId,
-          imageCount: sql<number>`count(*)::int`,
-          slotCount: sql<number>`count(distinct ${bannerImageTable.sortOrder})::int`,
-        })
-        .from(bannerImageTable)
-        .where(inArray(bannerImageTable.bannerConfigurationId, configIds))
-        .groupBy(bannerImageTable.bannerConfigurationId)
-    : [];
-  const countByConfig = new Map(
-    counts.map(({ bannerConfigurationId, ...count }) => [bannerConfigurationId, count]),
+  const countByConfig = await imageCountsByConfiguration(
+    deps,
+    rows.map((r) => r.configuration.id),
   );
 
   return rows.map((r) => ({

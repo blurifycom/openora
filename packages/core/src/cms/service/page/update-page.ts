@@ -1,10 +1,10 @@
 import { eq } from 'drizzle-orm';
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { findOneOrThrow, invalidate } from '@openora/core/server';
+import { findOneOrThrow, invalidate, type AdminCaller } from '@openora/core/server';
 import { page as pageTable } from '../../schema/index.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { PageNotFoundError } from './page.errors.js';
 import { pageCacheKey, toPage } from './page.mappers.js';
+import { actorFields } from '../shared/actor-fields.js';
 
 export async function updatePage(
   deps: CmsDeps,
@@ -15,8 +15,7 @@ export async function updatePage(
     content?: unknown;
     publishedAt?: string | null;
   },
-  actorId: User['id'],
-  meta?: ClientMeta,
+  actor: AdminCaller,
 ) {
   const existing = findOneOrThrow(
     await deps.drizzle.db.select().from(pageTable).where(eq(pageTable.id, input.id)),
@@ -25,24 +24,20 @@ export async function updatePage(
 
   const wasPublished = existing.publishedAt !== null;
 
-  const patch: Partial<typeof pageTable.$inferInsert> = {};
-  if (input.slug !== undefined) {
-    patch.slug = input.slug;
-  }
-  if (input.title !== undefined) {
-    patch.title = input.title;
-  }
-  if (input.content !== undefined) {
-    patch.content = input.content as object;
-  }
-  if (input.publishedAt !== undefined) {
-    patch.publishedAt = input.publishedAt ? new Date(input.publishedAt) : null;
-  }
-
   const record = findOneOrThrow(
     await deps.drizzle.db
       .update(pageTable)
-      .set(patch)
+      .set({
+        slug: input.slug,
+        title: input.title,
+        content: input.content as object | undefined,
+        publishedAt:
+          input.publishedAt === undefined
+            ? undefined
+            : input.publishedAt
+              ? new Date(input.publishedAt)
+              : null,
+      })
       .where(eq(pageTable.id, input.id))
       .returning(),
     new PageNotFoundError(input.id),
@@ -52,17 +47,15 @@ export async function updatePage(
 
   deps.events.emit('cms.page.updated', {
     pageId: record.id,
-    actorId,
-    ip: meta?.ip ?? null,
-    userAgent: meta?.userAgent ?? null,
+    ...actorFields(actor),
   });
   const nowPublished = record.publishedAt !== null;
   if (!wasPublished && nowPublished) {
     deps.events.emit('cms.page.published', {
       pageId: record.id,
       slug: record.slug,
-      ip: meta?.ip ?? null,
-      userAgent: meta?.userAgent ?? null,
+      ip: actor.ip,
+      userAgent: actor.userAgent,
     });
   }
 

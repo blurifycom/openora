@@ -1,7 +1,6 @@
 import { eq, desc, asc } from 'drizzle-orm';
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { withAdvisoryXactLock, findOneOrThrow } from '@openora/core/server';
-import type { BannerLayout } from '../../contract/index.js';
+import { withAdvisoryXactLock, findOneOrThrow, type AdminCaller } from '@openora/core/server';
+import type { CreateBannerConfigurationInput } from '../../contract/index.js';
 import {
   bannerConfiguration as bannerConfigurationTable,
   bannerImage as bannerImageTable,
@@ -12,12 +11,12 @@ import { bannerConfigurationCreateLockKey } from '../shared/with-banner-image-ur
 import { BannerConfigurationNotFoundError } from './configuration.errors.js';
 import { toBannerConfiguration } from './configuration.mappers.js';
 import { imageCountBoundsFor } from './image-count-bounds-for.js';
+import { actorFields } from '../shared/actor-fields.js';
 
 export async function createBannerConfiguration(
   deps: CmsDeps,
-  input: { placement: string; layout: BannerLayout; reuseExisting?: boolean },
-  actorId: User['id'],
-  meta?: ClientMeta,
+  input: CreateBannerConfigurationInput,
+  actor: AdminCaller,
 ) {
   const { record, images, created } = await deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLock(tx, bannerConfigurationCreateLockKey(input.placement), async () => {
@@ -48,7 +47,7 @@ export async function createBannerConfiguration(
             placement: input.placement,
             layout: input.layout,
             isDefault: false,
-            createdBy: actorId,
+            createdBy: actor.userId,
           })
           .returning(),
         new BannerConfigurationNotFoundError(input.placement),
@@ -59,9 +58,7 @@ export async function createBannerConfiguration(
   if (created) {
     deps.events.emit('cms.banner.configuration.created', {
       bannerConfigurationId: record.id,
-      actorId,
-      ip: meta?.ip ?? null,
-      userAgent: meta?.userAgent ?? null,
+      ...actorFields(actor),
     });
   }
   return toBannerConfiguration(record, images, imageCountBoundsFor(deps, record));

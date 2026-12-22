@@ -1,4 +1,4 @@
-export { createCmsDeps, type CmsDeps } from './service/shared/deps.js';
+export type { CmsDeps } from './service/shared/deps.js';
 export { PageNotFoundError } from './service/page/page.errors.js';
 export {
   BannerConfigurationNotFoundError,

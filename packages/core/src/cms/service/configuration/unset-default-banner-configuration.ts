@@ -1,6 +1,5 @@
 import { eq, and, gt } from 'drizzle-orm';
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { withAdvisoryXactLock, invalidate } from '@openora/core/server';
+import { withAdvisoryXactLock, invalidate, type AdminCaller } from '@openora/core/server';
 import {
   bannerSchedule as bannerScheduleTable,
   bannerConfiguration as bannerConfigurationTable,
@@ -10,12 +9,12 @@ import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js'
 import { bannerScheduleLockKey } from '../shared/with-banner-image-url-locks.js';
 import { BannerPlacementHasScheduleError } from './configuration.errors.js';
 import { getPlacementSummary } from './get-placement-summary.js';
+import { actorFields } from '../shared/actor-fields.js';
 
 export async function unsetDefaultBannerConfiguration(
   deps: CmsDeps,
   placement: string,
-  actorId: User['id'],
-  meta?: ClientMeta,
+  actor: AdminCaller,
 ) {
   const previousBannerConfigurationId = await deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLock(tx, bannerScheduleLockKey(placement), async () => {
@@ -61,9 +60,7 @@ export async function unsetDefaultBannerConfiguration(
   deps.events.emit('cms.banner.configuration.unset_default', {
     placement,
     previousBannerConfigurationId,
-    actorId,
-    ip: meta?.ip ?? null,
-    userAgent: meta?.userAgent ?? null,
+    ...actorFields(actor),
   });
   return getPlacementSummary(deps, placement);
 }

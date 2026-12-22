@@ -86,19 +86,17 @@ export async function getPublicBanner(deps: CmsDeps, placement: string, locale =
       );
       const baseRows = images.filter((i) => i.locale === DEFAULT_LOCALE);
 
-      const slots = baseRows
-        .map((base) => {
-          const resolved = localeRowBySlot.get(base.sortOrder) ?? base;
-          return {
-            sortOrder: base.sortOrder,
-            desktopImageUrl: resolved.desktopImageUrl,
-            mobileImageUrl: resolved.mobileImageUrl,
-            linkUrl: resolved.linkUrl,
-            desktopImageSizeBytes: resolved.desktopImageSizeBytes,
-            mobileImageSizeBytes: resolved.mobileImageSizeBytes,
-          };
-        })
-        .sort((a, b) => a.sortOrder - b.sortOrder);
+      const slots = baseRows.map((base) => {
+        const resolved = localeRowBySlot.get(base.sortOrder) ?? base;
+        return {
+          sortOrder: base.sortOrder,
+          desktopImageUrl: resolved.desktopImageUrl,
+          mobileImageUrl: resolved.mobileImageUrl,
+          linkUrl: resolved.linkUrl,
+          desktopImageSizeBytes: resolved.desktopImageSizeBytes,
+          mobileImageSizeBytes: resolved.mobileImageSizeBytes,
+        };
+      });
 
       return { placement, layout: activeConfig.layout, slots };
     },

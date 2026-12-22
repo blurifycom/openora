@@ -1,16 +1,15 @@
 import { eq } from 'drizzle-orm';
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { findOneOrThrow, invalidate } from '@openora/core/server';
+import { findOneOrThrow, invalidate, type AdminCaller } from '@openora/core/server';
 import { page as pageTable } from '../../schema/index.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { PageNotFoundError } from './page.errors.js';
 import { pageCacheKey } from './page.mappers.js';
+import { actorFields } from '../shared/actor-fields.js';
 
 export async function deletePage(
   deps: CmsDeps,
   id: string,
-  actorId: User['id'],
-  meta?: ClientMeta,
+  actor: AdminCaller,
 ): Promise<{ success: true }> {
   const existing = findOneOrThrow(
     await deps.drizzle.db.select().from(pageTable).where(eq(pageTable.id, id)),
@@ -20,9 +19,7 @@ export async function deletePage(
   await invalidate(deps.cache, pageCacheKey(existing.slug));
   deps.events.emit('cms.page.deleted', {
     pageId: id,
-    actorId,
-    ip: meta?.ip ?? null,
-    userAgent: meta?.userAgent ?? null,
+    ...actorFields(actor),
   });
   return { success: true };
 }

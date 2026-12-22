@@ -1,13 +1,15 @@
 import { eq, and } from 'drizzle-orm';
-import type { Uuid, User, ClientMeta } from '@openora/core/contracts';
-import { withAdvisoryXactLock, findOneOrThrow, invalidate } from '@openora/core/server';
-import { DEFAULT_LOCALE } from '../../contract/index.js';
-import { validateBannerImageUrl } from '../../moderation/validate-banner-image-url.js';
 import {
-  bannerConfiguration as bannerConfigurationTable,
-  bannerImage as bannerImageTable,
-} from '../../schema/index.js';
+  withAdvisoryXactLock,
+  findOneOrThrow,
+  invalidate,
+  type AdminCaller,
+} from '@openora/core/server';
+import { DEFAULT_LOCALE, type SetBannerImageInput } from '../../contract/index.js';
+import { validateBannerImageUrl } from '../../moderation/validate-banner-image-url.js';
+import { bannerImage as bannerImageTable } from '../../schema/index.js';
 import { BannerConfigurationNotFoundError } from '../configuration/configuration.errors.js';
+import { findBannerConfiguration } from '../configuration/find-banner-configuration.js';
 import { imageCountBoundsFor } from '../configuration/image-count-bounds-for.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js';
@@ -18,21 +20,12 @@ import {
 import { BannerImageHostNotAllowedError, BannerSlotLimitError } from './image.errors.js';
 import { toBannerImage } from './image.mappers.js';
 import { unreferencedBannerImageUrls } from './unreferenced-banner-image-urls.js';
+import { actorFields } from '../shared/actor-fields.js';
 
 export async function setBannerImage(
   deps: CmsDeps,
-  input: {
-    bannerConfigurationId: Uuid;
-    sortOrder: number;
-    locale?: string;
-    desktopImageUrl: string;
-    mobileImageUrl: string;
-    linkUrl?: string | null;
-    desktopImageSizeBytes?: number | null;
-    mobileImageSizeBytes?: number | null;
-  },
-  actorId: User['id'],
-  meta?: ClientMeta,
+  input: SetBannerImageInput,
+  actor: AdminCaller,
 ) {
   for (const url of [input.desktopImageUrl, input.mobileImageUrl]) {
     const result = validateBannerImageUrl(url, deps.allowedBannerImageHosts);
@@ -47,13 +40,7 @@ export async function setBannerImage(
       tx,
       bannerConfigurationMutationLockKey(input.bannerConfigurationId),
       async () => {
-        const configuration = findOneOrThrow(
-          await tx
-            .select()
-            .from(bannerConfigurationTable)
-            .where(eq(bannerConfigurationTable.id, input.bannerConfigurationId)),
-          new BannerConfigurationNotFoundError(input.bannerConfigurationId),
-        );
+        const configuration = await findBannerConfiguration(tx, input.bannerConfigurationId);
 
         const positions = await tx
           .selectDistinct({ sortOrder: bannerImageTable.sortOrder })
@@ -140,9 +127,7 @@ export async function setBannerImage(
     bannerImageId: record.id,
     bannerConfigurationId: input.bannerConfigurationId,
     droppedImageUrls,
-    actorId,
-    ip: meta?.ip ?? null,
-    userAgent: meta?.userAgent ?? null,
+    ...actorFields(actor),
   });
   return toBannerImage(record);
 }

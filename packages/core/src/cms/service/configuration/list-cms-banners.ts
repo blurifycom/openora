@@ -1,6 +1,5 @@
 import { and, lte, gte, sql, eq, or, notExists, asc, desc, count, inArray } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
-import type { DrizzleService } from '@openora/core/server';
 import {
   type CmsBannersInput,
   type CmsBanners,
@@ -8,6 +7,7 @@ import {
   CMS_BANNER_MAX_LOCALES,
 } from '../../contract/index.js';
 import { bannerConfiguration, bannerSchedule, bannerImage } from '../../schema/index.js';
+import type { CmsDeps } from '../shared/deps.js';
 
 const config = bannerConfiguration;
 
@@ -15,12 +15,8 @@ const placementSchedule = alias(bannerSchedule, 'placement_schedule');
 
 const placementConfig = alias(bannerConfiguration, 'placement_config');
 
-export type CmsBannersDeps = {
-  drizzle: DrizzleService;
-};
-
 export async function listCmsBanners(
-  deps: CmsBannersDeps,
+  deps: Pick<CmsDeps, 'drizzle'>,
   { placement }: CmsBannersInput,
   now = new Date(),
 ): Promise<CmsBanners> {
@@ -65,7 +61,7 @@ export async function listCmsBanners(
   };
 }
 
-async function imagesByConfiguration(deps: CmsBannersDeps, ids: readonly string[]) {
+async function imagesByConfiguration(deps: Pick<CmsDeps, 'drizzle'>, ids: readonly string[]) {
   const byConfiguration = new Map<string, { count: number; locales: string[] }>();
   if (ids.length === 0) {
     return byConfiguration;

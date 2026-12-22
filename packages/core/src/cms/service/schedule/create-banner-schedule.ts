@@ -1,6 +1,5 @@
 import { eq, and } from 'drizzle-orm';
-import type { Uuid, User, ClientMeta } from '@openora/core/contracts';
-import { findOneOrThrow, withAdvisoryXactLock, invalidate } from '@openora/core/server';
+import { findOneOrThrow, invalidate, type AdminCaller } from '@openora/core/server';
 import {
   bannerConfiguration as bannerConfigurationTable,
   bannerSchedule as bannerScheduleTable,
@@ -12,40 +11,27 @@ import {
 import { assertBannerConfigurationImageCount } from '../configuration/image-count-bounds-for.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js';
-import { bannerScheduleLockKey } from '../shared/with-banner-image-url-locks.js';
 import { assertNoScheduleOverlap } from './assert-no-schedule-overlap.js';
 import {
   DefaultBannerCannotBeScheduledError,
   BannerScheduleInvalidRangeError,
 } from './schedule.errors.js';
-import { toBannerSchedule } from './schedule.mappers.js';
+import { toBannerSchedule, toScheduleEvent } from './schedule.mappers.js';
+import { withPlacementScheduleLock } from '../configuration/find-banner-configuration.js';
+import type { CreateBannerScheduleInput } from '../../contract/index.js';
+import { actorFields } from '../shared/actor-fields.js';
 
 export async function createBannerSchedule(
   deps: CmsDeps,
-  bannerConfigurationId: Uuid,
-  input: { startsAt: string; endsAt: string },
-  actorId: User['id'],
-  meta?: ClientMeta,
+  input: CreateBannerScheduleInput,
+  actor: AdminCaller,
 ) {
+  const bannerConfigurationId = input.id;
   const startsAt = new Date(input.startsAt);
   const endsAt = new Date(input.endsAt);
 
-  const { record, placement } = await deps.drizzle.db.transaction(async (tx) => {
-    const initialConfig = findOneOrThrow(
-      await tx
-        .select()
-        .from(bannerConfigurationTable)
-        .where(eq(bannerConfigurationTable.id, bannerConfigurationId)),
-      new BannerConfigurationNotFoundError(bannerConfigurationId),
-    );
-    return withAdvisoryXactLock(tx, bannerScheduleLockKey(initialConfig.placement), async () => {
-      const config = findOneOrThrow(
-        await tx
-          .select()
-          .from(bannerConfigurationTable)
-          .where(eq(bannerConfigurationTable.id, bannerConfigurationId)),
-        new BannerConfigurationNotFoundError(bannerConfigurationId),
-      );
+  const { record, placement } = await deps.drizzle.db.transaction((tx) =>
+    withPlacementScheduleLock(tx, bannerConfigurationId, async (config) => {
       if (config.isDefault) {
         throw new DefaultBannerCannotBeScheduledError();
       }
@@ -85,24 +71,18 @@ export async function createBannerSchedule(
       const inserted = findOneOrThrow(
         await tx
           .insert(bannerScheduleTable)
-          .values({ bannerConfigurationId, startsAt, endsAt, createdBy: actorId })
+          .values({ bannerConfigurationId, startsAt, endsAt, createdBy: actor.userId })
           .returning(),
         new BannerConfigurationNotFoundError(bannerConfigurationId),
       );
       return { record: inserted, placement: config.placement };
-    });
-  });
+    }),
+  );
 
   await invalidate(deps.cache, publicBannerCacheEpochKey(placement));
   deps.events.emit('cms.banner.schedule.created', {
-    bannerScheduleId: record.id,
-    bannerConfigurationId,
-    placement,
-    startsAt: record.startsAt.toISOString(),
-    endsAt: record.endsAt.toISOString(),
-    actorId,
-    ip: meta?.ip ?? null,
-    userAgent: meta?.userAgent ?? null,
+    ...toScheduleEvent(record, placement),
+    ...actorFields(actor),
   });
   return toBannerSchedule(record);
 }

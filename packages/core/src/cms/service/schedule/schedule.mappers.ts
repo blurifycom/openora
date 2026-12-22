@@ -17,3 +17,14 @@ export function toBannerSchedule(record: {
     createdAt: record.createdAt.toISOString(),
   };
 }
+
+export const toScheduleEvent = (
+  record: { id: string; bannerConfigurationId: Uuid; startsAt: Date; endsAt: Date },
+  placement: string,
+) => ({
+  bannerScheduleId: record.id,
+  bannerConfigurationId: record.bannerConfigurationId,
+  placement,
+  startsAt: record.startsAt.toISOString(),
+  endsAt: record.endsAt.toISOString(),
+});

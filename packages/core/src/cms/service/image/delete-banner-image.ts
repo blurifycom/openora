@@ -1,6 +1,10 @@
 import { eq } from 'drizzle-orm';
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { findOneOrThrow, withAdvisoryXactLock, invalidate } from '@openora/core/server';
+import {
+  findOneOrThrow,
+  withAdvisoryXactLock,
+  invalidate,
+  type AdminCaller,
+} from '@openora/core/server';
 import {
   bannerImage as bannerImageTable,
   bannerConfiguration as bannerConfigurationTable,
@@ -13,12 +17,12 @@ import {
 } from '../shared/with-banner-image-url-locks.js';
 import { BannerImageNotFoundError } from './image.errors.js';
 import { unreferencedBannerImageUrls } from './unreferenced-banner-image-urls.js';
+import { actorFields } from '../shared/actor-fields.js';
 
 export async function deleteBannerImage(
   deps: CmsDeps,
   id: string,
-  actorId: User['id'],
-  meta?: ClientMeta,
+  actor: AdminCaller,
 ): Promise<{ success: true }> {
   const { existing, configuration, droppedImageUrls } = await deps.drizzle.db.transaction(
     async (tx) => {
@@ -35,16 +39,7 @@ export async function deleteBannerImage(
         bannerConfigurationMutationLockKey(initial.bannerConfigurationId),
         async () => {
           const existing = findOneOrThrow(
-            await tx
-              .select({
-                id: bannerImageTable.id,
-                bannerConfigurationId: bannerImageTable.bannerConfigurationId,
-                locale: bannerImageTable.locale,
-                desktopImageUrl: bannerImageTable.desktopImageUrl,
-                mobileImageUrl: bannerImageTable.mobileImageUrl,
-              })
-              .from(bannerImageTable)
-              .where(eq(bannerImageTable.id, id)),
+            await tx.select().from(bannerImageTable).where(eq(bannerImageTable.id, id)),
             new BannerImageNotFoundError(id),
           );
           return withBannerImageUrlLocks(
@@ -54,13 +49,7 @@ export async function deleteBannerImage(
               const [deleted] = await tx
                 .delete(bannerImageTable)
                 .where(eq(bannerImageTable.id, id))
-                .returning({
-                  id: bannerImageTable.id,
-                  bannerConfigurationId: bannerImageTable.bannerConfigurationId,
-                  locale: bannerImageTable.locale,
-                  desktopImageUrl: bannerImageTable.desktopImageUrl,
-                  mobileImageUrl: bannerImageTable.mobileImageUrl,
-                });
+                .returning();
               if (!deleted) {
                 throw new BannerImageNotFoundError(id);
               }
@@ -90,9 +79,7 @@ export async function deleteBannerImage(
     bannerImageId: id,
     bannerConfigurationId: existing.bannerConfigurationId,
     droppedImageUrls,
-    actorId,
-    ip: meta?.ip ?? null,
-    userAgent: meta?.userAgent ?? null,
+    ...actorFields(actor),
   });
   return { success: true };
 }

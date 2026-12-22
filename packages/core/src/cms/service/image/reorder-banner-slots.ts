@@ -1,30 +1,23 @@
 import { eq, asc, sql, and, inArray } from 'drizzle-orm';
-import type { User, ClientMeta } from '@openora/core/contracts';
-import { withAdvisoryXactLock, findOneOrThrow, invalidate } from '@openora/core/server';
+import { withAdvisoryXactLock, invalidate, type AdminCaller } from '@openora/core/server';
 import type { ReorderBannerSlotsInput } from '../../contract/index.js';
-import {
-  bannerConfiguration as bannerConfigurationTable,
-  bannerImage as bannerImageTable,
-} from '../../schema/index.js';
-import { BannerConfigurationNotFoundError } from '../configuration/configuration.errors.js';
+import { bannerImage as bannerImageTable } from '../../schema/index.js';
+import { findBannerConfiguration } from '../configuration/find-banner-configuration.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js';
 import { bannerConfigurationMutationLockKey } from '../shared/with-banner-image-url-locks.js';
 import { BannerSlotOrderConflictError } from './image.errors.js';
+import { actorFields } from '../shared/actor-fields.js';
 
 export async function reorderBannerSlots(
   deps: CmsDeps,
   input: ReorderBannerSlotsInput,
-  actorId: User['id'],
-  meta?: ClientMeta,
+  actor: AdminCaller,
 ) {
   const { id, slotImageIds } = input;
   const outcome = await deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLock(tx, bannerConfigurationMutationLockKey(id), async () => {
-      const configuration = findOneOrThrow(
-        await tx.select().from(bannerConfigurationTable).where(eq(bannerConfigurationTable.id, id)),
-        new BannerConfigurationNotFoundError(id),
-      );
+      const configuration = await findBannerConfiguration(tx, id);
       const images = await tx
         .select({ id: bannerImageTable.id, sortOrder: bannerImageTable.sortOrder })
         .from(bannerImageTable)
@@ -85,9 +78,7 @@ export async function reorderBannerSlots(
     deps.events.emit('cms.banner.slots.reordered', {
       bannerConfigurationId: id,
       changes: outcome.changes,
-      actorId,
-      ip: meta?.ip ?? null,
-      userAgent: meta?.userAgent ?? null,
+      ...actorFields(actor),
     });
   }
   return { success: true as const };
