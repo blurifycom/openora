@@ -41,7 +41,6 @@ import {
   type PlayLeg,
 } from '../schema/index.js';
 import type { ProjectionComparison } from './ledger-play-eligibility.service.js';
-import { withQuoteCache } from './pivot-pricing.service.js';
 import { depositedAt } from './wallet.service.js';
 
 const log = createLogger('wallet:rg-limits');
@@ -441,9 +440,8 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
     const gated = types
       .flatMap((type) => limits.filter((limit) => limit.type === type))
       .map((limit) => ({ ...limit, from: periodWindow(limit.period, now).from }));
-    const rates = this.rates && withQuoteCache(this.rates);
     for (const limit of await withSpend(db, userId, gated)) {
-      const refusal = await refusalOf(limit, stake, rates, db);
+      const refusal = await refusalOf(limit, stake, this.rates, db);
       if (refusal) {
         return refusal;
       }

@@ -10,6 +10,7 @@ import {
   type SportsbookReserveArgs,
   type Uuid,
 } from '@openora/core/contracts';
+import { moneyScaleBy } from '@openora/core/server';
 import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
 import {
   PROVIDER,
@@ -23,6 +24,7 @@ import {
   type LedgerHarness,
 } from '../../../testing/sportsbook-ledger-harness.js';
 import { ledgerUserLimit, walletTransaction } from '../../schema/index.js';
+import { LedgerRgLimitsService } from '../ledger-rg-limits.service.js';
 
 const CASINO = 'casino-int';
 
@@ -743,6 +745,35 @@ describe('the wager and loss spend of one stake check', () => {
       used: money(20),
       currency: 'EUR',
     });
+  });
+
+  it('prices the spend with the convert of the operator, not with its quote', async () => {
+    const priced = await player({ type: 'wager', period: 'daily', amount: '100' });
+    await play(priced.walletId, [{ type: 'bet', amount: '90', ago: '1 hour', currency: 'EUR' }]);
+    const converted = async (rate: string | null) => {
+      const limits = new LedgerRgLimitsService(h.testDb.drizzle, {
+        getRate: async () => ({ rate: '1.1', asOf: new Date().toISOString() }),
+        convert: async (amount) => (rate === null ? null : moneyScaleBy(amount, rate)),
+      });
+      return db().transaction((tx) => limits.checkWager(tx, priced.userId, '1', 'USD'));
+    };
+
+    expect(await converted('1.1')).toEqual({ allowed: true });
+    expect(await converted('1.122')).toMatchObject({ allowed: false, used: money(100.98) });
+    expect(await converted(null)).toMatchObject({ allowed: false, limitType: 'wager' });
+  });
+
+  it('does not lower the loss of other rounds by a round reversed above its stake', async () => {
+    const reversed = await player({ type: 'loss', period: 'daily', amount: '8' });
+    await play(reversed.walletId, [
+      ...round(
+        { type: 'bet', amount: '10', ago: '2 hours' },
+        { type: 'bet_reversal', amount: '15', ago: '1 hour' },
+      ),
+      { type: 'bet', amount: '8', ago: '1 hour' },
+    ]);
+
+    expect(await check(reversed.userId, '0.01')).toMatchObject({ allowed: false, used: money(8) });
   });
 
   it('counts deposits per window from their review time in every currency', async () => {

@@ -19,16 +19,16 @@ export function pricedInPivot(
 
 export function withQuoteCache(rates: ExchangeRateReader): ExchangeRateReader {
   const quotes = new Map<string, Promise<ExchangeRateQuote | null>>();
-  const getRate = (from: string, to: string, tx?: unknown) => {
+  const getRate = (from: string, to: string) => {
     const key = `${from.toUpperCase()}:${to.toUpperCase()}`;
-    const quote = quotes.get(key) ?? rates.getRate(from, to, tx);
+    const quote = quotes.get(key) ?? rates.getRate(from, to);
     quotes.set(key, quote);
     return quote;
   };
   return {
     getRate,
-    convert: async (amount, from, to, tx) => {
-      const quote = await getRate(from, to, tx);
+    convert: async (amount, from, to) => {
+      const quote = await getRate(from, to);
       return quote ? moneyScaleBy(amount, quote.rate) : null;
     },
   };
