@@ -2,6 +2,7 @@ import {
   createLogger,
   moneyAdd,
   moneyCompare,
+  sumInPivot,
   withAdvisoryXactLocks,
   type DrizzleDb,
   type DrizzleService,
@@ -49,8 +50,20 @@ type GatedType = RgLimitsSnapshot['limits'][number]['type'];
 type LimitRow = typeof ledgerUserLimit.$inferSelect;
 type SessionRow = typeof ledgerSessionLimit.$inferSelect;
 type Refusal = Extract<RgLimitDecision, { allowed: false }>;
+type SpendWindow = { type: LimitType; period: LimitPeriod; from: Date };
+type WindowTotals = { currency: string; totals: string[] };
+type CurrencyTotal = { currency: string; total: string };
+type StakeCheck = {
+  userId: User['id'];
+  types: readonly GatedType[];
+  stake: CurrencyTotal;
+  withSession?: boolean;
+};
 
 const MINUTE_MS = 60_000;
+
+const earliestOf = (windows: readonly SpendWindow[]) =>
+  new Date(Math.min(...windows.map(({ from }) => from.getTime())));
 
 function rowsOf(snapshot: RgLimitsSnapshot): LimitRow[] {
   return snapshot.limits.map((limit) => ({
@@ -203,6 +216,130 @@ async function replaceRows(db: Db, userId: User['id'], rows: readonly LimitRow[]
     });
 }
 
+async function depositTotals(db: Db, userId: User['id'], windows: readonly SpendWindow[]) {
+  const totals = windows.map(
+    ({ from }) =>
+      sql`coalesce(sum(${walletTransaction.amount}) filter (where ${depositedAt()} >= ${from}), 0)::text`,
+  );
+  return db
+    .select({
+      currency: walletTransaction.currency,
+      totals: sql<string[]>`array[${sql.join(totals, sql`, `)}]`,
+    })
+    .from(walletTransaction)
+    .innerJoin(wallet, eq(wallet.id, walletTransaction.walletId))
+    .where(
+      and(
+        eq(wallet.userId, userId),
+        eq(walletTransaction.type, 'deposit'),
+        inArray(walletTransaction.status, ['completed', 'pending']),
+        gte(depositedAt(), earliestOf(windows)),
+      ),
+    )
+    .groupBy(walletTransaction.currency);
+}
+
+const legSums = (from: Date, index: number) => sql`
+  sum(signed) filter (where type = 'bet' and created_at >= ${from})
+    as ${sql.identifier(`stake_${index}`)},
+  sum(signed) filter (where type = 'bet_reversal' and created_at >= ${from})
+    as ${sql.identifier(`reversal_${index}`)},
+  sum(signed) filter (where type in ('win', 'win_reversal') and created_at >= ${from})
+    as ${sql.identifier(`win_${index}`)}`;
+
+function playTotal({ type, from }: SpendWindow, index: number) {
+  const stake = sql.identifier(`stake_${index}`);
+  const reversal = sql.identifier(`reversal_${index}`);
+  const win = type === 'loss' ? sql.identifier(`win_${index}`) : sql`null::numeric`;
+  return sql`greatest(sum(
+    case when external_round_id is not null
+      and ${stake} is not null
+      and coalesce(${reversal}, ${win}) is not null
+      and coalesce(opened_at >= ${from}, true)
+    then greatest(${stake} + coalesce(${reversal}, 0), 0) + coalesce(${win}, 0)
+    else coalesce(${stake}, 0) + greatest(coalesce(${win}, 0), 0) end
+  ), 0)::text`;
+}
+
+async function playTotals(db: Db, userId: User['id'], windows: readonly SpendWindow[]) {
+  const legs: readonly PlayLeg[] = windows.some(({ type }) => type === 'loss')
+    ? LOSS_LEGS
+    : WAGER_LEGS;
+  const types = sql.join(
+    legs.map((leg) => sql`(${leg.type}, ${leg.direction})`),
+    sql`, `,
+  );
+  const starts = [...new Set(windows.map(({ from }) => from.getTime()))];
+  const sums = starts.map((start, index) => legSums(new Date(start), index));
+  const totals = windows.map((window) => playTotal(window, starts.indexOf(window.from.getTime())));
+  const result = await db.execute<WindowTotals>(sql`
+    with legs as (
+      select t.wallet_id, t.provider_name, t.external_round_id, t.currency, t.type, t.created_at,
+        case when t.direction = 'debit' then t.amount else -t.amount end as signed
+      from ${walletTransaction} t
+      join ${wallet} w on w.id = t.wallet_id
+      where w.user_id = ${userId}
+        and t.status = 'completed'
+        and t.created_at >= ${earliestOf(windows)}
+        and (t.type, t.direction) in (${types})
+    ),
+    rounds as (
+      select wallet_id, provider_name, external_round_id, currency,
+        bool_or(type = 'bet') and bool_or(type <> 'bet') as settled,
+        ${sql.join(sums, sql`, `)}
+      from legs
+      group by wallet_id, provider_name, external_round_id, currency
+    ),
+    opened as materialized (
+      select r.*, case when r.settled then (
+        select min(p.created_at)
+        from ${walletTransaction} p
+        where p.wallet_id = r.wallet_id
+          and p.provider_name = r.provider_name
+          and p.external_round_id = r.external_round_id
+          and p.type = 'bet' and p.status = 'completed'
+      ) end as opened_at
+      from rounds r
+    )
+    select currency, array[${sql.join(totals, sql`, `)}] as totals
+    from opened
+    group by currency
+  `);
+  return result.rows;
+}
+
+async function withSpend<W extends SpendWindow>(db: Db, userId: User['id'], windows: readonly W[]) {
+  const deposits = windows.filter(({ type }) => type === 'deposit');
+  const play = windows.filter(({ type }) => type !== 'deposit');
+  const depositRows = deposits.length > 0 ? await depositTotals(db, userId, deposits) : [];
+  const playRows = play.length > 0 ? await playTotals(db, userId, play) : [];
+  return windows.map((window) => {
+    const [rows, asked] = window.type === 'deposit' ? [depositRows, deposits] : [playRows, play];
+    const index = asked.indexOf(window);
+    const spent = rows
+      .map(({ currency, totals }) => ({ currency, total: totals[index] }))
+      .filter(({ total }) => moneyCompare(total, '0') !== 0);
+    return { ...window, spent };
+  });
+}
+
+async function refusalOf(
+  { type, period, amount, currency, spent }: LimitRow & { spent: CurrencyTotal[] },
+  stake: CurrencyTotal,
+  rates: ExchangeRateReader | undefined,
+  db: DrizzleTx,
+): Promise<Refusal | null> {
+  const base = { allowed: false, limitType: type, period, limit: amount, currency } as const;
+  const used = currency && (await sumInPivot(spent, currency, rates, db));
+  const attempted = currency && (await sumInPivot([stake], currency, rates, db));
+  if (!used || !attempted) {
+    return { ...base, used: amount };
+  }
+  return moneyCompare(moneyAdd(used, attempted), amount) > 0
+    ? { ...base, used: moneyCompare(used, '0') < 0 ? '0' : used }
+    : null;
+}
+
 export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
   constructor(
     private readonly drizzle: Pick<DrizzleService, 'db'>,
@@ -224,7 +361,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
   ): Promise<RgLimitDecision> {
     const db = tx as DrizzleTx;
     await assertFresh(db, 'rg_limits', this.freshness, this.lateAlert);
-    return this.check(db, { userId, types: ['deposit'], amount, amountCurrency: currency });
+    return this.check(db, { userId, types: ['deposit'], stake: { currency, total: amount } });
   }
 
   async checkWager(
@@ -238,8 +375,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
     return this.check(db, {
       userId,
       types: ['wager', 'loss'],
-      amount,
-      amountCurrency: currency,
+      stake: { currency, total: amount },
       withSession: true,
     });
   }
@@ -272,19 +408,7 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
 
   private async check(
     db: DrizzleTx,
-    {
-      userId,
-      types,
-      amount,
-      amountCurrency,
-      withSession = false,
-    }: {
-      userId: User['id'];
-      types: readonly GatedType[];
-      amount: string;
-      amountCurrency: string;
-      withSession?: boolean;
-    },
+    { userId, types, stake, withSession = false }: StakeCheck,
   ): Promise<RgLimitDecision> {
     const scanned = await this.readLimits(db, userId, types);
     const scannedSession = withSession ? await this.readSession(db, userId) : null;
@@ -313,61 +437,16 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
     if (sessionRefusal) {
       return sessionRefusal;
     }
-    for (const row of types.flatMap((type) => limits.filter((limit) => limit.type === type))) {
-      const refusal = await this.refusalOf(db, row, amount, amountCurrency, now);
+    const gated = types
+      .flatMap((type) => limits.filter((limit) => limit.type === type))
+      .map((limit) => ({ ...limit, from: periodWindow(limit.period, now).from }));
+    for (const limit of await withSpend(db, userId, gated)) {
+      const refusal = await refusalOf(limit, stake, this.rates, db);
       if (refusal) {
         return refusal;
       }
     }
     return { allowed: true };
-  }
-
-  private async refusalOf(
-    db: DrizzleTx,
-    row: LimitRow,
-    amount: string,
-    amountCurrency: string,
-    now: Date,
-  ): Promise<Refusal | null> {
-    const limit = row.amount;
-    const base = { allowed: false, limitType: row.type, period: row.period, limit } as const;
-    if (row.currency === null) {
-      return { ...base, used: limit, currency: null };
-    }
-    const limitCurrency = row.currency;
-    const rateUnavailable: Refusal = { ...base, used: limit, currency: limitCurrency };
-
-    let used: string;
-    try {
-      used = await this.spendFor(
-        db,
-        row.userId,
-        row.type,
-        row.period,
-        periodWindow(row.period, now).from,
-        limitCurrency,
-      );
-    } catch (err) {
-      if (err instanceof RgRateUnavailableError) {
-        return rateUnavailable;
-      }
-      throw err;
-    }
-    const attempted =
-      amountCurrency === limitCurrency
-        ? amount
-        : ((await this.rates?.convert(amount, amountCurrency, limitCurrency, db)) ?? null);
-    if (attempted === null) {
-      return rateUnavailable;
-    }
-    if (moneyCompare(moneyAdd(used, attempted), limit) > 0) {
-      return {
-        ...base,
-        used: moneyCompare(used, '0') < 0 ? '0' : used,
-        currency: limitCurrency,
-      };
-    }
-    return null;
   }
 
   async write(snapshot: RgLimitsSnapshot, tx: unknown): Promise<void> {
@@ -539,101 +618,16 @@ export class LedgerRgLimitsService implements RgLimitsPort, RgLimitLedgerPort {
     limitCurrency: string,
   ): Promise<string> {
     const conn = db as Db;
-    const groups =
-      type === 'deposit'
-        ? await this.depositsByCurrency(conn, userId, from)
-        : await this.playByCurrency(conn, userId, from, type === 'loss' ? LOSS_LEGS : WAGER_LEGS);
-    let total = '0';
-    for (const group of groups) {
-      if (moneyCompare(group.total, '0') === 0) {
-        continue;
+    const [{ spent }] = await withSpend(conn, userId, [{ type, period, from }]);
+    let used = '0';
+    for (const row of spent) {
+      const priced = await sumInPivot([row], limitCurrency, this.rates, conn);
+      if (priced === null) {
+        throw new RgRateUnavailableError(type, period, row.currency, limitCurrency);
       }
-      if (group.currency === limitCurrency) {
-        total = moneyAdd(total, group.total);
-        continue;
-      }
-      const converted = await this.rates?.convert(group.total, group.currency, limitCurrency, conn);
-      if (converted === null || converted === undefined) {
-        throw new RgRateUnavailableError(type, period, group.currency, limitCurrency);
-      }
-      total = moneyAdd(total, converted);
+      used = moneyAdd(used, priced);
     }
-    return total;
-  }
-
-  private async depositsByCurrency(db: Db, userId: User['id'], from: Date) {
-    return db
-      .select({
-        currency: walletTransaction.currency,
-        total: sql<string>`coalesce(sum(${walletTransaction.amount}), 0)`,
-      })
-      .from(walletTransaction)
-      .innerJoin(wallet, eq(wallet.id, walletTransaction.walletId))
-      .where(
-        and(
-          eq(wallet.userId, userId),
-          eq(walletTransaction.type, 'deposit'),
-          inArray(walletTransaction.status, ['completed', 'pending']),
-          gte(depositedAt(), from),
-        ),
-      )
-      .groupBy(walletTransaction.currency);
-  }
-
-  private async playByCurrency(db: Db, userId: User['id'], from: Date, legs: readonly PlayLeg[]) {
-    const types = sql.join(
-      legs.map((leg) => sql`(${leg.type}, ${leg.direction})`),
-      sql`, `,
-    );
-    const result = await db.execute<{ currency: string; total: string }>(sql`
-      with legs as (
-        select t.wallet_id, t.provider_name, t.external_round_id, t.currency, t.type,
-          case when t.direction = 'debit' then t.amount else -t.amount end as signed
-        from ${walletTransaction} t
-        join ${wallet} w on w.id = t.wallet_id
-        where w.user_id = ${userId}
-          and t.status = 'completed'
-          and t.created_at >= ${from}
-          and (t.type, t.direction) in (${types})
-      ),
-      rounds as (
-        select wallet_id, provider_name, external_round_id, currency,
-          coalesce(sum(signed) filter (where type = 'bet'), 0) as stake,
-          coalesce(sum(signed) filter (where type in ('bet', 'bet_reversal')), 0) as net_stake,
-          coalesce(sum(signed) filter (where type not in ('bet', 'bet_reversal')), 0) as net_win,
-          coalesce(sum(signed) filter (where type = 'win_reversal'), 0) as reclaimed,
-          coalesce(sum(signed) filter (where type = 'win'), 0) as paid,
-          external_round_id is not null
-            and count(*) filter (where type = 'bet') > 0
-            and count(*) filter (where type <> 'bet') > 0 as nets
-        from legs
-        group by wallet_id, provider_name, external_round_id, currency
-      ),
-      opened_before as (
-        select distinct p.wallet_id, p.provider_name, p.external_round_id
-        from ${walletTransaction} p
-        join ${wallet} w on w.id = p.wallet_id
-        join rounds r on r.wallet_id = p.wallet_id
-          and r.provider_name = p.provider_name
-          and r.external_round_id = p.external_round_id
-        where w.user_id = ${userId}
-          and r.nets
-          and p.type = 'bet'
-          and p.status = 'completed'
-          and p.created_at < ${from}
-      )
-      select r.currency,
-        greatest(sum(
-          case when r.nets and o.wallet_id is null then greatest(r.net_stake, 0) + r.net_win
-          else r.stake + greatest(r.reclaimed + r.paid, 0) end
-        ), 0) as total
-      from rounds r
-      left join opened_before o on o.wallet_id = r.wallet_id
-        and o.provider_name = r.provider_name
-        and o.external_round_id = r.external_round_id
-      group by r.currency
-    `);
-    return result.rows;
+    return used;
   }
 }
 

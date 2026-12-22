@@ -539,8 +539,6 @@
     "max-params:checkLedgerPage": 5
   },
   "packages/core/src/wallet/service/ledger-rg-limits.service.ts": {
-    "max-lines": 607,
-    "max-params:LedgerRgLimitsService.refusalOf": 5,
     "max-params:LedgerRgLimitsService.spendFor": 6
   },
   "packages/core/src/wallet/service/money-reporting.service.ts": {
