@@ -12,7 +12,7 @@ async function reportUnconfirmedLaunch(deps: GamingDeps, round: StakedRound, err
   logger.error({ err, ...context }, 'game launch unconfirmed, stake kept and round left as it is');
   try {
     await deps.drizzle.db.transaction(async (tx) =>
-      deps.walletCommands.reportUnconfirmedLaunch?.(tx, {
+      deps.walletCommands.reportUnconfirmedLaunch(tx, {
         amount: round.betAmount,
         currency: round.currency,
         providerName: INTERNAL_ROUND_PROVIDER,

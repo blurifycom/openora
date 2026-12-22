@@ -261,7 +261,7 @@ export type WalletCommands = {
     tx: unknown,
     args: WalletCloseRoundArgs,
   ): Promise<{ completed: BonusCompletion[]; newBalance: string | null }>;
-  reportUnconfirmedLaunch?(
+  reportUnconfirmedLaunch(
     tx: unknown,
     args: WalletUnconfirmedLaunchArgs,
   ): Promise<{ recorded: boolean }>;

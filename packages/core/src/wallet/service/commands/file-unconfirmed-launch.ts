@@ -6,9 +6,7 @@ import {
 } from '../reconciliation-finding/record-reconciliation-finding.js';
 import { balanceKey } from '../shared/balance-key.js';
 
-export type UnconfirmedLaunch = Parameters<
-  NonNullable<WalletCommands['reportUnconfirmedLaunch']>
->[1];
+export type UnconfirmedLaunch = Parameters<WalletCommands['reportUnconfirmedLaunch']>[1];
 
 export async function fileUnconfirmedLaunch(
   tx: DrizzleTx,

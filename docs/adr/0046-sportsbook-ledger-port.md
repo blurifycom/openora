@@ -50,6 +50,7 @@ reversal can find less on the balance than it has to take back.
 - The RG `loss` limit stays unenforced. An open bet's outcome is unknown for days, and reversals
   move the number after the fact. Superseded by ADR-0069.
 - RG wager spend now counts every product's stakes, pvp included.
-- A custom `WALLET_COMMANDS` binding must implement correction debits and withdrawal holds, and a
+- A custom `WALLET_COMMANDS` binding must implement correction debits, withdrawal holds and
+  `reportUnconfirmedLaunch` (it files a game launch nobody confirmed for a person to settle), and a
   `wallet.balance.changed` subscriber must handle `win_reversal`.
 - Bonus money on sports bets would need a later core change.
