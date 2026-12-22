@@ -1,5 +1,5 @@
 import { asc, or, eq } from 'drizzle-orm';
-import type { WalletAsset, PublicWalletAsset } from '../../contract/index.js';
+import type { AdminWalletAsset, PublicWalletAsset } from '../../contract/index.js';
 import { walletAsset } from '../../schema/index.js';
 import type { WalletDeps } from '../shared/deps.js';
 import { toWalletAssetDto } from './to-wallet-asset-dto.js';
@@ -14,7 +14,7 @@ const PUBLIC_ASSET_COLUMNS = {
   withdrawalEnabled: walletAsset.withdrawalEnabled,
 };
 
-export async function listWalletAssets(deps: WalletDeps): Promise<WalletAsset[]> {
+export async function listWalletAssets(deps: WalletDeps): Promise<AdminWalletAsset[]> {
   const rows = await deps.drizzle.db
     .select()
     .from(walletAsset)

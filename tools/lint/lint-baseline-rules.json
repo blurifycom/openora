@@ -92,8 +92,7 @@
     "packages/core/src/server/plugin-host/service-completeness.ts:assertServiceComplete:findings.push#6",
     "packages/core/src/server/plugin-host/service-selection.ts:portBinders:failed.push",
     "packages/core/src/server/plugin-host/service-selection.ts:remoteReach:reached.push",
-    "packages/core/src/server/runtime/raw-body.ts:readBoundedBody:chunks.push",
-    "packages/core/src/wallet/router/internal-money-ports.router.ts:invoke:full.splice"
+    "packages/core/src/server/runtime/raw-body.ts:readBoundedBody:chunks.push"
   ],
   "no-bare-emit-of-state-event": [
     "packages/core/src/compliance/service/game-geo-sync/replace-game-geo-rules.ts:replaceGameGeoRules:compliance.game-geo-rule.deleted",
@@ -244,15 +243,7 @@
     "packages/core/src/server/plugin-host/load-extensions.ts:findConfigUpwards:dir",
     "packages/core/src/server/plugin-host/load-extensions.ts:findConfigUpwards:i",
     "packages/core/src/server/plugin-host/remote-modules.ts:dependentsOf:grew",
-    "packages/core/src/server/runtime/raw-body.ts:readBoundedBody:total",
-    "packages/core/src/wallet/contract/index.ts:bech32Polymod:checksum",
-    "packages/core/src/wallet/plugin.ts:module:playEligibility",
-    "packages/core/src/wallet/plugin.ts:module:realtimeTransport",
-    "packages/core/src/wallet/plugin.ts:module:reconciliationRef",
-    "packages/core/src/wallet/plugin.ts:module:rgLimitsRef",
-    "packages/core/src/wallet/plugin.ts:module:sweepSvc",
-    "packages/core/src/wallet/plugin.ts:module:turnoverSvc",
-    "packages/core/src/wallet/plugin.ts:module:walletSvc"
+    "packages/core/src/server/runtime/raw-body.ts:readBoundedBody:total"
   ],
   "no-property-assignment": [
     "packages/core/src/audit/migrate.ts:withDatabase:next.pathname",
@@ -276,8 +267,7 @@
     "packages/core/src/server/kernel/request-context.ts:auditTrail:store.audit",
     "packages/core/src/server/kernel/request-context.ts:noteGrantedPermission:trail.grant",
     "packages/core/src/server/runtime/boot-config.ts:readBootEnv:process.env.[]",
-    "packages/core/src/server/runtime/mcp-transport.ts:mountMcpTransport:c.res",
-    "packages/core/src/wallet/router/internal-money-ports.router.ts:invoke:full.length"
+    "packages/core/src/server/runtime/mcp-transport.ts:mountMcpTransport:c.res"
   ],
   "no-sleep-in-tests": [
     "packages/core/src/promo/gamification/__tests__/rank-net-loss.int.test.ts:holds the payout of a period until a closing round booked into it commits",

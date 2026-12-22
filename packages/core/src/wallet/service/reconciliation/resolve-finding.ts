@@ -3,10 +3,10 @@ import type { User, ClientMeta } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import type {
   ReconciliationResolution,
-  WalletReconciliationFinding as WalletReconciliationFindingDto,
+  WalletReconciliationFinding,
 } from '../../contract/index.js';
 import {
-  type WalletReconciliationFinding as WalletReconciliationFindingRow,
+  type WalletReconciliationFindingRow,
   walletReconciliationFinding,
   walletTransaction,
 } from '../../schema/index.js';
@@ -34,7 +34,7 @@ export type ResolveFindingInput = {
 export async function resolveFinding(
   deps: ReconciliationDeps,
   input: ResolveFindingInput,
-): Promise<WalletReconciliationFindingDto> {
+): Promise<WalletReconciliationFinding> {
   const { dto, credited } = await deps.drizzle.db.transaction((txn) =>
     resolveLockedFinding(deps, txn, input),
   );

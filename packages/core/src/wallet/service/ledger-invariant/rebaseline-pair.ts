@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { DrizzleDb, DrizzleTx } from '@openora/core/server';
-import type { Wallet, WalletReconciliationFinding } from '../../schema/index.js';
+import type { Wallet, WalletReconciliationFindingRow } from '../../schema/index.js';
 import { defaultCut } from './default-cut.js';
 import { latestBaseline, ledgerAfter, stampedEstimate } from './ledger-after.js';
 
@@ -18,7 +18,7 @@ export async function rebaselinePair(
   db: DrizzleDb | DrizzleTx,
   walletId: Wallet['id'],
   currency: string,
-  findingId: WalletReconciliationFinding['id'],
+  findingId: WalletReconciliationFindingRow['id'],
 ): Promise<BaselineMove | null> {
   const cut = await defaultCut(db);
   const { rows } = await db.execute<{

@@ -44,10 +44,6 @@
   "packages/core/src/casino/gaming/adapters/sort/index.ts": {
     "index-is-barrel": 1
   },
-  "packages/core/src/casino/gaming/admin-reporting.ts": {
-    "max-lines-per-function:DrizzleAdminGameReporting.rankGamesPerCurrency": 82,
-    "max-lines-per-function:DrizzleAdminGameReporting.rankProvidersPerCurrency": 83
-  },
   "packages/core/src/casino/gaming/contract/shared.ts": {
     "unique-export-name:SYSTEM_ACTOR_ID": 1
   },
@@ -118,9 +114,6 @@
   "packages/core/src/contracts/adapters/mail-recipient-directory.ts": {
     "unique-export-name:MailRecipient": 1
   },
-  "packages/core/src/contracts/adapters/wallet-asset-catalog.ts": {
-    "unique-export-name:WalletAsset": 1
-  },
   "packages/core/src/contracts/adapters/wallet-commands.ts": {
     "max-params:WalletCorrectionExceedsRoundError.constructor": 5
   },
@@ -156,9 +149,6 @@
   "packages/core/src/engagement/chat-commands/seed/index.ts": {
     "index-is-barrel": 1
   },
-  "packages/core/src/engagement/chat-commands/service/chat-commands.service.ts": {
-    "max-params:ChatCommandsService.constructor": 6
-  },
   "packages/core/src/engagement/chat/contract/membership.ts": {
     "unique-export-name:ChatRoomInvite": 1,
     "unique-export-name:ChatRoomMember": 1
@@ -192,8 +182,8 @@
     "unique-export-name:ChatRoomRule": 1
   },
   "packages/core/src/engagement/chat/service/membership/close-account-in-room.ts": {
-    "max-lines-per-function:closeAccountInRoom": 103,
-    "max-lines-per-function:closeAccountInRoom.withAdvisoryXactLock()": 101
+    "max-lines-per-function:closeAccountInRoom": 86,
+    "max-lines-per-function:closeAccountInRoom.withAdvisoryXactLock()": 84
   },
   "packages/core/src/engagement/chat/service/membership/invite-to-room.ts": {
     "max-lines-per-function:inviteToRoom": 88
@@ -279,9 +269,6 @@
   "packages/core/src/money-remote/service/remote-money-port.service.ts": {
     "max-params:callRemote": 5
   },
-  "packages/core/src/pam/identity/admin-user-directory.ts": {
-    "max-params:DrizzleAdminUserDirectory.update": 5
-  },
   "packages/core/src/pam/identity/contract/device.ts": {
     "unique-export-name:TrustedDeviceItem": 1
   },
@@ -353,12 +340,6 @@
   "packages/core/src/promo/gamification/seed/index.ts": {
     "index-is-barrel": 8
   },
-  "packages/core/src/promo/gamification/service/rank-challenge/rank-challenge-payout.service.ts": {
-    "max-params:RankChallengePayoutService.constructor": 9
-  },
-  "packages/core/src/promo/gamification/service/rank/announce-rank-changes.ts": {
-    "max-depth:announceRankChanges": 4
-  },
   "packages/core/src/promo/gamification/service/rank/pay-periodic-rank-rewards.ts": {
     "max-depth:payPeriodicRankRewards": 4
   },
@@ -367,10 +348,6 @@
   },
   "packages/core/src/react/context/sse-realtime-client.ts": {
     "max-lines-per-function:createSseRealtimeClientAdapter": 152
-  },
-  "packages/core/src/server/auth/admin-guard.ts": {
-    "max-params:AdminGuard.constructor": 7,
-    "max-params:AdminGuard.emitUnauthorized": 6
   },
   "packages/core/src/server/auth/auth.ts": {
     "max-lines-per-function:createAuth": 142
@@ -389,18 +366,8 @@
     "max-params:cached": 5,
     "max-params:readThrough": 6
   },
-  "packages/core/src/server/kernel/platform-config-loader.ts": {
-    "max-lines-per-function:parseTrivialYaml": 105
-  },
-  "packages/core/src/server/kernel/redis-streams-broker.ts": {
-    "max-depth:RedisStreamsBroker.reclaimPending": 4,
-    "max-depth:RedisStreamsBroker.startLoop.<anonymous>": 5,
-    "max-params:RedisStreamsBroker.deadLetter": 6,
-    "max-params:RedisStreamsBroker.dispatch": 6,
-    "max-params:RedisStreamsBroker.reclaimPending": 5
-  },
   "packages/core/src/server/observability/provider-metrics.ts": {
-    "max-lines-per-function:createProviderMetrics": 117
+    "max-lines-per-function:createProviderMetrics": 116
   },
   "packages/core/src/server/plugin-host/service-completeness.ts": {
     "max-lines-per-function:assertServiceComplete": 96
@@ -411,10 +378,6 @@
   "packages/core/src/server/plugin-host/service-selection.ts": {
     "max-depth:closure": 4,
     "max-params:portBinders": 6
-  },
-  "packages/core/src/server/runtime/internal-client.ts": {
-    "max-lines-per-function:createInternalClient": 95,
-    "max-lines-per-function:createInternalClient.request": 85
   },
   "packages/core/src/sportsbook/betting/router/index.ts": {
     "index-is-barrel": 1
@@ -433,51 +396,8 @@
     "max-lines-per-function:walletWorld": 139,
     "unique-export-name:balanceOf": 1
   },
-  "packages/core/src/wallet/contract/index.ts": {
-    "index-is-barrel": 100,
-    "max-lines": 956,
-    "unique-export-name:AutoWithdrawalRule": 1,
-    "unique-export-name:WalletAsset": 1,
-    "unique-export-name:WalletAutoWithdrawalConfig": 1,
-    "unique-export-name:WalletReconciliationFinding": 1
-  },
-  "packages/core/src/wallet/plugin.ts": {
-    "max-lines": 731,
-    "max-lines-per-function:register": 569,
-    "max-lines-per-function:register.ctx.routers.add()": 156
-  },
-  "packages/core/src/wallet/router/index.ts": {
-    "index-is-barrel": 8,
-    "max-lines": 875,
-    "max-lines-per-function:createWalletRouter": 680,
-    "max-params:dispatchWebhook": 5
-  },
-  "packages/core/src/wallet/schema/index.ts": {
-    "index-is-barrel": 65,
-    "max-lines": 712,
-    "unique-export-name:AutoWithdrawalRule": 1,
-    "unique-export-name:WalletAutoWithdrawalConfig": 1,
-    "unique-export-name:WalletReconciliationFinding": 1
-  },
-  "packages/core/src/wallet/service/adjustment/manual-adjust.ts": {
-    "max-lines-per-function:manualAdjust.deps.drizzle.db.transaction()": 114
-  },
-  "packages/core/src/wallet/service/custody-sweep.service.ts": {
-    "max-lines-per-function:CustodySweepService.processBalance": 116
-  },
   "packages/core/src/wallet/service/deposit/deposit.ts": {
-    "max-lines-per-function:deposit": 109
-  },
-  "packages/core/src/wallet/service/ledger-api.service.ts": {
-    "max-lines": 799,
-    "max-params:LedgerApiService.closeBonusRound": 5,
-    "max-params:LedgerApiService.emitDebit": 5,
-    "max-params:LedgerApiService.keyed": 5
-  },
-  "packages/core/src/wallet/service/ledger-api/ledger-bet.ts": {
-    "max-lines-per-function:ledgerBet": 122,
-    "max-lines-per-function:ledgerBet.answer()": 120,
-    "max-lines-per-function:ledgerBet.answer().keyed()": 95
+    "max-lines-per-function:deposit": 97
   },
   "packages/core/src/wallet/service/ledger-invariant/backfill-baseline-page.ts": {
     "max-params:backfillBaselinePage": 5
@@ -485,44 +405,8 @@
   "packages/core/src/wallet/service/ledger-invariant/check-ledger-page.ts": {
     "max-params:checkLedgerPage": 5
   },
-  "packages/core/src/wallet/service/ledger-rg-limits.service.ts": {
-    "max-params:LedgerRgLimitsService.spendFor": 6
-  },
   "packages/core/src/wallet/service/ledger-row/assert-corrects.ts": {
     "max-params:roundCorrectable": 5
-  },
-  "packages/core/src/wallet/service/money-reporting.service.ts": {
-    "max-lines-per-function:MoneyReportingService.products": 97
-  },
-  "packages/core/src/wallet/service/on-ramp.service.ts": {
-    "max-lines": 674
-  },
-  "packages/core/src/wallet/service/reconciliation-checks/reconcile-projection.ts": {
-    "max-depth:reconcileProjection": 4
-  },
-  "packages/core/src/wallet/service/reconciliation.service.ts": {
-    "max-lines": 2556,
-    "max-lines-per-function:ReconciliationService.reconcileLedgerRequests": 92,
-    "max-lines-per-function:ReconciliationService.reconcileProjection": 106,
-    "max-lines-per-function:ReconciliationService.reconcileStuckWithdrawal": 83,
-    "max-lines-per-function:ReconciliationService.runCycle": 139,
-    "max-lines-per-function:ReconciliationService.runLedgerInvariant": 81,
-    "max-params:ReconciliationService.alertIfDue": 5,
-    "max-params:ReconciliationService.closeFindings": 5,
-    "max-params:ReconciliationService.reconcileLedgerRequests": 5,
-    "max-params:ReconciliationService.reconcileProvider": 5,
-    "max-params:ReconciliationService.reportUnrequestedLedgerMoves": 5
-  },
-  "packages/core/src/wallet/service/reconciliation/claim-run.ts": {
-    "max-params:finishRun": 5
-  },
-  "packages/core/src/wallet/service/reconciliation/resolve-finding.ts": {
-    "max-depth:resolveFinding.deps.drizzle.db.transaction()": 4,
-    "max-lines-per-function:resolveFinding": 260,
-    "max-lines-per-function:resolveFinding.deps.drizzle.db.transaction()": 248
-  },
-  "packages/core/src/wallet/service/reconciliation/run-reconciliation-cycle.ts": {
-    "max-depth:runReconciliationCycle": 4
   },
   "packages/core/src/wallet/service/shared/credit-wallet-balance.ts": {
     "max-params:creditAndStampBalance": 5
@@ -533,38 +417,6 @@
   "packages/core/src/wallet/service/shared/shared.errors.ts": {
     "unique-export-name:InsufficientBalanceError": 1,
     "unique-export-name:PlayerNotFoundError": 1
-  },
-  "packages/core/src/wallet/service/swap.service.ts": {
-    "max-lines-per-function:SwapService.swap": 97
-  },
-  "packages/core/src/wallet/service/turnover.service.ts": {
-    "max-lines": 902
-  },
-  "packages/core/src/wallet/service/wallet-commands.service.ts": {
-    "max-lines": 1307,
-    "max-lines-per-function:WalletCommandsService.correctionDebit": 118,
-    "max-lines-per-function:WalletCommandsService.creditIn": 263,
-    "max-lines-per-function:WalletCommandsService.creditIn.txn.transaction()": 110,
-    "max-lines-per-function:WalletCommandsService.debit": 238,
-    "max-lines-per-function:WalletCommandsService.debit.txn.transaction()": 89,
-    "max-params:WalletCommandsService.auditSignificantAmount": 5,
-    "max-params:WalletCommandsService.writeLedgerRow": 8
-  },
-  "packages/core/src/wallet/service/wallet.service.ts": {
-    "max-lines": 5138,
-    "max-lines-per-function:WalletService.approveManualAdjustment": 89,
-    "max-lines-per-function:WalletService.creditDepositByAddress": 224,
-    "max-lines-per-function:WalletService.creditDepositByAddress.this.drizzle.db.transaction()": 111,
-    "max-lines-per-function:WalletService.getTransactions": 133,
-    "max-lines-per-function:WalletService.manualAdjust": 138,
-    "max-lines-per-function:WalletService.maybeAutoApprove": 117,
-    "max-lines-per-function:WalletService.settleApproved": 115,
-    "max-lines-per-function:WalletService.withdraw": 160,
-    "max-lines-per-function:WalletService.withdraw.this.drizzle.db.transaction()": 88,
-    "max-params:WalletService.assertDestinationAddressMatured": 5,
-    "max-params:WalletService.findSavedWithdrawalAddress": 5,
-    "max-params:WalletService.requireWhitelistedWalletId": 5,
-    "max-params:WalletService.whitelistedWalletId": 5
   },
   "packages/mcp/src/playbook.ts": {
     "max-lines-per-function:buildConsumerPlaybook": 87

@@ -2,12 +2,12 @@ import { eq, and, desc, count } from 'drizzle-orm';
 import { playerIdsOfUsers } from '@openora/core/contracts';
 import { serializeRow, pageToOffset } from '@openora/core/server';
 import type {
-  WalletReconciliationFinding as WalletReconciliationFindingDto,
+  WalletReconciliationFinding,
   ListReconciliationFindingsInput,
   WalletReconciliationFindingListItem,
 } from '../../contract/index.js';
 import {
-  type WalletReconciliationFinding as WalletReconciliationFindingRow,
+  type WalletReconciliationFindingRow,
   walletReconciliationFinding,
   wallet,
   walletTransaction,
@@ -15,7 +15,7 @@ import {
 import { depositAddressOwners } from '../deposit-address/deposit-address-owner.js';
 import type { ReconciliationDeps } from './deps.js';
 
-export function toFindingDto(row: WalletReconciliationFindingRow): WalletReconciliationFindingDto {
+export function toFindingDto(row: WalletReconciliationFindingRow): WalletReconciliationFinding {
   return serializeRow(row, { dateFields: ['createdAt', 'resolvedAt'], decimalFields: [] });
 }
 

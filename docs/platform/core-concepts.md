@@ -8,7 +8,8 @@ nothing is auto-discovered.
 Every shape is a Zod schema; the type is inferred. oRPC turns a schema into a validated route
 and OpenAPI - one source of truth for the server, the client, and the docs.
 
-The wallet contract (`packages/core/src/wallet/contract/index.ts`) is the model. A Zod schema such
+The wallet contract (`packages/core/src/wallet/contract/`) is the model: one file per group, composed
+in `index.ts`. A Zod schema such
 as `DepositInputSchema` (a positive amount, a currency, an optional provider) is bound to an oRPC
 route with `oc.route` from `@orpc/contract`, giving each route a method and path (for example
 `GET /wallet/balance` and `POST /wallet/deposit`), an `.input` schema and an `.output` schema.
@@ -39,8 +40,9 @@ a model may make and the changes it may only propose, served only through the MC
 
 `packages/core/src/wallet/plugin.ts` is the model. The plugin has an `id` and an optional `dependsOn`
 list of load-order hints. In `register` it provides `PAYMENT_ADAPTER` with `createMockPaymentAdapter`, and
-adds the `wallet` router through `ctx.routers.add`, whose factory resolves `DRIZZLE`, `EVENT_BUS` and
-`PAYMENT_ADAPTER` from the container, builds the `WalletDeps`, and hands them to `createWalletRouter`.
+adds the `wallet` router through `ctx.routers.add`. The wiring lives in `wallet/wiring/`: `services.ts`
+resolves `DRIZZLE`, `EVENT_BUS` and `PAYMENT_ADAPTER` from the container and builds the `WalletDeps`, and
+`router.ts` hands them to `createWalletRouter`.
 The export is typed `satisfies Plugin<CoreTokenCatalog>`.
 
 ## Ports & adapters
@@ -50,7 +52,7 @@ plus a typed token. A module depends on the port; you bind any vendor in a plugi
 by binding a different implementation in a later-loading overlay - no module change.
 
 The wallet plugin binds the default this way: `ctx.provide` with `PAYMENT_ADAPTER` and a
-`createMockPaymentAdapter` factory (`packages/core/src/wallet/plugin.ts`). An overlay calls `ctx.provide`
+`createMockPaymentAdapter` factory (`packages/core/src/wallet/wiring/ports.ts`). An overlay calls `ctx.provide`
 with the same token and a real vendor adapter built from its own env config, and the later binding
 wins.
 

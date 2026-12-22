@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { WalletReconciliationFindingKind } from '@openora/core/contracts';
 import type { ReconciliationResolution } from '../../contract/index.js';
 import {
-  type WalletReconciliationFinding as WalletReconciliationFindingRow,
+  type WalletReconciliationFindingRow,
   walletReconciliationFinding,
 } from '../../schema/index.js';
 import type { ReconciliationDeps } from './deps.js';

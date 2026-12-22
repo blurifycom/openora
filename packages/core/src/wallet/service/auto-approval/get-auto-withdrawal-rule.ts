@@ -1,10 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
 import type { AutoWithdrawalRule } from '../../contract/index.js';
-import {
-  type AutoWithdrawalRule as AutoWithdrawalRuleRow,
-  autoWithdrawalRule,
-} from '../../schema/index.js';
+import { type AutoWithdrawalRuleRow, autoWithdrawalRule } from '../../schema/index.js';
 import type { WalletDeps } from '../shared/deps.js';
 
 export function toAutoWithdrawalRuleDto(row: AutoWithdrawalRuleRow): AutoWithdrawalRule {

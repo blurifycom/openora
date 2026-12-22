@@ -9,7 +9,7 @@ import {
 import {
   type WalletRefundedDeposit,
   walletRefundedDeposit,
-  type WalletReconciliationFinding as WalletReconciliationFindingRow,
+  type WalletReconciliationFindingRow,
   walletReconciliationFinding,
 } from '../../schema/index.js';
 import { type ReconciliationFindingInput, findingValues } from './finding-values.js';

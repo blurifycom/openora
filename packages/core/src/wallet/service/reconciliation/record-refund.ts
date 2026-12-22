@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import {
-  type WalletReconciliationFinding as WalletReconciliationFindingRow,
+  type WalletReconciliationFindingRow,
   walletTransaction,
   walletRefundedDeposit,
   type WalletTransaction,

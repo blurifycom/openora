@@ -21,7 +21,7 @@ import {
   walletReconciliationFinding,
   walletTransaction,
   type WalletJobRun,
-  type WalletReconciliationFinding,
+  type WalletReconciliationFindingRow,
   type WalletTransaction,
 } from '../../schema/index.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
@@ -138,7 +138,7 @@ async function stuckWithdrawalsFiled(runId: WalletJobRun['runId']) {
   return (run?.summary as { stuckWithdrawals?: number } | null)?.stuckWithdrawals;
 }
 
-async function reopenAudits(findingId: WalletReconciliationFinding['id']) {
+async function reopenAudits(findingId: WalletReconciliationFindingRow['id']) {
   await drainAuditOutbox(db.drizzle.db);
   return db.drizzle.db
     .select({ actorType: auditLog.actorType, before: auditLog.before, after: auditLog.after })
@@ -151,7 +151,7 @@ async function reopenAudits(findingId: WalletReconciliationFinding['id']) {
     );
 }
 
-async function closeAsMovedOn(findingId: WalletReconciliationFinding['id']) {
+async function closeAsMovedOn(findingId: WalletReconciliationFindingRow['id']) {
   await db.drizzle.db
     .update(walletReconciliationFinding)
     .set({

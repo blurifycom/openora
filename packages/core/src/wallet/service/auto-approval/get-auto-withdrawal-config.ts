@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { WalletAutoWithdrawalConfig } from '../../contract/index.js';
 import {
-  type WalletAutoWithdrawalConfig as WalletAutoWithdrawalConfigRow,
+  type WalletAutoWithdrawalConfigRow,
   walletAutoWithdrawalConfig,
 } from '../../schema/index.js';
 import type { WalletDeps } from '../shared/deps.js';

@@ -1,5 +1,5 @@
 import type { WalletReconciliationFindingKind } from '@openora/core/contracts';
-import type { WalletReconciliationFinding as WalletReconciliationFindingRow } from '../../schema/index.js';
+import type { WalletReconciliationFindingRow } from '../../schema/index.js';
 
 export type ReconciliationFindingInput = {
   runId: string;

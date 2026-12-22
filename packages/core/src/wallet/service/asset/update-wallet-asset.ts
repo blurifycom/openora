@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { User, ClientMeta } from '@openora/core/contracts';
 import { findOneOrThrow } from '@openora/core/server';
-import type { UpdateWalletAssetInput, WalletAsset } from '../../contract/index.js';
+import type { UpdateWalletAssetInput, AdminWalletAsset } from '../../contract/index.js';
 import { walletAsset } from '../../schema/index.js';
 import type { WalletDeps } from '../shared/deps.js';
 import { assertAdapterSupports } from './assert-adapter-supports.js';
@@ -13,7 +13,7 @@ export async function updateWalletAsset(
   adminId: User['id'],
   { currency, network, ...changes }: UpdateWalletAssetInput,
   meta?: ClientMeta,
-): Promise<WalletAsset> {
+): Promise<AdminWalletAsset> {
   return deps.drizzle.db.transaction(async (txn) => {
     const [before] = await txn
       .select()

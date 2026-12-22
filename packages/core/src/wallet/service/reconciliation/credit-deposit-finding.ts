@@ -3,7 +3,7 @@ import type { User } from '@openora/core/contracts';
 import { type DrizzleTx, isPositiveMoney, moneySubtract, moneyCompare } from '@openora/core/server';
 import {
   type WalletTransaction,
-  type WalletReconciliationFinding as WalletReconciliationFindingRow,
+  type WalletReconciliationFindingRow,
   walletTransaction,
   wallet,
 } from '../../schema/index.js';

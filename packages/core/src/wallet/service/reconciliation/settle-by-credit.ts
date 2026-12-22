@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { type DrizzleTx, moneyEquals } from '@openora/core/server';
 import {
-  type WalletReconciliationFinding as WalletReconciliationFindingRow,
+  type WalletReconciliationFindingRow,
   type WalletTransaction,
   walletReconciliationFinding,
   walletTransaction,

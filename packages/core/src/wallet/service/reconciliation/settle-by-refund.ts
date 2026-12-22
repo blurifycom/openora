@@ -1,5 +1,5 @@
 import { type DrizzleTx, moneyEquals } from '@openora/core/server';
-import type { WalletReconciliationFinding as WalletReconciliationFindingRow } from '../../schema/index.js';
+import type { WalletReconciliationFindingRow } from '../../schema/index.js';
 import { sameAddress } from '../reconciliation-checks/reconcile-deposits.js';
 import type { ReconciliationDeps } from './deps.js';
 import {
