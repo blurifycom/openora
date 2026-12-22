@@ -66,11 +66,11 @@ async function ledgerCut(
   return { graceSeconds: deps.ledgerBaselineGraceSeconds, cutBefore };
 }
 
-export async function runLedgerInvariantCheck(
+async function claimInvariantRun(
   deps: ReconciliationDeps,
-  runId: WalletJobRun['runId'] = randomUUID(),
-  { backfillBaselines = false }: { backfillBaselines?: boolean } = {},
-): Promise<{ runId: WalletJobRun['runId'] } | null> {
+  runId: WalletJobRun['runId'],
+  backfillBaselines: boolean,
+) {
   const jobRunId = await claimRun(
     deps,
     runId,
@@ -78,16 +78,71 @@ export async function runLedgerInvariantCheck(
     deps.platformConfig?.wallet?.reconciliation?.ledgerInvariantStaleRunAfterMinutes ??
       DEFAULT_LEDGER_INVARIANT_STALE_RUN_AFTER_MINUTES,
   );
-  if (!jobRunId) {
-    if (backfillBaselines) {
-      await deps.audit.record({
-        actorType: 'system',
-        action: 'wallet.ledger_invariant_run.skipped',
-        resourceType: 'wallet_job_run',
-        resourceId: runId,
-        after: { runId, backfillBaselines, reason: 'another ledger invariant run is in flight' },
-      });
+  if (!jobRunId && backfillBaselines) {
+    await deps.audit.record({
+      actorType: 'system',
+      action: 'wallet.ledger_invariant_run.skipped',
+      resourceType: 'wallet_job_run',
+      resourceId: runId,
+      after: { runId, backfillBaselines, reason: 'another ledger invariant run is in flight' },
+    });
+  }
+  return jobRunId;
+}
+
+async function completeInvariantRun(
+  deps: ReconciliationDeps,
+  {
+    jobRunId,
+    runId,
+    backfillBaselines,
+    counts,
+  }: {
+    jobRunId: NonNullable<Awaited<ReturnType<typeof claimRun>>>;
+    runId: WalletJobRun['runId'];
+    backfillBaselines: boolean;
+    counts: LedgerInvariantCounts;
+  },
+): Promise<void> {
+  await deps.drizzle.db.transaction(async (txn) => {
+    if (!(await finishRun(deps, jobRunId, 'completed', counts, txn))) {
+      return;
     }
+    await deps.audit.recordInTransaction(txn, {
+      actorType: 'system',
+      action: 'wallet.ledger_invariant_run.completed',
+      resourceType: 'wallet_job_run',
+      resourceId: runId,
+      after: { runId, backfillBaselines, ...counts },
+    });
+  });
+}
+
+function reportInvariantCounts(
+  runId: WalletJobRun['runId'],
+  { newBreaches, needsBaseline }: LedgerInvariantCounts,
+): void {
+  if (newBreaches > 0) {
+    reconciliationLogger.error(
+      { runId, newBreaches },
+      'ledger invariant: wallet balances off their ledger',
+    );
+  }
+  if (needsBaseline > 0) {
+    reconciliationLogger.warn(
+      { runId, needsBaseline },
+      'ledger invariant: wallets hold legacy rows and no baseline, run the baseline backfill',
+    );
+  }
+}
+
+export async function runLedgerInvariantCheck(
+  deps: ReconciliationDeps,
+  runId: WalletJobRun['runId'] = randomUUID(),
+  { backfillBaselines = false }: { backfillBaselines?: boolean } = {},
+): Promise<{ runId: WalletJobRun['runId'] } | null> {
+  const jobRunId = await claimInvariantRun(deps, runId, backfillBaselines);
+  if (!jobRunId) {
     return null;
   }
   const batchSize = Math.min(
@@ -109,18 +164,7 @@ export async function runLedgerInvariantCheck(
       await backfillLedgerBaselines(deps, runId, batchSize, counts);
     }
     await checkWalletBalances(deps, runId, batchSize, counts);
-    await deps.drizzle.db.transaction(async (txn) => {
-      if (!(await finishRun(deps, jobRunId, 'completed', counts, txn))) {
-        return;
-      }
-      await deps.audit.recordInTransaction(txn, {
-        actorType: 'system',
-        action: 'wallet.ledger_invariant_run.completed',
-        resourceType: 'wallet_job_run',
-        resourceId: runId,
-        after: { runId, backfillBaselines, ...counts },
-      });
-    });
+    await completeInvariantRun(deps, { jobRunId, runId, backfillBaselines, counts });
   } catch (err) {
     await finishRun(deps, jobRunId, 'failed', {
       ...counts,
@@ -135,18 +179,7 @@ export async function runLedgerInvariantCheck(
     });
     throw err;
   }
-  if (counts.newBreaches > 0) {
-    reconciliationLogger.error(
-      { runId, newBreaches: counts.newBreaches },
-      'ledger invariant: wallet balances off their ledger',
-    );
-  }
-  if (counts.needsBaseline > 0) {
-    reconciliationLogger.warn(
-      { runId, needsBaseline: counts.needsBaseline },
-      'ledger invariant: wallets hold legacy rows and no baseline, run the baseline backfill',
-    );
-  }
+  reportInvariantCounts(runId, counts);
   return { runId };
 }
 

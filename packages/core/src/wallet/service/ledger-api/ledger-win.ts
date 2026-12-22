@@ -2,14 +2,40 @@ import {
   type LedgerV1WinArgs,
   type LedgerV1MoveOutcome,
   LedgerV1WinArgsSchema,
+  type LedgerV1Move,
 } from '@openora/core/contracts';
-import { isPositiveMoney } from '@openora/core/server';
+import { type DrizzleTx, isPositiveMoney } from '@openora/core/server';
 import { answer, parseArgs, keyed } from './answer.js';
 import { closeLedgerBonusRound } from './close-ledger-round.js';
 import type { LedgerApiContext } from './deps.js';
 import { announceRound, emitMove, emitCompleted } from './emit-move.js';
 import { fingerprint, uuid, canonicalDecimal } from './fingerprint.js';
 import { readLedgerBalance, assertCredited } from './ledger-balance.js';
+
+async function settleWithoutWin(
+  deps: LedgerApiContext,
+  tx: DrizzleTx,
+  {
+    args: { providerName, userId, externalRoundId, currency, isFinal },
+    roundId,
+  }: { args: LedgerV1WinArgs; roundId: LedgerV1Move['roundId'] },
+) {
+  if (isFinal) {
+    await closeLedgerBonusRound(deps, tx, {
+      userId,
+      currency,
+      externalRoundId,
+      providerNames: [providerName],
+    });
+  }
+  return {
+    transactionId: null,
+    reversalTransactionId: null,
+    roundId,
+    balance: await readLedgerBalance(tx, userId, currency),
+    currency,
+  };
+}
 
 export function ledgerWin(
   deps: LedgerApiContext,
@@ -43,24 +69,8 @@ export function ledgerWin(
       await announceRound(deps, tx, { round, userId, playerId });
       const recorded = { userId, amount: args.amount };
       if (!isPositiveMoney(args.amount)) {
-        if (args.isFinal) {
-          await closeLedgerBonusRound(deps, tx, {
-            userId,
-            currency,
-            externalRoundId,
-            providerNames: [providerName],
-          });
-        }
-        return {
-          ...recorded,
-          move: {
-            transactionId: null,
-            reversalTransactionId: null,
-            roundId: round.roundId,
-            balance: await readLedgerBalance(tx, userId, currency),
-            currency,
-          },
-        };
+        const move = await settleWithoutWin(deps, tx, { args, roundId: round.roundId });
+        return { ...recorded, move };
       }
       const credit = await deps.deps.walletCommands.credit(tx, {
         userId,
