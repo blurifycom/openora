@@ -22,6 +22,17 @@ function toAdminTransactionDetail(r: AdminTxDetail, player?: AdminPlayerSummary)
   };
 }
 
+async function filteredUserIds(
+  deps: BackofficeDeps,
+  { player, userId }: Pick<TransactionFilter, 'player' | 'userId'>,
+) {
+  if (!player) {
+    return userId ? [userId] : undefined;
+  }
+  const resolved = await deps.users.findPlayerIds(player);
+  return userId ? resolved.filter((id) => id === userId) : resolved;
+}
+
 export async function listTransactions(deps: BackofficeDeps, filters: TransactionFilter) {
   const {
     page,
@@ -41,15 +52,9 @@ export async function listTransactions(deps: BackofficeDeps, filters: Transactio
     sortOrder,
   } = filters;
 
-  let userIds: string[] | undefined;
-  if (player) {
-    const resolved = await deps.users.findPlayerIds(player);
-    userIds = userId ? resolved.filter((id) => id === userId) : resolved;
-    if (userIds.length === 0) {
-      return { items: [], total: 0, page, limit };
-    }
-  } else if (userId) {
-    userIds = [userId];
+  const userIds = await filteredUserIds(deps, { player, userId });
+  if (userIds?.length === 0) {
+    return { items: [], total: 0, page, limit };
   }
 
   const { rows, total } = await deps.reporting.listTransactions({

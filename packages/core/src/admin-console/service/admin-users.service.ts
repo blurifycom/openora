@@ -35,12 +35,10 @@ export async function listUsers(
   const assignments = await deps.roleAssignments.listByUserIds(rows.map((r) => r.id));
   const assignmentsByUserId = new Map<string, AdminRoleAssignmentSummary[]>();
   for (const assignment of assignments) {
-    const existing = assignmentsByUserId.get(assignment.userId);
-    if (existing) {
-      existing.push(assignment);
-    } else {
-      assignmentsByUserId.set(assignment.userId, [assignment]);
-    }
+    assignmentsByUserId.set(
+      assignment.userId,
+      (assignmentsByUserId.get(assignment.userId) ?? []).concat(assignment),
+    );
   }
   return {
     items: rows.map((r) => toAdminUser(r, assignmentsByUserId.get(r.id) ?? [])),
