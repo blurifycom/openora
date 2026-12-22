@@ -1,1 +1,1 @@
-export { ProfileService } from './service/profile.service.js';
+export { type ProfileDeps } from './service/get-profile.service.js';

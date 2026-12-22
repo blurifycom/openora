@@ -1,12 +1,9 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  assertKnownTiers,
-  assertLadderHolds,
-  RankLadderInvalidError,
-  RankLadderMismatchError,
-} from '../rank-admin.service.js';
-import { ladderVersion } from '../rank-challenge-admin.service.js';
+import { assertKnownTiers } from '../rank/assert-known-tiers.js';
+import { assertLadderHolds } from '../rank/assert-ladder-holds.js';
+import { RankLadderInvalidError, RankLadderMismatchError } from '../rank/rank.errors.js';
+import { ladderVersion } from '../rank-challenge/ladder-version.js';
 
 type Tier = Parameters<typeof assertKnownTiers>[1][number];
 

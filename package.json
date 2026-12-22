@@ -15,7 +15,7 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "clean": "turbo run clean && rm -rf node_modules",
-    "verify": "sh -c 'turbo run build check:lint check:format check:boundaries check:shape check:hygiene check:refs check:deprecations check:ratchet check:route-coverage check:unused check:migrations test:unit test:integration test:tools --output-logs=errors-only \"$@\" && pnpm check:drift && { [ $# -gt 0 ] || node .rulesync/hooks/guard-vcs.mjs --stamp; }' verify",
+    "verify": "sh -c 'turbo run build check:lint check:format check:boundaries check:shape check:hygiene check:refs check:deprecations check:ratchet check:route-coverage check:unused check:migrations test:unit test:integration test:tools test:scaffold --output-logs=errors-only \"$@\" && pnpm check:drift && { [ $# -gt 0 ] || node .rulesync/hooks/guard-vcs.mjs --stamp; }' verify",
     "check:types": "turbo run check:types",
     "check:lint": "oxlint . && node packages/core/oxlint/check-file-wide-disable.mjs",
     "check:format": "oxfmt --check",

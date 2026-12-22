@@ -36,7 +36,7 @@ When you want to drive implementation yourself instead of `/deliver`:
 - `/scaffold-route` with a module name, an HTTP method, and a path adds a route stub to it.
 - `/scaffold-plugin` with a name creates an overlay extension under `extensions/`.
 
-Fill in the regions the scaffold marks with an `AGENT: implement here` comment (or tell the agent to), then after any schema or contract edit:
+Extend the generated files (or tell the agent to), then after any schema or contract edit:
 
 - `/regen` regenerates migrations and the catalog.
 - `/verify` runs typecheck, lint, and unit tests, the same as CI.

@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { definePlatformConfig, type BonusFundLockCommands } from '@openora/core/contracts';
-import { requireBonusFundLocks } from '../service/wallet.service.js';
+import { requireBonusFundLocks } from '../service/deposit/require-bonus-fund-locks.js';
 
 const locks: BonusFundLockCommands = {
   lockedFunds: async () => ({ locked: '0', free: '0' }),
   onOutflow: async () => {},
   readLockedFunds: async () => [],
 };
+
 const config = (withdrawalWhileActive: 'block' | 'forfeit') =>
   definePlatformConfig({ promo: { bonus: { withdrawalWhileActive } } });
 

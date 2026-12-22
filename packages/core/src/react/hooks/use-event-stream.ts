@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { createCell } from '@openora/core/contracts';
 
 export type EventStreamStatus = 'idle' | 'connecting' | 'open' | 'closed';
 
@@ -34,65 +35,50 @@ export function useEventStream<T>(
       return;
     }
 
-    let cancelled = false;
-    let currentController: AbortController | null = null;
-    let retryCount = 0;
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const retryCount = createCell(0);
+    const retryTimer = createCell<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-    const connect = () => {
-      const controller = new AbortController();
-      currentController = controller;
-      setStatus('connecting');
-
-      (async () => {
-        let stableTimer: ReturnType<typeof setTimeout> | undefined;
-        let stabilized = false;
-        const markStable = () => {
-          if (stabilized) {
+    const readStream = async () => {
+      const iterable = await subscribe(signal);
+      if (signal.aborted) {
+        return;
+      }
+      setStatus('open');
+      const stableTimer = setTimeout(() => retryCount.set(0), STABLE_CONNECTION_MS);
+      try {
+        for await (const event of iterable) {
+          if (signal.aborted) {
             return;
           }
-          stabilized = true;
-          retryCount = 0;
           clearTimeout(stableTimer);
-        };
-
-        try {
-          const iterable = await subscribe(controller.signal);
-          if (cancelled) {
-            return;
-          }
-          setStatus('open');
-          stableTimer = setTimeout(markStable, STABLE_CONNECTION_MS);
-          for await (const event of iterable) {
-            if (cancelled) {
-              break;
-            }
-            markStable();
-            onEventRef.current?.(event);
-            setLast(event);
-          }
-        } catch (err) {
-          if (cancelled || (err as Error)?.name === 'AbortError') {
-            return;
-          }
-        } finally {
-          clearTimeout(stableTimer);
-          if (!cancelled) {
-            setStatus('closed');
-            const delay = Math.min(1000 * 2 ** retryCount, MAX_RETRY_DELAY_MS);
-            retryCount += 1;
-            retryTimer = setTimeout(connect, delay);
-          }
+          retryCount.set(0);
+          onEventRef.current?.(event);
+          setLast(event);
         }
-      })();
+      } finally {
+        clearTimeout(stableTimer);
+      }
     };
 
-    connect();
+    const connect = async () => {
+      setStatus('connecting');
+      await readStream().catch(() => undefined);
+      if (signal.aborted) {
+        return;
+      }
+      setStatus('closed');
+      const delay = Math.min(1000 * 2 ** retryCount.get(), MAX_RETRY_DELAY_MS);
+      retryCount.update((count) => count + 1);
+      retryTimer.set(setTimeout(connect, delay));
+    };
+
+    void connect();
 
     return () => {
-      cancelled = true;
-      clearTimeout(retryTimer);
-      currentController?.abort();
+      clearTimeout(retryTimer.get());
+      controller.abort();
     };
   }, [subscribe, enabled]);
 

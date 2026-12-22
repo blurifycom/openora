@@ -6,29 +6,41 @@ import {
 } from '@openora/core/contracts';
 import { upstreamDownAs503, type InternalClient } from '@openora/core/server';
 
-export class RemoteChatBlockReader implements ChatBlockReader {
-  constructor(private readonly client: InternalClient) {}
+type RemoteChatBlockReaderDeps = {
+  client: InternalClient;
+};
 
-  getExcludedUserIds(viewerId: Uuid): Promise<string[]> {
-    return this.read('excluded', viewerId);
-  }
+function getExcludedUserIds(deps: RemoteChatBlockReaderDeps, viewerId: Uuid): Promise<string[]> {
+  return read(deps, 'excluded', viewerId);
+}
 
-  getBlockedUserIds(viewerId: Uuid): Promise<string[]> {
-    return this.read('blocked', viewerId);
-  }
+function getBlockedUserIds(deps: RemoteChatBlockReaderDeps, viewerId: Uuid): Promise<string[]> {
+  return read(deps, 'blocked', viewerId);
+}
 
-  getBlockerIds(userId: Uuid): Promise<string[]> {
-    return this.read('blockers', userId);
-  }
+function getBlockerIds(deps: RemoteChatBlockReaderDeps, userId: Uuid): Promise<string[]> {
+  return read(deps, 'blockers', userId);
+}
 
-  private async read(route: keyof typeof CHAT_BLOCK_READER_ROUTES, userId: Uuid) {
-    try {
-      const reply = ChatBlockReaderWire[route].output.parse(
-        await this.client.request('POST', CHAT_BLOCK_READER_ROUTES[route], { userId }),
-      );
-      return reply.userIds;
-    } catch (err) {
-      throw upstreamDownAs503(err);
-    }
+async function read(
+  deps: RemoteChatBlockReaderDeps,
+  route: keyof typeof CHAT_BLOCK_READER_ROUTES,
+  userId: Uuid,
+) {
+  try {
+    const reply = ChatBlockReaderWire[route].output.parse(
+      await deps.client.request('POST', CHAT_BLOCK_READER_ROUTES[route], { userId }),
+    );
+    return reply.userIds;
+  } catch (err) {
+    throw upstreamDownAs503(err);
   }
+}
+
+export function createRemoteChatBlockReader(deps: RemoteChatBlockReaderDeps) {
+  return {
+    getExcludedUserIds: (viewerId: Uuid) => getExcludedUserIds(deps, viewerId),
+    getBlockedUserIds: (viewerId: Uuid) => getBlockedUserIds(deps, viewerId),
+    getBlockerIds: (userId: Uuid) => getBlockerIds(deps, userId),
+  } satisfies ChatBlockReader;
 }

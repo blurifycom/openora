@@ -29,31 +29,36 @@ function searchCondition(search: string) {
   );
 }
 
-export class DrizzleAdminWalletReporting implements AdminWalletReporting {
-  constructor(private readonly drizzle: DrizzleService) {}
+export function createAdminWalletReporting(drizzle: DrizzleService): AdminWalletReporting {
+  return {
+    totals: () => totals(drizzle),
+    listTransactions: (options) => listTransactions(drizzle, options),
+    getTransaction: (id) => getTransaction(drizzle, id),
+  };
+}
 
-  async totals() {
-    const db = this.drizzle.db;
-    const [deposits, withdrawals] = await Promise.all([
-      db
-        .select({ total: sum(walletTransaction.amount) })
-        .from(walletTransaction)
-        .where(
-          and(eq(walletTransaction.type, 'deposit'), eq(walletTransaction.status, 'completed')),
-        )
-        .then(([r]) => r?.total ?? '0'),
-      db
-        .select({ total: sum(walletTransaction.amount) })
-        .from(walletTransaction)
-        .where(
-          and(eq(walletTransaction.type, 'withdrawal'), eq(walletTransaction.status, 'completed')),
-        )
-        .then(([r]) => r?.total ?? '0'),
-    ]);
-    return { deposits, withdrawals };
-  }
+async function totals(drizzle: DrizzleService) {
+  const db = drizzle.db;
+  const [deposits, withdrawals] = await Promise.all([
+    db
+      .select({ total: sum(walletTransaction.amount) })
+      .from(walletTransaction)
+      .where(and(eq(walletTransaction.type, 'deposit'), eq(walletTransaction.status, 'completed')))
+      .then(([r]) => r?.total ?? '0'),
+    db
+      .select({ total: sum(walletTransaction.amount) })
+      .from(walletTransaction)
+      .where(
+        and(eq(walletTransaction.type, 'withdrawal'), eq(walletTransaction.status, 'completed')),
+      )
+      .then(([r]) => r?.total ?? '0'),
+  ]);
+  return { deposits, withdrawals };
+}
 
-  async listTransactions({
+async function listTransactions(
+  drizzle: DrizzleService,
+  {
     page,
     limit,
     userIds,
@@ -68,75 +73,52 @@ export class DrizzleAdminWalletReporting implements AdminWalletReporting {
     search,
     sortBy,
     sortOrder,
-  }: AdminTxListOptions) {
-    const db = this.drizzle.db;
-    const conditions = [
-      userIds && userIds.length > 0 ? inArray(wallet.userId, userIds) : undefined,
-      type ? eq(walletTransaction.type, type) : undefined,
-      currency ? eq(walletTransaction.currency, currency) : undefined,
-      rail ? eq(walletTransaction.rail, rail) : undefined,
-      status ? eq(walletTransaction.status, status) : undefined,
-      dateFrom ? gte(walletTransaction.createdAt, dateFrom) : undefined,
-      dateTo ? lte(walletTransaction.createdAt, dateTo) : undefined,
-      amountMin !== undefined ? gte(walletTransaction.amount, amountMin) : undefined,
-      amountMax !== undefined ? lte(walletTransaction.amount, amountMax) : undefined,
-      search ? searchCondition(search) : undefined,
-    ].filter(Boolean);
-    const where = conditions.length > 0 ? and(...conditions) : undefined;
-    const [rows, [{ n }]] = await Promise.all([
-      db
-        .select({ tx: walletTransaction, walletUserId: wallet.userId })
-        .from(walletTransaction)
-        .innerJoin(wallet, eq(walletTransaction.walletId, wallet.id))
-        .where(where)
-        .orderBy(
-          ((sortOrder ?? 'desc') === 'asc' ? asc : desc)(
-            {
-              createdAt: walletTransaction.createdAt,
-              amount: walletTransaction.amount,
-              type: walletTransaction.type,
-              status: walletTransaction.status,
-              currency: walletTransaction.currency,
-              rail: walletTransaction.rail,
-              reviewedAt: walletTransaction.reviewedAt,
-            }[sortBy ?? 'createdAt'],
-          ),
-          desc(walletTransaction.id),
-        )
-        .limit(limit)
-        .offset(pageToOffset(page, limit)),
-      db
-        .select({ n: count() })
-        .from(walletTransaction)
-        .innerJoin(wallet, eq(walletTransaction.walletId, wallet.id))
-        .where(where),
-    ]);
-    return {
-      rows: rows.map(({ tx, walletUserId }) => ({
-        id: tx.id,
-        userId: walletUserId,
-        type: tx.type,
-        amount: tx.amount,
-        currency: tx.currency,
-        status: tx.status,
-        rail: tx.rail ?? null,
-        createdAt: tx.createdAt,
-      })),
-      total: Number(n),
-    };
-  }
-
-  async getTransaction(id: string) {
-    const [row] = await this.drizzle.db
+  }: AdminTxListOptions,
+) {
+  const db = drizzle.db;
+  const conditions = [
+    userIds && userIds.length > 0 ? inArray(wallet.userId, userIds) : undefined,
+    type ? eq(walletTransaction.type, type) : undefined,
+    currency ? eq(walletTransaction.currency, currency) : undefined,
+    rail ? eq(walletTransaction.rail, rail) : undefined,
+    status ? eq(walletTransaction.status, status) : undefined,
+    dateFrom ? gte(walletTransaction.createdAt, dateFrom) : undefined,
+    dateTo ? lte(walletTransaction.createdAt, dateTo) : undefined,
+    amountMin !== undefined ? gte(walletTransaction.amount, amountMin) : undefined,
+    amountMax !== undefined ? lte(walletTransaction.amount, amountMax) : undefined,
+    search ? searchCondition(search) : undefined,
+  ].filter(Boolean);
+  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const [rows, [{ n }]] = await Promise.all([
+    db
       .select({ tx: walletTransaction, walletUserId: wallet.userId })
       .from(walletTransaction)
       .innerJoin(wallet, eq(walletTransaction.walletId, wallet.id))
-      .where(eq(walletTransaction.id, id));
-    if (!row) {
-      return null;
-    }
-    const { tx, walletUserId } = row;
-    return {
+      .where(where)
+      .orderBy(
+        ((sortOrder ?? 'desc') === 'asc' ? asc : desc)(
+          {
+            createdAt: walletTransaction.createdAt,
+            amount: walletTransaction.amount,
+            type: walletTransaction.type,
+            status: walletTransaction.status,
+            currency: walletTransaction.currency,
+            rail: walletTransaction.rail,
+            reviewedAt: walletTransaction.reviewedAt,
+          }[sortBy ?? 'createdAt'],
+        ),
+        desc(walletTransaction.id),
+      )
+      .limit(limit)
+      .offset(pageToOffset(page, limit)),
+    db
+      .select({ n: count() })
+      .from(walletTransaction)
+      .innerJoin(wallet, eq(walletTransaction.walletId, wallet.id))
+      .where(where),
+  ]);
+  return {
+    rows: rows.map(({ tx, walletUserId }) => ({
       id: tx.id,
       userId: walletUserId,
       type: tx.type,
@@ -145,11 +127,34 @@ export class DrizzleAdminWalletReporting implements AdminWalletReporting {
       status: tx.status,
       rail: tx.rail ?? null,
       createdAt: tx.createdAt,
-      providerName: tx.providerName ?? null,
-      providerRefId: tx.providerRefId ?? null,
-      reviewedBy: tx.reviewedBy ?? null,
-      reviewedAt: tx.reviewedAt ?? null,
-      reviewReason: tx.reviewReason ?? null,
-    };
+    })),
+    total: Number(n),
+  };
+}
+
+async function getTransaction(drizzle: DrizzleService, id: string) {
+  const [row] = await drizzle.db
+    .select({ tx: walletTransaction, walletUserId: wallet.userId })
+    .from(walletTransaction)
+    .innerJoin(wallet, eq(walletTransaction.walletId, wallet.id))
+    .where(eq(walletTransaction.id, id));
+  if (!row) {
+    return null;
   }
+  const { tx, walletUserId } = row;
+  return {
+    id: tx.id,
+    userId: walletUserId,
+    type: tx.type,
+    amount: tx.amount,
+    currency: tx.currency,
+    status: tx.status,
+    rail: tx.rail ?? null,
+    createdAt: tx.createdAt,
+    providerName: tx.providerName ?? null,
+    providerRefId: tx.providerRefId ?? null,
+    reviewedBy: tx.reviewedBy ?? null,
+    reviewedAt: tx.reviewedAt ?? null,
+    reviewReason: tx.reviewReason ?? null,
+  };
 }

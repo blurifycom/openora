@@ -18,7 +18,7 @@ export type {
 } from './event-bus.js';
 export { EVENT_BUS, EVENT_RETENTION_MS, createEventBus } from './event-bus.js';
 
-export { BullMqJobQueue } from './bullmq-job-queue.js';
+export { createBullMqJobQueue, type BullMqJobQueue } from './bullmq-job-queue.js';
 export { noopScheduledJobObserver } from './scheduled-job-observation.js';
 export { makeRateLimitError, assertRateLimit } from './rate-limiter.js';
 export { moderateContent, type ModerationResult } from './moderate-content.js';
@@ -26,13 +26,20 @@ export { hasProfanity } from './profanity.js';
 export { sanitizeUrls } from './sanitize-urls.js';
 export { cached, invalidate } from './cache.js';
 export { createRedisClient, type RedisClient } from './redis-client.js';
-export { RedisCache } from './redis-cache.js';
-export { RedisRateLimiter } from './redis-rate-limiter.js';
-export { RedisStreamsBroker, streamStartIdFromEnv } from './redis-streams-broker.js';
-export { RedisPubSubRealtimeTransport } from './redis-pubsub-realtime-transport.js';
-export { SseClientAuthorizer } from './realtime-authorizer.js';
+export { createRedisCache, type RedisCache } from './redis-cache.js';
+export { createRedisRateLimiter, type RedisRateLimiter } from './redis-rate-limiter.js';
+export {
+  createRedisStreamsBroker,
+  type RedisStreamsBroker,
+  streamStartIdFromEnv,
+} from './redis-streams-broker.js';
+export {
+  createRedisPubSubRealtimeTransport,
+  type RedisPubSubRealtimeTransport,
+} from './redis-pubsub-realtime-transport.js';
+export { createSseClientAuthorizer, type SseClientAuthorizer } from './realtime-authorizer.js';
 
-export { Container } from './container.js';
+export { createContainer, type Container } from './container.js';
 export type { Factory } from './container.js';
 
 export { createLogger } from './logger.js';
@@ -61,7 +68,7 @@ export type {
   SessionEndedReason,
   NodeHeaders,
 } from './router-utils.js';
-export { TtlCache } from './ttl-cache.js';
+export { createTtlCache, type TtlCache } from './ttl-cache.js';
 export type { TtlCacheOptions } from './ttl-cache.js';
 export {
   createDomainError,
@@ -69,8 +76,10 @@ export {
   makeOwnershipError,
   makeConflictError,
   alreadyInUseError,
+  type OrpcErrorCode,
 } from './domain-error.js';
 export { mapErrors } from './orpc-error-map.js';
+export { implementContract } from './implement-contract.js';
 export { wireErrorResponse, type WireErrorBody } from './wire-error-response.js';
 
 export { assertOwnership } from './ownership.js';
@@ -91,3 +100,6 @@ export {
   projectionHeartbeatEveryMs,
 } from './projection-heartbeat.js';
 export { errorMessage } from './error-message.js';
+export { foldAsync } from './fold-async.js';
+export { once } from './once.js';
+export { walkPages } from './walk-pages.js';

@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { changePercent, groupByUser, rankDepositChanges } from '../deposit-compare.service.js';
+import { changePercent, groupByUser, rankDepositChanges } from '../reporting/compare-deposits.js';
 
 type Priced = Parameters<typeof changePercent>[0];
 type Row = Parameters<typeof groupByUser>[0][number];

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { DEFAULT_PAYMENT_PROVIDER, type PaymentWebhookEvent } from '@openora/core/contracts';
 import { moneyCompare } from '@openora/core/server';
 import { createTestDb, createTestRedis, type TestDb, type TestRedis } from '@openora/core/testing';
@@ -9,12 +9,16 @@ import {
   walletDepositAddress,
   walletDepositStatusEvent,
   walletReconciliationFinding,
+  walletTransaction,
 } from '../schema/index.js';
+import { resolveFinding } from '../service/reconciliation/resolve-finding.js';
 import {
+  auditFor,
   balanceOf,
   eventsFor,
   ledgerOf,
   seedWallet,
+  seedWalletAdmin,
   walletWorld,
 } from '../../testing/wallet-flow-harness.js';
 
@@ -144,4 +148,61 @@ it('reports a deposit currency mismatch without crediting the address owner', as
   expect(await findings(event.externalId)).toMatchObject([{ kind: 'currency_mismatch' }]);
   expect(await ledgerOf(db, walletId)).toHaveLength(1);
   expect(moneyCompare(await balanceOf(db, walletId, 'EUR'), '0')).toBe(0);
+});
+
+it('reports a charge whose ledger row stopped waiting, and credits only its owner', async () => {
+  const [{ userId, walletId }, stranger, adminId] = await Promise.all([
+    seedWallet(db),
+    seedWallet(db),
+    seedWalletAdmin(db, true),
+  ]);
+  const externalId = randomUUID();
+  const world = walletWorld(db, redis, {
+    payment: {
+      processDeposit: async () => {
+        await db.drizzle.db
+          .update(walletTransaction)
+          .set({ status: 'failed' })
+          .where(
+            and(eq(walletTransaction.walletId, walletId), eq(walletTransaction.status, 'pending')),
+          );
+        return { status: 'completed', externalId };
+      },
+    },
+  });
+  const request = { amount: '5', currency: 'USD', idempotencyKey: randomUUID() };
+
+  const answered = await world.client(userId).deposit(request);
+
+  expect(answered.status).toBe('failed');
+  expect(await world.client(userId).deposit(request)).toEqual(answered);
+  expect(moneyCompare(await balanceOf(db, walletId), '10')).toBe(0);
+  expect(await eventsFor(db, 'wallet.deposit.completed', answered.transactionId)).toHaveLength(0);
+  const filed = await findings(externalId);
+  expect(filed).toMatchObject([
+    {
+      kind: 'missing_deposit',
+      providerName: DEFAULT_PAYMENT_PROVIDER,
+      currency: 'USD',
+      transactionId: answered.transactionId,
+    },
+  ]);
+  expect(moneyCompare(filed[0]!.amount!, '5')).toBe(0);
+  expect(filed[0]!.detail).toContain(answered.transactionId);
+  expect(await auditFor(db, 'wallet.reconciliation_finding.recorded', filed[0]!.id)).toHaveLength(
+    1,
+  );
+
+  const credit = (named?: string) =>
+    resolveFinding(world.reconciliation, {
+      adminId,
+      id: filed[0]!.id,
+      resolution: { outcome: 'credited', userId: named },
+    });
+  await expect(credit(stranger.userId)).rejects.toMatchObject({
+    name: 'ReconciliationAttributionError',
+  });
+  expect(moneyCompare(await balanceOf(db, stranger.walletId), '10')).toBe(0);
+  await credit();
+  expect(moneyCompare(await balanceOf(db, walletId), '15')).toBe(0);
 });

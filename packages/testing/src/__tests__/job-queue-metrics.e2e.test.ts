@@ -7,7 +7,7 @@ import {
 } from '@opentelemetry/sdk-metrics';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { queue } from '@openora/core/contracts';
-import { BullMqJobQueue } from '@openora/core/server';
+import { createBullMqJobQueue, type BullMqJobQueue } from '@openora/core/server';
 import { acquireTestRedisDatabase, type TestRedisDatabase } from '../redis.js';
 
 const exporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
@@ -21,7 +21,7 @@ let jobQueue: BullMqJobQueue;
 beforeAll(async () => {
   redis = await acquireTestRedisDatabase();
   metrics.setGlobalMeterProvider(provider);
-  jobQueue = new BullMqJobQueue(redis.url);
+  jobQueue = createBullMqJobQueue(redis.url);
 });
 
 afterAll(async () => {

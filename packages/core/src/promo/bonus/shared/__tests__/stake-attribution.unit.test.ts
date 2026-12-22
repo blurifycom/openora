@@ -1,8 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyAdd, moneyCompare, moneyEquals } from '@openora/core/server';
-import { attributeStake, type AttributionGrant } from '../stake-attribution.js';
-import { weightedStake } from '../wagering-weight.js';
+import {
+  attributeStake,
+  type AttributionGrant,
+} from '../../service/wagering/split-across-grants.js';
+import { weightedStake } from '../../service/wagering/weighted-stake.js';
 
 const grant = (
   over: Partial<AttributionGrant<string>> & { id: string },

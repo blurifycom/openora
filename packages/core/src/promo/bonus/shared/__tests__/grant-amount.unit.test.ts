@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyCompare, moneyEquals } from '@openora/core/server';
-import { grantAmountFor } from '../grant-amount.js';
+import { grantAmountFor } from '../../service/shared/fund-bucket.js';
 
 describe('grantAmountFor', () => {
   it.each([

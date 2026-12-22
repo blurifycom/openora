@@ -26,15 +26,27 @@ import {
 import { makeRgSpendLedger } from '../../../testing/doubles.js';
 import { ledgerUserLimit } from '@openora/core/wallet/schema';
 import { countryRule, rgExclusion, rgFlag, userLimit, type UserLimit } from '../../schema/index.js';
-import { ComplianceService, CountryRuleConfirmationRequiredError } from '../compliance.service.js';
-import { readExclusionFacts } from '../rg-standing.service.js';
-import { RgMonitoringService } from '../rg-monitoring.service.js';
-import { CooldownNotElapsedError, RgSelfServiceService } from '../rg-self-service.service.js';
+import { CountryRuleConfirmationRequiredError } from '../country-rule/country-rule.errors.js';
+import { createGeoDeps } from '../shared/geo-deps.js';
+import { upsertCountryRule } from '../country-rule/upsert-country-rule.js';
+import { listGloballyBlockedCountries } from '../country-rule/list-globally-blocked-countries.js';
+import { resolveKycRequirement } from '../kyc-config/resolve-kyc-requirement.js';
+import { readExclusionFacts } from '../rg-standing/read-exclusion-facts.js';
+import { evaluateUser } from '../rg-monitoring/evaluate-user.js';
+import { CooldownNotElapsedError } from '../rg-limit-change/rg-limit-change.errors.js';
+import type { RgSelfDeps } from '../rg-self-service/deps.js';
+import { upsertMyLimit } from '../rg-limit-change/upsert-my-limit.js';
+import { confirmPendingChange } from '../rg-limit-change/confirm-pending-change.js';
+import { requestLimitRemoval } from '../rg-limit-change/request-limit-removal.js';
 import {
   LimitRaiseNotAllowedError,
-  RgService,
   UnpriceableLimitCurrencyError,
-} from '../rg.service.js';
+} from '../rg-limit/rg-limit.errors.js';
+import { createRgDeps } from '../rg-limit/deps.js';
+import { activateCoolingOff } from '../rg-exclusion/activate-cooling-off.js';
+import { expireLapsedCoolingOffs } from '../rg-exclusion/expire-lapsed-cooling-offs.js';
+import { setPlayerLimit } from '../rg-limit/set-player-limit.js';
+import { activateSelfExclusion } from '../rg-exclusion/activate-self-exclusion.js';
 import { complianceServices, userEvents } from './compliance-fixture.js';
 
 let testDb: TestDb;
@@ -60,7 +72,7 @@ function rgServices(
     exchangeRatePlugin,
     walletPlugin,
   ]);
-  const rg = new RgService({
+  const rg = createRgDeps({
     drizzle,
     events,
     identityReader: container.get(IDENTITY_READER),
@@ -73,8 +85,8 @@ function rgServices(
   const ledger = spendByPeriodCurrency
     ? makeRgSpendLedger(spendByPeriodCurrency)
     : container.get(RG_LIMIT_LEDGER);
-  const monitoring = new RgMonitoringService({ drizzle, ledger });
-  const selfService = new RgSelfServiceService({
+  const monitoring = { drizzle, ledger, directory: null };
+  const selfService: RgSelfDeps = {
     drizzle,
     events,
     rg,
@@ -82,7 +94,7 @@ function rgServices(
     identityReader: container.get(IDENTITY_READER),
     config: PlatformConfigSchema.parse({}).responsibleGambling,
     rates: container.get(EXCHANGE_RATE_READER),
-  });
+  };
   return { rg, selfService, monitoring, eligibility: container.get(LEDGER_PLAY_ELIGIBILITY) };
 }
 
@@ -99,16 +111,16 @@ it('cooling off revokes all sessions and blocks play until its recorded expiry',
     { userId, expiresAt, token: randomUUID() },
   ]);
 
-  const exclusion = await rg.activateCoolingOff(
+  const exclusion = await activateCoolingOff(rg, {
     userId,
-    {
+    input: {
       userId,
       durationHours: 24,
       reason: 'Take a break from play',
     },
-    userId,
-    'player',
-  );
+    actorId: userId,
+    initiatedBy: 'player',
+  });
   const [stored] = await db.select().from(rgExclusion).where(eq(rgExclusion.id, exclusion.id));
   if (!stored?.expiresAt) {
     throw new Error('Expected a persisted cooling-off expiry');
@@ -167,7 +179,7 @@ it('the sweep closes a cooling off whose end has passed and clears the sign-in b
     .returning({ id: rgExclusion.id });
   const exclusionId = exclusion?.id ?? '';
 
-  await rg.expireLapsedCoolingOffs();
+  await expireLapsedCoolingOffs(rg);
 
   expect(
     await db
@@ -198,9 +210,9 @@ it('an admin can lower a wager limit but cannot raise it again', async () => {
   const userId = randomUUID();
   const actorId = randomUUID();
   const writeLimit = (amount: string) =>
-    rg.setPlayerLimit(
+    setPlayerLimit(rg, {
       userId,
-      {
+      input: {
         userId,
         confirm: true,
         type: 'wager',
@@ -211,8 +223,8 @@ it('an admin can lower a wager limit but cannot raise it again', async () => {
         reason: 'Review of play limits',
       },
       actorId,
-      'admin',
-    );
+      initiatedBy: 'admin',
+    });
 
   await writeLimit('10');
   await writeLimit('8');
@@ -237,12 +249,12 @@ it('self-exclusion persists, revokes sessions and blocks play', async () => {
     .insert(session)
     .values({ userId, expiresAt: new Date(Date.now() + 60_000), token: randomUUID() });
 
-  const exclusion = await rg.activateSelfExclusion(
+  const exclusion = await activateSelfExclusion(rg, {
     userId,
-    { userId, isPermanent: false, durationMonths: 6, reason: 'Stop playing', confirm: true },
-    userId,
-    'player',
-  );
+    input: { userId, isPermanent: false, durationMonths: 6, reason: 'Stop playing', confirm: true },
+    actorId: userId,
+    initiatedBy: 'player',
+  });
   const [stored] = await db.select().from(rgExclusion).where(eq(rgExclusion.id, exclusion.id));
   expect(stored).toMatchObject({
     userId,
@@ -265,7 +277,7 @@ it('a country blacklist and KYC exemption require confirmation and queue audit r
   const { drizzle } = testDb;
   const { db } = drizzle;
   const { events, container } = complianceServices(testDb, redis, [identityPlugin, auditPlugin]);
-  const compliance = new ComplianceService(drizzle, events, null, container.get(AUDIT_WRITER));
+  const compliance = createGeoDeps({ drizzle, events, audit: container.get(AUDIT_WRITER) });
   const actorId = randomUUID();
   const countryCode = 'NZ';
   const changes = {
@@ -276,16 +288,16 @@ it('a country blacklist and KYC exemption require confirmation and queue audit r
     expectedUpdatedAt: null,
   };
 
-  await expect(compliance.upsertCountryRule(changes, actorId)).rejects.toBeInstanceOf(
+  await expect(upsertCountryRule(compliance, changes, actorId)).rejects.toBeInstanceOf(
     CountryRuleConfirmationRequiredError,
   );
   expect(
     await db.select().from(countryRule).where(eq(countryRule.countryCode, countryCode)),
   ).toEqual([]);
-  await compliance.upsertCountryRule({ ...changes, confirm: true }, actorId);
+  await upsertCountryRule(compliance, { ...changes, confirm: true }, actorId);
 
-  expect(await compliance.listGloballyBlockedCountries()).toContain(countryCode);
-  expect(await compliance.resolveKycRequirement(countryCode)).toEqual({
+  expect(await listGloballyBlockedCountries(compliance)).toContain(countryCode);
+  expect(await resolveKycRequirement(compliance, countryCode)).toEqual({
     required: false,
     reason: 'country_exempt',
   });
@@ -321,26 +333,26 @@ it('keeps a player limit in force until an increase and removal are confirmed af
     amount: '10',
     minutes: null,
   };
-  const initial = await selfService.upsertLimit(userId, input);
-  await selfService.upsertLimit(userId, { ...input, amount: '20' });
+  const initial = await upsertMyLimit(selfService, userId, input);
+  await upsertMyLimit(selfService, userId, { ...input, amount: '20' });
   let [stored] = await db.select().from(userLimit).where(eq(userLimit.id, initial.id));
   expect(stored).toMatchObject({
     amount: '10.000000000000000000',
     pendingKind: 'increase',
     pendingAmount: '20.000000000000000000',
   });
-  await expect(selfService.confirmPendingChange(initial.id, userId)).rejects.toBeInstanceOf(
+  await expect(confirmPendingChange(selfService, initial.id, userId)).rejects.toBeInstanceOf(
     CooldownNotElapsedError,
   );
   await db
     .update(userLimit)
     .set({ pendingEffectiveAt: new Date(Date.now() - 1000) })
     .where(eq(userLimit.id, initial.id));
-  await selfService.confirmPendingChange(initial.id, userId);
+  await confirmPendingChange(selfService, initial.id, userId);
   [stored] = await db.select().from(userLimit).where(eq(userLimit.id, initial.id));
   expect(stored).toMatchObject({ amount: '20.000000000000000000', pendingKind: null });
-  await selfService.requestLimitRemoval(initial.id, userId);
-  await expect(selfService.confirmPendingChange(initial.id, userId)).rejects.toBeInstanceOf(
+  await requestLimitRemoval(selfService, initial.id, userId);
+  await expect(confirmPendingChange(selfService, initial.id, userId)).rejects.toBeInstanceOf(
     CooldownNotElapsedError,
   );
   [stored] = await db.select().from(userLimit).where(eq(userLimit.id, initial.id));
@@ -349,7 +361,7 @@ it('keeps a player limit in force until an increase and removal are confirmed af
     .update(userLimit)
     .set({ pendingEffectiveAt: new Date(Date.now() - 1000) })
     .where(eq(userLimit.id, initial.id));
-  expect(await selfService.confirmPendingChange(initial.id, userId)).toBeNull();
+  expect(await confirmPendingChange(selfService, initial.id, userId)).toBeNull();
   expect(await db.select().from(userLimit).where(eq(userLimit.id, initial.id))).toEqual([]);
   expect(await userEvents(db, userId, 'rg.limit.change_requested')).toHaveLength(2);
   expect(await userEvents(db, userId, 'rg.limit.change_confirmed')).toHaveLength(2);
@@ -358,7 +370,7 @@ it('keeps a player limit in force until an increase and removal are confirmed af
 it('accepts a limit in a wallet currency without a rate and refuses any other', async () => {
   const { selfService } = rgServices(['PLN']);
   const setLimit = (currency: string) =>
-    selfService.upsertLimit(randomUUID(), {
+    upsertMyLimit(selfService, randomUUID(), {
       type: 'wager',
       period: 'daily',
       currency,
@@ -374,12 +386,12 @@ it('re-decides the limit threshold flag from the limits left after one of a type
   const { db } = testDb.drizzle;
   const { selfService, monitoring } = rgServices([], { 'daily:USD': '90', 'weekly:USD': '90' });
   const removeAfterCooldown = async (limitId: UserLimit['id'], userId: User['id']) => {
-    await selfService.requestLimitRemoval(limitId, userId);
+    await requestLimitRemoval(selfService, limitId, userId);
     await db
       .update(userLimit)
       .set({ pendingEffectiveAt: new Date(Date.now() - 1000) })
       .where(eq(userLimit.id, limitId));
-    await selfService.confirmPendingChange(limitId, userId);
+    await confirmPendingChange(selfService, limitId, userId);
   };
   const activeFlags = (userId: User['id']) =>
     db
@@ -389,17 +401,17 @@ it('re-decides the limit threshold flag from the limits left after one of a type
   const depositLimit = { type: 'deposit' as const, currency: 'USD', minutes: null };
   const withLimits = async () => {
     const userId = randomUUID();
-    const daily = await selfService.upsertLimit(userId, {
+    const daily = await upsertMyLimit(selfService, userId, {
       ...depositLimit,
       period: 'daily',
       amount: '100',
     });
-    const weekly = await selfService.upsertLimit(userId, {
+    const weekly = await upsertMyLimit(selfService, userId, {
       ...depositLimit,
       period: 'weekly',
       amount: '1000',
     });
-    await monitoring.evaluateUser(userId, 'wallet.deposit.completed');
+    await evaluateUser(monitoring, userId, 'wallet.deposit.completed');
     return { userId, daily, weekly };
   };
 

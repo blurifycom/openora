@@ -1,0 +1,42 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { {{camelCase name}} } from '@openora/core/{{domain}}/schema/{{kebabCase name}}';
+import { DRIZZLE, findOneOrThrow } from '@openora/core/server';
+import { asAdmin, bootE2e, closeE2e, readJson, type E2e, type TestClient } from '../index.js';
+
+let fx: E2e & { admin: TestClient };
+
+beforeAll(async () => {
+  const booted = await bootE2e();
+  fx = { ...booted, admin: await asAdmin(booted.app.app) };
+}, 120_000);
+
+afterAll(() => closeE2e(fx));
+
+describe('{{kebabCase name}} routes', () => {
+  it('pages the rows and reads one of them', async () => {
+    const db = fx.app.container.get(DRIZZLE).db;
+    const inserted = await db.insert({{camelCase name}}).values([{}, {}]).returning();
+    const row = findOneOrThrow(inserted, new Error('insert returned no row'));
+
+    const list = await fx.admin.get('/{{kebabCase name}}?page=1&limit=1');
+    expect(list.status).toBe(200);
+    const page = await readJson(list);
+    expect(page).toMatchObject({ total: 2 });
+    expect(page).toHaveProperty('items.length', 1);
+
+    const one = await fx.admin.get(`/{{kebabCase name}}/${row.id}`);
+    expect(one.status).toBe(200);
+    expect(await readJson(one)).toMatchObject({ id: row.id });
+  });
+
+  it('refuses an anonymous caller and an unknown id', async () => {
+    for (const path of ['/{{kebabCase name}}', `/{{kebabCase name}}/${randomUUID()}`]) {
+      const anonymous = await fx.app.app.request(path);
+      expect(anonymous.status).toBe(401);
+    }
+
+    const unknown = await fx.admin.get(`/{{kebabCase name}}/${randomUUID()}`);
+    expect(unknown.status).toBe(404);
+  });
+});

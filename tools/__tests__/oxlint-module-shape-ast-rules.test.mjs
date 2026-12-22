@@ -77,6 +77,123 @@ export const t = os.withdraw.handler(async ({ input }) => wallet.withdraw(input)
   assert.match(reports[1], /backofficeAdjust handler does not call adminGuard/);
 });
 
+test('admin-guard-first reads a guard passed in deps', () => {
+  const handler = (body) =>
+    `export const r = os.admin.withdrawals.list.handler(async ({ context }) => {${body}});\n`;
+  const guard = "await deps.adminGuard.assert(context, 'withdrawal', 'view');";
+  const file = 'packages/core/src/wallet/router/withdrawal.router.ts';
+  assert.deepEqual(lint('admin-guard-first', file, handler(`${guard} return 1;`)), []);
+  assert.equal(
+    lint('admin-guard-first', file, handler(`await load(); ${guard} return 1;`)).length,
+    1,
+  );
+});
+
+test('admin-guard-first accepts requireAdmin as the first middleware', () => {
+  const route = (chain) =>
+    `export const r = os.admin.withdrawals.list${chain}.handler(async ({ input }) => list(input));\n`;
+  const guard = ".use(requireAdmin(adminGuard, 'withdrawal', 'view'))";
+  assert.deepEqual(lint('admin-guard-first', ROUTER, route(guard)), []);
+  assert.deepEqual(lint('admin-guard-first', ROUTER, route(`${guard}.use(audit)`)), []);
+  const late = lint('admin-guard-first', ROUTER, route(`.use(audit)${guard}`));
+  assert.equal(late.length, 1);
+  assert.match(
+    late[0],
+    /admin\.withdrawals\.list route runs another middleware before requireAdmin/,
+  );
+  for (const chain of ['.use(audit)', '.use(requireAdmin(adminGuard))', '.use(requireAdmin)']) {
+    const reports = lint('admin-guard-first', ROUTER, route(chain));
+    assert.equal(reports.length, 1, chain);
+    assert.match(reports[0], /admin\.withdrawals\.list handler does not call adminGuard/);
+  }
+});
+
+test('admin-guard-first checks the order of requireAdmin on a route without an admin name', () => {
+  const guard = ".use(requireAdmin(adminGuard, 'withdrawal', 'view'))";
+  const route = (chain, body) =>
+    `export const r = os.withdrawals.list${chain}.handler(async ({ input }) => {${body}});\n`;
+  const second = "if (input.big) { await adminGuard.assertSuperAdmin(context, 'x', 'y'); }";
+  assert.equal(lint('admin-guard-first', ROUTER, route(`.use(load)${guard}`, '')).length, 1);
+  assert.deepEqual(lint('admin-guard-first', ROUTER, route(guard, `await load(); ${second}`)), []);
+});
+
+test('admin-guard-first follows an alias back to the admin contract', () => {
+  const handler = 'handler(async ({ input }) => wipe(input));';
+  const guard = ".use(requireAdmin(adminGuard, 'wallet', 'adjust'))";
+  for (const setup of [
+    `const staff = os.admin; export const r = staff.wipe.${handler}`,
+    `const { admin: staff } = os; export const r = staff.wipe.${handler}`,
+    `const os = implement(contract.admin).$context(); export const r = os.wipe.${handler}`,
+    `const staff = os.admin!; export const r = (staff as Staff).wipe.${handler}`,
+    `const staff = os['admin']; export const r = staff.wipe.${handler}`,
+  ]) {
+    const reports = lint('admin-guard-first', ROUTER, setup);
+    assert.equal(reports.length, 1, setup);
+    assert.match(reports[0], /wipe handler does not call adminGuard/);
+  }
+  for (const setup of [
+    `const staff = os.admin${guard}; export const r = staff.wipe.${handler}`,
+    `const { chat } = contract; const os = implement(chat).use(errors); export const r = os.wipe${guard}.${handler}`,
+    `const os = implement(contract).use(errors); export const r = os.admin.wipe${guard}.${handler}`,
+  ]) {
+    assert.deepEqual(lint('admin-guard-first', ROUTER, setup), [], setup);
+  }
+});
+
+test('admin-guard-first follows a named requireAdmin', () => {
+  const can = "const canView = requireAdmin(adminGuard, 'wallet', 'view'); export const r = os.";
+  const handler = 'handler(async ({ input }) => list(input));';
+  assert.deepEqual(
+    lint('admin-guard-first', ROUTER, `${can}admin.list.use(canView).${handler}`),
+    [],
+  );
+  assert.match(
+    lint('admin-guard-first', ROUTER, `${can}list.use(audit).use(canView).${handler}`)[0],
+    /list route runs another middleware before requireAdmin/,
+  );
+  assert.match(
+    lint(
+      'admin-guard-first',
+      ROUTER,
+      `const canView = audit; ${can.split('; ')[1]}admin.list.use(canView).${handler}`,
+    )[0],
+    /admin\.list handler does not call adminGuard/,
+  );
+});
+
+test('admin-guard-first reads an alias in its own scope', () => {
+  const player = 'const s = os.player; return s.list.handler(async () => list());';
+  const staff = 'const s = os.admin; return s.wipe.handler(async () => wipe());';
+  for (const code of [
+    `function a() { ${player} } function b() { ${staff} }`,
+    `function b() { ${staff} } function a() { ${player} }`,
+    `const s = os.player; function b() { ${staff} } export const r = s.list.handler(async () => list());`,
+  ]) {
+    const reports = lint('admin-guard-first', ROUTER, code);
+    assert.equal(reports.length, 1, code);
+    assert.match(reports[0], /admin\.wipe handler does not call adminGuard/);
+  }
+});
+
+test('admin-guard-first refuses to hand only the admin part of a contract to a group router', () => {
+  for (const part of ['os.admin', 'staff']) {
+    const code = `const staff = os.admin; export const r = walletRouter(${part}, deps, adminGuard);`;
+    assert.match(
+      lint('admin-guard-first', ROUTER, code)[0],
+      /walletRouter receives only the admin/,
+    );
+  }
+  const whole = 'export const r = walletRouter(os, deps, adminGuard);';
+  assert.deepEqual(lint('admin-guard-first', ROUTER, whole), []);
+});
+
+test('admin-guard-first lets a guarded handler pass the admin caller to a helper', () => {
+  const code = `export const r = os.revoke
+  .use(requireAdmin(adminGuard, 'sessions', 'revoke'))
+  .handler(({ context }) => revoke(actorFields(context.admin)));`;
+  assert.deepEqual(lint('admin-guard-first', ROUTER, code), []);
+});
+
 test('admin-guard-first accepts the guard as the first awaited statement', () => {
   const source = `export const a = os.withdrawals.list.handler(async ({ input, context }) => {
   await adminGuard.assert(context, 'withdrawal', 'view');
@@ -259,4 +376,72 @@ test('no-sleep-in-tests allows polling and a race timeout', () => {
 test('no-sleep-in-tests ignores non-test files', () => {
   const source = `export const pause = () => new Promise((resolve) => setTimeout(resolve, 5));\n`;
   assert.deepEqual(lint('no-sleep-in-tests', 'packages/testing/src/helpers.ts', source), []);
+});
+
+const GROUP = 'packages/core/src/wallet/service/withdrawal';
+
+test('file-matches-export accepts the main export in any case and its create factory', () => {
+  const use = 'export const approveWithdrawal = () => 1;\nexport type Input = 1;\n';
+  assert.deepEqual(lint('file-matches-export', `${GROUP}/approve-withdrawal.ts`, use), []);
+  const port = 'class WithdrawalPort {}\nexport { WithdrawalPort };\n';
+  assert.deepEqual(lint('file-matches-export', `${GROUP}/withdrawal-port.ts`, port), []);
+  const factory = 'export function createLockReader() {}\n';
+  assert.deepEqual(lint('file-matches-export', `${GROUP}/lock-reader.ts`, factory), []);
+  const constant = 'export const QUEUE_LOCK = 1;\n';
+  assert.deepEqual(lint('file-matches-export', `${GROUP}/queue-lock.ts`, constant), []);
+  for (const name of ['deps.ts', 'withdrawal.errors.ts', 'withdrawal.types.ts']) {
+    assert.deepEqual(lint('file-matches-export', `${GROUP}/${name}`, 'export type D = 1;\n'), []);
+  }
+  const flat = 'packages/core/src/wallet/service/wallet.service.ts';
+  assert.deepEqual(lint('file-matches-export', flat, 'export const other = 1;\n'), []);
+});
+
+test('file-matches-export refuses a file named after nothing it exports', () => {
+  const source = 'export const rejectWithdrawal = () => 1;\n';
+  const [message] = lint('file-matches-export', `${GROUP}/approve-withdrawal.ts`, source);
+  assert.match(message, /exports none of approveWithdrawal, ApproveWithdrawal, APPROVE_WITHDRAWAL/);
+  const [grouped] = lint('file-matches-export', `${GROUP}/deposit.mappers.ts`, source);
+  assert.match(grouped, /Rename it to withdrawal\.mappers\.ts/);
+});
+
+test('error-class-in-errors-file refuses classes and factory errors elsewhere', () => {
+  const source = `export class LockLost extends Error {}
+export const WithdrawalNotFoundError = makeNotFoundError('Withdrawal');
+class Plain extends Base {}
+`;
+  const reports = lint('error-class-in-errors-file', `${GROUP}/approve-withdrawal.ts`, source);
+  assert.equal(reports.length, 2);
+  assert.match(reports[1], /Move it to the \*\.errors\.ts of its group/);
+  assert.deepEqual(lint('error-class-in-errors-file', `${GROUP}/withdrawal.errors.ts`, source), []);
+});
+
+test('one-class-per-file refuses the second class and leaves error classes out', () => {
+  const file = `${GROUP}/withdrawal-queue.ts`;
+  const one = 'export class WithdrawalQueue {}\nclass Stop extends Error {}\n';
+  assert.deepEqual(lint('one-class-per-file', file, one), []);
+  const [message, ...rest] = lint('one-class-per-file', file, `${one}class Other {}\n`);
+  assert.equal(rest.length, 0);
+  assert.match(message, /already declares the class WithdrawalQueue\. Move Other to its own file/);
+});
+
+test('plugin-is-wiring refuses a drizzle import and a query in plugin.ts and wiring/', () => {
+  const source = `import { eq } from 'drizzle-orm';
+export const wire = (c) => c.get(DRIZZLE).db.select().from(player).where(eq(1, 1));
+`;
+  for (const file of ['wallet/plugin.ts', 'pam/identity/wiring/session.ts']) {
+    const reports = lint('plugin-is-wiring', `packages/core/src/${file}`, source);
+    assert.equal(reports.length, 2, file);
+    assert.match(reports[1], /\.select\(\) puts a query in .*Move the query to a function/);
+  }
+});
+
+test('plugin-is-wiring accepts passing the database on and a type import', () => {
+  const source = `import type { SQL } from 'drizzle-orm';
+export const wire = (c) => {
+  seen.delete(c.db);
+  return new WalletService(c.get(DRIZZLE).db);
+};
+`;
+  assert.deepEqual(lint('plugin-is-wiring', 'packages/core/src/wallet/plugin.ts', source), []);
+  assert.deepEqual(lint('plugin-is-wiring', `${GROUP}/list-withdrawals.ts`, 'db.select();\n'), []);
 });

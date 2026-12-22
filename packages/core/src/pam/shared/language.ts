@@ -2,7 +2,7 @@ import { createDomainError } from '@openora/core/server';
 import type { PlatformConfig } from '@openora/core/contracts';
 
 export const UnsupportedLanguageError = createDomainError(
-  'UnsupportedLanguageError',
+  { name: 'UnsupportedLanguageError', code: 'BAD_REQUEST' },
   (language: string) => `${language} is not supported`,
 );
 

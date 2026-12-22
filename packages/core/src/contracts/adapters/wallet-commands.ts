@@ -223,6 +223,15 @@ export type WalletWithdrawalHoldArgs = {
   reason: string;
 };
 
+type WalletUnconfirmedLaunchArgs = {
+  amount: string;
+  currency: string;
+  providerName: string;
+  externalRoundId: string;
+  transactionId: string;
+  cause: string;
+};
+
 export const WALLET_LOCK_EXEMPT_DEBIT_TYPES = ['bet', 'loss', 'manual_debit', 'fee'] as const;
 
 export const WALLET_FUNDS_LOCKS = ['turnover', 'bonus'] as const;
@@ -252,6 +261,10 @@ export type WalletCommands = {
     tx: unknown,
     args: WalletCloseRoundArgs,
   ): Promise<{ completed: BonusCompletion[]; newBalance: string | null }>;
+  reportUnconfirmedLaunch(
+    tx: unknown,
+    args: WalletUnconfirmedLaunchArgs,
+  ): Promise<{ recorded: boolean }>;
   addTurnoverRequirement?(
     tx: unknown,
     args: AddTurnoverRequirementArgs,

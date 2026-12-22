@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  BullMqJobQueue,
-  DrizzleService,
-  RedisCache,
+  createBullMqJobQueue,
+  createDrizzleService,
+  createRedisCache,
   createRedisClient,
   DRIZZLE,
   READINESS_REUSE_MS,
@@ -83,7 +83,7 @@ describe('health probes', () => {
   it('answers 503 naming the database when postgres is unreachable', async () => {
     const { container } = e2e.app;
     const original = container.get(DRIZZLE);
-    const unreachable = new DrizzleService(UNREACHABLE_DATABASE_URL);
+    const unreachable = createDrizzleService(UNREACHABLE_DATABASE_URL);
     container.register(DRIZZLE, () => unreachable);
     restore.push(() => container.register(DRIZZLE, () => original));
     const res = await probe('/readyz');
@@ -101,10 +101,10 @@ describe('health probes', () => {
   it('answers 503 naming cache and jobQueue when redis is unreachable', async () => {
     const { container } = e2e.app;
     const redis = createRedisClient(UNREACHABLE_REDIS_URL);
-    const queue = new BullMqJobQueue(UNREACHABLE_REDIS_URL);
+    const queue = createBullMqJobQueue(UNREACHABLE_REDIS_URL);
     const originalCache = container.get(CACHE);
     const originalQueue = container.get(JOB_QUEUE);
-    container.register(CACHE, () => new RedisCache(redis));
+    container.register(CACHE, () => createRedisCache({ client: redis }));
     container.register(JOB_QUEUE, () => queue);
     restore.push(() => {
       container.register(CACHE, () => originalCache);

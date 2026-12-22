@@ -4,9 +4,9 @@ import { SupportHistoryProviderError, type SupportHistoryItem } from '@openora/c
 import {
   boundFirstWindow,
   buildEmailWindows,
-  readSection,
   withoutRedeliveries,
-} from '../support-history.service.js';
+} from '../email-windows.service.js';
+import { readSection } from '../history-section.service.js';
 
 type Change = Parameters<typeof buildEmailWindows>[0]['changes'][number];
 

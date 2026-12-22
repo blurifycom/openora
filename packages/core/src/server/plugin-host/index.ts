@@ -11,13 +11,14 @@ export type {
   RegisteredMcpTool,
   RegisteredActionType,
   RegisteredTriggerListener,
-  EventHandler,
   TriggerListener,
   RegisteredEventHandler,
   TypedContainer,
   ServiceView,
 } from './define-plugin.js';
-export { ModuleRegistryImpl } from './module-registry.js';
+export { onValidEvent } from './on-valid-event.js';
+export { optionalPort } from './optional-port.js';
+export { createModuleRegistry, type HostModuleRegistry } from './module-registry.js';
 export { loadPlugins, topoSort } from './load-plugins.js';
 export type { PluginEntry } from './load-plugins.js';
 export { defineExtensions, defineServices } from './service-placement.js';

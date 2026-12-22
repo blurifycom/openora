@@ -36,7 +36,7 @@ function serialize(value: unknown, ancestors: Set<object>): string | undefined {
 
 function serializeMembers(value: object, ancestors: Set<object>): string[] {
   return Object.keys(value)
-    .sort()
+    .toSorted()
     .flatMap((key) => {
       const member = serialize(Reflect.get(value, key), ancestors);
       return member === undefined ? [] : [`${JSON.stringify(key)}:${member}`];

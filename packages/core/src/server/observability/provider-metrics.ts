@@ -154,9 +154,13 @@ export function createProviderMetrics(resolveMeter: MeterResolver = globalMeter)
       options: TrackRequestOptions<T> = {},
     ): Promise<T> {
       const startedAt = performance.now();
-      let result: T;
       try {
-        result = await call();
+        const result = await call();
+        safely(() => {
+          const outcome = options.outcomeOf?.(result) ?? 'success';
+          recordRequest(labels, outcome, performance.now() - startedAt);
+        });
+        return result;
       } catch (error) {
         safely(() => {
           const classify = options.classifyError ?? defaultClassifyError;
@@ -164,11 +168,6 @@ export function createProviderMetrics(resolveMeter: MeterResolver = globalMeter)
         });
         throw error;
       }
-      safely(() => {
-        const outcome = options.outcomeOf?.(result) ?? 'success';
-        recordRequest(labels, outcome, performance.now() - startedAt);
-      });
-      return result;
     },
     recordCallback(labels, outcome) {
       safely(() => {

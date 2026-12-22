@@ -6,13 +6,12 @@ import { createTestDb, type TestDb } from '@openora/core/testing';
 import { migrate as migrateAudit } from '../../migrate.js';
 import { auditHashEpoch, auditLog } from '../../schema/index.js';
 import { UNSEAL_HASH_EPOCHS_SQL } from './hash-epochs.fixture.js';
-import {
-  appendAuditEntries,
-  computeHash,
-  hashEpochsOf,
-  verifyAuditChain,
-} from '../audit.service.js';
-import { main as auditCopy, type CopyHooks } from '../audit-copy.service.js';
+import { appendAuditEntries } from '../chain/append-audit-entries.js';
+import { computeHash } from '../chain/compute-hash.js';
+import { hashEpochsOf } from '../chain/hash-version-at.js';
+import { verifyAuditChain } from '../chain/verify-audit-chain.js';
+import { main as auditCopy } from '../copy/main.js';
+import { type CopyHooks } from '../copy/copy.types.js';
 
 const STORED_AT = '2026-03-01T10:20:30.000Z';
 

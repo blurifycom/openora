@@ -5,7 +5,9 @@ import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, makeAuditWriter, makeEventBus, type TestDb } from '@openora/core/testing';
 import { migrate } from '../../migrate.js';
 import { countryRule } from '../../schema/index.js';
-import { ComplianceService } from '../compliance.service.js';
+import { createGeoDeps } from '../shared/geo-deps.js';
+import { checkAccess } from '../geo-check/geo-check.js';
+import { checkGame } from '../game-geo/check-game.js';
 
 const BLOCKED_IP = '203.0.113.10';
 const OTHER_IP = '203.0.113.20';
@@ -29,16 +31,13 @@ const blocklistOf = (...blocked: string[]): AddressBlocklist => ({
 
 const serviceWith = (options: { geoIp?: GeoIpAdapter | null; blocklist?: AddressBlocklist }) => {
   const events = makeEventBus();
-  const service = new ComplianceService(
-    db.drizzle,
+  const service = createGeoDeps({
+    drizzle: db.drizzle,
     events,
-    options.geoIp === undefined ? geoIp : options.geoIp,
-    makeAuditWriter(),
-    null,
-    null,
-    null,
-    options.blocklist ?? null,
-  );
+    geoIp: options.geoIp === undefined ? geoIp : options.geoIp,
+    audit: makeAuditWriter(),
+    addressBlocklist: options.blocklist,
+  });
   return { service, events };
 };
 
@@ -50,7 +49,7 @@ describe('the address blocklist port in the access decision', () => {
     await blockCountry();
     const { service, events } = serviceWith({ blocklist: blocklistOf(BLOCKED_IP) });
 
-    expect(await service.checkAccess(BLOCKED_IP)).toEqual({
+    expect(await checkAccess(service, BLOCKED_IP)).toEqual({
       allowed: false,
       countryCode: COUNTRY,
       redirectUrl: null,
@@ -72,7 +71,7 @@ describe('the address blocklist port in the access decision', () => {
 
     for (const unresolvable of [failing, null]) {
       const { service } = serviceWith({ geoIp: unresolvable, blocklist: blocklistOf(BLOCKED_IP) });
-      expect(await service.checkAccess(BLOCKED_IP)).toMatchObject({
+      expect(await checkAccess(service, BLOCKED_IP)).toMatchObject({
         allowed: false,
         countryCode: null,
         reason: 'address_blocked',
@@ -83,7 +82,7 @@ describe('the address blocklist port in the access decision', () => {
   it('refuses a game launch from a listed address with the address reason', async () => {
     const { service } = serviceWith({ blocklist: blocklistOf(BLOCKED_IP) });
 
-    expect(await service.checkGame({ gameId: randomUUID(), ipAddress: BLOCKED_IP })).toEqual({
+    expect(await checkGame(service, { gameId: randomUUID(), ipAddress: BLOCKED_IP })).toEqual({
       allowed: false,
       countryCode: COUNTRY,
       reason: 'address_blocked',
@@ -96,16 +95,16 @@ describe('the address blocklist port in the access decision', () => {
     const bound = serviceWith({ blocklist }).service;
     const unbound = serviceWith({}).service;
 
-    expect(await bound.checkAccess(OTHER_IP)).toMatchObject({
+    expect(await checkAccess(bound, OTHER_IP)).toMatchObject({
       allowed: false,
       countryCode: COUNTRY,
       reason: `Country ${COUNTRY} is blocked`,
     });
-    expect(await unbound.checkAccess(BLOCKED_IP)).toMatchObject({
+    expect(await checkAccess(unbound, BLOCKED_IP)).toMatchObject({
       allowed: false,
       reason: `Country ${COUNTRY} is blocked`,
     });
-    await bound.checkAccess(null);
+    await checkAccess(bound, null);
     expect(blocklist.isBlocked).toHaveBeenCalledTimes(1);
   });
 });

@@ -207,7 +207,7 @@ function catalogVersionOf(
     ...triggers.map(
       ({ topic, version, subjectField }) => ['trigger', topic, version, subjectField] as const,
     ),
-  ].sort(([leftKind, leftId], [rightKind, rightId]) =>
+  ].toSorted(([leftKind, leftId], [rightKind, rightId]) =>
     leftKind === rightKind ? compareText(leftId, rightId) : compareText(leftKind, rightKind),
   );
   return sha256Hex(entries).slice(0, CATALOG_VERSION_LENGTH);
@@ -341,17 +341,16 @@ async function recordAudit(audit: AuditWritePort | null, entry: AuditEntry): Pro
 async function recordExecutionAudit(
   audit: AuditWritePort | null,
   entry: AuditEntry,
+  attempt = 1,
 ): Promise<boolean> {
-  for (let attempt = 1; attempt <= EXECUTION_AUDIT_ATTEMPTS; attempt += 1) {
-    if (await recordAudit(audit, entry)) {
-      return true;
-    }
-    if (!audit || attempt === EXECUTION_AUDIT_ATTEMPTS) {
-      return false;
-    }
-    await new Promise((resolve) => setTimeout(resolve, EXECUTION_AUDIT_RETRY_DELAY_MS * attempt));
+  if (await recordAudit(audit, entry)) {
+    return true;
   }
-  return false;
+  if (!audit || attempt >= EXECUTION_AUDIT_ATTEMPTS) {
+    return false;
+  }
+  await new Promise((resolve) => setTimeout(resolve, EXECUTION_AUDIT_RETRY_DELAY_MS * attempt));
+  return recordExecutionAudit(audit, entry, attempt + 1);
 }
 
 async function invokeTool(

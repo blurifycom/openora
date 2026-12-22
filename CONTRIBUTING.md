@@ -55,11 +55,11 @@ Scripts are grouped by prefix: `check:*` reports, `fix:*` rewrites, `gen:*` emit
 ```bash
 pnpm gen module <domain> <name>  # new module under packages/core/src/<domain>/<name>
 pnpm gen plugin <name>           # overlay extension under extensions/<name>/
-pnpm gen route <module> <method> <path>
+pnpm gen use-case <module> <group> <name>
+pnpm gen route <domain> <module> <method> <path> [group|none] [public]
 ```
 
-Each scaffolded file marks editable regions with `// AGENT: implement here` - fill those,
-leave the wiring alone. After scaffolding a module/table: `pnpm regen && pnpm verify`.
+After scaffolding a module/table: `pnpm regen && pnpm verify`.
 
 ## Branches
 

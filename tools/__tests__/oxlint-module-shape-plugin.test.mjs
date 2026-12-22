@@ -76,9 +76,18 @@ test('layer-file-naming enforces .service.ts in service/', () => {
   assert.equal(bad.length, 1);
 });
 
-test('layer-file-naming allows the surveyed service/ exceptions', () => {
-  const reports = lint('layer-file-naming', `${REPO}/compliance/service/re-kyc-trigger.ts`, (v) =>
+test('layer-file-naming accepts the errors file of a flat service/', () => {
+  const reports = lint('layer-file-naming', `${REPO}/wallet/service/wallet.errors.ts`, (v) =>
     v.Program({}),
+  );
+  assert.equal(reports.length, 0);
+});
+
+test('layer-file-naming allows the surveyed service/ exceptions', () => {
+  const reports = lint(
+    'layer-file-naming',
+    `${REPO}/compliance/service/kyc-status-writer.ts`,
+    (v) => v.Program({}),
   );
   assert.deepEqual(reports, []);
 });
@@ -96,6 +105,43 @@ test('layer-file-naming enforces a tier suffix in __tests__/', () => {
       1,
     );
   }
+});
+
+test('layer-file-naming accepts one group level in every split layer', () => {
+  for (const path of [
+    'wallet/service/withdrawal/approve-withdrawal.ts',
+    'wallet/service/withdrawal/__tests__/approve-withdrawal.int.test.ts',
+    'wallet/service/withdrawal/__tests__/fixture.ts',
+    'pam/identity/router/session.router.ts',
+    'pam/identity/contract/session.ts',
+    'pam/identity/wiring/session.ts',
+    'wallet/drizzle/meta/deep/snapshot.ts',
+  ]) {
+    assert.deepEqual(
+      lint('layer-file-naming', `${REPO}/${path}`, (v) => v.Program({})),
+      [],
+      path,
+    );
+  }
+});
+
+test('layer-file-naming refuses a second group level and an untiered nested test', () => {
+  for (const [path, message] of [
+    ['wallet/service/withdrawal/steps/lock-account.ts', /second level inside service\//],
+    ['pam/identity/router/admin/session/list.router.ts', /second level inside router\//],
+    ['wallet/service/withdrawal/__tests__/approve.test.ts', /rename it to the tier/],
+  ]) {
+    const reports = lint('layer-file-naming', `${REPO}/${path}`, (v) => v.Program({}));
+    assert.equal(reports.length, 1, path);
+    assert.match(reports[0], message);
+  }
+});
+
+test('module-file-placement accepts the wiring layer', () => {
+  assert.deepEqual(
+    lint('module-file-placement', `${REPO}/pam/identity/wiring/session.ts`, (v) => v.Program({})),
+    [],
+  );
 });
 
 test('int-test-file-naming refuses real infra in a unit test only', () => {

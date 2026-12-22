@@ -1,200 +1,22 @@
-import { implement } from '@orpc/server';
-import {
-  AdminGuard,
-  STAFF_ALLOWED,
-  getSessionId,
-  mapErrors,
-  type OssContext,
-} from '@openora/core/server';
-import { iamContract } from '../contract/index.js';
-import {
-  IamService,
-  RoleNotFoundError,
-  InvitationNotFoundError,
-  InvitationConflictError,
-  InvalidGrantError,
-  GrantEscalationError,
-  NotSuperAdminError,
-  ProtectedRoleError,
-  LastSuperAdminError,
-  AdminUserNotFoundError,
-  NotAnAdminUserError,
-} from '../service/iam.service.js';
-import {
-  McpTokenService,
-  McpTokenLimitError,
-  McpTokenNotFoundError,
-  McpTokenOwnerIneligibleError,
-  McpTokenReauthenticationFailedError,
-  McpTokenReauthenticationLockedError,
-  McpTokenReauthenticationRequiredError,
-  McpTokenTtlError,
-  McpTransportDisabledError,
-} from '../service/mcp-token.service.js';
+import type { AdminGuard } from '@openora/core/server';
+import type { IamDeps } from '../service/shared/deps.js';
+import type { McpTokenDeps } from '../service/mcp-token/mcp-token-deps.js';
+import { implementIam } from './shared.js';
+import { roleRouter } from './role.router.js';
+import { assignmentRouter } from './assignment.router.js';
+import { invitationRouter } from './invitation.router.js';
+import { permissionRouter } from './permission.router.js';
+import { mcpTokenRouter } from './mcp-token.router.js';
 
-export function createIamRouter(
-  svc: IamService,
-  adminGuard: AdminGuard,
-  mcpTokens: McpTokenService,
-) {
-  const os = implement(iamContract).$context<OssContext>();
-
-  const adminMgmtErrors = {
-    NOT_FOUND: [RoleNotFoundError, AdminUserNotFoundError],
-    BAD_REQUEST: [InvalidGrantError, NotAnAdminUserError],
-    FORBIDDEN: [NotSuperAdminError, GrantEscalationError],
-    CONFLICT: [ProtectedRoleError, LastSuperAdminError],
-  };
-
-  const mcpTokenErrors = {
-    NOT_FOUND: McpTokenNotFoundError,
-    BAD_REQUEST: McpTokenTtlError,
-    UNPROCESSABLE_CONTENT: McpTokenReauthenticationRequiredError,
-    FORBIDDEN: [
-      McpTokenOwnerIneligibleError,
-      McpTokenReauthenticationFailedError,
-      McpTokenReauthenticationLockedError,
-    ],
-    CONFLICT: [McpTransportDisabledError, McpTokenLimitError],
-  };
+export function createIamRouter(svc: IamDeps, adminGuard: AdminGuard, mcpTokens: McpTokenDeps) {
+  const os = implementIam();
+  const deps = { svc, mcpTokens };
 
   return os.router({
-    listCatalog: os.listCatalog.handler(async ({ context }) => {
-      await adminGuard.assert(context, 'admin', 'view');
-      return svc.listCatalog();
-    }),
-
-    listRoles: os.listRoles.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'admin', 'view');
-      return svc.listRoles(input);
-    }),
-
-    getRole: os.getRole.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'admin', 'view');
-      return mapErrors({ NOT_FOUND: RoleNotFoundError }, () => svc.getRole(input.roleId));
-    }),
-
-    createRole: os.createRole.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context, 'admin', 'create');
-      return mapErrors(adminMgmtErrors, () => svc.createRole({ ...input, caller }));
-    }),
-
-    updateRole: os.updateRole.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context, 'admin', 'update');
-      return mapErrors(adminMgmtErrors, () =>
-        svc.updateRole({ roleId: input.roleId, name: input.name, caller }),
-      );
-    }),
-
-    deleteRole: os.deleteRole.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context, 'admin', 'delete');
-      return mapErrors(adminMgmtErrors, () => svc.deleteRole({ roleId: input.roleId, caller }));
-    }),
-
-    setRolePermissions: os.setRolePermissions.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context, 'admin', 'update');
-      return mapErrors(adminMgmtErrors, () => svc.setRolePermissions({ ...input, caller }));
-    }),
-
-    assignRole: os.assignRole.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context, 'admin', 'update');
-      return mapErrors(adminMgmtErrors, () => svc.assignRole({ ...input, caller }));
-    }),
-
-    unassignRole: os.unassignRole.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context, 'admin', 'update');
-      return mapErrors(adminMgmtErrors, () => svc.unassignRole({ ...input, caller }));
-    }),
-
-    listAssignments: os.listAssignments.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'admin', 'view');
-      return svc.listAssignments(input);
-    }),
-
-    previewEffectivePermissions: os.previewEffectivePermissions.handler(
-      async ({ input, context }) => {
-        await adminGuard.assert(context, 'admin', 'view');
-        return svc.previewEffectivePermissions(input);
-      },
-    ),
-
-    listInvitations: os.listInvitations.handler(async ({ input, context }) => {
-      await adminGuard.assert(context, 'admin', 'view');
-      return svc.listInvitations(input);
-    }),
-
-    inviteAdmin: os.inviteAdmin.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context, 'admin', 'create');
-      return mapErrors(adminMgmtErrors, () => svc.inviteAdmin({ ...input, caller }));
-    }),
-
-    acceptInvitation: os.acceptInvitation.handler(({ input, context }) => {
-      return mapErrors(
-        { NOT_FOUND: InvitationNotFoundError, CONFLICT: InvitationConflictError },
-        () => svc.acceptInvitation(input, context.clientMeta),
-      );
-    }),
-
-    forceLogout: os.forceLogout.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context, 'admin', 'delete');
-      return mapErrors(adminMgmtErrors, () => svc.forceLogout({ userId: input.userId, caller }));
-    }),
-
-    getMyPermissions: os.getMyPermissions.handler(async ({ context }) => {
-      const caller = await adminGuard.assert(context);
-      return svc.previewEffectivePermissions({ userId: caller.userId });
-    }),
-
-    reportAccessDenied: os.reportAccessDenied.handler(async ({ input, context }) => {
-      const caller = await adminGuard.assert(context);
-      return svc.reportAccessDenied({ ...input, caller });
-    }),
-
-    mcpTokens: {
-      create: os.mcpTokens.create.handler(async ({ input, context }) => {
-        const caller = await adminGuard.assert(context, 'mcp-access', 'use');
-        const sessionId = getSessionId(context, STAFF_ALLOWED) ?? null;
-        return mapErrors(mcpTokenErrors, () =>
-          mcpTokens.create(
-            { ...input, adminUserId: caller.userId, sessionId, headers: context.request.headers },
-            caller,
-          ),
-        );
-      }),
-
-      policy: os.mcpTokens.policy.handler(async ({ context }) => {
-        await adminGuard.assert(context, 'mcp-access', 'use');
-        return mcpTokens.policy();
-      }),
-
-      listMine: os.mcpTokens.listMine.handler(async ({ input, context }) => {
-        const caller = await adminGuard.assert(context, 'mcp-access', 'use');
-        return mcpTokens.listMine(caller.userId, input);
-      }),
-
-      revokeMine: os.mcpTokens.revokeMine.handler(async ({ input, context }) => {
-        const caller = await adminGuard.assert(context, 'mcp-access', 'use');
-        return mapErrors(mcpTokenErrors, () =>
-          mcpTokens.revokeMine(caller.userId, input.tokenId, caller),
-        );
-      }),
-
-      list: os.mcpTokens.list.handler(async ({ input, context }) => {
-        await adminGuard.assert(context, 'mcp-token', 'view');
-        return mcpTokens.list(input);
-      }),
-
-      revoke: os.mcpTokens.revoke.handler(async ({ input, context }) => {
-        const caller = await adminGuard.assert(context, 'mcp-token', 'revoke');
-        return mapErrors(mcpTokenErrors, () =>
-          mcpTokens.revoke(input.tokenId, caller.userId, caller),
-        );
-      }),
-
-      revokeAll: os.mcpTokens.revokeAll.handler(async ({ context }) => {
-        const caller = await adminGuard.assert(context, 'mcp-token', 'revoke');
-        return mcpTokens.revokeAll(caller.userId, caller);
-      }),
-    },
+    ...roleRouter(os, deps, adminGuard),
+    ...assignmentRouter(os, deps, adminGuard),
+    ...invitationRouter(os, deps, adminGuard),
+    ...permissionRouter(os, deps, adminGuard),
+    mcpTokens: mcpTokenRouter(os, deps, adminGuard),
   });
 }

@@ -7,16 +7,20 @@ import {
   type GameCategoryRuleChange,
   type GameCategoryRuleResolveInput,
 } from '@openora/core/contracts';
-import { DrizzleService } from '@openora/core/server';
+import { createDrizzleService } from '@openora/core/server';
 import {
   GameCategoryRuleInvalidError,
-  GameCategoryRuleService,
   GameCategoryRuleTooBroadError,
   GameCategoryRuleUnavailableError,
   GameSearchRuleTooBroadError,
+} from '../category/category.errors.js';
+import {
   isRuleAffectedBy,
   isUnresolvableRuleError,
-} from '../game-category-rule.service.js';
+  resolveRuleGameIds,
+  resolveSearchRuleGameIds,
+  normalizeCategoryRule,
+} from '../category/resolve-rule-game-ids.js';
 import { ADMIN_GAME_RULE_MATCH_MAX, GAME_CATEGORY_RULE_MATCH_MAX } from '../../contract/index.js';
 
 const uuid = (n: number) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -49,11 +53,13 @@ const resolving = (
   resolve: (input: GameCategoryRuleResolveInput<unknown>) => Promise<string[]>,
 ) => defineGameCategoryRule({ key, paramsSchema: z.object({}), resolve });
 
-const drizzle = new DrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
+const drizzle = createDrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
 afterAll(() => drizzle.dispose());
 
-const serviceWith = (...definitions: Parameters<typeof createGameCategoryRuleCatalog>[0]) =>
-  new GameCategoryRuleService(drizzle, createGameCategoryRuleCatalog(definitions));
+const serviceWith = (...definitions: Parameters<typeof createGameCategoryRuleCatalog>[0]) => ({
+  drizzle,
+  ruleCatalog: createGameCategoryRuleCatalog(definitions),
+});
 
 describe('isUnresolvableRuleError', () => {
   it.each([
@@ -143,13 +149,15 @@ describe('isRuleAffectedBy', () => {
 describe('bindClause through the rule service', () => {
   it('rejects an unknown rule key as an invalid rule', async () => {
     await expect(
-      serviceWith(providersRule).resolveGameIds([{ key: 'nope', params: {} }]),
+      resolveRuleGameIds(serviceWith(providersRule), [{ key: 'nope', params: {} }]),
     ).rejects.toThrow(GameCategoryRuleInvalidError);
   });
 
   it('rejects params that fail the definition schema with the clause key in the message', async () => {
     await expect(
-      serviceWith(providersRule).resolveGameIds([{ key: 'providers', params: { providerIds: 5 } }]),
+      resolveRuleGameIds(serviceWith(providersRule), [
+        { key: 'providers', params: { providerIds: 5 } },
+      ]),
     ).rejects.toThrow(/^providers: /);
   });
 
@@ -163,14 +171,14 @@ describe('bindClause through the rule service', () => {
         return [A];
       },
     });
-    await serviceWith(coercing).resolveGameIds([{ key: 'coerce', params: { limit: '5' } }]);
+    await resolveRuleGameIds(serviceWith(coercing), [{ key: 'coerce', params: { limit: '5' } }]);
     expect(seen).toEqual([{ limit: 5 }]);
   });
 });
 
 describe('resolveGameIds pipeline', () => {
   it('returns nothing for an empty rule', async () => {
-    expect(await serviceWith().resolveGameIds([])).toEqual([]);
+    expect(await resolveRuleGameIds(serviceWith(), [])).toEqual([]);
   });
 
   it('gives the first clause no candidates and the date it was called with', async () => {
@@ -180,7 +188,7 @@ describe('resolveGameIds pipeline', () => {
       seen.push(input);
       return [A];
     });
-    await serviceWith(first).resolveGameIds([{ key: 'first', params: {} }], now);
+    await resolveRuleGameIds(serviceWith(first), [{ key: 'first', params: {} }], now);
     expect(seen[0]?.candidateIds).toBeNull();
     expect(seen[0]?.now).toBe(now);
   });
@@ -194,12 +202,15 @@ describe('resolveGameIds pipeline', () => {
       '',
       A.toUpperCase(),
     ]);
-    expect(await serviceWith(messy).resolveGameIds([{ key: 'messy', params: {} }])).toEqual([B, A]);
+    expect(await resolveRuleGameIds(serviceWith(messy), [{ key: 'messy', params: {} }])).toEqual([
+      B,
+      A,
+    ]);
   });
 
   it('drops ids that are not strings', async () => {
     const odd = resolving('odd', async () => JSON.parse(`["${A}", 5, null, {"id": "x"}]`));
-    expect(await serviceWith(odd).resolveGameIds([{ key: 'odd', params: {} }])).toEqual([A]);
+    expect(await resolveRuleGameIds(serviceWith(odd), [{ key: 'odd', params: {} }])).toEqual([A]);
   });
 
   it('narrows each later clause to what the previous one left, keeping the later clause order', async () => {
@@ -209,7 +220,7 @@ describe('resolveGameIds pipeline', () => {
       return [C.toUpperCase(), uuid(0xd), A];
     });
     expect(
-      await serviceWith(first, second).resolveGameIds([
+      await resolveRuleGameIds(serviceWith(first, second), [
         { key: 'first', params: {} },
         { key: 'second', params: {} },
       ]),
@@ -224,7 +235,7 @@ describe('resolveGameIds pipeline', () => {
       return [A];
     });
     expect(
-      await serviceWith(empty, never).resolveGameIds([
+      await resolveRuleGameIds(serviceWith(empty, never), [
         { key: 'empty', params: {} },
         { key: 'never', params: {} },
       ]),
@@ -234,7 +245,7 @@ describe('resolveGameIds pipeline', () => {
 
   it('treats a result of only malformed ids as an empty match', async () => {
     const junk = resolving('junk', async () => ['x', 'y']);
-    expect(await serviceWith(junk).resolveGameIds([{ key: 'junk', params: {} }])).toEqual([]);
+    expect(await resolveRuleGameIds(serviceWith(junk), [{ key: 'junk', params: {} }])).toEqual([]);
   });
 
   it.each([
@@ -247,7 +258,7 @@ describe('resolveGameIds pipeline', () => {
     async (_label, raw) => {
       const broken = resolving('broken', async () => JSON.parse(raw));
       await expect(
-        serviceWith(broken).resolveGameIds([{ key: 'broken', params: {} }]),
+        resolveRuleGameIds(serviceWith(broken), [{ key: 'broken', params: {} }]),
       ).rejects.toThrow(GameCategoryRuleInvalidError);
     },
   );
@@ -256,9 +267,9 @@ describe('resolveGameIds pipeline', () => {
     const throwing = resolving('throwing', async () => {
       throw new Error('upstream secret detail');
     });
-    const error = await serviceWith(throwing)
-      .resolveGameIds([{ key: 'throwing', params: {} }])
-      .catch((caught: unknown) => caught);
+    const error = await resolveRuleGameIds(serviceWith(throwing), [
+      { key: 'throwing', params: {} },
+    ]).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(GameCategoryRuleUnavailableError);
     expect(error instanceof Error ? error.message : '').not.toContain('secret');
   });
@@ -267,12 +278,12 @@ describe('resolveGameIds pipeline', () => {
     const many = (count: number) =>
       resolving('many', async () => Array.from({ length: count }, (_, index) => uuid(index + 1)));
     expect(
-      await serviceWith(many(GAME_CATEGORY_RULE_MATCH_MAX)).resolveGameIds([
+      await resolveRuleGameIds(serviceWith(many(GAME_CATEGORY_RULE_MATCH_MAX)), [
         { key: 'many', params: {} },
       ]),
     ).toHaveLength(GAME_CATEGORY_RULE_MATCH_MAX);
     await expect(
-      serviceWith(many(GAME_CATEGORY_RULE_MATCH_MAX + 1)).resolveGameIds([
+      resolveRuleGameIds(serviceWith(many(GAME_CATEGORY_RULE_MATCH_MAX + 1)), [
         { key: 'many', params: {} },
       ]),
     ).rejects.toThrow(GameCategoryRuleTooBroadError);
@@ -285,7 +296,7 @@ describe('resolveGameIds pipeline', () => {
       ),
     );
     expect(
-      await serviceWith(repeated).resolveGameIds([{ key: 'repeated', params: {} }]),
+      await resolveRuleGameIds(serviceWith(repeated), [{ key: 'repeated', params: {} }]),
     ).toHaveLength(GAME_CATEGORY_RULE_MATCH_MAX);
   });
 
@@ -295,7 +306,7 @@ describe('resolveGameIds pipeline', () => {
     );
     const narrow = resolving('narrow', async () => [A]);
     await expect(
-      serviceWith(wide, narrow).resolveGameIds([
+      resolveRuleGameIds(serviceWith(wide, narrow), [
         { key: 'wide', params: {} },
         { key: 'narrow', params: {} },
       ]),
@@ -306,13 +317,13 @@ describe('resolveGameIds pipeline', () => {
     const many = (count: number) =>
       resolving('many', async () => Array.from({ length: count }, (_, index) => uuid(index + 1)));
     expect(
-      await serviceWith(many(ADMIN_GAME_RULE_MATCH_MAX)).resolveSearchGameIds([
+      await resolveSearchRuleGameIds(serviceWith(many(ADMIN_GAME_RULE_MATCH_MAX)), [
         { key: 'many', params: {} },
       ]),
     ).toHaveLength(ADMIN_GAME_RULE_MATCH_MAX);
-    const error = await serviceWith(many(ADMIN_GAME_RULE_MATCH_MAX + 1))
-      .resolveSearchGameIds([{ key: 'many', params: {} }])
-      .catch((caught: unknown) => caught);
+    const error = await resolveSearchRuleGameIds(serviceWith(many(ADMIN_GAME_RULE_MATCH_MAX + 1)), [
+      { key: 'many', params: {} },
+    ]).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(GameSearchRuleTooBroadError);
   });
 
@@ -324,7 +335,7 @@ describe('resolveGameIds pipeline', () => {
         async (firstIds, secondIds) => {
           const first = resolving('first', async () => firstIds.map(uuid));
           const second = resolving('second', async () => secondIds.map(uuid));
-          const result = await serviceWith(first, second).resolveGameIds([
+          const result = await resolveRuleGameIds(serviceWith(first, second), [
             { key: 'first', params: {} },
             { key: 'second', params: {} },
           ]);
@@ -340,7 +351,7 @@ describe('resolveGameIds pipeline', () => {
 describe('normalizeRule', () => {
   it('returns each clause with its parsed params', async () => {
     expect(
-      await serviceWith(providersRule).normalizeRule([
+      await normalizeCategoryRule(serviceWith(providersRule), [
         { key: 'providers', params: { providerIds: ['p1'], extra: 'dropped' } },
       ]),
     ).toEqual([{ key: 'providers', params: { providerIds: ['p1'] } }]);
@@ -354,7 +365,7 @@ describe('normalizeRule', () => {
       validate: async () => 'provider does not exist',
     });
     await expect(
-      serviceWith(validated).normalizeRule([{ key: 'validated', params: {} }]),
+      normalizeCategoryRule(serviceWith(validated), [{ key: 'validated', params: {} }]),
     ).rejects.toThrow('validated: provider does not exist');
   });
 
@@ -368,7 +379,7 @@ describe('normalizeRule', () => {
       },
     });
     await expect(
-      serviceWith(validated).normalizeRule([{ key: 'validated', params: {} }]),
+      normalizeCategoryRule(serviceWith(validated), [{ key: 'validated', params: {} }]),
     ).rejects.toThrow(GameCategoryRuleUnavailableError);
   });
 
@@ -379,7 +390,9 @@ describe('normalizeRule', () => {
       resolve: async () => [],
     });
     await expect(
-      serviceWith(dated).normalizeRule([{ key: 'dated', params: { since: '2026-01-01' } }]),
+      normalizeCategoryRule(serviceWith(dated), [
+        { key: 'dated', params: { since: '2026-01-01' } },
+      ]),
     ).rejects.toThrow('dated: params must be plain JSON');
   });
 });

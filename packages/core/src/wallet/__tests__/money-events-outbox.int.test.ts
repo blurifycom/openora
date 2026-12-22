@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { eventOutbox, moneyEquals, OutboxRelay, RedisStreamsBroker } from '@openora/core/server';
+import {
+  eventOutbox,
+  moneyEquals,
+  createOutboxRelay,
+  createRedisStreamsBroker,
+} from '@openora/core/server';
 import { createCasinoLedger, seedCasinoRound } from '../../testing/casino-ledger-harness.js';
 import { seedPlayerWithUser } from '../../testing/seed-player.js';
 import { walletWorld } from '../../testing/wallet-flow-harness.js';
@@ -29,8 +34,8 @@ afterAll(async () => {
 
 it('publishes a committed balance change exactly once and leaves no trace of a rolled-back bet', async () => {
   const { base, balance, moves } = await seedCasinoRound(db, '100');
-  const broker = new RedisStreamsBroker(redis.client, { serviceName: 'test-wallet-relay' });
-  const relay = new OutboxRelay(db.drizzle.db, broker);
+  const broker = createRedisStreamsBroker(redis.client, { serviceName: 'test-wallet-relay' });
+  const relay = createOutboxRelay(db.drizzle.db, broker);
   const { api, events } = createCasinoLedger(db, { broker });
   const bet = { ...base, amount: '10', providerRefId: randomUUID() };
   const balanceEvents = () =>

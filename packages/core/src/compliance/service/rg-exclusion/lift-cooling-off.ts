@@ -1,0 +1,71 @@
+import { and, eq } from 'drizzle-orm';
+import type { User, ClientMeta } from '@openora/core/contracts';
+import { withAdvisoryXactLock, findOneOrThrow } from '@openora/core/server';
+import type { LiftCoolingOffInput, RgExclusion } from '../../contract/index.js';
+import { rgExclusion } from '../../schema/index.js';
+import type { RgDeps } from '../rg-limit/deps.js';
+import { notifyRgPlayer } from '../shared/notify-rg-player.js';
+import { exclusionLockKey } from './exclusion-lock-key.js';
+import { CoolingOffLiftDisabledError, ExclusionNotFoundError } from './rg-exclusion.errors.js';
+import { syncExclusionEnforcement } from './sync-exclusion-enforcement.js';
+import { toExclusionDto } from './to-exclusion-dto.js';
+
+export async function liftCoolingOff(
+  deps: RgDeps,
+  {
+    userId,
+    input,
+    actorId,
+    meta,
+  }: { userId: User['id']; input: LiftCoolingOffInput; actorId: User['id']; meta?: ClientMeta },
+): Promise<RgExclusion> {
+  if (!deps.staffCanLiftCoolingOff) {
+    throw new CoolingOffLiftDisabledError();
+  }
+  const now = new Date();
+  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
+  const row = await deps.drizzle.db.transaction((tx) =>
+    withAdvisoryXactLock(tx, exclusionLockKey(userId), async () => {
+      const [existing] = await tx
+        .select()
+        .from(rgExclusion)
+        .where(
+          and(
+            eq(rgExclusion.userId, userId),
+            eq(rgExclusion.kind, 'cooling_off'),
+            eq(rgExclusion.status, 'active'),
+          ),
+        )
+        .limit(1);
+      if (!existing) {
+        throw new ExclusionNotFoundError(userId);
+      }
+      const r = findOneOrThrow(
+        await tx
+          .update(rgExclusion)
+          .set({ status: 'lifted', liftedAt: now, liftedReason: input.reason, liftedBy: actorId })
+          .where(and(eq(rgExclusion.id, existing.id), eq(rgExclusion.status, 'active')))
+          .returning(),
+        new ExclusionNotFoundError(existing.id),
+      );
+      await syncExclusionEnforcement(deps, userId, tx);
+      await deps.events.emitInTransaction(tx, 'rg.cooling_off.lifted', {
+        userId,
+        playerId,
+        actorId,
+        exclusionId: r.id,
+        reason: input.reason,
+        ip: meta?.ip ?? null,
+        userAgent: meta?.userAgent ?? null,
+      });
+      return r;
+    }),
+  );
+  await notifyRgPlayer(
+    deps,
+    userId,
+    { key: 'rgCoolingOffLifted', data: { initiatedBy: 'admin' } },
+    row.id,
+  );
+  return toExclusionDto(row, deps.selfExclusionReactivationDelayHours);
+}

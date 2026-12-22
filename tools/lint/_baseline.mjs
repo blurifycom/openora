@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 const LINT_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(LINT_DIR, '..', '..');
 export const BASELINE_FILE = resolve(LINT_DIR, 'lint-baseline-rules.json');
-export const LIST_KEYS_ENV = 'OPENORA_LINT_LIST_BASELINE_KEYS';
-const BASELINE_FILE_ENV = 'OPENORA_LINT_BASELINE_FILE';
+const LIST_KEYS_ENV = 'OPENORA_LINT_LIST_BASELINE_KEYS';
+export const BASELINE_FILE_ENV = 'OPENORA_LINT_BASELINE_FILE';
 
 const loaded = new Map();
 
@@ -35,6 +36,30 @@ function baselineKey(file, symbol) {
 
 function baselineKeyTag(rule, key) {
   return `[baseline-key ${rule} ${key}]`;
+}
+
+const KEY_TAG = /\[baseline-key (\S+) (.+)\]$/;
+
+export function currentViolations(cwd = REPO_ROOT) {
+  let output;
+  try {
+    output = execFileSync(resolve(REPO_ROOT, 'node_modules/.bin/oxlint'), ['-f', 'json', '.'], {
+      cwd,
+      encoding: 'utf8',
+      maxBuffer: 256 * 1024 * 1024,
+      env: { ...process.env, [LIST_KEYS_ENV]: '1' },
+    });
+  } catch (error) {
+    output = error.stdout;
+  }
+  const violations = new Map();
+  for (const diagnostic of JSON.parse(output).diagnostics) {
+    const match = diagnostic.message.match(KEY_TAG);
+    if (match) {
+      violations.set(match[1], (violations.get(match[1]) ?? new Set()).add(match[2]));
+    }
+  }
+  return violations;
 }
 
 export function reportUnlessBaselined(context, rule, symbol, descriptor) {

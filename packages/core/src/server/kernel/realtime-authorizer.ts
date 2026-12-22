@@ -4,10 +4,20 @@ import type {
   RealtimeConnectionGrant,
 } from '@openora/core/contracts';
 
-export class SseClientAuthorizer implements RealtimeClientAuthorizer {
-  constructor(private readonly streamPath = '/chat/stream') {}
+type SseClientAuthorizerOptions = {
+  streamPath?: string;
+};
 
-  issueGrant(input: RealtimeClientAuthorizerInput): RealtimeConnectionGrant {
-    return { provider: 'sse', streamPath: this.streamPath, channels: input.channels };
-  }
+export function createSseClientAuthorizer({
+  streamPath = '/chat/stream',
+}: SseClientAuthorizerOptions = {}) {
+  return {
+    issueGrant: ({ channels }: RealtimeClientAuthorizerInput): RealtimeConnectionGrant => ({
+      provider: 'sse',
+      streamPath,
+      channels,
+    }),
+  } satisfies RealtimeClientAuthorizer;
 }
+
+export type SseClientAuthorizer = ReturnType<typeof createSseClientAuthorizer>;

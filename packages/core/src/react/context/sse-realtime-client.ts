@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/client';
-import { ACCESS_REVOKED_SIGNAL } from '@openora/core/contracts';
+import { ACCESS_REVOKED_SIGNAL, createCell, type Cell } from '@openora/core/contracts';
 import type {
   RealtimeClientAdapter,
   RealtimeClientStatus,
@@ -23,19 +23,30 @@ type Subscriber = {
   onStatus?: (status: RealtimeClientStatus) => void;
 };
 
+type Timer = ReturnType<typeof setTimeout> | undefined;
+
 type ChannelStream = {
   subscribers: Set<Subscriber>;
-  status: RealtimeClientStatus;
-  controller: AbortController | null;
-  retryCount: number;
-  retryTimer?: ReturnType<typeof setTimeout>;
-  teardownTimer?: ReturnType<typeof setTimeout>;
+  status: Cell<RealtimeClientStatus>;
+  controller: Cell<AbortController | null>;
+  retryCount: Cell<number>;
+  retryTimer: Cell<Timer>;
+  teardownTimer: Cell<Timer>;
 };
 
 const BASE_RETRY_DELAY_MS = 1_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 const STABLE_CONNECTION_MS = 5_000;
 const RETRYABLE_CLIENT_ERROR_STATUSES: ReadonlySet<number> = new Set([408, 429]);
+
+const createChannelStream = (): ChannelStream => ({
+  subscribers: new Set(),
+  status: createCell<RealtimeClientStatus>('idle'),
+  controller: createCell<AbortController | null>(null),
+  retryCount: createCell(0),
+  retryTimer: createCell<Timer>(undefined),
+  teardownTimer: createCell<Timer>(undefined),
+});
 
 function isFatal(error: unknown): boolean {
   return (
@@ -58,93 +69,96 @@ function notify(subscribers: Iterable<Subscriber>, deliver: (subscriber: Subscri
   }
 }
 
+function setStatus(stream: ChannelStream, status: RealtimeClientStatus) {
+  if (stream.status.get() === status) {
+    return;
+  }
+  stream.status.set(status);
+  notify(stream.subscribers, (subscriber) => subscriber.onStatus?.(status));
+}
+
+function stop(stream: ChannelStream) {
+  clearTimeout(stream.retryTimer.get());
+  clearTimeout(stream.teardownTimer.get());
+  stream.controller.get()?.abort();
+  stream.controller.set(null);
+}
+
+function dispatch(stream: ChannelStream, event: RealtimeStreamEvent<unknown>) {
+  if (event.type === 'message') {
+    notify(stream.subscribers, (subscriber) => subscriber.onMessage(event.message));
+    return;
+  }
+  const { name, payload } = event.signal;
+  const revoked = name === ACCESS_REVOKED_SIGNAL;
+  if (revoked) {
+    stop(stream);
+  }
+  notify(stream.subscribers, (subscriber) => subscriber.onSignal?.(name, payload));
+  if (revoked && stream.controller.get() === null) {
+    setStatus(stream, 'closed');
+  }
+}
+
 export function createSseRealtimeClientAdapter({
   open,
 }: SseRealtimeClientAdapterOptions): RealtimeClientAdapter {
   const streams = new Map<string, ChannelStream>();
-  let closeTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const setStatus = (stream: ChannelStream, status: RealtimeClientStatus) => {
-    if (stream.status === status) {
-      return;
-    }
-    stream.status = status;
-    notify(stream.subscribers, (subscriber) => subscriber.onStatus?.(status));
-  };
-
-  const stop = (stream: ChannelStream) => {
-    clearTimeout(stream.retryTimer);
-    clearTimeout(stream.teardownTimer);
-    stream.controller?.abort();
-    stream.controller = null;
-  };
+  const closeTimer = createCell<Timer>(undefined);
 
   const scheduleReconnect = (channel: string, stream: ChannelStream) => {
     setStatus(stream, 'connecting');
-    const delay = Math.min(BASE_RETRY_DELAY_MS * 2 ** stream.retryCount, MAX_RETRY_DELAY_MS);
-    stream.retryCount += 1;
-    stream.retryTimer = setTimeout(() => connect(channel, stream), delay);
+    const delay = Math.min(BASE_RETRY_DELAY_MS * 2 ** stream.retryCount.get(), MAX_RETRY_DELAY_MS);
+    stream.retryCount.update((count) => count + 1);
+    stream.retryTimer.set(setTimeout(() => connect(channel, stream), delay));
   };
 
-  const dispatch = (stream: ChannelStream, event: RealtimeStreamEvent<unknown>) => {
-    if (event.type === 'message') {
-      notify(stream.subscribers, (subscriber) => subscriber.onMessage(event.message));
+  const readStream = async (
+    channel: string,
+    stream: ChannelStream,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const iterable = await open(channel, signal);
+    if (signal.aborted) {
       return;
     }
-    const { name, payload } = event.signal;
-    const revoked = name === ACCESS_REVOKED_SIGNAL;
-    if (revoked) {
-      stop(stream);
-    }
-    notify(stream.subscribers, (subscriber) => subscriber.onSignal?.(name, payload));
-    if (revoked && stream.controller === null) {
-      setStatus(stream, 'closed');
-    }
-  };
-
-  const consume = async (channel: string, stream: ChannelStream, controller: AbortController) => {
-    let stableTimer: ReturnType<typeof setTimeout> | undefined;
+    setStatus(stream, 'open');
+    const stableTimer = setTimeout(() => stream.retryCount.set(0), STABLE_CONNECTION_MS);
     try {
-      const iterable = await open(channel, controller.signal);
-      if (controller.signal.aborted) {
-        return;
-      }
-      setStatus(stream, 'open');
-      stableTimer = setTimeout(() => {
-        stream.retryCount = 0;
-      }, STABLE_CONNECTION_MS);
       for await (const event of iterable) {
-        if (controller.signal.aborted) {
+        if (signal.aborted) {
           return;
         }
-        stream.retryCount = 0;
+        stream.retryCount.set(0);
         dispatch(stream, event);
-        if (controller.signal.aborted) {
+        if (signal.aborted) {
           return;
         }
-      }
-    } catch (error) {
-      if (controller.signal.aborted) {
-        return;
-      }
-      if (isFatal(error)) {
-        stop(stream);
-        setStatus(stream, 'closed');
-        return;
       }
     } finally {
       clearTimeout(stableTimer);
     }
-    if (!controller.signal.aborted) {
+  };
+
+  const consume = async (channel: string, stream: ChannelStream, signal: AbortSignal) => {
+    try {
+      await readStream(channel, stream, signal);
+    } catch (error) {
+      if (!signal.aborted && isFatal(error)) {
+        stop(stream);
+        setStatus(stream, 'closed');
+      }
+    }
+    if (!signal.aborted) {
       scheduleReconnect(channel, stream);
     }
   };
 
   function connect(channel: string, stream: ChannelStream) {
     const controller = new AbortController();
-    stream.controller = controller;
+    stream.controller.set(controller);
     setStatus(stream, 'connecting');
-    void consume(channel, stream, controller);
+    void consume(channel, stream, controller.signal);
   }
 
   const teardown = (channel: string, stream: ChannelStream) => {
@@ -156,8 +170,8 @@ export function createSseRealtimeClientAdapter({
 
   const restartStopped = () => {
     for (const [channel, stream] of streams) {
-      if (stream.controller === null && stream.subscribers.size > 0) {
-        stream.retryCount = 0;
+      if (stream.controller.get() === null && stream.subscribers.size > 0) {
+        stream.retryCount.set(0);
         connect(channel, stream);
       }
     }
@@ -165,7 +179,7 @@ export function createSseRealtimeClientAdapter({
 
   return {
     subscribe<T>(channel: string, handlers: RealtimeSubscribeHandlers<T>) {
-      clearTimeout(closeTimer);
+      clearTimeout(closeTimer.get());
       const subscriber: Subscriber = {
         onMessage: (event) => handlers.onMessage(event as T),
         onSignal: handlers.onSignal,
@@ -173,49 +187,48 @@ export function createSseRealtimeClientAdapter({
       };
 
       const existing = streams.get(channel);
-      const stream: ChannelStream = existing ?? {
-        subscribers: new Set(),
-        status: 'idle',
-        controller: null,
-        retryCount: 0,
-      };
-      clearTimeout(stream.teardownTimer);
+      const stream = existing ?? createChannelStream();
+      clearTimeout(stream.teardownTimer.get());
       stream.subscribers.add(subscriber);
       if (!existing) {
         streams.set(channel, stream);
         connect(channel, stream);
-      } else if (stream.controller === null) {
-        stream.retryCount = 0;
+      } else if (stream.controller.get() === null) {
+        stream.retryCount.set(0);
         connect(channel, stream);
       } else {
-        subscriber.onStatus?.(stream.status);
+        subscriber.onStatus?.(stream.status.get());
       }
 
-      let active = true;
+      const active = createCell(true);
       return () => {
-        if (!active) {
+        if (!active.get()) {
           return;
         }
-        active = false;
+        active.set(false);
         stream.subscribers.delete(subscriber);
         if (stream.subscribers.size > 0 || streams.get(channel) !== stream) {
           return;
         }
-        stream.teardownTimer = setTimeout(() => {
-          if (stream.subscribers.size === 0) {
-            teardown(channel, stream);
-          }
-        }, 0);
+        stream.teardownTimer.set(
+          setTimeout(() => {
+            if (stream.subscribers.size === 0) {
+              teardown(channel, stream);
+            }
+          }, 0),
+        );
       };
     },
 
     close() {
-      clearTimeout(closeTimer);
-      closeTimer = setTimeout(() => {
-        for (const [channel, stream] of Array.from(streams)) {
-          teardown(channel, stream);
-        }
-      }, 0);
+      clearTimeout(closeTimer.get());
+      closeTimer.set(
+        setTimeout(() => {
+          for (const [channel, stream] of Array.from(streams)) {
+            teardown(channel, stream);
+          }
+        }, 0),
+      );
     },
 
     refresh() {

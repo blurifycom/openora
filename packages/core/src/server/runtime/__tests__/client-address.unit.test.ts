@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
-  applyClientAddress,
+  withClientAddress,
   clientFromForwardedFor,
   normalizeAddress,
   parseTrustedProxies,
@@ -196,55 +196,55 @@ describe('clientFromForwardedFor', () => {
   });
 });
 
-describe('applyClientAddress', () => {
+describe('withClientAddress', () => {
   it('leaves headers alone when there is no peer', () => {
     const headers = { 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' };
-    applyClientAddress(headers, undefined, proxies);
-    expect(headers).toEqual({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' });
+    const result = withClientAddress(headers, undefined, proxies);
+    expect(result).toEqual({ 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' });
   });
 
   it('overwrites X-Real-IP and drops X-Forwarded-For for an untrusted peer', () => {
     const headers = { 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' };
-    applyClientAddress(headers, '203.0.113.9', proxies);
-    expect(headers).toEqual({ 'x-real-ip': '203.0.113.9' });
+    const result = withClientAddress(headers, '203.0.113.9', proxies);
+    expect(result).toEqual({ 'x-real-ip': '203.0.113.9' });
   });
 
   it('normalizes a mapped untrusted peer', () => {
     const headers: Record<string, string> = {};
-    applyClientAddress(headers, '::ffff:203.0.113.9', proxies);
-    expect(headers['x-real-ip']).toBe('203.0.113.9');
+    const result = withClientAddress(headers, '::ffff:203.0.113.9', proxies);
+    expect(result['x-real-ip']).toBe('203.0.113.9');
   });
 
   it('trusts a mapped peer that is a trusted proxy', () => {
     const headers: Record<string, string> = { 'x-forwarded-for': '203.0.113.9' };
-    applyClientAddress(headers, '::ffff:10.0.0.1', proxies);
-    expect(headers['x-real-ip']).toBe('203.0.113.9');
+    const result = withClientAddress(headers, '::ffff:10.0.0.1', proxies);
+    expect(result['x-real-ip']).toBe('203.0.113.9');
   });
 
   it('uses X-Forwarded-For from a trusted peer', () => {
     const headers = { 'x-real-ip': '1.1.1.1', 'x-forwarded-for': '6.6.6.6, 203.0.113.9' };
-    applyClientAddress(headers, '10.0.0.1', proxies);
-    expect(headers['x-real-ip']).toBe('203.0.113.9');
+    const result = withClientAddress(headers, '10.0.0.1', proxies);
+    expect(result['x-real-ip']).toBe('203.0.113.9');
   });
 
   it('uses a valid X-Real-IP from a trusted peer without X-Forwarded-For', () => {
     const headers = { 'x-real-ip': ' 203.0.113.9 ' };
-    applyClientAddress(headers, '10.0.0.1', proxies);
-    expect(headers['x-real-ip']).toBe('203.0.113.9');
+    const result = withClientAddress(headers, '10.0.0.1', proxies);
+    expect(result['x-real-ip']).toBe('203.0.113.9');
   });
 
   it.each(['', 'garbage', '999.9.9.9'])(
     'falls back to the peer for trusted peer with X-Real-IP %j',
     (realIp) => {
       const headers = { 'x-real-ip': realIp };
-      applyClientAddress(headers, '10.0.0.1', proxies);
-      expect(headers['x-real-ip']).toBe('10.0.0.1');
+      const result = withClientAddress(headers, '10.0.0.1', proxies);
+      expect(result['x-real-ip']).toBe('10.0.0.1');
     },
   );
 
   it('falls back to the peer for a trusted peer with no headers', () => {
     const headers: Record<string, string> = {};
-    applyClientAddress(headers, '10.0.0.1', proxies);
-    expect(headers['x-real-ip']).toBe('10.0.0.1');
+    const result = withClientAddress(headers, '10.0.0.1', proxies);
+    expect(result['x-real-ip']).toBe('10.0.0.1');
   });
 });

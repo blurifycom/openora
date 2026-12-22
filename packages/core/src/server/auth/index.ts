@@ -1,9 +1,16 @@
 export type { AuthOptions, Auth, DispatchOtpMail } from './auth.js';
 export { createAuth, runInAuthTransaction } from './auth.js';
 export { maskEmail } from './mask-email.js';
-export { AdminGuard, ADMIN_GUARD } from './admin-guard.js';
+export {
+  createAdminGuard,
+  ADMIN_GUARD,
+  type AdminGuard,
+  type AdminGuardDeps,
+} from './admin-guard.js';
 export type { AdminCaller } from './admin-guard.js';
-export { SessionResolver, AUTH_SESSION } from './session-resolver.js';
+export { actorFields } from './actor-fields.js';
+export { requireAdmin } from './require-admin.js';
+export { createSessionResolver, type SessionResolver, AUTH_SESSION } from './session-resolver.js';
 export {
   LOCAL_SESSION_RESOLVER,
   REMOTE_SESSION_RESOLVER,

@@ -1,4 +1,5 @@
 import {
+  createCell,
   AUDIT_WRITER,
   EMAIL_SENDER,
   EMAIL_TEMPLATE_RENDERER,
@@ -7,12 +8,12 @@ import {
   MAIL_RECIPIENT_DIRECTORY,
   PLAY_ELIGIBILITY,
 } from '@openora/core/contracts';
-import { createLogger } from '@openora/core/server';
+import { createLogger, optionalPort } from '@openora/core/server';
 import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
-import { MailService } from './service/mail.service.js';
+import { createMailService, type MailService } from './service/mail.service.js';
 import { MIN_MAIL_ENCRYPTION_SECRET_LENGTH } from './service/mail-payload.service.js';
-import { DefaultEmailTemplateRenderer } from './adapters/default-email-template-renderer.js';
-import { StdoutEmailSender } from './adapters/stdout-email-sender.js';
+import { createDefaultEmailTemplateRenderer } from './adapters/default-email-template-renderer.js';
+import { createStdoutEmailSender, isStdoutEmailSender } from './adapters/stdout-email-sender.js';
 import { EncryptedMailSendJobSchema, MAIL_SEND_QUEUE } from './contract/index.js';
 
 const logger = createLogger('mail');
@@ -41,20 +42,27 @@ export default {
       );
     }
 
-    let svcRef: MailService | null = null;
-    const mailService = (c: TypedContainer<CoreTokenCatalog>): MailService =>
-      (svcRef ??= new MailService({
+    const service = createCell<MailService | null>(null);
+    const mailService = (c: TypedContainer<CoreTokenCatalog>): MailService => {
+      const existing = service.get();
+      if (existing) {
+        return existing;
+      }
+      const created = createMailService({
         sender: c.get(EMAIL_SENDER),
         renderer: c.get(EMAIL_TEMPLATE_RENDERER),
         directory: c.get(MAIL_RECIPIENT_DIRECTORY),
         jobQueue: c.get(JOB_QUEUE),
-        audit: c.has(AUDIT_WRITER) ? c.get(AUDIT_WRITER) : null,
+        audit: optionalPort(c, AUDIT_WRITER) ?? null,
         encryptionSecret,
-        playEligibility: c.has(PLAY_ELIGIBILITY) ? c.get(PLAY_ELIGIBILITY) : null,
-      }));
+        playEligibility: optionalPort(c, PLAY_ELIGIBILITY),
+      });
+      service.set(created);
+      return created;
+    };
 
-    ctx.provide(EMAIL_SENDER, () => new StdoutEmailSender());
-    ctx.provide(EMAIL_TEMPLATE_RENDERER, () => new DefaultEmailTemplateRenderer());
+    ctx.provide(EMAIL_SENDER, () => createStdoutEmailSender());
+    ctx.provide(EMAIL_TEMPLATE_RENDERER, () => createDefaultEmailTemplateRenderer());
 
     ctx.provide(MAIL_DISPATCH, (c) => {
       const svc = mailService(c);
@@ -65,7 +73,7 @@ export default {
     });
 
     ctx.routers.add('mail', (c, options) => {
-      if (options?.mounted !== false && c.get(EMAIL_SENDER) instanceof StdoutEmailSender) {
+      if (options?.mounted !== false && isStdoutEmailSender(c.get(EMAIL_SENDER))) {
         const msg =
           'mail: no EMAIL_SENDER overlay bound. StdoutEmailSender only logs metadata and never ' +
           'delivers - bind a real EMAIL_SENDER (SMTP/SES/Postmark) in an overlay loaded after the mail plugin.';
@@ -83,17 +91,19 @@ export default {
       schema: EncryptedMailSendJobSchema,
       options: { concurrency: 5 },
       handler: async ({ payload, attempt }) => {
-        if (!svcRef) {
+        const mail = service.get();
+        if (!mail) {
           throw new Error('mail: service not constructed yet');
         }
-        await svcRef.deliverEncrypted(payload, attempt);
+        await mail.deliverEncrypted(payload, attempt);
       },
       onDeadLetter: (jobCtx, error) => {
-        if (!svcRef) {
+        const mail = service.get();
+        if (!mail) {
           logger.error({ err: error }, 'mail delivery exhausted retries before service init');
           return;
         }
-        return svcRef.onEncryptedDeliveryExhausted(jobCtx.payload, error, jobCtx.attempt);
+        return mail.onEncryptedDeliveryExhausted(jobCtx.payload, error, jobCtx.attempt);
       },
     });
   },

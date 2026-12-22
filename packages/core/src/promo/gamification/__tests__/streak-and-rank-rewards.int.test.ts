@@ -1,3 +1,4 @@
+import type { RankDeps, RankPayoutDeps } from '../service/rank/rank.types.js';
 import { randomUUID } from 'node:crypto';
 import type { WagerTrackingArgs } from '@openora/core/contracts';
 import { auditOutbox, findOneOrThrow } from '@openora/core/server';
@@ -20,10 +21,11 @@ import {
   promoStreakDailyWager,
   promoStreakMilestoneGrant,
 } from '../schema/index.js';
-import { RankPayoutService } from '../service/rank-payout.service.js';
-import { RankService } from '../service/rank.service.js';
-import { StreakPayoutService } from '../service/streak-payout.service.js';
-import { StreakService } from '../service/streak.service.js';
+import { settleLevelUps } from '../service/rank/settle-level-ups.js';
+import { recordRankWager } from '../service/rank/record-rank-wager.js';
+import { reverseRankWager } from '../service/rank/reverse-rank-wager.js';
+import { claimStreakMilestone } from '../service/streak/claim-streak-milestone.js';
+import { recordStreakWager } from '../service/streak/record-streak-wager.js';
 
 let testDb: TestDb;
 
@@ -84,10 +86,10 @@ describe('gamification rewards', () => {
       eligibleProducts: ['casino'],
       fixedRewards: [{ day: 1, amount: '15', rolloverMultiplier: '2', claimExpiryDays: 7 }],
     });
-    const streak = new StreakService(deps);
-    const payout = new StreakPayoutService(deps);
+    const streak = deps;
+    const payout = deps;
     const record = (args: WagerTrackingArgs) =>
-      db.transaction((tx) => streak.recordWager(tx, args));
+      db.transaction((tx) => recordStreakWager(streak, tx, args));
     const milestones = () =>
       db
         .select()
@@ -103,7 +105,7 @@ describe('gamification rewards', () => {
 
     await record(wager(userId, '3'));
     const { id } = findOneOrThrow(await milestones(), new Error('Missing milestone'));
-    await expect(payout.claim(userId, id)).rejects.toMatchObject({
+    await expect(claimStreakMilestone(payout, userId, id)).rejects.toMatchObject({
       name: 'PayoutRateUnavailableError',
     });
     expect(await milestones()).toMatchObject([{ id, outcome: null, settledAt: null }]);
@@ -116,7 +118,10 @@ describe('gamification rewards', () => {
       rate: '2',
       providerAsOf: new Date(),
     });
-    const attempts = await Promise.allSettled([payout.claim(userId, id), payout.claim(userId, id)]);
+    const attempts = await Promise.allSettled([
+      claimStreakMilestone(payout, userId, id),
+      claimStreakMilestone(payout, userId, id),
+    ]);
     expect(attempts.filter(({ status }) => status === 'fulfilled')).toMatchObject([
       { value: { outcome: 'granted' } },
     ]);
@@ -178,17 +183,26 @@ describe('gamification rewards', () => {
       eligibleProducts: ['casino'],
       rewards: { levelUp: { wageringMultiplier: '2', expiryDays: 7 } },
     });
-    const rank = new RankService(drizzle, rates, audit, logger);
-    const payout = new RankPayoutService(
+    const rank: RankDeps = {
+      drizzle,
+      rates,
+      audit,
+      logger,
+      periodicBasis: 'flat',
+      progressBasis: 'total',
+    };
+    const payout: RankPayoutDeps = {
       drizzle,
       grants,
-      ledgerEligibility,
+      eligibility: ledgerEligibility,
       rates,
-      walletReader,
+      wallet: walletReader,
       events,
       logger,
-    );
-    const record = (args: WagerTrackingArgs) => db.transaction((tx) => rank.recordWager(tx, args));
+      periodicBasis: 'flat',
+    };
+    const record = (args: WagerTrackingArgs) =>
+      db.transaction((tx) => recordRankWager(rank, tx, args));
     const rankRows = () =>
       db.select().from(promoPlayerRank).where(eq(promoPlayerRank.userId, userId));
     const levelUps = () =>
@@ -208,7 +222,7 @@ describe('gamification rewards', () => {
     expect(await levelUps()).toMatchObject([{ tierId: tier.id, settledAt: null }]);
 
     await db.transaction((tx) =>
-      rank.reverseWager(tx, {
+      reverseRankWager(tx, {
         userId,
         currency: initial.currency,
         round: initial.round,
@@ -219,10 +233,10 @@ describe('gamification rewards', () => {
       { tierId: tier.id, lifetimeWagered: '13.000000000000000000' },
     ]);
 
-    const runs = await Promise.all([payout.settleLevelUps(), payout.settleLevelUps()]);
+    const runs = await Promise.all([settleLevelUps(payout), settleLevelUps(payout)]);
     const granted = findOneOrThrow(runs.flat(), new Error('Missing level-up payment'));
     expect(runs.flat()).toHaveLength(1);
-    expect(await payout.settleLevelUps()).toEqual([]);
+    expect(await settleLevelUps(payout)).toEqual([]);
     expect(await levelUps()).toMatchObject([
       { tierId: tier.id, outcome: 'granted', grantId: granted.grantId },
     ]);

@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { fillsDeliveryDetails, webhookMismatch } from '../on-ramp.service.js';
+import { fillsDeliveryDetails } from '../on-ramp/transition-on-ramp-order.js';
+import { webhookMismatch } from '../on-ramp/record-on-ramp-webhook.js';
 
 type Order = Parameters<typeof webhookMismatch>[0];
 type Event = Parameters<typeof webhookMismatch>[1];

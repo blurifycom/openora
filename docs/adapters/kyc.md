@@ -8,6 +8,8 @@ Every submit and status check carries the caller-chosen `tier`, either `basic` o
 
 Two fields drive behavior beyond their types: `KycAdapter.autoApproves` marks a rubber-stamp adapter (the default `MockKycAdapter`) - a boot guard refuses/warns if withdrawals are KYC-gated while it's bound, so the gate can't be on with verification a no-op; real providers omit it. `KycResult.verificationUrl` is set only by hosted-session vendors whose own page collects documents (see recipe 2), and omitted by document-forwarding vendors.
 
+`KycAdapter.submit` runs outside any transaction, under a claim that lasts 2 minutes, so an adapter must answer or fail within that time: give its HTTP calls a timeout below it. A failure frees the claim and the player can submit again. A result that comes later than the claim is closed in the history when something newer stands for the tier, see [compliance](../standards/compliance.md).
+
 `KycAdapter.resolveDecision(referenceId)` is an optional method: fetches the full decision
 (`status`, `documentTypes`, `decisionReason`) for a reference id. Document-forwarding
 vendors and `MockKycAdapter` have nothing to resolve - the webhook/submit payload already
@@ -32,7 +34,7 @@ A second port, `KycWebhookVerifier` + the `KYC_WEBHOOK_VERIFIER` token (same sou
 name is vendor-specific (SumSub, a hosted-session vendor, and any future provider each name
 it differently), so each implementation extracts whatever header(s) it actually needs.
 
-The default binding is `HmacKycWebhookVerifier` (`compliance/adapters/hmac-kyc-webhook-verifier.ts`):
+The default binding is `createHmacKycWebhookVerifier` (`compliance/adapters/create-hmac-kyc-webhook-verifier.ts`):
 recomputes an HMAC-SHA256 of the raw request body keyed by a configured secret and
 constant-time compares it against the `x-kyc-signature` header (case-insensitive lookup;
 a leading `sha256=` prefix is tolerated). Fails closed when the secret is unset, the
@@ -51,9 +53,9 @@ captured `context.rawBody` before calling `kycAdapter.parseWebhook`, then enqueu
 `kyc-decision-sync` job and returns 2xx immediately - it never reconciles inline and never
 awaits a vendor call in the request path (a vendor's own webhook SLA, eg Didit's ~5s with
 2 retries, must not become ours). The `kyc-decision-sync` worker (`compliance/plugin.ts`)
-calls `KycVerificationService.syncDecision`, which resolves the full decision through
+calls `syncKycDecision`, which resolves the full decision through
 `kycAdapter.resolveDecision` when the adapter implements it, then reconciles via
-`KycVerificationService.reconcile`. Never trust an unverified webhook body.
+`reconcileKyc`. Never trust an unverified webhook body.
 
 ## Default binding
 

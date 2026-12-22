@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool, type PoolClient } from 'pg';
 import { runMigrations, withMigrationAdvisoryLock } from '@openora/core/server/migrate';
 import { CHAIN_SPLIT_MARK, CHAIN_SPLIT_SQL, HASH_VERSION } from './schema/index.js';
-import { AUDIT_MIGRATION_LOCK } from './service/audit-split.service.js';
+import { AUDIT_MIGRATION_LOCK } from './service/shared/audit-migration-lock.js';
 
 const DENY_MUTATION_FN_SQL = `CREATE OR REPLACE FUNCTION audit_log_deny_mutation() RETURNS trigger
    LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
@@ -97,6 +97,7 @@ const CHAIN_MATCH_SQL = `CREATE OR REPLACE FUNCTION audit_outbox_entry_chained(c
    $$`;
 
 const CHAINED_HERE = `audit_outbox_entry_chained(OLD.event_id, OLD.entry)`;
+
 const SHIPPER_HOLDS_LOCK = `EXISTS (
        SELECT 1 FROM pg_locks
         WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid() AND objsubid = 1
@@ -164,14 +165,14 @@ const CHAIN_UNIQUE_SQL = [
        SELECT seq, count(*) AS n INTO fork FROM audit_log GROUP BY seq HAVING count(*) > 1
         ORDER BY seq LIMIT 1;
        IF FOUND THEN
-         RAISE EXCEPTION 'audit_log has % rows at seq %: run verifyChain and repair the chain before migrating', fork.n, fork.seq;
+         RAISE EXCEPTION 'audit_log has % rows at seq %: run verifyAuditChain and repair the chain before migrating', fork.n, fork.seq;
        END IF;
      END IF;
      IF to_regclass('audit_log_prev_hash_key') IS NULL THEN
        SELECT prev_hash, count(*) AS n, min(seq) AS seq INTO fork FROM audit_log
         GROUP BY prev_hash HAVING count(*) > 1 ORDER BY min(seq) LIMIT 1;
        IF FOUND THEN
-         RAISE EXCEPTION 'audit_log hash chain is forked: % rows follow prev_hash %, the first at seq %. Run verifyChain and repair the chain before migrating', fork.n, coalesce(fork.prev_hash, 'NULL (chain head)'), fork.seq;
+         RAISE EXCEPTION 'audit_log hash chain is forked: % rows follow prev_hash %, the first at seq %. Run verifyAuditChain and repair the chain before migrating', fork.n, coalesce(fork.prev_hash, 'NULL (chain head)'), fork.seq;
        END IF;
      END IF;
    END $$`,

@@ -17,9 +17,9 @@ import {
   paginated,
 } from '@openora/core/contracts/kit';
 import z from 'zod';
-import { HighRiskAssignMetadataSchema } from './player-tag-assign-metadata.js';
+import { HighRiskAssignMetadataSchema } from './assignment.js';
 
-export * from './player-tag-assign-metadata.js';
+export * from './assignment.js';
 export * from './agent-tools.js';
 
 export const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';

@@ -3,17 +3,17 @@ import { and, eq, sql } from 'drizzle-orm';
 import { vi } from 'vitest';
 import { PLATFORM_CONFIG, PlatformConfigSchema, type Uuid } from '@openora/core/contracts';
 import {
-  Container,
+  createContainer,
   createEventBus,
   DRIZZLE,
   EVENT_BUS,
   eventOutbox,
-  ModuleRegistryImpl,
+  createModuleRegistry,
   type CoreTokenCatalog,
   type Plugin,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisStreamsBroker,
 } from '@openora/core/server';
 import type { TestDb, TestRedis } from '../../../testing/real-infra.js';
 
@@ -23,15 +23,15 @@ export function complianceServices(
   plugins: readonly Plugin<CoreTokenCatalog>[],
 ) {
   const events = createEventBus({
-    broker: new RedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
+    broker: createRedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
-  const container = new Container<CoreTokenCatalog>();
+  const container = createContainer<CoreTokenCatalog>();
   container.register(DRIZZLE, () => drizzle);
   container.register(EVENT_BUS, () => events);
   container.register(PLATFORM_CONFIG, () => PlatformConfigSchema.parse({}));
-  const registry = new ModuleRegistryImpl(container);
+  const registry = createModuleRegistry(container);
   vi.stubEnv('WITHDRAWAL_PIN_HMAC_SECRET', randomUUID());
   try {
     for (const plugin of plugins) {

@@ -1,7 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import * as z from 'zod';
-import { fingerprint, parseArgs, reverseFingerprint } from '../ledger-api.service.js';
+import { fingerprint, reverseFingerprint } from '../ledger-api/fingerprint.js';
+import { parseArgs } from '../ledger-api/answer.js';
 
 describe('fingerprint', () => {
   it('is deterministic and hex sha256', () => {

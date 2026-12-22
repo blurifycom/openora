@@ -22,30 +22,37 @@ function assertPattern(pattern: string, entry: string): void {
   }
 }
 
+type ParsedEntry = { kind: 'include' | 'exclude'; pattern: string } | { kind: 'all' | 'none' };
+
+function parseEntry(entry: string): ParsedEntry {
+  if (entry.startsWith('!')) {
+    const pattern = entry.slice(1);
+    assertPattern(pattern, entry);
+    return { kind: 'exclude', pattern };
+  }
+  if (entry === '*' || entry === 'all') {
+    return { kind: 'all' };
+  }
+  if (entry === 'none') {
+    return { kind: 'none' };
+  }
+  assertPattern(entry, entry);
+  return { kind: 'include', pattern: entry };
+}
+
 export function parseJobWorkers(raw: string | undefined): JobWorkerSelection | null {
   const entries = (raw ?? '').split(/[,\s]+/).filter(Boolean);
   if (entries.length === 0) {
     return null;
   }
 
-  const include: string[] = [];
-  const exclude: string[] = [];
-  let all = false;
-  let none = false;
-  for (const entry of entries) {
-    if (entry.startsWith('!')) {
-      const pattern = entry.slice(1);
-      assertPattern(pattern, entry);
-      exclude.push(pattern);
-    } else if (entry === '*' || entry === 'all') {
-      all = true;
-    } else if (entry === 'none') {
-      none = true;
-    } else {
-      assertPattern(entry, entry);
-      include.push(entry);
-    }
-  }
+  const parsed = entries.map(parseEntry);
+  const patternsOf = (kind: 'include' | 'exclude') =>
+    parsed.flatMap((entry) => (entry.kind === kind ? [entry.pattern] : []));
+  const include = patternsOf('include');
+  const exclude = patternsOf('exclude');
+  const all = parsed.some((entry) => entry.kind === 'all');
+  const none = parsed.some((entry) => entry.kind === 'none');
   if (none && entries.length > 1) {
     throw invalid(entries.join(','), 'combines "none" with other entries; "none" stands alone');
   }

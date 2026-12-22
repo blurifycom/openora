@@ -2,7 +2,7 @@ import { implement } from '@orpc/server';
 import { type OssContext, STAFF_ALLOWED, getUserId, mapErrors } from '@openora/core/server';
 import { exchangeRateContract } from '../contract/index.js';
 import {
-  ExchangeRateService,
+  type ExchangeRateService,
   UnsupportedExchangeCurrencyError,
 } from '../service/exchange-rate.service.js';
 

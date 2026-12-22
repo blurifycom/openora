@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyCompare, moneyEquals } from '@openora/core/server';
-import { roundReversal } from '../round-reversal.js';
+import { roundReversal } from '../../service/shared/round-reversal.js';
 
 const amount = fc
   .tuple(fc.nat(100_000), fc.nat(999_999))

@@ -11,7 +11,7 @@ import {
   type MailToAddressInput,
   type MailToUserInput,
 } from '@openora/core/contracts';
-import { MailService } from '@openora/core/mail';
+import { createMailService } from '@openora/core/mail';
 import { globalStore } from './global-store.js';
 
 type MailState = {
@@ -63,7 +63,7 @@ export default {
   dependsOn: ['mail'],
   register(ctx) {
     ctx.provide(MAIL_DISPATCH, (c) => {
-      const service = new MailService({
+      const service = createMailService({
         sender: c.get(EMAIL_SENDER),
         renderer: c.get(EMAIL_TEMPLATE_RENDERER),
         directory: c.get(MAIL_RECIPIENT_DIRECTORY),

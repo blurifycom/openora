@@ -30,9 +30,11 @@ import {
 } from '@openora/core/contracts';
 import { zodJsonb } from '@openora/core/server';
 import * as z from 'zod';
-import { KycRiskSignalsSchema } from '../contract/index.js';
-import { KYC_DOCUMENT_TYPES, KYC_TRIGGERED_BY } from '../contract/enums.js';
-import type { RgFlagDetail } from '../contract/rg.js';
+import { KYC_DOCUMENT_TYPES, KYC_TRIGGERED_BY } from '../contract/shared.js';
+import { KycRiskSignalsSchema } from '../contract/kyc.js';
+import type { RgFlagDetail } from '../contract/rg-monitoring.js';
+
+export * from './kyc-submission-claim.js';
 
 export const kycVerificationStatus = pgEnum('kyc_verification_status', KYC_STATUSES);
 export const kycVerificationTier = pgEnum('kyc_verification_tier', KYC_TIERS);
@@ -257,10 +259,10 @@ export const rgFlag = pgTable(
 );
 
 export type UserLimit = typeof userLimit.$inferSelect;
-export type CountryRule = typeof countryRule.$inferSelect;
-export type GlobalKycConfig = typeof globalKycConfig.$inferSelect;
-export type GameGeoRule = typeof gameGeoRule.$inferSelect;
-export type ProviderGeoRule = typeof providerGeoRule.$inferSelect;
-export type KycVerification = typeof kycVerification.$inferSelect;
-export type RgExclusion = typeof rgExclusion.$inferSelect;
+export type CountryRuleRow = typeof countryRule.$inferSelect;
+export type GlobalKycConfigRow = typeof globalKycConfig.$inferSelect;
+export type GameGeoRuleRow = typeof gameGeoRule.$inferSelect;
+export type ProviderGeoRuleRow = typeof providerGeoRule.$inferSelect;
+export type KycVerificationRow = typeof kycVerification.$inferSelect;
+export type RgExclusionRow = typeof rgExclusion.$inferSelect;
 export type RgFlag = typeof rgFlag.$inferSelect;

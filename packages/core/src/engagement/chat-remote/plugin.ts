@@ -1,8 +1,8 @@
 import { createInternalClient } from '@openora/core/server';
 import type { CoreTokenCatalog, InternalClient, Plugin } from '@openora/core/server';
 import { CHAT_BLOCK_READER, CHAT_TRANSFER_CHECK } from '@openora/core/contracts';
-import { RemoteChatBlockReader } from './service/remote-chat-block-reader.service.js';
-import { RemoteChatTransferCheck } from './service/remote-chat-transfer-check.service.js';
+import { createRemoteChatBlockReader } from './service/remote-chat-block-reader.service.js';
+import { createRemoteChatTransferCheck } from './service/remote-chat-transfer-check.service.js';
 
 const CHAT_CALL_TIMEOUT_MS = 500;
 
@@ -38,7 +38,7 @@ export default {
     if (!client) {
       return;
     }
-    ctx.provide(CHAT_BLOCK_READER, () => new RemoteChatBlockReader(client));
-    ctx.provide(CHAT_TRANSFER_CHECK, () => new RemoteChatTransferCheck(client));
+    ctx.provide(CHAT_BLOCK_READER, () => createRemoteChatBlockReader({ client }));
+    ctx.provide(CHAT_TRANSFER_CHECK, () => createRemoteChatTransferCheck({ client }));
   },
 } as const satisfies Plugin<CoreTokenCatalog>;

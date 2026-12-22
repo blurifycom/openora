@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PublicOfferSchema } from '../../contract/index.js';
-import {
-  assertCoherentTerms,
-  InvalidOfferTermsError,
-  toPatch,
-  toPublicOffer,
-} from '../offer.service.js';
+import { assertCoherentTerms } from '../offer/create-offer.js';
+import { InvalidOfferTermsError } from '../offer/offer.errors.js';
+import { toPatch, toPublicOffer } from '../offer/offer.mappers.js';
 
 type Terms = Parameters<typeof assertCoherentTerms>[0];
 type OfferRow = Parameters<typeof toPublicOffer>[0];

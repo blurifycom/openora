@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import { bonusGrantPort } from '../wiring/grant.js';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auditOutbox, findOneOrThrow, moneyEquals } from '@openora/core/server';
 import { createCasinoLedger, seedCasinoRound } from '../../../testing/casino-ledger-harness.js';
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
 import { promoGrant, promoGrantEntry, promoWeight, promoWeightProfile } from '../schema/index.js';
-import {
-  GrantLifecycleService,
-  GrantNotForfeitableError,
-} from '../service/grant-lifecycle.service.js';
-import { GrantService } from '../service/grant.service.js';
-import { BonusSlotTakenError } from '../shared/grant-slot.js';
+import { GrantNotForfeitableError } from '../service/grant/grant.errors.js';
+import { forfeitGrant } from '../service/grant/forfeit-grant.js';
+import { activateGrant } from '../service/grant/activate-grant.js';
+import { expireDueGrants, forfeitAllGrantsFor } from '../service/grant/forfeit-held-grants.js';
+import { BonusSlotTakenError } from '../service/shared/shared.errors.js';
 
 let db: TestDb;
 let harness: ReturnType<typeof createCasinoLedger>;
@@ -103,11 +103,17 @@ describe('bonus ledger', () => {
     expect((await grant.row()).status).toBe('completed');
     expect((await grant.entries()).filter(({ type }) => type === 'convert')).toHaveLength(1);
     expect(moneyEquals((await balance()) ?? '0', '70')).toBe(true);
-    const lifecycle = new GrantLifecycleService(db.drizzle, harness.audit, harness.events, {
-      isRestricted: async () => true,
-    });
+    const lifecycle = {
+      drizzle: db.drizzle,
+      audit: harness.audit,
+      events: harness.events,
+      playEligibility: {
+        isRestricted: async () => true,
+      },
+      concurrency: 'multiple' as const,
+    };
     await expect(
-      lifecycle.forfeit({
+      forfeitGrant(lifecycle, {
         grantId: grant.grantId,
         reason: 'self_exclusion',
         note: 'Account restricted after conversion',
@@ -135,25 +141,29 @@ describe('bonus ledger', () => {
 
   it('holds a second deposit grant pending while one is active and activates it once the first is forfeited', async () => {
     const { base } = await seedCasinoRound(db, '1');
-    const slotGrants = new GrantService(harness.audit, 'single');
-    const lifecycle = new GrantLifecycleService(
-      db.drizzle,
-      harness.audit,
-      harness.events,
-      { isRestricted: async () => false },
-      'single',
-    );
+    const slotGrants = bonusGrantPort({ audit: harness.audit, concurrency: 'single' as const });
+    const lifecycle = {
+      drizzle: db.drizzle,
+      audit: harness.audit,
+      events: harness.events,
+      playEligibility: { isRestricted: async () => false },
+      concurrency: 'single' as const,
+    };
     const first = await grantFor(base.userId, [], slotGrants);
     const second = await grantFor(base.userId, [], slotGrants);
     expect((await second.row()).status).toBe('pending');
 
     await expect(
-      lifecycle.activate({ userId: base.userId, grantId: second.grantId }),
+      activateGrant(lifecycle, { userId: base.userId, grantId: second.grantId }),
     ).rejects.toBeInstanceOf(BonusSlotTakenError);
     expect((await second.row()).status).toBe('pending');
 
-    await lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' });
-    await lifecycle.activate({ userId: base.userId, grantId: second.grantId });
+    await forfeitGrant(lifecycle, {
+      grantId: first.grantId,
+      reason: 'admin',
+      note: 'Staff forfeit',
+    });
+    await activateGrant(lifecycle, { userId: base.userId, grantId: second.grantId });
     expect((await second.row()).status).toBe('active');
   });
 
@@ -164,11 +174,17 @@ describe('bonus ledger', () => {
       .update(promoGrant)
       .set({ expiresAt: sql`now() - interval '1 minute'` })
       .where(eq(promoGrant.id, grant.grantId));
-    const lifecycle = new GrantLifecycleService(db.drizzle, harness.audit, harness.events, {
-      isRestricted: async () => false,
-    });
+    const lifecycle = {
+      drizzle: db.drizzle,
+      audit: harness.audit,
+      events: harness.events,
+      playEligibility: {
+        isRestricted: async () => false,
+      },
+      concurrency: 'multiple' as const,
+    };
 
-    const closed = await lifecycle.expireDue();
+    const closed = await expireDueGrants(lifecycle);
     expect(closed.map(({ grantId }) => grantId)).toContain(grant.grantId);
     const expired = await grant.row();
     expect(expired.status).toBe('expired');
@@ -177,7 +193,7 @@ describe('bonus ledger', () => {
     expect(afterExpiry).toBeDefined();
     expect(afterExpiry !== undefined && moneyEquals(afterExpiry, '100')).toBe(true);
 
-    expect((await lifecycle.expireDue()).map(({ grantId }) => grantId)).not.toContain(
+    expect((await expireDueGrants(lifecycle)).map(({ grantId }) => grantId)).not.toContain(
       grant.grantId,
     );
     const afterSecondSweep = await balance();
@@ -203,10 +219,16 @@ describe('bonus ledger', () => {
       .update(promoGrant)
       .set({ expiresAt: sql`now() - interval '1 minute'` })
       .where(eq(promoGrant.id, grant.grantId));
-    const lifecycle = new GrantLifecycleService(db.drizzle, harness.audit, harness.events, {
-      isRestricted: async () => false,
-    });
-    await lifecycle.expireDue();
+    const lifecycle = {
+      drizzle: db.drizzle,
+      audit: harness.audit,
+      events: harness.events,
+      playEligibility: {
+        isRestricted: async () => false,
+      },
+      concurrency: 'multiple' as const,
+    };
+    await expireDueGrants(lifecycle);
 
     const expired = await grant.row();
     expect(expired.status).toBe('expired');
@@ -226,12 +248,18 @@ describe('bonus ledger', () => {
   it('forfeits an excluded player’s grants once even when the job is redelivered', async () => {
     const { base, balance } = await seedCasinoRound(db, '100');
     const grant = await grantFor(base.userId);
-    const lifecycle = new GrantLifecycleService(db.drizzle, harness.audit, harness.events, {
-      isRestricted: async () => true,
-    });
+    const lifecycle = {
+      drizzle: db.drizzle,
+      audit: harness.audit,
+      events: harness.events,
+      playEligibility: {
+        isRestricted: async () => true,
+      },
+      concurrency: 'multiple' as const,
+    };
     const replies = await Promise.all([
-      lifecycle.forfeitAllFor(base.userId, 'self_exclusion'),
-      lifecycle.forfeitAllFor(base.userId, 'self_exclusion'),
+      forfeitAllGrantsFor(lifecycle, base.userId, 'self_exclusion'),
+      forfeitAllGrantsFor(lifecycle, base.userId, 'self_exclusion'),
     ]);
     expect(replies.flat()).toHaveLength(1);
     expect((await grant.row()).status).toBe('forfeited');

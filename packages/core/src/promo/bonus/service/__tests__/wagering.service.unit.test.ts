@@ -1,8 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyAdd, moneyCompare, moneyEquals, moneyScaleBy } from '@openora/core/server';
-import { capConversion } from '../../shared/complete-grant.js';
-import { splitAcrossGrants, strictestMaxBet } from '../wagering.service.js';
+import { capConversion } from '../shared/complete-grant.js';
+import { splitAcrossGrants, strictestMaxBet } from '../wagering/split-across-grants.js';
 
 type Grant = Parameters<typeof strictestMaxBet>[0][number];
 

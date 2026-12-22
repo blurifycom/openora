@@ -6,7 +6,7 @@ import {
   resolveContributionPercent,
   weightedStake,
   type WagerWeightRow,
-} from '../wagering-weight.js';
+} from '../../service/wagering/weighted-stake.js';
 
 const ctx = (over: Partial<WagerContext>): WagerContext => ({
   provider: 'agg',

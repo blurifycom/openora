@@ -1,8 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyAdd, moneyCompare, moneyEquals } from '@openora/core/server';
-import { periodicBonus } from '../rank-payout.service.js';
-import { rankedRakeback } from '../rakeback.service.js';
+import { periodicBonus } from '../rank/periodic-bonus.js';
+import { rankedRakeback } from '../rakeback/ranked-rakeback.js';
 
 const amount = fc
   .tuple(fc.nat(1_000_000), fc.nat(999_999))

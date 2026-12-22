@@ -1,5 +1,6 @@
 export {
-  DrizzleService,
+  createDrizzleService,
+  type DrizzleService,
   DRIZZLE,
   AUDIT_DRIZZLE,
   AUDIT_SHIPPER_DRIZZLE,
@@ -10,6 +11,8 @@ export {
   findOneOrThrow,
   pageToOffset,
   isUniqueConstraintViolation,
+  pgErrorCode,
+  chunk,
   escapeLike,
   likeContains,
   likePrefix,
@@ -21,6 +24,7 @@ export {
   moneyEquals,
   MONEY_ZERO,
   moneyCompare,
+  moneyIsPositive,
   moneyMin,
   moneyMax,
   isPositiveMoney,
@@ -47,8 +51,16 @@ export {
   processedEvents,
   type EventOutboxRow,
 } from './outbox/schema.js';
-export { DrizzleOutboxWriter } from './outbox/writer.js';
-export { DrizzleProcessedEventLog } from './outbox/processed-events.js';
-export { OutboxRelay, type OutboxRelayOptions, oldestUnrelayedEvent } from './outbox/relay.js';
+export { createDrizzleOutboxWriter, type DrizzleOutboxWriter } from './outbox/writer.js';
+export {
+  createDrizzleProcessedEventLog,
+  type DrizzleProcessedEventLog,
+} from './outbox/processed-events.js';
+export {
+  createOutboxRelay,
+  type OutboxRelay,
+  type OutboxRelayOptions,
+  oldestUnrelayedEvent,
+} from './outbox/relay.js';
 
 export * as orm from './orm.js';

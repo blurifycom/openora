@@ -6,8 +6,10 @@ import {
   type LobbySectionDefinition,
   type LobbySectionDefinitionInput,
 } from '@openora/core/contracts';
-import { DrizzleService, type EventBus } from '@openora/core/server';
-import { LobbySectionFieldError, LobbyService } from '../lobby.service.js';
+import { createDrizzleService, type EventBus } from '@openora/core/server';
+import { LobbySectionFieldError } from '../layout/layout.errors.js';
+import { replaceLayout } from '../layout/replace-layout.js';
+import { type LobbyDeps } from '../shared/deps.js';
 
 const idle: EventBus = {
   emit: () => undefined,
@@ -17,7 +19,7 @@ const idle: EventBus = {
   tapTransactional: () => undefined,
 };
 
-const drizzle = new DrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
+const drizzle = createDrizzleService('postgres://unit:unit@127.0.0.1:1/unit');
 afterAll(() => drizzle.dispose());
 
 const uuid = (n: number) => `${n.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
@@ -33,13 +35,14 @@ const recordingSection = (type: string, calls: Array<[string, LobbySectionDefini
     resolve: async () => new Map(),
   });
 
-const serviceWith = (...definitions: LobbySectionDefinition[]) =>
-  new LobbyService(drizzle, idle, createLobbySectionCatalog(definitions));
+const serviceWith = (...definitions: LobbySectionDefinition[]) => ({
+  drizzle,
+  events: idle,
+  sectionCatalog: createLobbySectionCatalog(definitions),
+});
 
-const replace = (
-  service: LobbyService,
-  sections: Parameters<LobbyService['replaceLayout']>[0]['sections'],
-) => service.replaceLayout({ version: 0, sections, ip: null, userAgent: null });
+const replace = (service: LobbyDeps, sections: Parameters<typeof replaceLayout>[1]['sections']) =>
+  replaceLayout(service, { version: 0, sections, ip: null, userAgent: null });
 
 const section = (over: {
   id?: string;

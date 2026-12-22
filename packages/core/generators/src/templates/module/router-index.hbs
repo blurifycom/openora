@@ -1,0 +1,9 @@
+import { type AdminGuard, implementContract } from '@openora/core/server';
+import { {{camelCase name}}Contract } from '../contract/index.js';
+import type { {{pascalCase name}}Deps } from '../service/{{kebabCase name}}.service.js';
+import { {{camelCase name}}Router } from './{{kebabCase name}}.router.js';
+
+export function create{{pascalCase name}}Router(deps: {{pascalCase name}}Deps, adminGuard: AdminGuard) {
+  const os = implementContract({{camelCase name}}Contract);
+  return os.router({ ...{{camelCase name}}Router(os, deps, adminGuard) });
+}

@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { existsSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { PlopTypes } from '@turbo/gen';
@@ -8,28 +8,9 @@ import {
   extensionsDir,
   registerExtension,
 } from './register-extension.js';
-
-declare const require: NodeJS.Require;
-const pkgDir = dirname(require.resolve('@openora/core/package.json'));
-const tpl = (name: string): string => join(pkgDir, 'generators', 'src', 'templates', name);
-
-const kebabRe = /^[a-z][a-z0-9-]*$/;
-
-type Answers = Record<string, unknown>;
-const s = (a: Answers, k: string): string => String(a[k] ?? '');
-
-const toKebab = (v: string): string =>
-  v
-    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-    .replace(/\s+/g, '-')
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, '');
-const toCamel = (v: string): string =>
-  toKebab(v).replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
-
-const root = (): string => process.cwd();
-const coreSrc = (): string => join(root(), 'packages', 'core', 'src');
-const isOssRepo = (): boolean => existsSync(join(coreSrc(), 'contracts'));
+import { toKebab } from './module-edits.js';
+import { moduleGenerator, routeGenerator, useCaseGenerator } from './module-generators.js';
+import { type Answers, coreSrc, kebabRe, ossOnly, root, s, tpl } from './shared.js';
 
 function overlayActions(id: string, template: string, dependsOn?: string): PlopTypes.ActionType[] {
   assertExtensionList(readFileSync(extensionsConfigFile(root()), 'utf8'));
@@ -43,15 +24,6 @@ function overlayActions(id: string, template: string, dependsOn?: string): PlopT
   ];
 }
 
-const ossOnly = (gen: string): void => {
-  if (!isOssRepo()) {
-    throw new Error(
-      `'gen ${gen}' is an OSS-core generator and only runs inside the oss monorepo. ` +
-        `In a consumer repo, extend via 'gen plugin' / 'gen adapter' overlays instead.`,
-    );
-  }
-};
-
 function appendEventSchema(topic: string): string {
   const file = join(coreSrc(), 'contracts', 'schemas', 'events.ts');
   if (!existsSync(file)) {
@@ -61,239 +33,16 @@ function appendEventSchema(topic: string): string {
   if (src.includes(`'${topic}':`)) {
     return `event '${topic}' already in the catalog`;
   }
-  const entry = `  '${topic}': z.object({\n    // AGENT: define the payload (ids + primitives)\n  }),`;
+  const entry = `  '${topic}': z.object({}),`;
   src = src.replace(/(export const domainEventSchemas = \{)/, `$1\n${entry}`);
   writeFileSync(file, src);
   return `added '${topic}' to domainEventSchemas`;
 }
 
-const ENGINE_ZONES = new Set(['contracts', 'server', 'react', 'common', 'testing', 'scripts']);
-
-function listDomains(): string[] {
-  const src = coreSrc();
-  if (!existsSync(src)) {
-    return [];
-  }
-  return readdirSync(src)
-    .filter((name) => !ENGINE_ZONES.has(name))
-    .filter((name) => existsSync(join(src, name, 'index.ts')))
-    .sort();
-}
-
-function moduleDir(domain: string, name: string): string {
-  return join(coreSrc(), domain, name);
-}
-
-function appendToBarrel(file: string, line: string, header: string): void {
-  if (!existsSync(file)) {
-    writeFileSync(file, `${header}\n${line}\n`);
-    return;
-  }
-  const src = readFileSync(file, 'utf8');
-  if (src.includes(line)) {
-    return;
-  }
-  writeFileSync(file, `${src.replace(/\n*$/, '\n')}${line}\n`);
-}
-
-function wireDomainBarrels(domain: string, name: string): string {
-  const dir = join(coreSrc(), domain);
-  const camel = toCamel(name);
-  const contractLine = `export * as ${camel} from './${name}/contract/index.js';`;
-  appendToBarrel(
-    join(dir, 'index.ts'),
-    contractLine,
-    `// Public consumer surface of the ${domain} domain - isomorphic contract barrel only.`,
-  );
-  appendToBarrel(
-    join(dir, 'contracts.ts'),
-    contractLine,
-    `// Contract slices of the ${domain} domain.`,
-  );
-  appendToBarrel(
-    join(dir, 'server.ts'),
-    `export { default as ${camel}Plugin } from './${name}/plugin.js';`,
-    `// Server surface of the ${domain} domain - plugin entries for the composition root.`,
-  );
-  return `wired '${name}' into the ${domain} domain barrels`;
-}
-
-const SUBPATH_TARGETS = [
-  {
-    subpath: (d: string, n: string) => `./${d}/contracts/${n}`,
-    dist: (d: string, n: string) => `./dist/${d}/${n}/contract/index`,
-  },
-  {
-    subpath: (d: string, n: string) => `./${d}/schema/${n}`,
-    dist: (d: string, n: string) => `./dist/${d}/${n}/schema/index`,
-  },
-  {
-    subpath: (d: string, n: string) => `./${d}/plugins/${n}`,
-    dist: (d: string, n: string) => `./dist/${d}/${n}/plugin`,
-  },
-  {
-    subpath: (d: string, n: string) => `./${d}/migrate/${n}`,
-    dist: (d: string, n: string) => `./dist/${d}/${n}/migrate`,
-  },
-] as const;
-
-const DOMAIN_TARGETS = [
-  { suffix: '', file: 'index' },
-  { suffix: '/contracts', file: 'contracts' },
-  { suffix: '/server', file: 'server' },
-] as const;
-
-function wireCoreExports(domain: string, name: string): string {
-  const pkgFile = join(root(), 'packages', 'core', 'package.json');
-  const pkg = JSON.parse(readFileSync(pkgFile, 'utf8')) as {
-    exports: Record<string, Record<string, string>>;
-  };
-  const entry = (dist: string) => ({
-    types: `${dist}.d.ts`,
-    import: `${dist}.js`,
-    default: `${dist}.js`,
-  });
-  const added: string[] = [];
-  const put = (subpath: string, dist: string) => {
-    if (pkg.exports[subpath]) {
-      return;
-    }
-    pkg.exports[subpath] = entry(dist);
-    added.push(subpath);
-  };
-  for (const { suffix, file } of DOMAIN_TARGETS) {
-    put(`./${domain}${suffix}`, `./dist/${domain}/${file}`);
-  }
-  for (const { subpath, dist } of SUBPATH_TARGETS) {
-    put(subpath(domain, name), dist(domain, name));
-  }
-  writeFileSync(pkgFile, `${JSON.stringify(pkg, null, 2)}\n`);
-  return added.length > 0
-    ? `added ${added.length} subpath(s) to @openora/core exports (${added.join(', ')})`
-    : 'no new @openora/core exports needed';
-}
-
-function appendRoute(
-  domain: string,
-  moduleName: string,
-  method: string,
-  routePath: string,
-): string {
-  const name = toKebab(moduleName);
-  const dir = moduleDir(toKebab(domain), name);
-  if (!existsSync(dir)) {
-    throw new Error(`module '${name}' not found under packages/core/src/${toKebab(domain)}/`);
-  }
-  const proc = routePath
-    .replace(/^\//, '')
-    .replace(/\/:(\w+)/g, 'By$1')
-    .replace(/[{}]/g, '')
-    .replace(/\//g, '.')
-    .replace(/[^a-zA-Z0-9.]/g, '');
-
-  const contractFile = join(dir, 'contract', 'index.ts');
-  if (existsSync(contractFile)) {
-    let c = readFileSync(contractFile, 'utf8');
-    const camel = toCamel(name);
-    if (!c.includes(`${proc}:`)) {
-      const entry = `  ${proc}: oc.route({ method: '${method.toUpperCase()}', path: '${routePath}' }).output(z.object({})),`;
-      c = c.replace(new RegExp(`(export const ${camel}Contract = \\{)`), `$1\n${entry}`);
-      writeFileSync(contractFile, c);
-    }
-  }
-
-  const routerFile = join(dir, 'router', 'index.ts');
-  let r = readFileSync(routerFile, 'utf8');
-  if (!r.includes(`${proc}: os.${proc}`)) {
-    const stub = `\n    ${proc}: os.${proc}.handler(() => ({})),`;
-    r = r.replace(/(\n\s*\}\);\s*\n\}\s*)$/, `${stub}$1`);
-    writeFileSync(routerFile, r);
-  }
-  return `added '${proc}' (${method.toUpperCase()} ${routePath}) to ${name} - implement the handler/service method, then pnpm regen`;
-}
-
 export default function generator(plop: PlopTypes.NodePlopAPI): void {
-  plop.setGenerator('module', {
-    description: 'New business module under packages/core/src/<domain>/<name>',
-    prompts: [
-      {
-        type: 'input',
-        name: 'domain',
-        message: `Owning domain (existing: ${listDomains().join(', ')} - or a new kebab-case name):`,
-        validate: (v: string) => (kebabRe.test(v) ? true : 'use kebab-case'),
-      },
-      {
-        type: 'input',
-        name: 'name',
-        message: 'Module name (kebab-case):',
-        validate: (v: string) => (kebabRe.test(v) ? true : 'use kebab-case'),
-      },
-    ],
-    actions: (data?: Answers): PlopTypes.ActionType[] => {
-      ossOnly('module');
-      assertExtensionList(readFileSync(extensionsConfigFile(root()), 'utf8'));
-      const a = data ?? {};
-      const domain = toKebab(s(a, 'domain'));
-      const name = toKebab(s(a, 'name'));
-      a['domain'] = domain;
-      const base = `packages/core/src/${domain}/{{kebabCase name}}`;
-      const file = (rel: string, template: string): PlopTypes.ActionType => ({
-        type: 'add',
-        path: `${base}/${rel}`,
-        templateFile: tpl(template),
-      });
-      return [
-        file('contract/index.ts', 'contract.hbs'),
-        file('schema/index.ts', 'module/schema.hbs'),
-        file('service/{{kebabCase name}}.service.ts', 'module/service.hbs'),
-        file('router/index.ts', 'module/router.hbs'),
-        file('plugin.ts', 'module/plugin.hbs'),
-        file('index.ts', 'module/index.hbs'),
-        file('migrate.ts', 'module/migrate.hbs'),
-        file('drizzle.config.ts', 'module/drizzle.config.hbs'),
-        () => wireDomainBarrels(domain, name),
-        () => wireCoreExports(domain, name),
-        () => registerExtension(root(), name, `./packages/core/dist/${domain}/${name}/plugin.js`),
-        () =>
-          `next: pnpm gen:drizzle (this module's migration history) && pnpm regen && pnpm verify`,
-      ];
-    },
-  });
-
-  plop.setGenerator('route', {
-    description: 'Add an oRPC procedure (contract entry + router handler) to a module',
-    prompts: [
-      {
-        type: 'input',
-        name: 'domain',
-        message: `Owning domain (${listDomains().join(', ')}):`,
-        validate: (v: string) => (v ? true : 'required'),
-      },
-      {
-        type: 'input',
-        name: 'module',
-        message: 'Module name:',
-        validate: (v: string) => (v ? true : 'required'),
-      },
-      {
-        type: 'list',
-        name: 'method',
-        message: 'HTTP method:',
-        choices: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-      },
-      {
-        type: 'input',
-        name: 'path',
-        message: 'Route path (eg /balance):',
-        validate: (v: string) => (v ? true : 'required'),
-      },
-    ],
-    actions: (data?: Answers): PlopTypes.ActionType[] => {
-      ossOnly('route');
-      const a = data ?? {};
-      return [() => appendRoute(s(a, 'domain'), s(a, 'module'), s(a, 'method'), s(a, 'path'))];
-    },
-  });
+  moduleGenerator(plop);
+  routeGenerator(plop);
+  useCaseGenerator(plop);
 
   plop.setGenerator('plugin', {
     description: 'New overlay plugin (routes / providers / event handlers / jobs)',

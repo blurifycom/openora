@@ -62,7 +62,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   in one transaction. A refusal undoes its moves but is stored as the key's answer, so a retry
   gets the same refusal even after a deposit. A refusal about the request itself, or one the ledger
   could not decide because a projection heartbeat is stale (ADR-0066), stores nothing, so a retry of
-  the same key is decided again (`STORES_REFUSAL` in `ledger-api.service.ts`). A blocked player is
+  the same key is decided again (`STORES_REFUSAL` in `ledger-api/refusal-of.ts`). A blocked player is
   refused as blocked and stored even while the heartbeat is stale.
 - **The key is (`providerName`, `providerRefId`) plus a fingerprint.** The fingerprint is a hash of
   the whole request with amounts canonicalised, so `10` and `10.00` are one request. The same key
@@ -301,11 +301,23 @@ is `SPORTSBOOK_LEDGER` unchanged.
   withdrawal with no provider also goes back to the queue as `pending` with reason
   `never_dispatched`, so a person approves it again; a dispatch still running for it never
   reaches the vendor.
+- **A deposit charged after its ledger row stopped waiting is reported, not credited.** When the
+  provider confirms a `deposit` whose row is no longer `pending`, the answer carries the row's real
+  status and a `missing_deposit` finding, filed in the same transaction, holds the provider's id and
+  the amount and points at the ledger row. Staff resolve it as `credited`, which pays the owner of
+  that row and refuses any other named player, or as `refunded`.
+- **A game launch nobody confirmed is reported, never refunded.** Gaming files
+  `round_launch_unconfirmed` through `WALLET_COMMANDS.reportUnconfirmedLaunch` when a provider
+  neither launches a staked round nor refuses it, or when the refund of a refused launch fails. It
+  carries the stake's transaction, amount and currency, with the round id as `externalId`, and is
+  filed once per round. Nothing closes it: a person asks the provider, then resolves it as
+  `credited` against a manual credit, or dismisses it. The round stays `active`, so it can still be
+  ended and pay a win after a manual credit.
 - **The staff list of reconciliation findings names the player each one is about.** Each item of
   `reconciliation.list` carries `playerId`: the player who owns the wallet of the finding's
   transaction; otherwise the single owner of the issued deposit address matching the finding's
   address, tag and network, by the same rule deposit crediting uses
-  (`WalletService.depositAddressOwners`); otherwise `null`. A `ledger_request_mismatch` names the
+  (`depositAddressOwners`); otherwise `null`. A `ledger_request_mismatch` names the
   owner of the transaction the ledger answered with, which can differ from the player the request
   was for, and names no one when the ledger does not hold that transaction. The list needs the
   bound `IDENTITY_READER` to implement its optional `getPlayerIdsByUserIds`: without it, a page
@@ -344,7 +356,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   is what stalled.
 - **The ledger invariant baselines only rows nothing can still change.** Each run checks every
   wallet balance against its latest baseline plus the ledger rows after it, and moves a clean
-  pair's baseline to a cut: the grace back, an hour unless `ReconciliationService` is built with
+  pair's baseline to a cut: the grace back, an hour unless `createReconciliationDeps` is called with
   another `ledgerBaselineGraceSeconds` (a finite number of seconds, zero or more, refused at
   construction otherwise), before the pair's oldest row still in a non-terminal status, and before
   the start of the oldest transaction open on the database, read in a statement of its own just

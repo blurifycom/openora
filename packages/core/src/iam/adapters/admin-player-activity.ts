@@ -18,31 +18,36 @@ function resolveRange(filter: PlayerActivityFilter): { from: Date; to: Date } {
   return { from, to };
 }
 
-export class DrizzleAdminPlayerActivity implements AdminPlayerActivity {
-  constructor(private readonly drizzle: DrizzleService) {}
+type DrizzleAdminPlayerActivityDeps = {
+  drizzle: DrizzleService;
+};
 
-  async getRegistrationsOverTime(
-    filter: PlayerActivityFilter,
-  ): Promise<RegistrationsOverTimePoint[]> {
-    const { from, to } = resolveRange(filter);
-    const result = await this.drizzle.db.execute<{ date: string; registrations: string }>(sql`
+async function getRegistrationsOverTime(
+  deps: DrizzleAdminPlayerActivityDeps,
+  filter: PlayerActivityFilter,
+): Promise<RegistrationsOverTimePoint[]> {
+  const { from, to } = resolveRange(filter);
+  const result = await deps.drizzle.db.execute<{ date: string; registrations: string }>(sql`
       select gs::date::text as date, count(${user.id})::int as registrations
       from generate_series(${from}::date, ${to}::date, interval '1 day') as gs
       left join ${user} on date_trunc('day', ${user.createdAt}) = gs
       group by gs
       order by gs
     `);
-    return result.rows.map((r) => ({ date: r.date, registrations: Number(r.registrations) }));
-  }
+  return result.rows.map((r) => ({ date: r.date, registrations: Number(r.registrations) }));
+}
 
-  async getActiveUsersTrend(filter: PlayerActivityFilter): Promise<ActiveUsersTrendPoint[]> {
-    const { from, to } = resolveRange(filter);
-    const result = await this.drizzle.db.execute<{
-      date: string;
-      dau: string;
-      wau: string;
-      mau: string;
-    }>(sql`
+async function getActiveUsersTrend(
+  deps: DrizzleAdminPlayerActivityDeps,
+  filter: PlayerActivityFilter,
+): Promise<ActiveUsersTrendPoint[]> {
+  const { from, to } = resolveRange(filter);
+  const result = await deps.drizzle.db.execute<{
+    date: string;
+    dau: string;
+    wau: string;
+    mau: string;
+  }>(sql`
       select
         gs::date::text as date,
         count(distinct ${session.userId}) filter (
@@ -63,25 +68,26 @@ export class DrizzleAdminPlayerActivity implements AdminPlayerActivity {
       group by gs
       order by gs
     `);
-    return result.rows.map((r) => ({
-      date: r.date,
-      dau: Number(r.dau),
-      wau: Number(r.wau),
-      mau: Number(r.mau),
-    }));
-  }
+  return result.rows.map((r) => ({
+    date: r.date,
+    dau: Number(r.dau),
+    wau: Number(r.wau),
+    mau: Number(r.mau),
+  }));
+}
 
-  async getRetentionCohorts(
-    filter: PlayerActivityFilter,
-    windowDays: 7 | 30,
-  ): Promise<RetentionCohortRow[]> {
-    const { from, to } = resolveRange(filter);
-    const result = await this.drizzle.db.execute<{
-      cohort_date: string;
-      cohort_size: string;
-      returned: string;
-      is_complete: boolean;
-    }>(sql`
+async function getRetentionCohorts(
+  deps: DrizzleAdminPlayerActivityDeps,
+  filter: PlayerActivityFilter,
+  windowDays: 7 | 30,
+): Promise<RetentionCohortRow[]> {
+  const { from, to } = resolveRange(filter);
+  const result = await deps.drizzle.db.execute<{
+    cohort_date: string;
+    cohort_size: string;
+    returned: string;
+    is_complete: boolean;
+  }>(sql`
       with cohort_users as (
         select ${user.id} as user_id, date_trunc('day', ${user.createdAt}) as cohort_date
         from ${user}
@@ -105,16 +111,25 @@ export class DrizzleAdminPlayerActivity implements AdminPlayerActivity {
       group by cu.cohort_date
       order by cu.cohort_date
     `);
-    return result.rows.map((r) => {
-      const cohortSize = Number(r.cohort_size);
-      const returned = Number(r.returned);
-      return {
-        cohortDate: r.cohort_date,
-        cohortSize,
-        returned,
-        returnRate: cohortSize > 0 ? returned / cohortSize : 0,
-        isComplete: r.is_complete,
-      };
-    });
-  }
+  return result.rows.map((r) => {
+    const cohortSize = Number(r.cohort_size);
+    const returned = Number(r.returned);
+    return {
+      cohortDate: r.cohort_date,
+      cohortSize,
+      returned,
+      returnRate: cohortSize > 0 ? returned / cohortSize : 0,
+      isComplete: r.is_complete,
+    };
+  });
+}
+
+export function createDrizzleAdminPlayerActivity(deps: DrizzleAdminPlayerActivityDeps) {
+  return {
+    getRegistrationsOverTime: (filter: PlayerActivityFilter) =>
+      getRegistrationsOverTime(deps, filter),
+    getActiveUsersTrend: (filter: PlayerActivityFilter) => getActiveUsersTrend(deps, filter),
+    getRetentionCohorts: (filter: PlayerActivityFilter, windowDays: 7 | 30) =>
+      getRetentionCohorts(deps, filter, windowDays),
+  } satisfies AdminPlayerActivity;
 }

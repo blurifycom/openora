@@ -73,7 +73,15 @@
       "outputs": []
     },
     "//#check:shape": {
-      "inputs": ["packages/core/src/**", "tools/lint/verify-module-shape.ts"],
+      "inputs": [
+        "packages/core/src/**",
+        "packages/core/package.json",
+        "tools/lint/_layout.mjs",
+        "tools/lint/_moved.ts",
+        "tools/lint/_numeric-baseline.ts",
+        "tools/lint/shape-baseline.json",
+        "tools/lint/verify-module-shape.ts"
+      ],
       "outputs": []
     },
     "//#check:hygiene": {
@@ -86,7 +94,10 @@
         "!**/node_modules/**",
         "!**/dist/**",
         "package.json",
-        "tools/lint/verify-references.ts"
+        ".oxlintrc.json",
+        "packages/core/oxlint/*.json",
+        "packages/core/generators/**",
+        "tools/**"
       ],
       "outputs": []
     },
@@ -96,9 +107,11 @@
     },
     "//#check:ratchet": {
       "inputs": [
-        "packages/core/src/**",
-        "tools/lint/ratchet.ts",
-        "tools/lint/ratchet-baseline.json"
+        "{packages,apps,tools}/**/*.{ts,tsx,mts,cts,js,mjs,cjs,jsx}",
+        "tools/lint/ratchet-baseline.json",
+        "!**/node_modules/**",
+        "!**/dist/**",
+        "!**/.next/**"
       ],
       "outputs": []
     },
@@ -141,6 +154,33 @@
         ".github/workflows/**"
       ],
       "outputs": []
+    },
+    "//#test:scaffold": {
+      "inputs": [
+        "packages/core/generators/**",
+        "packages/core/src/**",
+        "packages/core/package.json",
+        "packages/core/tsconfig*.json",
+        "packages/testing/src/*.ts",
+        "packages/testing/*.ts",
+        "packages/testing/package.json",
+        "packages/core/scripts/copy-drizzle.mjs",
+        "packages/core/vitest*.ts",
+        "turbo/generators/**",
+        "tools/gen/**",
+        "tools/lint/**",
+        "pnpm-lock.yaml"
+      ],
+      "outputs": [],
+      "passThroughEnv": [
+        "TEST_DATABASE_URL",
+        "DATABASE_URL",
+        "DATABASE_ADMIN_URL",
+        "TEST_ADMIN_DATABASE_URL",
+        "TEST_REDIS_URL",
+        "BETTER_AUTH_SECRET",
+        "BETTER_AUTH_URL"
+      ]
     }
   }
 }

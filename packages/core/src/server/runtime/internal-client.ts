@@ -61,6 +61,51 @@ function isPlainPath(path: string, url: URL): boolean {
   );
 }
 
+function serializeBody(path: string, body: unknown): string {
+  if (body === undefined) {
+    return '';
+  }
+  try {
+    return JSON.stringify(body);
+  } catch (err) {
+    throw new InternalApiError('client', `Refusing to send an unserializable body to ${path}`, {
+      cause: err,
+    });
+  }
+}
+
+async function send(
+  url: URL,
+  init: RequestInit,
+  { target, timeoutMs }: { target: string; timeoutMs: number },
+): Promise<{ status: number; text: string }> {
+  try {
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    return { status: res.status, text: await res.text() };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'TimeoutError') {
+      throw new InternalApiError('timeout', `${target} timed out after ${timeoutMs}ms`, {
+        cause: err,
+      });
+    }
+    throw new InternalApiError('network', `${target} failed before a reply`, { cause: err });
+  }
+}
+
+function readReply(status: number, text: string, target: string): unknown {
+  try {
+    return parseReply(text);
+  } catch (err) {
+    if (status < 400) {
+      throw new InternalApiError('server', `${target} answered ${status} with invalid JSON`, {
+        status,
+        cause: err,
+      });
+    }
+    return text;
+  }
+}
+
 export function createInternalClient(config: InternalClientConfig): InternalClient {
   const [secret] = parseInternalApiSecrets(config.secrets);
   if (secret === undefined) {
@@ -74,20 +119,7 @@ export function createInternalClient(config: InternalClientConfig): InternalClie
       if (!isPlainPath(path, url)) {
         throw new InternalApiError('client', `Refusing to call ${JSON.stringify(path)}`);
       }
-      let payload = '';
-      if (body !== undefined) {
-        try {
-          payload = JSON.stringify(body);
-        } catch (err) {
-          throw new InternalApiError(
-            'client',
-            `Refusing to send an unserializable body to ${path}`,
-            {
-              cause: err,
-            },
-          );
-        }
-      }
+      const payload = serializeBody(path, body);
       const contentType = payload === '' ? '' : 'application/json';
       const timestamp = String(Date.now());
       const signature = signInternalRequest(
@@ -104,10 +136,9 @@ export function createInternalClient(config: InternalClientConfig): InternalClie
       );
       const target = `${method.toUpperCase()} ${url.pathname}`;
 
-      let status: number;
-      let text: string;
-      try {
-        const res = await fetch(url, {
+      const { status, text } = await send(
+        url,
+        {
           method,
           headers: {
             [INTERNAL_API_HEADERS.service]: config.serviceName,
@@ -117,31 +148,10 @@ export function createInternalClient(config: InternalClientConfig): InternalClie
           },
           ...(payload === '' ? {} : { body: payload }),
           redirect: 'error',
-          signal: AbortSignal.timeout(config.timeoutMs),
-        });
-        status = res.status;
-        text = await res.text();
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'TimeoutError') {
-          throw new InternalApiError('timeout', `${target} timed out after ${config.timeoutMs}ms`, {
-            cause: err,
-          });
-        }
-        throw new InternalApiError('network', `${target} failed before a reply`, { cause: err });
-      }
-
-      let reply: unknown;
-      try {
-        reply = parseReply(text);
-      } catch (err) {
-        if (status < 400) {
-          throw new InternalApiError('server', `${target} answered ${status} with invalid JSON`, {
-            status,
-            cause: err,
-          });
-        }
-        reply = text;
-      }
+        },
+        { target, timeoutMs: config.timeoutMs },
+      );
+      const reply = readReply(status, text, target);
       if (status >= 500) {
         throw new InternalApiError('server', `${target} answered ${status}`, {
           status,

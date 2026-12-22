@@ -3,7 +3,7 @@ import { Client, Pool } from 'pg';
 import { getTableName, sql, type SQL } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { createClient } from 'redis';
-import { DrizzleService } from '@openora/core/server';
+import { createDrizzleService, type DrizzleService } from '@openora/core/server';
 import { ADMIN_DATABASE_URL } from './admin-database-url.js';
 
 const INFRA_HINT = 'real-infra tests need postgres+redis - run `docker compose up -d`';
@@ -159,7 +159,7 @@ export async function createTestDb(migrations?: Migration[]): Promise<TestDb> {
     await migrate(url);
   }
 
-  const drizzle = new DrizzleService(url);
+  const drizzle = createDrizzleService(url);
 
   return {
     url,

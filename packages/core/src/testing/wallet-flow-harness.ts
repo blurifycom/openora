@@ -3,6 +3,7 @@ import { onTestFinished } from 'vitest';
 import { createRouterClient } from '@orpc/server';
 import { and, eq, sql } from 'drizzle-orm';
 import {
+  AdminSecurityConfigSchema,
   DEFAULT_PAYMENT_PROVIDER,
   RATE_LIMIT_KEYS,
   makeRateLimitKey,
@@ -10,18 +11,19 @@ import {
   definePlatformConfig,
   resolvePromoConfig,
   WalletTurnoverConfigSchema,
+  type AuditWritePort,
   type PaymentAdapter,
   type PaymentWebhookEvent,
   type WalletTurnoverConfig,
 } from '@openora/core/contracts';
 import {
-  AdminGuard,
-  BullMqJobQueue,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisPubSubRealtimeTransport,
-  RedisRateLimiter,
-  RedisStreamsBroker,
+  createAdminGuard,
+  createBullMqJobQueue,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisPubSubRealtimeTransport,
+  createRedisRateLimiter,
+  createRedisStreamsBroker,
   auditOutbox,
   createAuth,
   createEventBus,
@@ -36,19 +38,21 @@ import {
   type TestDb,
   type TestRedis,
 } from './index.js';
-import { AuditService } from '@openora/core/audit/server';
+import { auditOutboxWriter } from '@openora/core/audit/server';
 import { usdPivotRates } from './exchange-rates.js';
-import { KycWithdrawalGate } from '../compliance/adapters/kyc-withdrawal-gate.js';
+import { createKycWithdrawalGate } from '../compliance/adapters/create-kyc-withdrawal-gate.js';
 import { adminRole, adminRoleAssignment, adminRolePermission } from '../iam/schema/index.js';
-import { DbAdminPermissionResolver } from '../iam/service/iam.service.js';
-import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
-import { hashWithdrawalPin } from '../pam/identity/service/withdrawal-pin-hash.service.js';
+import { createDbAdminPermissionResolver } from '../iam/service/permission/db-admin-permission-resolver.js';
+import { playerTagsPort } from '../pam/tag/wiring/assignment.js';
+import { createIdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
+import { hashWithdrawalPin } from '../pam/identity/service/security/hash-withdrawal-pin.js';
 import { user } from '@openora/core/pam/schema/identity';
-import { WithdrawalPinService } from '../pam/identity/service/withdrawal-pin.service.js';
-import { TagService } from '../pam/tag/index.js';
-import { FundLockService } from '../promo/bonus/service/fund-lock.service.js';
-import { GrantLifecycleService } from '../promo/bonus/service/grant-lifecycle.service.js';
-import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
+import {
+  createWithdrawalPinService,
+  type WithdrawalPinServiceDeps,
+} from '../pam/identity/service/security/withdrawal-pin.service.js';
+import { bonusFundLockPort } from '../promo/bonus/wiring/funds.js';
+import { createWalletReader } from '../wallet/service/reader/create-wallet-reader.js';
 import { createWalletRouter } from '../wallet/router/index.js';
 import {
   ledgerPlayEligibility,
@@ -56,46 +60,22 @@ import {
   walletBalance,
   walletTransaction,
 } from '../wallet/schema/index.js';
-import { LedgerPlayEligibilityService } from '../wallet/service/ledger-play-eligibility.service.js';
-import { ReconciliationService } from '../wallet/service/reconciliation.service.js';
-import { TurnoverService } from '../wallet/service/turnover.service.js';
-import { WalletCommandsService } from '../wallet/service/wallet-commands.service.js';
-import { WalletService, type WalletServiceDeps } from '../wallet/service/wallet.service.js';
+import { createLedgerPlayEligibility } from '../wallet/service/ledger-play-eligibility/create-ledger-play-eligibility.js';
+import { createReconciliationDeps } from '../wallet/service/reconciliation/deps.js';
+import { createTurnoverDeps } from '../wallet/service/turnover/deps.js';
+import { createWalletCommands } from '../wallet/service/commands/create-wallet-commands.js';
+import { type WalletDeps } from '../wallet/service/shared/deps.js';
 
 const clientMeta = { ip: null, userAgent: null };
 const pinSecret = 'wallet-integration-withdrawal-pin';
 
-export function walletWorld(
-  db: TestDb,
-  redis: TestRedis,
-  options: {
-    autoWithdrawal?: boolean;
-    payment?: Partial<PaymentAdapter>;
-    webhook?: PaymentWebhookEvent;
-    turnover?: boolean;
-    turnoverConfig?: Partial<WalletTurnoverConfig>;
-    blockBonusWithdrawals?: boolean;
-    depositHold?: WalletServiceDeps['depositHold'];
-    significantAmountThresholds?: Record<string, string>;
-  } = {},
-) {
-  const namespace = randomUUID();
-  const { drizzle } = db;
-  const requestIp = namespace.replaceAll('-', '').replace(/(.{4})(?=.)/g, '$1:');
-  const rates = usdPivotRates(drizzle);
-  const broker = new RedisStreamsBroker(redis.client, { serviceName: namespace });
-  const events = createEventBus({
-    broker,
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
-  });
-  const identityReader = new IdentityReaderService(drizzle);
-  const audit = Object.assign(new AuditService(drizzle, events, identityReader), {
-    auditedTopics: new Set<string>(),
-  });
-  const playEligibility = new LedgerPlayEligibilityService(drizzle);
-  const limiter = new RedisRateLimiter(redis.client);
-  const withdrawalSecurity = new WithdrawalPinService({
+function withdrawalPinService({
+  drizzle,
+  events,
+  limiter,
+  identityReader,
+}: Pick<WithdrawalPinServiceDeps, 'drizzle' | 'events' | 'limiter' | 'identityReader'>) {
+  return createWithdrawalPinService({
     drizzle,
     events,
     limiter,
@@ -103,7 +83,59 @@ export function walletWorld(
     auth: createAuth({ db: drizzle.db }),
     hmacSecret: pinSecret,
     trustedDeviceDays: 30,
+    twoFactorLockout: {
+      drizzle,
+      events,
+      identityReader,
+      config: AdminSecurityConfigSchema.parse({}).twoFactorLockout,
+    },
   });
+}
+
+function permissionGuard(
+  drizzle: Parameters<typeof createAdminGuard>[0]['drizzle'],
+  events: Parameters<typeof createAdminGuard>[0]['events'],
+) {
+  return createAdminGuard({
+    drizzle,
+    sessions: undefined,
+    permissionResolver: createDbAdminPermissionResolver({ drizzle }),
+    events,
+  });
+}
+
+type WalletWorldOptions = {
+  autoWithdrawal?: boolean;
+  payment?: Partial<PaymentAdapter>;
+  webhook?: PaymentWebhookEvent;
+  turnover?: boolean;
+  turnoverConfig?: Partial<WalletTurnoverConfig>;
+  blockBonusWithdrawals?: boolean;
+  depositHold?: WalletDeps['depositHold'];
+  significantAmountThresholds?: Record<string, string>;
+  audit?: Partial<AuditWritePort>;
+};
+
+export function walletWorld(db: TestDb, redis: TestRedis, options: WalletWorldOptions = {}) {
+  const namespace = randomUUID();
+  const { drizzle } = db;
+  const requestIp = namespace.replaceAll('-', '').replace(/(.{4})(?=.)/g, '$1:');
+  const rates = usdPivotRates(drizzle);
+  const broker = createRedisStreamsBroker(redis.client, { serviceName: namespace });
+  const events = createEventBus({
+    broker,
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
+  });
+  const identityReader = createIdentityReaderService({ drizzle });
+  const audit = {
+    ...auditOutboxWriter(drizzle),
+    auditedTopics: new Set<string>(),
+    ...options.audit,
+  };
+  const playEligibility = createLedgerPlayEligibility(drizzle);
+  const limiter = createRedisRateLimiter({ client: redis.client });
+  const withdrawalSecurity = withdrawalPinService({ drizzle, events, limiter, identityReader });
   const payment: PaymentAdapter = {
     processDeposit: async () => ({ status: 'completed', externalId: randomUUID() }),
     processWithdrawal: async () => ({ status: 'completed', externalId: randomUUID() }),
@@ -129,7 +161,7 @@ export function walletWorld(
       significantAmountThresholds: options.significantAmountThresholds,
     },
   });
-  const turnover = new TurnoverService({
+  const turnover = createTurnoverDeps({
     drizzle,
     events,
     audit,
@@ -137,14 +169,14 @@ export function walletWorld(
     pivotCurrency: 'USD',
     rates,
   });
-  const walletReader = new WalletReaderService({ drizzle, pivotCurrency: 'USD' });
+  const walletReader = createWalletReader({ drizzle, pivotCurrency: 'USD' });
   const bonusFundLocks = options.blockBonusWithdrawals
-    ? new FundLockService(new GrantLifecycleService(drizzle, audit, events, playEligibility), {
-        ...resolvePromoConfig(undefined).bonus,
-        withdrawalWhileActive: 'block',
+    ? bonusFundLockPort({
+        lifecycle: { drizzle, audit, events, playEligibility, concurrency: 'multiple' },
+        settings: { ...resolvePromoConfig(undefined).bonus, withdrawalWhileActive: 'block' },
       })
     : undefined;
-  const service = new WalletService({
+  const service = {
     drizzle,
     events,
     audit,
@@ -152,16 +184,16 @@ export function walletWorld(
     paymentProviders,
     identityReader,
     withdrawalSecurity,
-    riskTags: new TagService(drizzle, events, playEligibility, audit),
-    kycPolicy: new KycWithdrawalGate(drizzle, rates, walletReader),
+    riskTags: playerTagsPort({ drizzle, event: events, playEligibility, audit }),
+    kycPolicy: createKycWithdrawalGate({ drizzle, rates, walletReader }),
     platformConfig,
     turnover,
     playEligibility,
     rates,
     depositHold: options.depositHold,
     bonusFundLocks,
-  });
-  const reconciliation = new ReconciliationService({
+  } satisfies WalletDeps;
+  const reconciliation = createReconciliationDeps({
     drizzle,
     events,
     wallet: service,
@@ -170,12 +202,12 @@ export function walletWorld(
     identityReader,
     platformConfig,
   });
-  const commands = new WalletCommandsService(playEligibility, audit, {
+  const commands = createWalletCommands(playEligibility, audit, {
     platformConfig,
     turnover: () => turnover,
   });
-  const realtime = new RedisPubSubRealtimeTransport(redis.client, namespace);
-  const jobQueue = new BullMqJobQueue(redisUrlForWorker());
+  const realtime = createRedisPubSubRealtimeTransport(redis.client, namespace);
+  const jobQueue = createBullMqJobQueue(redisUrlForWorker());
   onTestFinished(async () => {
     await Promise.all([
       realtime.close(),
@@ -186,7 +218,7 @@ export function walletWorld(
   });
   const router = createWalletRouter({
     wallet: service,
-    adminGuard: new AdminGuard(drizzle, undefined, new DbAdminPermissionResolver(drizzle), events),
+    adminGuard: permissionGuard(drizzle, events),
     audit,
     withdrawalSecurity,
     paymentProviders,

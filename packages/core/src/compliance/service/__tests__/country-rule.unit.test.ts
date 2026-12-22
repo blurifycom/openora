@@ -1,6 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { deniesAccess, effectiveAccessOf, needsConfirmation } from '../compliance.service.js';
+import { deniesAccess } from '../country-rule/denies-access.js';
+import { effectiveAccessOf } from '../country-rule/effective-access-of.js';
+import { needsConfirmation } from '../country-rule/needs-confirmation.js';
 
 type Before = Parameters<typeof needsConfirmation>[0];
 type Next = Parameters<typeof needsConfirmation>[1];

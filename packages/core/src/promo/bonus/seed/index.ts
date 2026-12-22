@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { DrizzleDb } from '@openora/core/server';
 import { promoWeight, promoWeightProfile } from '../schema/index.js';
-import { DEFAULT_WEIGHT_PROFILE_NAME } from '../service/grant.service.js';
+import { DEFAULT_WEIGHT_PROFILE_NAME } from '../service/grant/grant-bonus.js';
 
 export async function seedDefaultWeightProfile(db: DrizzleDb): Promise<void> {
   const [inserted] = await db

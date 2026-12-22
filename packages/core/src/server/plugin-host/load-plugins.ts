@@ -1,8 +1,13 @@
 import type { Container } from '../kernel/index.js';
+import { foldAsync } from '../kernel/fold-async.js';
 import { createLogger } from '../kernel/logger.js';
 import type { TokenCatalog } from '@openora/core/contracts';
 import type { Plugin, ServiceView } from './define-plugin.js';
-import { MONOLITH_SERVICE, ModuleRegistryImpl } from './module-registry.js';
+import {
+  createModuleRegistry,
+  type HostModuleRegistry,
+  MONOLITH_SERVICE,
+} from './module-registry.js';
 
 const logger = createLogger('plugin-host');
 
@@ -55,34 +60,30 @@ function assertEntryMatchesPlugin<C extends TokenCatalog>(
 
 export function topoSort<C extends TokenCatalog>(plugins: Plugin<C>[]): Plugin<C>[] {
   const byId = new Map<string, Plugin<C>>(plugins.map((p) => [p.id, p]));
-  const visited = new Set<string>();
-  const sorted: Plugin<C>[] = [];
-
-  function visit(plugin: Plugin<C>, stack: Set<string>) {
-    if (visited.has(plugin.id)) {
-      return;
+  const addAfterDependencies = (
+    sorted: readonly Plugin<C>[],
+    plugin: Plugin<C>,
+    path: readonly string[],
+  ): Plugin<C>[] => {
+    if (sorted.some(({ id }) => id === plugin.id)) {
+      return [...sorted];
     }
-    if (stack.has(plugin.id)) {
-      throw new Error(`Circular plugin dependency: ${[...stack, plugin.id].join(' -> ')}`);
+    if (path.includes(plugin.id)) {
+      throw new Error(`Circular plugin dependency: ${[...path, plugin.id].join(' -> ')}`);
     }
-    stack.add(plugin.id);
-    for (const dep of plugin.dependsOn ?? []) {
+    const dependencies = (plugin.dependsOn ?? []).reduce<readonly Plugin<C>[]>((known, dep) => {
       const depPlugin = byId.get(dep);
       if (!depPlugin) {
         throw new Error(`Plugin "${plugin.id}" depends on "${dep}" which is not registered`);
       }
-      visit(depPlugin, stack);
-    }
-    stack.delete(plugin.id);
-    visited.add(plugin.id);
-    sorted.push(plugin);
-  }
-
-  for (const plugin of plugins) {
-    visit(plugin, new Set());
-  }
-
-  return sorted;
+      return addAfterDependencies(known, depPlugin, [...path, plugin.id]);
+    }, sorted);
+    return [...dependencies, plugin];
+  };
+  return plugins.reduce<Plugin<C>[]>(
+    (sorted, plugin) => addAfterDependencies(sorted, plugin, []),
+    [],
+  );
 }
 
 function inInstallOrder<C extends TokenCatalog>(
@@ -129,16 +130,15 @@ export async function loadPlugins<C extends TokenCatalog>(
     service,
     order,
   }: { requiredPorts?: 'assert' | 'defer'; service?: string; order?: readonly string[] } = {},
-): Promise<ModuleRegistryImpl<C>> {
+): Promise<HostModuleRegistry<C>> {
   validateEntries(entries);
-  const plugins: Plugin<C>[] = [];
-
-  for (const entry of entries) {
-    plugins.push(await importPlugin<C>(entry));
-  }
+  const plugins = await foldAsync(entries, {
+    seed: [] as Plugin<C>[],
+    step: async (loaded, entry) => [...loaded, await importPlugin<C>(entry)],
+  });
 
   const ordered = order === undefined ? topoSort(plugins) : inInstallOrder(plugins, order);
-  const registry = new ModuleRegistryImpl<C>(container, serviceView(service, entries));
+  const registry = createModuleRegistry<C>(container, serviceView(service, entries));
   for (const entry of entries) {
     if (entry.noRoutes) {
       registry.requireOnly(entry.id);

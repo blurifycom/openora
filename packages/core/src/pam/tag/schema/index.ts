@@ -12,7 +12,7 @@ import {
   integer,
   decimal,
 } from 'drizzle-orm/pg-core';
-import { PlayerTagAssignMetadataSchema } from '../contract/player-tag-assign-metadata.js';
+import { PlayerTagAssignMetadataSchema } from '../contract/assignment.js';
 import { zodJsonb } from '@openora/core/server';
 
 export const tagAssignRemoveSourceEnum = pgEnum('tag_assign_remove_source', tagAssignRemoveSource);

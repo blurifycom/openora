@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { addMonths } from '../rg.service.js';
+import { addMonths } from '../shared/add-months.js';
 
 const utc = (iso: string) => new Date(iso);
 

@@ -17,21 +17,20 @@ export function loadPlatformConfig(path?: string): PlatformConfig {
   }
 
   const raw = readFileSync(abs, 'utf8');
-  const ext = abs.split('.').pop()?.toLowerCase();
+  return definePlatformConfig(parseConfigFile(abs, raw) as PlatformConfigInput);
+}
 
-  let parsed: unknown;
+function parseConfigFile(abs: string, raw: string): unknown {
+  const ext = abs.split('.').at(-1)?.toLowerCase();
   if (ext === 'json') {
-    parsed = JSON.parse(raw);
-  } else if (ext === 'yaml' || ext === 'yml') {
-    parsed = parseTrivialYaml(raw);
-  } else {
-    throw new Error(
-      `[platform-config] unsupported extension ".${ext}" for ${abs}. ` +
-        `Use .json, .yaml, or .yml.`,
-    );
+    return JSON.parse(raw);
   }
-
-  return definePlatformConfig(parsed as PlatformConfigInput);
+  if (ext === 'yaml' || ext === 'yml') {
+    return parseTrivialYaml(raw);
+  }
+  throw new Error(
+    `[platform-config] unsupported extension ".${ext}" for ${abs}. ` + `Use .json, .yaml, or .yml.`,
+  );
 }
 
 export function resolvePlatformConfigPath(
@@ -51,114 +50,106 @@ export function resolvePlatformConfigPath(
 
 const MAPPING_KEY_SEPARATOR = /:(?=\s|$)/;
 
-function parseTrivialYaml(input: string): unknown {
-  type Node = {
-    indent: number;
-    key?: string;
-    value?: string;
-    isListItem?: boolean;
-    children: Node[];
-  };
-  const root: Node = { indent: -1, children: [] };
-  const stack: Node[] = [root];
-  const lines = input.split('\n');
+type YamlLine = { indent: number; body: string };
 
-  for (const rawLine of lines) {
+type YamlNode = {
+  key?: string;
+  value?: string;
+  isListItem?: boolean;
+  children: YamlNode[];
+};
+
+function yamlLines(input: string): YamlLine[] {
+  return input.split('\n').flatMap((rawLine) => {
     const line = rawLine.replace(/#.*$/, '').trimEnd();
     if (!line.trim()) {
-      continue;
+      return [];
     }
-    const indent = line.length - line.trimStart().length;
     const body = line.trimStart();
+    return [{ indent: line.length - body.length, body }];
+  });
+}
 
-    while ((stack.at(-1)?.indent ?? -Infinity) >= indent) {
-      stack.pop();
-    }
-    const parent = stack.at(-1);
-    if (!parent) {
-      throw new Error('platform config parser: stack underflow');
-    }
-
-    if (body.startsWith('- ')) {
-      const inner = body.slice(2).trim();
-      const item: Node = { indent, isListItem: true, children: [] };
-      const colon = inner.search(MAPPING_KEY_SEPARATOR);
-      if (colon !== -1) {
-        item.children.push({
-          indent: indent + 2,
-          key: inner.slice(0, colon).trim(),
-          value: inner.slice(colon + 1).trim() || undefined,
-          children: [],
-        });
-      } else {
-        item.value = inner;
-      }
-      parent.children.push(item);
-      stack.push(item);
-    } else {
-      const colon = body.indexOf(':');
-      if (colon === -1) {
-        continue;
-      }
-      const key = body.slice(0, colon).trim();
-      const value = body.slice(colon + 1).trim();
-      const node: Node = { indent, key, value: value || undefined, children: [] };
-      parent.children.push(node);
-      stack.push(node);
-    }
+function listItemOf(body: string, children: YamlNode[]): YamlNode {
+  const inner = body.slice(2).trim();
+  const colon = inner.search(MAPPING_KEY_SEPARATOR);
+  if (colon === -1) {
+    return { isListItem: true, value: inner, children };
   }
+  const entry: YamlNode = {
+    key: inner.slice(0, colon).trim(),
+    value: inner.slice(colon + 1).trim() || undefined,
+    children: [],
+  };
+  return { isListItem: true, children: [entry, ...children] };
+}
 
-  function build(node: Node): unknown {
-    if (node.children.length === 0) {
-      return parseScalar(node.value);
-    }
-    if (node.children.every((c) => c.isListItem)) {
-      return node.children.map((c) => {
-        if (c.children.length > 0) {
-          const obj: Record<string, unknown> = {};
-          for (const kv of c.children) {
-            if (kv.key !== undefined) {
-              obj[kv.key] = build(kv);
-            }
-          }
-          return obj;
-        }
-        return parseScalar(c.value);
-      });
-    }
-    const obj: Record<string, unknown> = {};
-    for (const c of node.children) {
-      if (c.key !== undefined) {
-        obj[c.key] = build(c);
-      }
-    }
-    return obj;
+function yamlNodeOf(body: string, children: YamlNode[]): YamlNode | undefined {
+  if (body.startsWith('- ')) {
+    return listItemOf(body, children);
   }
-
-  function parseScalar(v: string | undefined): unknown {
-    if (v === undefined || v === '') {
-      return undefined;
-    }
-    if (v === 'true') {
-      return true;
-    }
-    if (v === 'false') {
-      return false;
-    }
-    if (v === 'null' || v === '~') {
-      return null;
-    }
-    if (/^-?\d+$/.test(v)) {
-      return Number.parseInt(v, 10);
-    }
-    if (/^-?\d+\.\d+$/.test(v)) {
-      return Number.parseFloat(v);
-    }
-    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
-      return v.slice(1, -1);
-    }
-    return v;
+  const colon = body.indexOf(':');
+  if (colon === -1) {
+    return undefined;
   }
+  const value = body.slice(colon + 1).trim();
+  return { key: body.slice(0, colon).trim(), value: value || undefined, children };
+}
 
-  return build(root);
+function yamlNodes(lines: readonly YamlLine[]): YamlNode[] {
+  const [head, ...rest] = lines;
+  if (!head) {
+    return [];
+  }
+  const sibling = rest.findIndex((line) => line.indent <= head.indent);
+  const end = sibling === -1 ? rest.length : sibling;
+  const node = yamlNodeOf(head.body, yamlNodes(rest.slice(0, end)));
+  return node ? [node, ...yamlNodes(rest.slice(end))] : yamlNodes(rest);
+}
+
+function parseScalar(v: string | undefined): unknown {
+  if (v === undefined || v === '') {
+    return undefined;
+  }
+  if (v === 'true') {
+    return true;
+  }
+  if (v === 'false') {
+    return false;
+  }
+  if (v === 'null' || v === '~') {
+    return null;
+  }
+  if (/^-?\d+$/.test(v)) {
+    return Number.parseInt(v, 10);
+  }
+  if (/^-?\d+\.\d+$/.test(v)) {
+    return Number.parseFloat(v);
+  }
+  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+    return v.slice(1, -1);
+  }
+  return v;
+}
+
+function yamlMapping(nodes: readonly YamlNode[]): Record<string, unknown> {
+  return Object.fromEntries(
+    nodes.flatMap((node) => (node.key === undefined ? [] : [[node.key, yamlValue(node)] as const])),
+  );
+}
+
+function yamlValue(node: YamlNode): unknown {
+  if (node.children.length === 0) {
+    return parseScalar(node.value);
+  }
+  if (node.children.every((c) => c.isListItem)) {
+    return node.children.map((c) =>
+      c.children.length > 0 ? yamlMapping(c.children) : parseScalar(c.value),
+    );
+  }
+  return yamlMapping(node.children);
+}
+
+function parseTrivialYaml(input: string): unknown {
+  return yamlValue({ children: yamlNodes(yamlLines(input)) });
 }

@@ -67,39 +67,35 @@ export function clientFromForwardedFor(
   peerAddress: string,
   trustedProxies: TrustedProxies,
 ): string {
-  let client = peerAddress;
-  for (const hop of forwardedFor.split(',').reverse()) {
-    const address = forwardedAddress(hop);
-    if (!address) {
-      break;
-    }
-    client = address;
-    if (!trustedProxies.contains(address)) {
-      break;
-    }
+  const hops = forwardedFor.split(',').toReversed().map(forwardedAddress);
+  const stop = hops.findIndex((address) => !address || !trustedProxies.contains(address));
+  if (stop === -1) {
+    return hops.at(-1) ?? peerAddress;
   }
-  return client;
+  return hops[stop] ?? hops[stop - 1] ?? peerAddress;
 }
 
-export function applyClientAddress(
+export function withClientAddress(
   headers: Record<string, string>,
   peerAddress: string | undefined,
   trustedProxies: TrustedProxies,
-): void {
+): Record<string, string> {
   if (!peerAddress) {
-    return;
+    return headers;
   }
   const peer = normalizeAddress(peerAddress);
   if (!trustedProxies.contains(peer)) {
-    headers['x-real-ip'] = peer;
-    delete headers['x-forwarded-for'];
-    return;
+    const { 'x-forwarded-for': _dropped, ...rest } = headers;
+    return { ...rest, 'x-real-ip': peer };
   }
   const realIp = normalizeAddress(headers['x-real-ip']?.trim() ?? '');
   const forwardedFor = headers['x-forwarded-for'];
-  headers['x-real-ip'] = forwardedFor
-    ? clientFromForwardedFor(forwardedFor, peer, trustedProxies)
-    : isIP(realIp) !== 0
-      ? realIp
-      : peer;
+  return {
+    ...headers,
+    'x-real-ip': forwardedFor
+      ? clientFromForwardedFor(forwardedFor, peer, trustedProxies)
+      : isIP(realIp) !== 0
+        ? realIp
+        : peer,
+  };
 }

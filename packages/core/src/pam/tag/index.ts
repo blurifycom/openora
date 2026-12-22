@@ -1,2 +1,2 @@
-export { TagService } from './service/tag.service.js';
+export { type TagDeps } from './service/shared/deps.js';
 export * from './seed/index.js';

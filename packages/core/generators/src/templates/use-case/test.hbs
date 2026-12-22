@@ -1,0 +1,17 @@
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { {{pascalCase name}}NotFoundError } from '../service/{{kebabCase group}}/{{kebabCase group}}.errors.js';
+import { {{camelCase name}} } from '../service/{{kebabCase group}}/{{kebabCase name}}.js';
+
+describe('{{camelCase name}}', () => {
+  it('returns the row it finds', async () => {
+    const id = randomUUID();
+    await expect({{camelCase name}}({ findRows: async () => [{ id }] }, { id })).resolves.toEqual({ id });
+  });
+
+  it('refuses an unknown id', async () => {
+    await expect({{camelCase name}}({ findRows: async () => [] }, { id: randomUUID() })).rejects.toBeInstanceOf(
+      {{pascalCase name}}NotFoundError,
+    );
+  });
+});

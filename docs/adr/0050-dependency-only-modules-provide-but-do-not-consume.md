@@ -33,7 +33,7 @@ and its services work for the selected ones. Only a selected module consumes: ev
 agent trigger listeners, job workers, schedules and mounted routers.
 
 **The registry withholds a required module's consumption as it registers.** `loadPlugins` marks
-each `:no-routes` entry with `ModuleRegistryImpl.requireOnly`, the mark that already swapped its
+each `:no-routes` entry with the module registry's `requireOnly`, the mark that already swapped its
 routers for empty ones. Registration runs under `setOwner` (as for MCP tools and action types), so
 `events.on`, `triggers.listen` and `jobs.worker` from a required module are recorded in
 `registry.withheld()` with their owner and never reach `events.getAll()`, `triggers.getAll()` or

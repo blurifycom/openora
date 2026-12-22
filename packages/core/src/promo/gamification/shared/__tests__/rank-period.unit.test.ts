@@ -1,10 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { RankPayoutAnchors } from '../../contract/index.js';
-import { lastCompletePeriod, openPeriodKey } from '../rank-period.js';
+import { lastCompletePeriod } from '../../service/rank/last-complete-period.js';
+import { openPeriodKey } from '../../service/rank/open-period-key.js';
 
 const d = (iso: string) => new Date(iso);
 const DAY_MS = 86_400_000;
+
 const anchors = (over: Partial<RankPayoutAnchors> = {}): RankPayoutAnchors => ({
   dailyHour: 0,
   weeklyDay: 1,
@@ -17,6 +19,7 @@ const anchorArb = fc.record({
   weeklyDay: fc.integer({ min: 1, max: 7 }),
   monthlyDay: fc.integer({ min: 1, max: 28 }),
 });
+
 const nowArb = fc.date({
   min: new Date('2019-01-01T00:00:00Z'),
   max: new Date('2032-12-31T00:00:00Z'),

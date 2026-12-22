@@ -6,6 +6,7 @@ import {
 } from '@openora/core/contracts';
 import { sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { DrizzleTx } from './drizzle.js';
+import { foldAsync } from '../kernel/fold-async.js';
 
 export function findOneOrThrow<T>(rows: T[], error: Error): T {
   const row = rows[0];
@@ -19,28 +20,39 @@ export function pageToOffset(page: number, limit: number) {
   return (page - 1) * limit;
 }
 
-export function isUniqueConstraintViolation(e: unknown): boolean {
-  let current = e;
-  const seen = new Set<unknown>();
-  while (typeof current === 'object' && current !== null && !seen.has(current)) {
-    seen.add(current);
-    if ('code' in current && current.code === '23505') {
+function* causeChain(e: unknown, seen: ReadonlySet<unknown> = new Set()): Generator<object> {
+  if (typeof e !== 'object' || e === null || seen.has(e)) {
+    return;
+  }
+  yield e;
+  yield* causeChain('cause' in e ? e.cause : null, new Set([...seen, e]));
+}
+
+export function pgErrorCode(e: unknown): string | undefined {
+  for (const link of causeChain(e)) {
+    if ('code' in link && typeof link.code === 'string') {
+      return link.code;
+    }
+  }
+  return undefined;
+}
+
+export function isUniqueConstraintViolation(e: unknown, constraint?: string): boolean {
+  for (const link of causeChain(e)) {
+    const named =
+      constraint === undefined || ('constraint' in link && link.constraint === constraint);
+    if (named && 'code' in link && link.code === '23505') {
       return true;
     }
-    current = 'cause' in current ? current.cause : null;
   }
   return false;
 }
 
 export function uniqueConstraintName(e: unknown): string | null {
-  let current = e;
-  const seen = new Set<unknown>();
-  while (typeof current === 'object' && current !== null && !seen.has(current)) {
-    seen.add(current);
-    if ('constraint' in current && typeof current.constraint === 'string') {
-      return current.constraint;
+  for (const link of causeChain(e)) {
+    if ('constraint' in link && typeof link.constraint === 'string') {
+      return link.constraint;
     }
-    current = 'cause' in current ? current.cause : null;
   }
   return null;
 }
@@ -95,6 +107,10 @@ export const MONEY_ZERO = '0';
 export function moneyCompare(a: string, b: string): -1 | 0 | 1 {
   const diff = toMinorUnits(a) - toMinorUnits(b);
   return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+}
+
+export function moneyIsPositive(amount: string): boolean {
+  return moneyCompare(amount, MONEY_ZERO) > 0;
 }
 
 export function moneyMin(a: string, b: string): string {
@@ -175,21 +191,22 @@ export async function sumInPivot(
   rates: ExchangeRateReader | undefined,
   tx?: unknown,
 ): Promise<string | null> {
-  let total = '0';
-  for (const row of rows) {
-    if (row.currency.toUpperCase() === pivotCurrency.toUpperCase()) {
-      total = moneyAdd(total, row.total);
-      continue;
-    }
-    const converted = rates
-      ? await rates.convert(row.total, row.currency, pivotCurrency, tx)
-      : null;
-    if (converted === null) {
-      return null;
-    }
-    total = moneyAdd(total, converted);
-  }
-  return total;
+  return foldAsync<(typeof rows)[number], string | null>(rows, {
+    seed: '0',
+    until: (total) => total === null,
+    step: async (total, row) => {
+      if (total === null) {
+        return null;
+      }
+      if (row.currency.toUpperCase() === pivotCurrency.toUpperCase()) {
+        return moneyAdd(total, row.total);
+      }
+      const converted = rates
+        ? await rates.convert(row.total, row.currency, pivotCurrency, tx)
+        : null;
+      return converted === null ? null : moneyAdd(total, converted);
+    },
+  });
 }
 
 export function escapeLike(value: string): string {
@@ -202,6 +219,15 @@ export function likeContains(value: string): string {
 
 export function likePrefix(value: string): string {
   return `${escapeLike(value)}%`;
+}
+
+export function chunk<T>(items: readonly T[], size: number): T[][] {
+  if (!Number.isInteger(size) || size < 1) {
+    throw new RangeError(`chunk size must be a positive integer, got ${size}`);
+  }
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
+    items.slice(i * size, (i + 1) * size),
+  );
 }
 
 export async function mapConcurrent<T, R>(

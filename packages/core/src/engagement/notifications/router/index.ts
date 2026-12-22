@@ -15,7 +15,7 @@ import {
 } from '../contract/index.js';
 import type { Notification as NotificationRow } from '../schema/index.js';
 import {
-  NotificationsService,
+  type NotificationsService,
   NotificationNotFoundError,
   NotificationOwnershipError,
 } from '../service/notifications.service.js';

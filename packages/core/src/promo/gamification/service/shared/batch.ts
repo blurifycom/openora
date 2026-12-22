@@ -1,0 +1,3 @@
+export const BATCH = 500;
+
+export const FIRST_USER_ID = '00000000-0000-0000-0000-000000000000';

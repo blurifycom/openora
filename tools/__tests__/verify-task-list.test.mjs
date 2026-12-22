@@ -27,8 +27,10 @@ function ciVerifyStepTasks() {
   return turboTasks(step[1]);
 }
 
-test('the CI Verify step runs the verify script tasks minus test:integration', () => {
-  const expected = verifyScriptTasks().filter((task) => task !== 'test:integration');
+const outsideCiVerifyStep = ['test:integration', 'test:scaffold'];
+
+test('the CI Verify step runs the verify script tasks minus the ones it cannot list', () => {
+  const expected = verifyScriptTasks().filter((task) => !outsideCiVerifyStep.includes(task));
   assert.deepEqual([...ciVerifyStepTasks()].sort(), [...expected].sort());
 });
 

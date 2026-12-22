@@ -4,6 +4,7 @@ import { DatabaseError } from 'pg';
 import { describe, expect, it } from 'vitest';
 import { MONEY_SCALE } from '@openora/core/contracts';
 import {
+  chunk,
   expandMoneyExponent,
   houseEdge,
   isPositiveMoney,
@@ -20,6 +21,7 @@ import {
   moneyScaleBy,
   moneySubtract,
   pageToOffset,
+  pgErrorCode,
   uniqueConstraintName,
 } from '../query-helpers.js';
 
@@ -361,6 +363,72 @@ describe('isUniqueConstraintViolation', () => {
     );
     expect(isUniqueConstraintViolation(wrapped)).toBe(true);
   });
+
+  it('sees a unique violation under an unrelated outer code', () => {
+    expect(isUniqueConstraintViolation({ code: 'ECONNRESET', cause: { code: '23505' } })).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['the named constraint', pgError('23505', 'tag_name_key'), true],
+    [
+      'the named constraint under .cause',
+      new Error('Failed query', { cause: pgError('23505', 'tag_name_key') }),
+      true,
+    ],
+    ['another constraint', pgError('23505', 'tag_slug_key'), false],
+    ['another code on the same constraint', pgError('23503', 'tag_name_key'), false],
+    ['a violation without a constraint name', pgError('23505'), false],
+    ['null', null, false],
+  ])('given a constraint, %s is %s', (_name, error, expected) => {
+    expect(isUniqueConstraintViolation(error, 'tag_name_key')).toBe(expected);
+  });
+});
+
+describe('pgErrorCode', () => {
+  it('reads the code of the error itself', () => {
+    expect(pgErrorCode({ code: '23505' })).toBe('23505');
+  });
+
+  it('reads the code of a wrapped cause', () => {
+    expect(
+      pgErrorCode(Object.assign(new Error('Failed query'), { cause: { code: '23505' } })),
+    ).toBe('23505');
+  });
+
+  it('reads the code through several wrappers', () => {
+    expect(pgErrorCode({ cause: { cause: { cause: { code: '40001' } } } })).toBe('40001');
+  });
+
+  it('prefers the outer string code over the cause', () => {
+    expect(pgErrorCode({ code: 'ECONNRESET', cause: { code: '23505' } })).toBe('ECONNRESET');
+  });
+
+  it('skips a non-string code and reads the cause', () => {
+    expect(pgErrorCode({ code: 23505, cause: { code: '23503' } })).toBe('23503');
+  });
+
+  it.each([
+    null,
+    undefined,
+    'string',
+    23505,
+    true,
+    {},
+    { cause: null },
+    { cause: 'x' },
+    { code: 5 },
+    [],
+  ])('finds no code in %j', (value) => {
+    expect(pgErrorCode(value)).toBeUndefined();
+  });
+
+  it('stops on a cause cycle', () => {
+    const a: { cause?: unknown } = {};
+    a.cause = { cause: a };
+    expect(pgErrorCode(a)).toBeUndefined();
+  });
 });
 
 describe('uniqueConstraintName', () => {
@@ -395,5 +463,38 @@ describe('uniqueConstraintName', () => {
     expect(
       uniqueConstraintName({ constraint: 'outer_key', cause: { constraint: 'inner_key' } }),
     ).toBe('outer_key');
+  });
+});
+
+describe('chunk', () => {
+  it.each([
+    [[1, 2, 3, 4, 5], 2, [[1, 2], [3, 4], [5]]],
+    [
+      [1, 2, 3, 4],
+      2,
+      [
+        [1, 2],
+        [3, 4],
+      ],
+    ],
+    [[1, 2], 5, [[1, 2]]],
+    [[], 3, []],
+    [[1, 2, 3], 1, [[1], [2], [3]]],
+  ])('splits %j by %i', (items, size, expected) => {
+    expect(chunk(items, size)).toEqual(expected);
+  });
+
+  it.each([0, -1, -500, Number.NaN])('refuses size %s instead of dropping items', (size) => {
+    expect(() => chunk([1, 2, 3], size)).toThrow();
+  });
+
+  it('concatenating the chunks gives the input back, each at most size long', () => {
+    fc.assert(
+      fc.property(fc.array(fc.integer()), fc.integer({ min: 1, max: 50 }), (items, size) => {
+        const chunks = chunk(items, size);
+        expect(chunks.flat()).toEqual(items);
+        expect(chunks.every((part) => part.length >= 1 && part.length <= size)).toBe(true);
+      }),
+    );
   });
 });

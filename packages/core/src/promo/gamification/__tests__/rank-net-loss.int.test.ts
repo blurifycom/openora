@@ -18,21 +18,25 @@ import {
   type PromoRankConfig,
   type PromoRankTier,
 } from '../schema/index.js';
-import { RankPayoutService } from '../service/rank-payout.service.js';
-import { RankService } from '../service/rank.service.js';
-import {
-  lastCompletePeriod,
-  openPeriodKey,
-  RANK_PERIOD_KINDS,
-  type RankPeriodKind,
-} from '../shared/rank-period.js';
+import type { RankPayoutDeps, RankDeps } from '../service/rank/rank.types.js';
+import { payPeriodicRankRewards } from '../service/rank/pay-periodic-rank-rewards.js';
+import { recordRankWager } from '../service/rank/record-rank-wager.js';
+import { recordRankWin } from '../service/rank/record-rank-win.js';
+import { recordRankSettledWager } from '../service/rank/record-rank-settled-wager.js';
+import { reopenRankSettledWager } from '../service/rank/reopen-rank-settled-wager.js';
+import { reverseRankWager } from '../service/rank/reverse-rank-wager.js';
+import { closeRankRound } from '../service/rank/close-rank-round.js';
+import { lastCompletePeriod } from '../service/rank/last-complete-period.js';
+import { openPeriodKey } from '../service/rank/open-period-key.js';
+import { RANK_PERIOD_KINDS, type RankPeriodKind } from '../service/rank/rank-period-kinds.js';
+import { rankWagerPort } from '../wiring/rank.js';
 
 const DAY_MS = 86_400_000;
 
 let testDb: TestDb;
-let rank: RankService;
-let payout: RankPayoutService;
-let flatPayout: RankPayoutService;
+let rank: RankDeps;
+let payout: RankPayoutDeps;
+let flatPayout: RankPayoutDeps;
 let ledger: ReturnType<typeof createCasinoLedger>;
 let anchors: PromoRankConfig['payoutAnchors'];
 
@@ -67,28 +71,28 @@ beforeAll(async () => {
       .returning({ anchors: promoRankConfig.payoutAnchors }),
     new Error('Missing rank config'),
   ));
-  rank = new RankService(drizzle, rates, audit, logger, 'margin');
-  payout = new RankPayoutService(
+  rank = { drizzle, rates, audit, logger, periodicBasis: 'margin', progressBasis: 'total' };
+  payout = {
     drizzle,
     grants,
-    ledgerEligibility,
+    eligibility: ledgerEligibility,
     rates,
-    walletReader,
+    wallet: walletReader,
     events,
     logger,
-    'margin',
-  );
-  flatPayout = new RankPayoutService(
+    periodicBasis: 'margin',
+  };
+  flatPayout = {
     drizzle,
     grants,
-    ledgerEligibility,
+    eligibility: ledgerEligibility,
     rates,
-    walletReader,
+    wallet: walletReader,
     events,
     logger,
-    'flat',
-  );
-  ledger = createCasinoLedger(testDb, { wagerTracking: rank });
+    periodicBasis: 'flat',
+  };
+  ledger = createCasinoLedger(testDb, { wagerTracking: rankWagerPort(rank) });
 });
 
 afterAll(async () => testDb?.drop());
@@ -112,7 +116,7 @@ const closeOfOpenPeriod = (kind: RankPeriodKind, at = new Date()) => {
 const settle = async (userId: string) => {
   const paid: Partial<Record<RankPeriodKind, string>> = {};
   for (const kind of RANK_PERIOD_KINDS) {
-    for (const event of await payout.payPeriodic(kind, closeOfOpenPeriod(kind))) {
+    for (const event of await payPeriodicRankRewards(payout, kind, closeOfOpenPeriod(kind))) {
       if (event.userId === userId && 'grantedAmount' in event) {
         paid[kind] = event.grantedAmount;
       }
@@ -161,7 +165,7 @@ const stakeYesterday = async (round: Awaited<ReturnType<typeof seedCasinoRound>>
     );
 };
 
-const paidDaily = (events: Awaited<ReturnType<RankPayoutService['payPeriodic']>>, userId: string) =>
+const paidDaily = (events: Awaited<ReturnType<typeof payPeriodicRankRewards>>, userId: string) =>
   Object.fromEntries(
     events.flatMap((event) =>
       event.userId === userId && 'grantedAmount' in event ? [['daily', event.grantedAmount]] : [],
@@ -301,25 +305,25 @@ describe('rank periodic bonus on the net loss', () => {
     };
     const netLoss = async () => (await openPeriod(account.id)).netLoss;
 
-    await db.transaction((tx) => rank.recordWager(tx, stake));
+    await db.transaction((tx) => recordRankWager(rank, tx, stake));
     expect(moneyEquals(await netLoss(), '0')).toBe(true);
 
-    await db.transaction((tx) => rank.recordWin(tx, { ...key, realAmount: '30' }));
+    await db.transaction((tx) => recordRankWin(rank, tx, { ...key, realAmount: '30' }));
     expect(moneyEquals(await netLoss(), '0')).toBe(true);
 
-    await db.transaction((tx) => rank.recordSettledWager(tx, settled));
-    await db.transaction((tx) => rank.recordSettledWager(tx, settled));
+    await db.transaction((tx) => recordRankSettledWager(rank, tx, settled));
+    await db.transaction((tx) => recordRankSettledWager(rank, tx, settled));
     expect(moneyEquals(await netLoss(), '70')).toBe(true);
 
-    await db.transaction((tx) => rank.reopenSettledWager(tx, { ...key, realAmount: '100' }));
+    await db.transaction((tx) => reopenRankSettledWager(rank, tx, { ...key, realAmount: '100' }));
     expect(moneyEquals(await netLoss(), '0')).toBe(true);
 
-    await db.transaction((tx) => rank.recordSettledWager(tx, settled));
+    await db.transaction((tx) => recordRankSettledWager(rank, tx, settled));
     expect(moneyEquals(await netLoss(), '100')).toBe(true);
 
     const voided = { ...key, round: { ...round, externalRoundId: randomUUID() } };
-    await db.transaction((tx) => rank.recordWager(tx, { ...stake, ...voided }));
-    await db.transaction((tx) => rank.reverseWager(tx, { ...voided, realAmount: '100' }));
+    await db.transaction((tx) => recordRankWager(rank, tx, { ...stake, ...voided }));
+    await db.transaction((tx) => reverseRankWager(tx, { ...voided, realAmount: '100' }));
     expect(moneyEquals(await netLoss(), '100')).toBe(true);
   });
 
@@ -335,7 +339,7 @@ describe('rank periodic bonus on the net loss', () => {
 
     expect(await openPeriod(base.userId)).toMatchObject({ staked: false });
     await expectNetLoss(base.userId, '0', '-5');
-    const paid = await flatPayout.payPeriodic('monthly', closeOfOpenPeriod('monthly'));
+    const paid = await payPeriodicRankRewards(flatPayout, 'monthly', closeOfOpenPeriod('monthly'));
     expect(paid.filter(({ userId }) => userId === base.userId)).toEqual([]);
   });
 
@@ -352,9 +356,12 @@ describe('rank periodic bonus on the net loss', () => {
     );
     await expect(openPeriod(base.userId)).rejects.toThrow('Missing daily period');
 
-    expectAmounts(paidDaily(await payout.payPeriodic('daily', new Date()), base.userId), {
-      daily: '0.14',
-    });
+    expectAmounts(
+      paidDaily(await payPeriodicRankRewards(payout, 'daily', new Date()), base.userId),
+      {
+        daily: '0.14',
+      },
+    );
 
     const late = { ...base, externalRoundId: randomUUID() };
     await play(late, '100');
@@ -368,9 +375,12 @@ describe('rank periodic bonus on the net loss', () => {
     const { base } = await seedCasinoRound(testDb, '300');
     await stakeYesterday(base);
 
-    expectAmounts(paidDaily(await payout.payPeriodic('daily', new Date()), base.userId), {
-      daily: '0.14',
-    });
+    expectAmounts(
+      paidDaily(await payPeriodicRankRewards(payout, 'daily', new Date()), base.userId),
+      {
+        daily: '0.14',
+      },
+    );
 
     await ledger.api.win({ ...base, amount: '100', providerRefId: randomUUID(), isFinal: true });
     await expect(openPeriod(base.userId)).rejects.toThrow('Missing daily period');
@@ -399,15 +409,15 @@ describe('rank periodic bonus on the net loss', () => {
       round: { providerName: base.providerName, externalRoundId: base.externalRoundId },
     };
     const win = testDb.drizzle.db.transaction(async (tx) => {
-      await rank.recordWin(tx, { ...key, realAmount: '150' });
-      await rank.closeRound(tx, key);
+      await recordRankWin(rank, tx, { ...key, realAmount: '150' });
+      await closeRankRound(rank, tx, key);
       booked();
       await gate;
     });
     await locked;
 
     let paidEarly = false;
-    const paying = payout.payPeriodic('daily', new Date()).then((events) => {
+    const paying = payPeriodicRankRewards(payout, 'daily', new Date()).then((events) => {
       paidEarly = true;
       return events;
     });
@@ -424,11 +434,18 @@ describe('rank periodic bonus on the net loss', () => {
   it('tracks no net loss under the flat basis', async () => {
     const { account } = await seedPlayerWithUser(testDb);
     const { drizzle, rates, audit, logger } = rewardDependencies(testDb);
-    const flatRank = new RankService(drizzle, rates, audit, logger, 'flat');
+    const flatRank: RankDeps = {
+      drizzle,
+      rates,
+      audit,
+      logger,
+      periodicBasis: 'flat',
+      progressBasis: 'total',
+    };
     const round = { providerName: 'flat:test', externalRoundId: randomUUID() };
     const key = { userId: account.id, currency: 'USD', round };
     await drizzle.db.transaction((tx) =>
-      flatRank.recordWager(tx, {
+      recordRankWager(flatRank, tx, {
         ...key,
         amount: '100',
         weightedAmount: '100',
@@ -436,7 +453,7 @@ describe('rank periodic bonus on the net loss', () => {
         context: { product: 'casino', provider: 'test', rtp: '0.96' },
       }),
     );
-    await drizzle.db.transaction((tx) => flatRank.recordWin(tx, { ...key, realAmount: '40' }));
+    await drizzle.db.transaction((tx) => recordRankWin(flatRank, tx, { ...key, realAmount: '40' }));
 
     const [tracked] = await drizzle.db
       .select()
@@ -471,7 +488,7 @@ describe('rank periodic bonus shares under the tier caps', () => {
 
     expectAmounts(
       paidDaily(
-        await payout.payPeriodic('daily', closeOfOpenPeriod('daily', startedAt)),
+        await payPeriodicRankRewards(payout, 'daily', closeOfOpenPeriod('daily', startedAt)),
         base.userId,
       ),
       { daily: '10' },
@@ -490,7 +507,7 @@ describe('rank periodic bonus shares under the tier caps', () => {
 
     expectAmounts(
       paidDaily(
-        await payout.payPeriodic('daily', closeOfOpenPeriod('daily', startedAt)),
+        await payPeriodicRankRewards(payout, 'daily', closeOfOpenPeriod('daily', startedAt)),
         base.userId,
       ),
       { daily: '15' },

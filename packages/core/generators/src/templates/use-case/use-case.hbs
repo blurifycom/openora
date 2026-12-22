@@ -1,0 +1,9 @@
+import type { Uuid } from '@openora/core/contracts';
+import { findOneOrThrow } from '@openora/core/server';
+import { {{pascalCase name}}NotFoundError } from './{{kebabCase group}}.errors.js';
+
+type {{pascalCase name}}Deps = { findRows: (id: Uuid) => Promise<{ id: Uuid }[]> };
+
+export async function {{camelCase name}}({ findRows }: {{pascalCase name}}Deps, { id }: { id: Uuid }) {
+  return findOneOrThrow(await findRows(id), new {{pascalCase name}}NotFoundError(id));
+}

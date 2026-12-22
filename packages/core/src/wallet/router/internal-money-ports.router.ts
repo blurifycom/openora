@@ -13,6 +13,11 @@ import {
 
 const REMOTE_WRITE_LOCK_TIMEOUT = '1500ms';
 
+function withArgumentAt(args: readonly unknown[], position: number, value: unknown): unknown[] {
+  const before = Array.from({ length: position }, (_, index) => args[index]);
+  return [...before, value, ...args.slice(position)];
+}
+
 export function createInternalMoneyPortsRouter(
   resolve: (token: symbol) => unknown,
   db: DrizzleDb,
@@ -47,14 +52,10 @@ export function createInternalMoneyPortsRouter(
         if (!Array.isArray(args) || args.length > sent) {
           throw new ORPCError('BAD_REQUEST', { message: 'malformed arguments' });
         }
-        const invoke = (txOrDb?: unknown): Promise<unknown> => {
-          const full: unknown[] = [...args];
-          if (spec.tx !== undefined) {
-            full.length = Math.max(full.length, spec.tx);
-            full.splice(spec.tx, 0, txOrDb);
-          }
-          return Promise.resolve(fn.apply(impl, full));
-        };
+        const invoke = (txOrDb?: unknown): Promise<unknown> =>
+          Promise.resolve(
+            fn.apply(impl, spec.tx === undefined ? args : withArgumentAt(args, spec.tx, txOrDb)),
+          );
         try {
           const result =
             spec.tx === undefined

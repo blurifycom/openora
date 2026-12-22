@@ -17,8 +17,10 @@ import {
 } from './mock.js';
 import { migrate } from '../../migrate.js';
 import { ledgerUserLimit, wallet, walletTransaction, type Wallet } from '../../schema/index.js';
-import { LedgerRgLimitsService } from '../ledger-rg-limits.service.js';
-import { depositSlotKey, WalletService } from '../wallet.service.js';
+import { createLedgerRgLimits } from '../ledger-rg-limits/create-ledger-rg-limits.js';
+import { depositSlotKey } from '../deposit/deposit-hold-reason.js';
+import { deposit } from '../deposit/deposit.js';
+import { type WalletDeps } from '../shared/deps.js';
 
 const DEPOSIT_LIMIT = '150';
 const DEPOSIT = '120';
@@ -71,8 +73,8 @@ async function commitDepositFromAnotherTransaction(walletId: Wallet['id']) {
   });
 }
 
-function makeWalletService(rgLimits: LedgerRgLimitsService) {
-  return new WalletService({
+function makeWalletService(rgLimits: ReturnType<typeof createLedgerRgLimits>) {
+  return {
     ...makeWithdrawalPorts(),
     drizzle: db.drizzle,
     events: makeEventBus(),
@@ -83,7 +85,7 @@ function makeWalletService(rgLimits: LedgerRgLimitsService) {
     audit: makeAuditWriter(),
     identityReader: makeIdentityReader(),
     rgLimits,
-  });
+  } satisfies WalletDeps;
 }
 
 async function holdDepositSlot(userId: User['id']) {
@@ -110,10 +112,10 @@ async function releaseDepositSlot(holder: PoolClient, userId: User['id']) {
 describe('deposit limit spend read after the per-player lock', () => {
   it('refuses a deposit whose transaction started before a competing deposit committed', async () => {
     const { userId, walletId } = await seedPlayerWithDailyDepositLimit();
-    const wallets = makeWalletService(new LedgerRgLimitsService(db.drizzle, undefined));
+    const wallets = makeWalletService(createLedgerRgLimits(db.drizzle, undefined));
     const holder = await holdDepositSlot(userId);
 
-    const waiting = wallets.deposit({ userId, amount: DEPOSIT, currency: 'USD' }).then(
+    const waiting = deposit(wallets, { userId, amount: DEPOSIT, currency: 'USD' }).then(
       () => null,
       (error: unknown) => error,
     );
@@ -139,7 +141,7 @@ describe('deposit limit spend read after the per-player lock', () => {
 
   it('counts a deposit committed by a transaction that started after the checking one', async () => {
     const { userId, walletId } = await seedPlayerWithDailyDepositLimit();
-    const service = new LedgerRgLimitsService(db.drizzle, undefined);
+    const service = createLedgerRgLimits(db.drizzle, undefined);
 
     const decision = await db.drizzle.db.transaction(async (tx) => {
       await commitDepositFromAnotherTransaction(walletId);
@@ -163,7 +165,7 @@ describe('deposit limit spend read after the per-player lock', () => {
         createdAt: sql`now() - interval '2 days'`,
       })
       .returning({ id: walletTransaction.id });
-    const service = new LedgerRgLimitsService(db.drizzle, undefined);
+    const service = createLedgerRgLimits(db.drizzle, undefined);
 
     const decision = await db.drizzle.db.transaction(async (tx) => {
       await concurrentDb()
@@ -179,7 +181,7 @@ describe('deposit limit spend read after the per-player lock', () => {
   it('refuses the next deposit once a daily deposit limit is lowered to 0 after a deposit', async () => {
     const { userId, walletId } = await seedPlayerWithDailyDepositLimit();
     await commitDepositFromAnotherTransaction(walletId);
-    const service = new LedgerRgLimitsService(db.drizzle, undefined);
+    const service = createLedgerRgLimits(db.drizzle, undefined);
     const control = await db.drizzle.db.transaction((tx) =>
       service.checkDeposit(tx, userId, '10', 'USD'),
     );

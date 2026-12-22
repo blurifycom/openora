@@ -7,13 +7,11 @@ import {
 } from '@openora/core/contracts';
 import type { DrizzleService } from '@openora/core/server';
 import { ReconciliationResolutionSchema } from '../../contract/index.js';
-import {
-  ReconciliationOutcomeNotAllowedError,
-  ReconciliationService,
-  assertOutcomeAllowed,
-  diffDeposit,
-} from '../reconciliation.service.js';
-import type { WalletService } from '../wallet.service.js';
+import { ReconciliationOutcomeNotAllowedError } from '../reconciliation/reconciliation.errors.js';
+import { assertOutcomeAllowed } from '../reconciliation/assert-outcome-allowed.js';
+import { diffDeposit } from '../reconciliation-checks/reconcile-deposits.js';
+import { createReconciliationDeps } from '../reconciliation/deps.js';
+import { type WalletDeps } from '../shared/deps.js';
 import {
   makeAuditWriter,
   makeEventBus,
@@ -112,10 +110,12 @@ const DISMISS_ONLY: readonly WalletReconciliationFindingKind[] = [
   'outbox_relay_lag',
   'event_dead_letters',
 ];
+
 const LEDGER: readonly WalletReconciliationFindingKind[] = [
   'ledger_invariant_breach',
   'ledger_invariant_unchecked',
 ];
+
 const REFUNDABLE: readonly WalletReconciliationFindingKind[] = [
   'missing_deposit',
   'unattributed_deposit',
@@ -187,10 +187,10 @@ describe('assertOutcomeAllowed', () => {
 
 describe('ReconciliationService ledger baseline grace', () => {
   const withGrace = (ledgerBaselineGraceSeconds: number) =>
-    new ReconciliationService({
+    createReconciliationDeps({
       drizzle: mock<DrizzleService>(),
       events: makeEventBus(),
-      wallet: mock<WalletService>(),
+      wallet: mock<WalletDeps>(),
       paymentProviders: makePaymentProviderRegistry(),
       audit: makeAuditWriter(),
       identityReader: makeIdentityReader(),

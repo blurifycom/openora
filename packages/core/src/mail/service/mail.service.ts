@@ -39,17 +39,19 @@ const MAIL_ENQUEUE_OPTS = {
 
 const ENQUEUE_RETRY_DELAYS_MS = [100, 300, 800];
 
-async function withEnqueueRetry(enqueue: () => Promise<unknown>): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await enqueue();
-      return;
-    } catch (err) {
-      if (attempt >= ENQUEUE_RETRY_DELAYS_MS.length) {
-        throw err;
-      }
-      await new Promise((resolve) => setTimeout(resolve, ENQUEUE_RETRY_DELAYS_MS[attempt]));
+async function withEnqueueRetry(
+  enqueue: () => Promise<unknown>,
+  delaysMs: readonly number[] = ENQUEUE_RETRY_DELAYS_MS,
+): Promise<void> {
+  try {
+    await enqueue();
+  } catch (err) {
+    const [delayMs, ...laterDelaysMs] = delaysMs;
+    if (delayMs === undefined) {
+      throw err;
     }
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    await withEnqueueRetry(enqueue, laterDelaysMs);
   }
 }
 
@@ -59,14 +61,11 @@ type PlayRead =
   | { kind: 'failed'; err: unknown }
   | { kind: 'read'; refused: boolean };
 
-async function isStillRestricted(
-  { template, recipient }: MailSendJob,
-  readPlay: () => Promise<PlayRead>,
-): Promise<boolean> {
-  if (!PLAY_AGAIN_KEYS.has(template.key) || recipient.kind !== 'user') {
-    return false;
-  }
-  const play = await readPlay();
+function needsPlayGate({ template, recipient }: MailSendJob): boolean {
+  return PLAY_AGAIN_KEYS.has(template.key) && recipient.kind === 'user';
+}
+
+function isStillRestricted(play: PlayRead): boolean {
   if (play.kind === 'failed') {
     throw play.err;
   }
@@ -92,36 +91,32 @@ export type MailServiceDeps = {
   playEligibility?: PlayEligibilityPort | null;
 };
 
-export class MailService {
-  private readonly sender: EmailSenderPort;
-  private readonly renderer: EmailTemplateRenderer;
-  private readonly directory: MailRecipientDirectory;
-  private readonly jobQueue: JobQueueAdapter;
-  private readonly audit: AuditWritePort | null;
-  private readonly playEligibility: PlayEligibilityPort | null;
-  private readonly payloadCipher: MailPayloadCipher;
+type MailServiceContext = {
+  sender: EmailSenderPort;
+  renderer: EmailTemplateRenderer;
+  directory: MailRecipientDirectory;
+  jobQueue: JobQueueAdapter;
+  audit: AuditWritePort | null;
+  playEligibility: PlayEligibilityPort | null;
+  payloadCipher: MailPayloadCipher;
+};
 
-  constructor(deps: MailServiceDeps) {
-    this.sender = deps.sender;
-    this.renderer = deps.renderer;
-    this.directory = deps.directory;
-    this.jobQueue = deps.jobQueue;
-    this.audit = deps.audit;
-    this.playEligibility = deps.playEligibility ?? null;
-    this.payloadCipher = createMailPayloadCipher(deps.encryptionSecret);
-  }
+async function enqueueToUser(
+  deps: MailServiceContext,
+  { userId, template, idempotencyKey }: MailToUserInput,
+): Promise<void> {
+  await withEnqueueRetry(() =>
+    deps.jobQueue.enqueue(
+      MAIL_SEND_QUEUE,
+      encrypt(deps, { recipient: { kind: 'user', userId }, template }),
+      { idempotencyKey, ...MAIL_ENQUEUE_OPTS },
+    ),
+  );
+}
 
-  async enqueueToUser({ userId, template, idempotencyKey }: MailToUserInput): Promise<void> {
-    await withEnqueueRetry(() =>
-      this.jobQueue.enqueue(
-        MAIL_SEND_QUEUE,
-        this.encrypt({ recipient: { kind: 'user', userId }, template }),
-        { idempotencyKey, ...MAIL_ENQUEUE_OPTS },
-      ),
-    );
-  }
-
-  async enqueueToAddress({
+async function enqueueToAddress(
+  deps: MailServiceContext,
+  {
     email,
     locale,
     antiPhishingCode,
@@ -129,180 +124,230 @@ export class MailService {
     ownerUserId,
     template,
     idempotencyKey,
-  }: MailToAddressInput): Promise<void> {
-    await withEnqueueRetry(() =>
-      this.jobQueue.enqueue(
-        MAIL_SEND_QUEUE,
-        this.encrypt({
-          recipient: {
-            kind: 'address',
-            email,
-            ...(locale ? { locale } : {}),
-            ...(antiPhishingCode !== undefined ? { antiPhishingCode } : {}),
-            ...(recipientName !== undefined ? { recipientName } : {}),
-            ...(ownerUserId !== undefined ? { ownerUserId } : {}),
-          },
-          template,
-        }),
-        { idempotencyKey, ...MAIL_ENQUEUE_OPTS },
-      ),
-    );
-  }
+  }: MailToAddressInput,
+): Promise<void> {
+  await withEnqueueRetry(() =>
+    deps.jobQueue.enqueue(
+      MAIL_SEND_QUEUE,
+      encrypt(deps, {
+        recipient: {
+          kind: 'address',
+          email,
+          ...(locale ? { locale } : {}),
+          ...(antiPhishingCode !== undefined ? { antiPhishingCode } : {}),
+          ...(recipientName !== undefined ? { recipientName } : {}),
+          ...(ownerUserId !== undefined ? { ownerUserId } : {}),
+        },
+        template,
+      }),
+      { idempotencyKey, ...MAIL_ENQUEUE_OPTS },
+    ),
+  );
+}
 
-  async deliver(job: MailSendJob, attempt = 1): Promise<void> {
-    let playRead: Promise<PlayRead> | undefined;
-    const readPlay = () => (playRead ??= this.readPlay(job));
-    if (await isStillRestricted(job, readPlay)) {
-      logger.info({ key: job.template.key }, 'mail skipped: player still restricted from play');
-      return;
-    }
-    const resolved = await this.resolveRecipient(job);
-    if (!resolved) {
-      await this.recordRegulatoryOutcome('mail.regulatory_delivery.failed', job, {
-        reason: 'no_recipient_email',
-        attempt,
-      });
-      return;
-    }
-    const play = await readPlay();
-    const rendered = await this.renderer.render(
-      withCurrentEligibility(job.template, play),
-      resolved.locale,
-      resolved.name,
-      resolved.antiPhishingCode,
-      { playRestricted: play.kind === 'read' ? play.refused : play.kind !== 'no_user' },
-    );
-    await this.sender.send({
-      to: resolved.email,
-      subject: rendered.subject,
-      html: rendered.html,
-      text: rendered.text,
-    });
-    await this.recordRegulatoryOutcome('mail.regulatory_delivery.sent', job, {
-      locale: resolved.locale,
+async function deliver(deps: MailServiceContext, job: MailSendJob, attempt = 1): Promise<void> {
+  const gate = needsPlayGate(job) ? await readPlay(deps, job) : null;
+  if (gate && isStillRestricted(gate)) {
+    logger.info({ key: job.template.key }, 'mail skipped: player still restricted from play');
+    return;
+  }
+  const resolved = await resolveRecipient(deps, job);
+  if (!resolved) {
+    await recordRegulatoryOutcome(deps, 'mail.regulatory_delivery.failed', job, {
+      reason: 'no_recipient_email',
       attempt,
     });
+    return;
   }
+  const play = gate ?? (await readPlay(deps, job));
+  const rendered = await deps.renderer.render(
+    withCurrentEligibility(job.template, play),
+    resolved.locale,
+    resolved.name,
+    resolved.antiPhishingCode,
+    { playRestricted: play.kind === 'read' ? play.refused : play.kind !== 'no_user' },
+  );
+  await deps.sender.send({
+    to: resolved.email,
+    subject: rendered.subject,
+    html: rendered.html,
+    text: rendered.text,
+  });
+  await recordRegulatoryOutcome(deps, 'mail.regulatory_delivery.sent', job, {
+    locale: resolved.locale,
+    attempt,
+  });
+}
 
-  private async readPlay({ template, recipient }: MailSendJob): Promise<PlayRead> {
-    const userId = recipient.kind === 'user' ? recipient.userId : recipient.ownerUserId;
-    if (userId === undefined) {
-      return { kind: 'no_user' };
-    }
-    if (this.playEligibility === null) {
-      logger.warn({ userId, key: template.key }, 'mail play eligibility not bound');
-      return { kind: 'unbound' };
-    }
-    try {
-      return { kind: 'read', refused: await isPlayRefused(this.playEligibility, userId) };
-    } catch (err) {
-      logger.error({ err, userId, key: template.key }, 'mail play eligibility check failed');
-      return { kind: 'failed', err };
-    }
+async function readPlay(
+  deps: MailServiceContext,
+  { template, recipient }: MailSendJob,
+): Promise<PlayRead> {
+  const userId = recipient.kind === 'user' ? recipient.userId : recipient.ownerUserId;
+  if (userId === undefined) {
+    return { kind: 'no_user' };
   }
-
-  async deliverEncrypted(job: EncryptedMailSendJob, attempt = 1): Promise<void> {
-    await this.deliver(this.payloadCipher.decrypt(job), attempt);
+  if (deps.playEligibility === null) {
+    logger.warn({ userId, key: template.key }, 'mail play eligibility not bound');
+    return { kind: 'unbound' };
   }
-
-  async onDeliveryExhausted(job: MailSendJob, error: Error, attempt = 1): Promise<void> {
-    logger.error(
-      { err: error.name, key: job.template.key, recipient: job.recipient.kind },
-      'mail delivery exhausted retries',
-    );
-    const locale = await this.resolveLocale(job);
-    await this.recordRegulatoryOutcome('mail.regulatory_delivery.failed', job, {
-      locale,
-      reason: error.name,
-      attempt,
-    });
-  }
-
-  async onEncryptedDeliveryExhausted(
-    job: EncryptedMailSendJob,
-    error: Error,
-    attempt = 1,
-  ): Promise<void> {
-    let decrypted: MailSendJob;
-    try {
-      decrypted = this.payloadCipher.decrypt(job);
-    } catch (decryptErr) {
-      logger.error(
-        { err: (decryptErr as Error).name, queue: MAIL_SEND_QUEUE },
-        'mail dead-letter payload could not be decrypted',
-      );
-      await this.audit
-        ?.record({
-          actorType: 'system',
-          action: 'mail.regulatory_delivery.failed',
-          resourceType: 'email',
-          resourceId: null,
-          after: { reason: 'payload_undecryptable', queue: MAIL_SEND_QUEUE, attempt },
-        })
-        .catch((err) => logger.error({ err }, 'mail regulatory audit write failed'));
-      return;
-    }
-    await this.onDeliveryExhausted(decrypted, error, attempt);
-  }
-
-  private async recordRegulatoryOutcome(
-    action: 'mail.regulatory_delivery.sent' | 'mail.regulatory_delivery.failed',
-    job: MailSendJob,
-    after: { locale?: string; reason?: string; attempt: number },
-  ): Promise<void> {
-    if (!this.audit || !REGULATORY_KEYS.has(job.template.key)) {
-      return;
-    }
-    await this.audit
-      .record({
-        actorType: 'system',
-        action,
-        resourceType: 'email',
-        resourceId: job.recipient.kind === 'user' ? job.recipient.userId : null,
-        after: { templateKey: job.template.key, ...after },
-      })
-      .catch((err) => logger.error({ err }, 'mail regulatory audit write failed'));
-  }
-
-  private encrypt(job: MailSendJob): EncryptedMailSendJob {
-    return this.payloadCipher.encrypt(job);
-  }
-
-  private async resolveLocale(job: MailSendJob): Promise<string> {
-    if (job.recipient.kind === 'address') {
-      return job.recipient.locale ?? DEFAULT_LOCALE;
-    }
-    const row = await this.directory.getMailRecipient(job.recipient.userId);
-    return row?.language ?? DEFAULT_LOCALE;
-  }
-
-  private async resolveRecipient(job: MailSendJob): Promise<{
-    email: string;
-    locale: string;
-    name: string | null;
-    antiPhishingCode: string | null;
-  } | null> {
-    if (job.recipient.kind === 'address') {
-      return {
-        email: job.recipient.email,
-        locale: job.recipient.locale ?? DEFAULT_LOCALE,
-        name: job.recipient.recipientName ?? null,
-        antiPhishingCode: job.recipient.antiPhishingCode ?? null,
-      };
-    }
-    const row = await this.directory.getMailRecipient(job.recipient.userId);
-    if (!row?.email) {
-      logger.warn(
-        { userId: job.recipient.userId, key: job.template.key },
-        'mail skipped: no email for user',
-      );
-      return null;
-    }
-    return {
-      email: row.email,
-      locale: row.language ?? DEFAULT_LOCALE,
-      name: row.name,
-      antiPhishingCode: row.antiPhishingCode,
-    };
+  try {
+    return { kind: 'read', refused: await isPlayRefused(deps.playEligibility, userId) };
+  } catch (err) {
+    logger.error({ err, userId, key: template.key }, 'mail play eligibility check failed');
+    return { kind: 'failed', err };
   }
 }
+
+async function deliverEncrypted(
+  deps: MailServiceContext,
+  job: EncryptedMailSendJob,
+  attempt = 1,
+): Promise<void> {
+  await deliver(deps, deps.payloadCipher.decrypt(job), attempt);
+}
+
+async function onDeliveryExhausted(
+  deps: MailServiceContext,
+  job: MailSendJob,
+  error: Error,
+  attempt = 1,
+): Promise<void> {
+  logger.error(
+    { err: error.name, key: job.template.key, recipient: job.recipient.kind },
+    'mail delivery exhausted retries',
+  );
+  const locale = await resolveLocale(deps, job);
+  await recordRegulatoryOutcome(deps, 'mail.regulatory_delivery.failed', job, {
+    locale,
+    reason: error.name,
+    attempt,
+  });
+}
+
+async function onEncryptedDeliveryExhausted(
+  deps: MailServiceContext,
+  job: EncryptedMailSendJob,
+  error: Error,
+  attempt = 1,
+): Promise<void> {
+  const decrypted = decryptDeadLetter(deps, job);
+  if (!decrypted) {
+    await deps.audit
+      ?.record({
+        actorType: 'system',
+        action: 'mail.regulatory_delivery.failed',
+        resourceType: 'email',
+        resourceId: null,
+        after: { reason: 'payload_undecryptable', queue: MAIL_SEND_QUEUE, attempt },
+      })
+      .catch((err) => logger.error({ err }, 'mail regulatory audit write failed'));
+    return;
+  }
+  await onDeliveryExhausted(deps, decrypted, error, attempt);
+}
+
+function decryptDeadLetter(
+  deps: MailServiceContext,
+  job: EncryptedMailSendJob,
+): MailSendJob | null {
+  try {
+    return deps.payloadCipher.decrypt(job);
+  } catch (decryptErr) {
+    logger.error(
+      { err: (decryptErr as Error).name, queue: MAIL_SEND_QUEUE },
+      'mail dead-letter payload could not be decrypted',
+    );
+    return null;
+  }
+}
+
+async function recordRegulatoryOutcome(
+  deps: MailServiceContext,
+  action: 'mail.regulatory_delivery.sent' | 'mail.regulatory_delivery.failed',
+  job: MailSendJob,
+  after: { locale?: string; reason?: string; attempt: number },
+): Promise<void> {
+  if (!deps.audit || !REGULATORY_KEYS.has(job.template.key)) {
+    return;
+  }
+  await deps.audit
+    .record({
+      actorType: 'system',
+      action,
+      resourceType: 'email',
+      resourceId: job.recipient.kind === 'user' ? job.recipient.userId : null,
+      after: { templateKey: job.template.key, ...after },
+    })
+    .catch((err) => logger.error({ err }, 'mail regulatory audit write failed'));
+}
+
+function encrypt(deps: MailServiceContext, job: MailSendJob): EncryptedMailSendJob {
+  return deps.payloadCipher.encrypt(job);
+}
+
+async function resolveLocale(deps: MailServiceContext, job: MailSendJob): Promise<string> {
+  if (job.recipient.kind === 'address') {
+    return job.recipient.locale ?? DEFAULT_LOCALE;
+  }
+  const row = await deps.directory.getMailRecipient(job.recipient.userId);
+  return row?.language ?? DEFAULT_LOCALE;
+}
+
+async function resolveRecipient(
+  deps: MailServiceContext,
+  job: MailSendJob,
+): Promise<{
+  email: string;
+  locale: string;
+  name: string | null;
+  antiPhishingCode: string | null;
+} | null> {
+  if (job.recipient.kind === 'address') {
+    return {
+      email: job.recipient.email,
+      locale: job.recipient.locale ?? DEFAULT_LOCALE,
+      name: job.recipient.recipientName ?? null,
+      antiPhishingCode: job.recipient.antiPhishingCode ?? null,
+    };
+  }
+  const row = await deps.directory.getMailRecipient(job.recipient.userId);
+  if (!row?.email) {
+    logger.warn(
+      { userId: job.recipient.userId, key: job.template.key },
+      'mail skipped: no email for user',
+    );
+    return null;
+  }
+  return {
+    email: row.email,
+    locale: row.language ?? DEFAULT_LOCALE,
+    name: row.name,
+    antiPhishingCode: row.antiPhishingCode,
+  };
+}
+
+export function createMailService(deps: MailServiceDeps) {
+  const resolved: MailServiceContext = {
+    sender: deps.sender,
+    renderer: deps.renderer,
+    directory: deps.directory,
+    jobQueue: deps.jobQueue,
+    audit: deps.audit,
+    playEligibility: deps.playEligibility ?? null,
+    payloadCipher: createMailPayloadCipher(deps.encryptionSecret),
+  };
+  return {
+    enqueueToUser: (input: MailToUserInput) => enqueueToUser(resolved, input),
+    enqueueToAddress: (input: MailToAddressInput) => enqueueToAddress(resolved, input),
+    deliver: (job: MailSendJob, attempt?: number) => deliver(resolved, job, attempt),
+    deliverEncrypted: (job: EncryptedMailSendJob, attempt?: number) =>
+      deliverEncrypted(resolved, job, attempt),
+    onDeliveryExhausted: (job: MailSendJob, error: Error, attempt?: number) =>
+      onDeliveryExhausted(resolved, job, error, attempt),
+    onEncryptedDeliveryExhausted: (job: EncryptedMailSendJob, error: Error, attempt?: number) =>
+      onEncryptedDeliveryExhausted(resolved, job, error, attempt),
+  };
+}
+
+export type MailService = ReturnType<typeof createMailService>;

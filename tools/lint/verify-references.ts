@@ -14,15 +14,27 @@ const CHECKED_PATH_ROOTS = ['packages/', 'tools/', '.rulesync/', 'docs/', 'apps/
 
 const OSS_DEV_SERVER = 'apps/mcp-server-dev/src/main.ts';
 
+const OSS_DEV_SOURCES = 'apps/mcp-server-dev/src/';
+
 const SHARED_MCP_TOOLS = 'packages/mcp/src/tools.ts';
 
 const GENERATOR_CONFIG = 'packages/core/generators/src/config.ts';
+const GENERATOR_SOURCES = [GENERATOR_CONFIG, 'packages/core/generators/src/module-generators.ts'];
 
 const FENCE_ALLOWED_LANGUAGES = new Set(['mermaid']);
 
 const CITING_CONFIG_FILES = ['.dependency-cruiser.cjs'];
 
 const DESCRIBES_ANOTHER_REPO = new Set(['docs/guides/downstream-consumer.md']);
+
+const LINT_CONFIGS = ['.oxlintrc.json', 'packages/core/oxlint/oxlintrc.json'];
+
+const LINT_CITING_ROOTS = ['tools/', 'packages/core/generators/', 'docs/', '.rulesync/'];
+
+const LINT_CITATION_EXEMPT = ['tools/__tests__/', 'docs/adr/'];
+
+const LINT_CITATION =
+  /\(lint: `?([a-z][\w/-]*)`?\)|\b((?:oss-module-shape|oss-boundaries|openora-tests|openora-comments)\/[a-z][\w-]*)/g;
 
 type Violation = { file: string; line: number; message: string };
 const violations: Violation[] = [];
@@ -154,7 +166,14 @@ const ossDevTools = (() => {
   if (server === null) {
     return null;
   }
-  const names = new Set([...server.matchAll(TOOL_REGISTRATION)].map(([, name]) => name));
+  const sources = trackedFiles
+    .filter((path) => path.startsWith(OSS_DEV_SOURCES))
+    .map((path) => readRepoFile(path) ?? '');
+  const names = new Set(
+    [server, ...sources].flatMap((source) =>
+      [...source.matchAll(TOOL_REGISTRATION)].map(([, name]) => name),
+    ),
+  );
   const shared = readRepoFile(SHARED_MCP_TOOLS) ?? '';
   for (const block of shared.split(/^export function /m).slice(1)) {
     const register = /^\w+/.exec(block)?.[0];
@@ -197,10 +216,14 @@ const checkOssDevTools = (file: string, lines: string[]) => {
 };
 
 const generators = (() => {
-  const config = readRepoFile(GENERATOR_CONFIG);
-  return config === null
+  const sources = GENERATOR_SOURCES.map(readRepoFile).filter((source) => source !== null);
+  return sources.length === 0
     ? null
-    : new Set([...config.matchAll(/setGenerator\(\s*'([^']+)'/g)].map(([, name]) => name));
+    : new Set(
+        sources.flatMap((source) =>
+          [...source.matchAll(/setGenerator\(\s*'([^']+)'/g)].map(([, name]) => name),
+        ),
+      );
 })();
 
 const GENERATOR_CLAIM = /pnpm gen ([a-z][\w-]*(?:\|[a-z][\w-]*)*)/g;
@@ -335,6 +358,36 @@ const checkAdrNumbering = () => {
   }
 };
 
+type LintConfig = {
+  rules?: Record<string, unknown>;
+  overrides?: { rules?: Record<string, unknown> }[];
+};
+
+const lintRules = new Set(
+  LINT_CONFIGS.filter((path) => trackedFiles.includes(path)).flatMap((path) => {
+    const config = JSON.parse(readFileSync(join(repoRoot, path), 'utf8')) as LintConfig;
+    return [config, ...(config.overrides ?? [])].flatMap(({ rules }) => Object.keys(rules ?? {}));
+  }),
+);
+
+const lintRuleNames = new Set([...lintRules].map((rule) => rule.split('/').at(-1)));
+
+const isLintRule = (cited: string) =>
+  cited.includes('/') ? lintRules.has(cited) : lintRuleNames.has(cited);
+
+const checkLintCitations = (file: string) => {
+  readFileSync(join(repoRoot, file), 'utf8')
+    .split('\n')
+    .forEach((line, index) => {
+      for (const [, tagged, prefixed] of line.matchAll(LINT_CITATION)) {
+        const rule = tagged ?? prefixed;
+        if (!isLintRule(rule)) {
+          report(file, index, `lint rule does not exist or is not enabled: ${rule}`);
+        }
+      }
+    });
+};
+
 for (const file of markdownFiles) {
   const lines = readFileSync(join(repoRoot, file), 'utf8').split('\n');
 
@@ -381,6 +434,16 @@ for (const file of [
   checkHeadingCitations(file, lines);
   if (file.startsWith('.github/')) {
     checkWorkflowScripts(file, lines);
+  }
+}
+
+for (const file of trackedFiles) {
+  if (
+    LINT_CITING_ROOTS.some((path) => file.startsWith(path)) &&
+    !LINT_CITATION_EXEMPT.some((path) => file.startsWith(path)) &&
+    existsSync(join(repoRoot, file))
+  ) {
+    checkLintCitations(file);
   }
 }
 

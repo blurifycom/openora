@@ -2,8 +2,14 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nestsTooDeep, placeInLayer } from './_layout.mjs';
+import { type Baseline, enforceBaseline, sortBaseline } from './_numeric-baseline.js';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const rootFlag = process.argv.indexOf('--root');
+const repoRoot =
+  rootFlag === -1
+    ? join(dirname(fileURLToPath(import.meta.url)), '../..')
+    : (process.argv[rootFlag + 1] ?? '.');
 const coreSrc = join(repoRoot, 'packages', 'core', 'src');
 const engineDirs = new Set(['contracts', 'server', 'react', 'scripts', 'common', 'testing']);
 
@@ -78,11 +84,81 @@ const results = [
   ),
 ];
 
-const failures = results.flatMap(({ kind, name, checks }) =>
-  checks
-    .filter((c) => !c.ok)
-    .map((c) => `  packages/${kind}/${name}: missing ${c.label}\n      -> ${c.hint}`),
-);
+const placedFiles = readdirSync(coreSrc, { recursive: true, encoding: 'utf8' })
+  .map((file) => `packages/core/src/${file.replaceAll('\\', '/')}`)
+  .flatMap((file) => placeInLayer(file) ?? [])
+  .filter(({ base }) => base.includes('.'));
+
+const MAX_FILES_IN_FOLDER = 12;
+const NOT_A_GROUP = /^(?:index|shared|agent-tools|internal-.+)$/;
+const groupOfFile = (base: string) => base.replace(/(?:\.router)?\.ts$/, '');
+const UNCOUNTED_LAYERS = new Set(['__tests__', 'drizzle']);
+
+const layerPath = ({
+  module,
+  layer,
+  groups,
+}: {
+  module: string;
+  layer: string;
+  groups: string[];
+}) => ['packages/core/src', module, layer, ...groups].join('/');
+
+function crowdedLayers(): Baseline {
+  const counts = new Map<string, number>();
+  for (const place of placedFiles) {
+    if (
+      !place.isInTestFolder &&
+      place.groups.length === 0 &&
+      !UNCOUNTED_LAYERS.has(place.layer) &&
+      !NOT_A_GROUP.test(groupOfFile(place.base))
+    ) {
+      counts.set(layerPath(place), (counts.get(layerPath(place)) ?? 0) + 1);
+    }
+  }
+  return Object.fromEntries(
+    [...counts]
+      .filter(([, count]) => count > MAX_FILES_IN_FOLDER)
+      .map(([folder, count]) => [folder, { 'files-in-layer': count }]),
+  );
+}
+
+function strayGroups(): Baseline {
+  const serviceGroups = new Map<string, Set<string>>();
+  for (const { module, layer, groups, isInTestFolder } of placedFiles) {
+    const [group] = groups;
+    if (layer === 'service' && group && group !== 'shared' && !isInTestFolder) {
+      serviceGroups.set(module, (serviceGroups.get(module) ?? new Set()).add(group));
+    }
+  }
+  return Object.fromEntries(
+    placedFiles
+      .filter(
+        ({ layer, isInTestFolder }) => ['router', 'contract'].includes(layer) && !isInTestFolder,
+      )
+      .filter(({ module, groups, base }) => {
+        const group = groups[0] ?? groupOfFile(base);
+        const owned = serviceGroups.get(module);
+        const isOwnFile = group === module.split('/').at(-1);
+        return owned !== undefined && !isOwnFile && !NOT_A_GROUP.test(group) && !owned.has(group);
+      })
+      .map((place) => [`${layerPath(place)}/${place.base}`, { 'group-in-service': 1 }]),
+  );
+}
+
+const nestedGroups = new Set(placedFiles.filter(nestsTooDeep).map(layerPath));
+
+const failures = [
+  ...results.flatMap(({ kind, name, checks }) =>
+    checks
+      .filter((c) => !c.ok)
+      .map((c) => `  packages/${kind}/${name}: missing ${c.label}\n      -> ${c.hint}`),
+  ),
+  ...[...nestedGroups].map(
+    (folder) =>
+      `  ${folder}: a second group level\n      -> keep one level: layer/<group>/<file>, and make the inner folder its own group`,
+  ),
+];
 
 if (failures.length > 0) {
   console.error(
@@ -96,3 +172,15 @@ console.log(
   `[PASS] module-shape: ${domains.length} domains match the canonical shape ` +
     `(${domains.join(', ')}).`,
 );
+
+enforceBaseline({
+  label: 'module-shape',
+  root: repoRoot,
+  baselineFile: 'tools/lint/shape-baseline.json',
+  current: sortBaseline({ ...crowdedLayers(), ...strayGroups() }),
+  flags: process.argv.slice(2),
+  advice: (rule) =>
+    rule === 'files-in-layer'
+      ? `a layer folder holds at most ${MAX_FILES_IN_FOLDER} files; move related ones to <layer>/<group>/`
+      : 'name it after a folder in service/, create that service/<group>/, or move it to shared.ts',
+});

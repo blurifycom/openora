@@ -1,10 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { MONEY_SCALE } from '@openora/core/contracts';
-import {
-  canonicalizeMoneyString,
-  sanitizeCommandMetadata,
-} from '../chat-message-mapping.service.js';
+import { canonicalizeMoneyString, sanitizeCommandMetadata } from '../message/message.mappers.js';
 
 describe('canonicalizeMoneyString', () => {
   it.each([

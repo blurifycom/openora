@@ -91,7 +91,7 @@ or a `*-remote` plugin. Channel choice and delivery semantics stay in the
   identity is routeless.
 - A selected service that does not serve identity's routes (identity routeless or not loaded)
   resolves sessions read-only in its own database: no session refresh, no deletion of an expired
-  row, no idle expiry, no last-seen stamp (`create-app.ts` sets `readOnly` on the session resolver
+  row, no idle expiry, no last-seen stamp (`boot-plugins.ts` sets `readOnly` on the session resolver
   and `recordsActivity` off in the session chain), so its database login needs no write on
   `session`. The validation is unchanged, and the identity service does the writing.
 - Presence is forwarded: a due stamp is emitted as the outboxed `identity.session.seen` in a

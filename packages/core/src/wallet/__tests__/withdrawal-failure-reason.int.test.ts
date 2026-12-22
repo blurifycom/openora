@@ -1,3 +1,5 @@
+import { reconcileWithdrawalStatus } from '../service/withdrawal-approval/reconcile-withdrawal-status.js';
+import { autoApproveScreenedWithdrawal } from '../service/auto-approval/auto-approve-screened-withdrawal.js';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PaymentRejectedError } from '@openora/core/contracts';
@@ -101,8 +103,8 @@ describe('withdrawal failure reason', () => {
       reason: { code: 'ADDRESS_NOT_WHITELISTED' },
     } as const;
     await Promise.all([
-      world.service.reconcileWithdrawalStatus(failed),
-      world.service.reconcileWithdrawalStatus(failed),
+      reconcileWithdrawalStatus(world.service, failed),
+      reconcileWithdrawalStatus(world.service, failed),
     ]);
 
     expect(moneyCompare(await balanceOf(db, walletId), '10')).toBe(0);
@@ -140,7 +142,7 @@ describe('withdrawal failure reason', () => {
     });
     const { transactionId } = await world.client(userId).withdraw(request());
 
-    await world.service.autoApproveScreenedWithdrawal({
+    await autoApproveScreenedWithdrawal(world.service, {
       userId,
       transactionId,
       reviewRequired: false,

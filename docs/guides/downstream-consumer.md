@@ -119,8 +119,8 @@ and each job reaches one of them.
 
 - **Chat writes from a process that does not run chat.** A module that writes chat state inside
   its own transaction binds the outbox writers from `@openora/core/engagement/server` over the
-  chat module's local ones: `OutboxChatSystemWriter` for `CHAT_SYSTEM_WRITER` and
-  `OutboxChatContextRoomCommands` for `CHAT_CONTEXT_ROOM_COMMANDS`. Each write becomes an event in
+  chat module's local ones: `createOutboxChatSystemWriter` for `CHAT_SYSTEM_WRITER` and
+  `createOutboxChatContextRoomCommands` for `CHAT_CONTEXT_ROOM_COMMANDS`. Each write becomes an event in
   the caller's transaction, so it commits or rolls back with the caller's own rows, and the chat
   service applies it after the relay delivers it. Nothing is read back: the caller names the
   context room (`roomId`) and each system message (`messageId`) with its own ids, and knows the

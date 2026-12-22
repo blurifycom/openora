@@ -4,11 +4,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   RgLimitExceededError,
   RgRateUnavailableError,
+  periodWindow,
   type RgLimitExceededData,
   type RgLimitsSnapshot,
   type SportsbookReserveArgs,
   type Uuid,
 } from '@openora/core/contracts';
+import { moneyScaleBy } from '@openora/core/server';
 import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
 import {
   PROVIDER,
@@ -22,6 +24,7 @@ import {
   type LedgerHarness,
 } from '../../../testing/sportsbook-ledger-harness.js';
 import { ledgerUserLimit, walletTransaction } from '../../schema/index.js';
+import { createLedgerRgLimits } from '../ledger-rg-limits/create-ledger-rg-limits.js';
 
 const CASINO = 'casino-int';
 
@@ -449,6 +452,7 @@ describe('the wager and loss spend of one stake check', () => {
     round?: string | null;
     currency?: string;
     providerName?: string;
+    status?: 'completed' | 'pending';
   };
   const debits = new Set(['bet', 'win_reversal']);
   const periods = ['daily', 'weekly', 'monthly'] as const;
@@ -464,7 +468,7 @@ describe('the wager and loss spend of one stake check', () => {
           direction: debits.has(leg.type) ? ('debit' as const) : ('credit' as const),
           amount: leg.amount,
           currency: leg.currency ?? 'USD',
-          status: 'completed' as const,
+          status: leg.status ?? ('completed' as const),
           providerName: leg.providerName ?? CASINO,
           providerRefId: randomUUID(),
           externalRoundId: leg.round === undefined ? null : leg.round,
@@ -560,6 +564,266 @@ describe('the wager and loss spend of one stake check', () => {
         period: target.period,
         used: expected[target.type][target.period],
       });
+    }
+  });
+
+  const windowEdges: Leg[] = [
+    ...round(
+      { type: 'bet', amount: '100', ago: '26 hours' },
+      { type: 'win', amount: '60', ago: '2 hours' },
+    ),
+    ...round(
+      { type: 'bet', amount: '10', ago: '2 days', currency: 'EUR' },
+      { type: 'bet', amount: '20', ago: '3 hours' },
+      { type: 'win', amount: '15', ago: '2 hours' },
+    ),
+    ...round(
+      { type: 'bet', amount: '50', ago: '8 days' },
+      { type: 'bet_reversal', amount: '50', ago: '6 days' },
+    ),
+    ...round(
+      { type: 'bet', amount: '30', ago: '8 days' },
+      { type: 'bet', amount: '10', ago: '5 days' },
+      { type: 'bet_reversal', amount: '40', ago: '4 days' },
+    ),
+    ...round(
+      { type: 'bet', amount: '8', ago: '31 days', currency: 'EUR' },
+      { type: 'win', amount: '30', ago: '10 days', currency: 'EUR' },
+      { type: 'win_reversal', amount: '30', ago: '10 hours', currency: 'EUR' },
+    ),
+    ...round(
+      { type: 'bet', amount: '5', ago: '2 days', providerName: PROVIDER },
+      { type: 'bet', amount: '7', ago: '5 hours' },
+      { type: 'win', amount: '6', ago: '4 hours' },
+    ),
+    ...round(
+      { type: 'bet', amount: '1000', ago: '2 days', status: 'pending' },
+      { type: 'bet', amount: '9', ago: '3 hours' },
+      { type: 'win', amount: '4', ago: '1 hour' },
+    ),
+  ];
+
+  const spentAtWindowEdges = {
+    wager: { daily: 36, weekly: 171, monthly: 161 },
+    loss: { daily: 86, weekly: 146, monthly: 76 },
+  };
+
+  it('keeps one answer per window for rounds that cross its edge', async () => {
+    const crossing = await player(
+      ...kinds.flatMap((type) => periods.map((period) => ({ type, period, amount: '1000000' }))),
+    );
+    await play(crossing.walletId, windowEdges);
+
+    for (const type of kinds) {
+      for (const period of periods) {
+        const target = and(
+          eq(ledgerUserLimit.userId, crossing.userId),
+          eq(ledgerUserLimit.type, type),
+          eq(ledgerUserLimit.period, period),
+        );
+        await db().update(ledgerUserLimit).set({ amount: '0' }).where(target);
+        expect(await check(crossing.userId, '0.01')).toEqual({
+          allowed: false,
+          limitType: type,
+          period,
+          limit: money(0),
+          used: money(spentAtWindowEdges[type][period]),
+          currency: 'USD',
+        });
+        await db().update(ledgerUserLimit).set({ amount: '1000000' }).where(target);
+      }
+    }
+  });
+
+  it('answers one window at a time with the same amounts', async () => {
+    const monitored = await player();
+    await play(monitored.walletId, windowEdges);
+    const now = new Date();
+
+    for (const type of kinds) {
+      for (const period of periods) {
+        const { from } = periodWindow(period, now);
+        expect(await h.rgLimits.spendFor(db(), monitored.userId, type, period, from, 'USD')).toBe(
+          money(spentAtWindowEdges[type][period]),
+        );
+      }
+    }
+  });
+
+  it('counts a leg on the window start and nets the round it opened', async () => {
+    const exact = await player();
+    const openedAt = new Date('2026-03-01T00:00:00.000Z');
+    const providerRef = { providerName: CASINO, externalRoundId: randomUUID() };
+    await db()
+      .insert(walletTransaction)
+      .values([
+        {
+          ...providerRef,
+          walletId: exact.walletId,
+          type: 'bet',
+          direction: 'debit',
+          amount: '10',
+          currency: 'USD',
+          status: 'completed',
+          providerRefId: randomUUID(),
+          createdAt: openedAt,
+        },
+        {
+          ...providerRef,
+          walletId: exact.walletId,
+          type: 'win',
+          direction: 'credit',
+          amount: '4',
+          currency: 'USD',
+          status: 'completed',
+          providerRefId: randomUUID(),
+          createdAt: new Date('2026-03-01T01:00:00.000Z'),
+        },
+      ]);
+    const lossSince = (from: Date) =>
+      h.rgLimits.spendFor(db(), exact.userId, 'loss', 'daily', from, 'USD');
+
+    expect(await lossSince(openedAt)).toBe(money(6));
+    expect(Number(await lossSince(new Date(openedAt.getTime() + 1)))).toBe(0);
+  });
+
+  it('refuses at the first limit in order when a later window holds a currency with no rate', async () => {
+    const unpriced = await player(
+      { type: 'wager', period: 'daily', amount: '100' },
+      { type: 'wager', period: 'weekly', amount: '200' },
+      { type: 'loss', period: 'daily', amount: '5' },
+    );
+    await play(unpriced.walletId, [
+      { type: 'bet', amount: '20', ago: '1 hour' },
+      { type: 'bet', amount: '3', ago: '3 days', currency: 'GBP' },
+    ]);
+
+    expect(await check(unpriced.userId, '1')).toEqual({
+      allowed: false,
+      limitType: 'wager',
+      period: 'weekly',
+      limit: money(200),
+      used: money(200),
+      currency: 'USD',
+    });
+
+    await unpriced.setLimit('20');
+    expect(await check(unpriced.userId, '1')).toEqual({
+      allowed: false,
+      limitType: 'wager',
+      period: 'daily',
+      limit: money(20),
+      used: money(20),
+      currency: 'USD',
+    });
+  });
+
+  it('prices the spend and the stake in the currency of each limit', async () => {
+    const mixed = await player(
+      { type: 'wager', period: 'daily', amount: '20.5', currency: 'EUR' },
+      { type: 'loss', period: 'weekly', amount: '40.5' },
+    );
+    await play(mixed.walletId, [
+      { type: 'bet', amount: '20', ago: '1 hour' },
+      { type: 'bet', amount: '10', ago: '2 hours', currency: 'EUR' },
+    ]);
+
+    expect(await check(mixed.userId, '0.5')).toEqual({ allowed: true });
+    expect(await check(mixed.userId, '1')).toEqual({
+      allowed: false,
+      limitType: 'loss',
+      period: 'weekly',
+      limit: money(40.5),
+      used: money(40),
+      currency: 'USD',
+    });
+    expect(await check(mixed.userId, '1.01')).toEqual({
+      allowed: false,
+      limitType: 'wager',
+      period: 'daily',
+      limit: money(20.5),
+      used: money(20),
+      currency: 'EUR',
+    });
+  });
+
+  it('prices the spend with the convert of the operator, not with its quote', async () => {
+    const priced = await player({ type: 'wager', period: 'daily', amount: '100' });
+    await play(priced.walletId, [{ type: 'bet', amount: '90', ago: '1 hour', currency: 'EUR' }]);
+    const converted = async (rate: string | null) => {
+      const limits = createLedgerRgLimits(h.testDb.drizzle, {
+        getRate: async () => ({ rate: '1.1', asOf: new Date().toISOString() }),
+        convert: async (amount) => (rate === null ? null : moneyScaleBy(amount, rate)),
+      });
+      return db().transaction((tx) => limits.checkWager(tx, priced.userId, '1', 'USD'));
+    };
+
+    expect(await converted('1.1')).toEqual({ allowed: true });
+    expect(await converted('1.122')).toMatchObject({ allowed: false, used: money(100.98) });
+    expect(await converted(null)).toMatchObject({ allowed: false, limitType: 'wager' });
+  });
+
+  it('does not lower the loss of other rounds by a round reversed above its stake', async () => {
+    const reversed = await player({ type: 'loss', period: 'daily', amount: '8' });
+    await play(reversed.walletId, [
+      ...round(
+        { type: 'bet', amount: '10', ago: '2 hours' },
+        { type: 'bet_reversal', amount: '15', ago: '1 hour' },
+      ),
+      { type: 'bet', amount: '8', ago: '1 hour' },
+    ]);
+
+    expect(await check(reversed.userId, '0.01')).toMatchObject({ allowed: false, used: money(8) });
+  });
+
+  it('counts deposits per window from their review time in every currency', async () => {
+    const depositor = await player(
+      ...periods.map((period) => ({ type: 'deposit' as const, period, amount: '1000000' })),
+    );
+    const deposit = (
+      amount: string,
+      ago: string,
+      extra: Partial<typeof walletTransaction.$inferInsert> = {},
+    ) => ({
+      walletId: depositor.walletId,
+      type: 'deposit' as const,
+      direction: 'credit' as const,
+      amount,
+      currency: 'USD',
+      status: 'completed' as const,
+      providerName: CASINO,
+      providerRefId: randomUUID(),
+      createdAt: sql`now() - ${ago}::interval`,
+      ...extra,
+    });
+    await db()
+      .insert(walletTransaction)
+      .values([
+        deposit('10', '2 hours'),
+        deposit('20', '3 hours', { status: 'pending' }),
+        deposit('40', '1 hour', { status: 'failed' }),
+        deposit('15', '2 days', { currency: 'EUR' }),
+        deposit('50', '40 days', { reviewedAt: new Date(Date.now() - 5 * 3_600_000) }),
+        deposit('70', '10 days'),
+      ]);
+
+    for (const [period, used] of Object.entries({ daily: 1080, weekly: 1110, monthly: 1180 })) {
+      const target = and(
+        eq(ledgerUserLimit.userId, depositor.userId),
+        sql`${ledgerUserLimit.period} = ${period}`,
+      );
+      await db().update(ledgerUserLimit).set({ amount: '0' }).where(target);
+      expect(
+        await db().transaction((tx) => h.rgLimits.checkDeposit(tx, depositor.userId, '1', 'USD')),
+      ).toEqual({
+        allowed: false,
+        limitType: 'deposit',
+        period,
+        limit: money(0),
+        used: money(used),
+        currency: 'USD',
+      });
+      await db().update(ledgerUserLimit).set({ amount: '1000000' }).where(target);
     }
   });
 

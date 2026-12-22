@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { call } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { AuditService } from '@openora/core/audit/server';
+import { auditOutboxWriter } from '@openora/core/audit/server';
 import {
   IDENTITY_READER,
   McpTransportConfigSchema,
@@ -12,17 +12,17 @@ import {
 } from '@openora/core/contracts';
 import { user } from '@openora/core/pam/schema/identity';
 import {
-  AdminGuard,
-  Container,
+  createAdminGuard,
+  createContainer,
   DRIZZLE,
   EVENT_BUS,
-  ModuleRegistryImpl,
+  createModuleRegistry,
   type CoreTokenCatalog,
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisRateLimiter,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisRateLimiter,
+  createRedisStreamsBroker,
   type OssContext,
 } from '@openora/core/server';
 import identityPlugin from '@openora/core/pam/plugins/identity';
@@ -40,8 +40,8 @@ import {
   adminRoleAssignment,
   adminRolePermission,
 } from '../schema/index.js';
-import { DbAdminPermissionResolver, IamService } from '../service/iam.service.js';
-import { McpTokenService } from '../service/mcp-token.service.js';
+import { createDbAdminPermissionResolver } from '../service/permission/db-admin-permission-resolver.js';
+import { createMcpTokenDeps } from '../service/mcp-token/mcp-token-deps.js';
 
 let testDb: TestDb;
 let redis: TestRedis;
@@ -75,17 +75,17 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
   }
 
   const events = createEventBus({
-    broker: new RedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(db),
+    broker: createRedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db }),
   });
-  const rateLimiter = new RedisRateLimiter(redis.client);
-  const container = new Container<CoreTokenCatalog>();
+  const rateLimiter = createRedisRateLimiter({ client: redis.client });
+  const container = createContainer<CoreTokenCatalog>();
   container.register(DRIZZLE, () => drizzle);
   container.register(EVENT_BUS, () => events);
   vi.stubEnv('WITHDRAWAL_PIN_HMAC_SECRET', randomUUID());
   try {
-    identityPlugin.register(new ModuleRegistryImpl(container));
+    identityPlugin.register(createModuleRegistry(container));
   } finally {
     vi.unstubAllEnvs();
   }
@@ -102,9 +102,9 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
       invitations.set(email, template.data);
     },
   };
-  const mcpTokens = new McpTokenService({
+  const mcpTokens = createMcpTokenDeps({
     drizzle,
-    audit: new AuditService(drizzle, events, identityReader),
+    audit: auditOutboxWriter(drizzle),
     events,
     rateLimiter,
     reauthentication: {
@@ -114,7 +114,7 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
     },
     config: McpTransportConfigSchema.parse({}),
   });
-  const service = new IamService({
+  const service = {
     drizzle,
     events,
     mailDispatch,
@@ -122,8 +122,13 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
     mcpTokens,
     userCommands: container.get(USER_COMMANDS),
     rateLimiter,
+  };
+  const guard = createAdminGuard({
+    drizzle,
+    sessions: undefined,
+    permissionResolver: createDbAdminPermissionResolver({ drizzle }),
+    events,
   });
-  const guard = new AdminGuard(drizzle, undefined, new DbAdminPermissionResolver(drizzle), events);
   return { db, id, roleId, invitations, router: createIamRouter(service, guard, mcpTokens) };
 }
 

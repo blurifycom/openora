@@ -8,6 +8,7 @@ import { migrate } from '../migrate.js';
 import { rgFlag } from '../schema/index.js';
 
 const ACTIVE_FLAG_INDEX = 'rg_flag_active_user_id_flag_type_limit_type_key';
+const ACTIVE_FLAG_MIGRATION_AT = 1797590527043;
 
 let db: TestDb;
 
@@ -21,14 +22,9 @@ afterEach(async () => {
 
 async function rewindToBeforeActiveFlagIndex() {
   await db.drizzle.db.execute(sql.raw(`DROP INDEX ${ACTIVE_FLAG_INDEX}`));
-  await db.drizzle.db.execute(sql`
-    DELETE FROM drizzle.__drizzle_migrations_compliance
-    WHERE created_at IN (
-      SELECT created_at FROM drizzle.__drizzle_migrations_compliance
-      ORDER BY created_at DESC
-      LIMIT 1
-    )
-  `);
+  await db.drizzle.db.execute(
+    sql`DELETE FROM drizzle.__drizzle_migrations_compliance WHERE created_at = ${ACTIVE_FLAG_MIGRATION_AT}`,
+  );
 }
 
 async function waitForMigrationBlockedOnLock() {

@@ -20,7 +20,7 @@ The wallet binds the port with `WalletReaderService`. The new methods:
   It replaces three copies of one query: the KYC withdrawal gate
   (`compliance/adapters/kyc-withdrawal-gate.ts`), KYC re-verification on deposit
   (`KycVerificationService.handleDeposit`) and the player's stored total
-  (`PlayerService.refreshTotalDeposits`, on its advisory-lock transaction). Each caller keeps its own
+  (`refreshTotalDeposits`, on its advisory-lock transaction). Each caller keeps its own
   pricing: the gate prices into the withdrawal's pivot, re-verification names the currencies it
   could not price, and the player total prices into the player's currency. `getLifetimeDeposit`
   now prices the same rows, so there is one deposits query.

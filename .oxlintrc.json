@@ -3,7 +3,8 @@
   "extends": ["./packages/core/oxlint/oxlintrc.json"],
   "jsPlugins": [
     "./tools/lint/oxlint-boundaries-plugin.mjs",
-    "./tools/lint/oxlint-module-shape-plugin.mjs"
+    "./tools/lint/oxlint-module-shape-plugin.mjs",
+    "./tools/lint/oxlint-functional-plugin.mjs"
   ],
   "plugins": ["unicorn", "typescript", "oxc", "import"],
   "rules": {
@@ -38,6 +39,15 @@
     "oss-module-shape/no-error-subclass": "error",
     "oss-module-shape/no-adapter-call-in-tx": "error",
     "oss-module-shape/no-sleep-in-tests": "error",
+    "oss-module-shape/file-matches-export": "error",
+    "oss-module-shape/error-class-in-errors-file": "error",
+    "oss-module-shape/one-class-per-file": "error",
+    "oss-module-shape/plugin-is-wiring": "error",
+    "oss-functional/no-class": "error",
+    "oss-functional/no-let": "error",
+    "oss-functional/no-array-mutation": "error",
+    "oss-functional/no-property-assignment": "error",
+    "no-param-reassign": "error",
     "import/no-default-export": "error"
   },
   "ignorePatterns": [

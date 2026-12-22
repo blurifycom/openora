@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { createCell } from '../cell.js';
 import { ClientMetaSchema, UuidSchema } from '../schemas/common.js';
 import type { AdminActionOf, AdminResource } from '../schemas/iam.js';
 import {
@@ -237,10 +238,10 @@ function subjectFieldOf(topic: DomainEventName): TriggerSubjectField | null {
   return 'playerId' in schema.shape ? 'playerId' : null;
 }
 
-let eventTriggers: readonly TriggerDescriptor[] | undefined;
+const eventTriggers = createCell<readonly TriggerDescriptor[] | null>(null);
 
-export function triggerCatalog(): readonly TriggerDescriptor[] {
-  eventTriggers ??= DOMAIN_EVENT_CATALOG.map((topic) => {
+function describeTriggers(): readonly TriggerDescriptor[] {
+  return DOMAIN_EVENT_CATALOG.map((topic) => {
     const [domain = topic] = topic.split('.');
     return {
       kind: 'event',
@@ -255,7 +256,12 @@ export function triggerCatalog(): readonly TriggerDescriptor[] {
       subjectField: subjectFieldOf(topic),
     };
   });
-  return eventTriggers;
+}
+
+export function triggerCatalog(): readonly TriggerDescriptor[] {
+  const triggers = eventTriggers.get() ?? describeTriggers();
+  eventTriggers.set(triggers);
+  return triggers;
 }
 
 export type McpInputIssue = { path: string; message: string };

@@ -23,10 +23,13 @@ export function kycStatusesMatching(statuses: readonly KycStatus[]): KycStatus[]
   return normalized.has('approved') ? [...normalized, 'verified'] : [...normalized];
 }
 
-export class PlayersFindService {
-  constructor(private readonly drizzle: DrizzleService) {}
+export type PlayersFindDeps = {
+  drizzle: DrizzleService;
+};
 
-  async find({
+function playersFindWhere(
+  db: DrizzleService['db'],
+  {
     status,
     kycStatus,
     country,
@@ -37,88 +40,96 @@ export class PlayersFindService {
     lastSeenFrom,
     lastSeenTo,
     minTotalDeposits,
-    sortBy,
-    sortDir,
-    limit,
-  }: PlayersFindInput): Promise<PlayersFind> {
-    const db = this.drizzle.db;
-    const requiredTags = [...new Set(tagKeys)];
-    const where = and(
-      status?.length ? inArray(player.status, status) : undefined,
-      kycStatus?.length ? inArray(player.kycStatus, kycStatusesMatching(kycStatus)) : undefined,
-      country ? sql`upper(${player.country}) = ${country.toUpperCase()}` : undefined,
-      currency ? eq(player.currency, currency.toUpperCase()) : undefined,
-      requiredTags.length > 0
-        ? inArray(
-            player.id,
-            db
-              .select({ playerId: playerTag.playerId })
-              .from(playerTag)
-              .innerJoin(tag, eq(tag.id, playerTag.tagId))
-              .where(and(inArray(tag.key, requiredTags), isNull(playerTag.removedAt)))
-              .groupBy(playerTag.playerId)
-              .having(sql`count(distinct ${tag.key}) = ${requiredTags.length}`),
-          )
-        : undefined,
-      registeredFrom ? gte(player.createdAt, dayStart(registeredFrom)) : undefined,
-      registeredTo ? lte(player.createdAt, dayEnd(registeredTo)) : undefined,
-      lastSeenFrom ? gte(player.lastSeenAt, dayStart(lastSeenFrom)) : undefined,
-      lastSeenTo ? lte(player.lastSeenAt, dayEnd(lastSeenTo)) : undefined,
-      minTotalDeposits ? gte(player.totalDeposits, minTotalDeposits) : undefined,
-    );
-    const direction = sql.raw(sortDir);
-    const [rows, totals] = await Promise.all([
-      db
-        .select({
-          playerId: player.id,
-          status: player.status,
-          kycStatus: player.kycStatus,
-          country: player.country,
-          currency: player.currency,
-          level: player.level,
-          registeredAt: player.createdAt,
-          lastSeenAt: player.lastSeenAt,
-          totalDeposits: player.totalDeposits,
-          totalWagered: player.totalWagered,
-        })
-        .from(player)
-        .where(where)
-        .orderBy(
-          sql`${SORT_COLUMNS[sortBy]} ${direction} nulls last`,
-          sql`${player.id} ${direction}`,
+  }: PlayersFindInput,
+) {
+  const requiredTags = [...new Set(tagKeys)];
+  return and(
+    status?.length ? inArray(player.status, status) : undefined,
+    kycStatus?.length ? inArray(player.kycStatus, kycStatusesMatching(kycStatus)) : undefined,
+    country ? sql`upper(${player.country}) = ${country.toUpperCase()}` : undefined,
+    currency ? eq(player.currency, currency.toUpperCase()) : undefined,
+    requiredTags.length > 0
+      ? inArray(
+          player.id,
+          db
+            .select({ playerId: playerTag.playerId })
+            .from(playerTag)
+            .innerJoin(tag, eq(tag.id, playerTag.tagId))
+            .where(and(inArray(tag.key, requiredTags), isNull(playerTag.removedAt)))
+            .groupBy(playerTag.playerId)
+            .having(sql`count(distinct ${tag.key}) = ${requiredTags.length}`),
         )
-        .limit(limit + 1),
-      db.select({ total: count() }).from(player).where(where),
-    ]);
-    const page = rows.slice(0, limit);
-    const tagsOf = await this.activeTagKeys(page.map((row) => row.playerId));
-    return {
-      total: totals[0]?.total ?? 0,
-      truncated: rows.length > limit,
-      players: page.map((row) => ({
-        ...row,
-        kycStatus: normalizeKycStatus(row.kycStatus),
-        registeredAt: row.registeredAt.toISOString(),
-        lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
-        tagKeys: tagsOf.get(row.playerId) ?? [],
-      })),
-    };
-  }
+      : undefined,
+    registeredFrom ? gte(player.createdAt, dayStart(registeredFrom)) : undefined,
+    registeredTo ? lte(player.createdAt, dayEnd(registeredTo)) : undefined,
+    lastSeenFrom ? gte(player.lastSeenAt, dayStart(lastSeenFrom)) : undefined,
+    lastSeenTo ? lte(player.lastSeenAt, dayEnd(lastSeenTo)) : undefined,
+    minTotalDeposits ? gte(player.totalDeposits, minTotalDeposits) : undefined,
+  );
+}
 
-  private async activeTagKeys(playerIds: readonly string[]): Promise<Map<string, TagKey[]>> {
-    if (playerIds.length === 0) {
-      return new Map();
-    }
-    const held = await this.drizzle.db
-      .select({ playerId: playerTag.playerId, key: tag.key })
-      .from(playerTag)
-      .innerJoin(tag, eq(tag.id, playerTag.tagId))
-      .where(and(inArray(playerTag.playerId, [...playerIds]), isNull(playerTag.removedAt)))
-      .orderBy(sql`${tag.key}::text`);
-    const byPlayer = new Map<string, TagKey[]>();
-    for (const { playerId, key } of held) {
-      byPlayer.set(playerId, [...(byPlayer.get(playerId) ?? []), key]);
-    }
-    return byPlayer;
+export async function findPlayers(
+  deps: PlayersFindDeps,
+  input: PlayersFindInput,
+): Promise<PlayersFind> {
+  const { sortBy, sortDir, limit } = input;
+  const db = deps.drizzle.db;
+  const where = playersFindWhere(db, input);
+  const direction = sql.raw(sortDir);
+  const [rows, totals] = await Promise.all([
+    db
+      .select({
+        playerId: player.id,
+        status: player.status,
+        kycStatus: player.kycStatus,
+        country: player.country,
+        currency: player.currency,
+        level: player.level,
+        registeredAt: player.createdAt,
+        lastSeenAt: player.lastSeenAt,
+        totalDeposits: player.totalDeposits,
+        totalWagered: player.totalWagered,
+      })
+      .from(player)
+      .where(where)
+      .orderBy(sql`${SORT_COLUMNS[sortBy]} ${direction} nulls last`, sql`${player.id} ${direction}`)
+      .limit(limit + 1),
+    db.select({ total: count() }).from(player).where(where),
+  ]);
+  const page = rows.slice(0, limit);
+  const tagsOf = await activeTagKeys(
+    deps,
+    page.map((row) => row.playerId),
+  );
+  return {
+    total: totals[0]?.total ?? 0,
+    truncated: rows.length > limit,
+    players: page.map((row) => ({
+      ...row,
+      kycStatus: normalizeKycStatus(row.kycStatus),
+      registeredAt: row.registeredAt.toISOString(),
+      lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
+      tagKeys: tagsOf.get(row.playerId) ?? [],
+    })),
+  };
+}
+
+async function activeTagKeys(
+  deps: PlayersFindDeps,
+  playerIds: readonly string[],
+): Promise<Map<string, TagKey[]>> {
+  if (playerIds.length === 0) {
+    return new Map();
   }
+  const held = await deps.drizzle.db
+    .select({ playerId: playerTag.playerId, key: tag.key })
+    .from(playerTag)
+    .innerJoin(tag, eq(tag.id, playerTag.tagId))
+    .where(and(inArray(playerTag.playerId, [...playerIds]), isNull(playerTag.removedAt)))
+    .orderBy(sql`${tag.key}::text`);
+  const byPlayer = new Map<string, TagKey[]>();
+  for (const { playerId, key } of held) {
+    byPlayer.set(playerId, [...(byPlayer.get(playerId) ?? []), key]);
+  }
+  return byPlayer;
 }

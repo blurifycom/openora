@@ -6,11 +6,8 @@ const logger = createLogger('cache');
 const loadsInFlight = new WeakMap<CacheAdapter, Map<string, Promise<unknown>>>();
 
 function loadsFor(cache: CacheAdapter): Map<string, Promise<unknown>> {
-  let loads = loadsInFlight.get(cache);
-  if (!loads) {
-    loads = new Map();
-    loadsInFlight.set(cache, loads);
-  }
+  const loads = loadsInFlight.get(cache) ?? new Map<string, Promise<unknown>>();
+  loadsInFlight.set(cache, loads);
   return loads;
 }
 
@@ -49,6 +46,15 @@ export async function cached<T>(
   return load;
 }
 
+async function readCached<T>(cache: CacheAdapter, key: string): Promise<T | undefined> {
+  try {
+    return await cache.get<T>(key);
+  } catch (err) {
+    logger.warn({ key, err }, 'cache get failed');
+    return undefined;
+  }
+}
+
 async function readThrough<T>(
   cache: CacheAdapter,
   key: string,
@@ -57,13 +63,7 @@ async function readThrough<T>(
   keep: (value: T) => boolean,
   stillCurrent: () => boolean,
 ): Promise<T> {
-  let hit: T | undefined;
-  try {
-    hit = await cache.get<T>(key);
-  } catch (err) {
-    logger.warn({ key, err }, 'cache get failed');
-    hit = undefined;
-  }
+  const hit = await readCached<T>(cache, key);
   if (hit !== undefined) {
     return hit;
   }

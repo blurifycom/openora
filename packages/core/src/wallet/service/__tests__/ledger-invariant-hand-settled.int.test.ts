@@ -20,8 +20,9 @@ import {
   walletTransaction,
   type WalletTransaction,
 } from '../../schema/index.js';
-import { ReconciliationService } from '../reconciliation.service.js';
-import { WalletService } from '../wallet.service.js';
+import { createReconciliationDeps } from '../reconciliation/deps.js';
+import { runLedgerInvariantCheck } from '../ledger-invariant/run-ledger-invariant-check.js';
+import { type WalletDeps } from '../shared/deps.js';
 
 const NO_GRACE = 0;
 const DEPOSIT = '10';
@@ -41,7 +42,7 @@ afterEach(async () => {
 function makeReconciliation() {
   const audit = makeAuditWriter();
   const paymentProviders = makePaymentProviderRegistry();
-  const walletService = new WalletService({
+  const walletService = {
     ...makeWithdrawalPorts(),
     drizzle: db.drizzle,
     events: makeEventBus(),
@@ -49,8 +50,8 @@ function makeReconciliation() {
     paymentProviders,
     audit,
     identityReader: makeIdentityReader(),
-  });
-  return new ReconciliationService({
+  } satisfies WalletDeps;
+  return createReconciliationDeps({
     drizzle: db.drizzle,
     events: makeEventBus(),
     wallet: walletService,
@@ -111,7 +112,7 @@ async function seedFailedWithdrawalNamedByFinding(manualCreditStatus: WalletTran
 
 async function ledgerFindingCount(): Promise<number> {
   const reconciliation = makeReconciliation();
-  const run = await reconciliation.runLedgerInvariant();
+  const run = await runLedgerInvariantCheck(reconciliation);
   if (!run) {
     throw new Error('runLedgerInvariant: the run did not claim its slot');
   }

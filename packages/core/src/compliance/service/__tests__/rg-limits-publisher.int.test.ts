@@ -29,14 +29,14 @@ import {
   walletTransaction,
 } from '@openora/core/wallet/schema';
 import { rgFlag, rgLimitVersion, userLimit } from '../../schema/index.js';
+import { backfillRgLimits } from '../rg-projection/backfill-rg-limits.js';
+import { readSnapshots } from '../rg-projection/read-snapshots.js';
 import {
-  RgLimitsPublisher,
-  backfillRgLimits,
-  readSnapshots,
   republishSessionLimit,
   stopSessionLimitClock,
-} from '../rg-limits-publisher.service.js';
-import { RgMonitoringService } from '../rg-monitoring.service.js';
+} from '../rg-projection/republish-rg-limits.js';
+import { createRgLimitsPublisher } from '../rg-projection/create-rg-limits-publisher.js';
+import { sweepRgFlags } from '../rg-monitoring/sweep-rg-flags.js';
 import { complianceServices, userEvents } from './compliance-fixture.js';
 
 let testDb: TestDb;
@@ -62,7 +62,7 @@ function setup() {
   return {
     db,
     container,
-    publisher: new RgLimitsPublisher(container.get(RG_LIMIT_LEDGER), events),
+    publisher: createRgLimitsPublisher(container.get(RG_LIMIT_LEDGER), events),
   };
 }
 
@@ -485,7 +485,7 @@ describe('session-limit projection', () => {
 
   it('ends the sign-in and requests a repair when the re-publish fails', async () => {
     const { db, container, ledger, userId, projection, versionRow } = await sessionPlayer(60, [10]);
-    const failing = new RgLimitsPublisher(
+    const failing = createRgLimitsPublisher(
       {
         remote: false,
         write: async (snapshot, tx) => {
@@ -706,9 +706,9 @@ describe('session-limit projection', () => {
 
   it('flags session time from the same sign-in the gate counts from', async () => {
     const { db, ledger, userId } = await sessionPlayer(60, [120, 10]);
-    const monitoring = new RgMonitoringService({ drizzle: testDb.drizzle, ledger });
+    const monitoring = { drizzle: testDb.drizzle, ledger, directory: null };
 
-    await monitoring.sweep();
+    await sweepRgFlags(monitoring);
 
     expect(
       await db

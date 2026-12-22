@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SportsbookRestriction } from '../../contract/index.js';
-import { changed } from '../restriction.service.js';
+import { changed } from '../restriction/changed.js';
 
 const restriction = (over: Partial<SportsbookRestriction> = {}): SportsbookRestriction => ({
   userId: '22222222-2222-4222-8222-222222222222',

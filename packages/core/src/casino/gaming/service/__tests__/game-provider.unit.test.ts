@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isMappingConstraint } from '../game-provider.service.js';
+import { isMappingConstraint } from '../provider/create-game-provider.js';
 
 describe('isMappingConstraint', () => {
   it.each([

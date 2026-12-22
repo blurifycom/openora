@@ -1,1 +1,1 @@
-export { backfillRgLimits } from '../service/rg-limits-publisher.service.js';
+export { backfillRgLimits } from '../service/rg-projection/backfill-rg-limits.js';

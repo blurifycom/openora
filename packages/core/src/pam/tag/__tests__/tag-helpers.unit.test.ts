@@ -1,24 +1,21 @@
-import { DatabaseError } from 'pg';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { tagKeys, WITHDRAWAL_SCREENER } from '@openora/core/contracts';
 import type { ControlPort, CoreTokenCatalog } from '@openora/core/server';
 import { PlayerTagAssignMetadataSchema, SYSTEM_ACTOR_ID } from '../contract/index.js';
-import tagPlugin, { manualReviewRefusal } from '../plugin.js';
+import tagPlugin from '../plugin.js';
+import { manualReviewRefusal } from '../wiring/assignment.js';
 import { tagKeysOf } from '../adapters/player-segment-reader.service.js';
-import {
-  amlHighRiskReason,
-  isPendingKycStatus,
-  withdrawalScreeningInput,
-} from '../service/tag-evaluation.service.js';
+import { amlHighRiskReason } from '../service/evaluation/on-aml-high-risk-detected.js';
+import { isPendingKycStatus } from '../service/evaluation/on-kyc-status-updated.js';
+import { withdrawalScreeningInput } from '../service/evaluation/on-withdrawal-requested.js';
 import {
   assignedByCountBreachOnly,
   mergeAssignMetadata,
-  pgErrorCode,
-  resolveRemovalReason,
-  TagRemovalReasonRequiredError,
-  tagChangeAuditEntry,
-} from '../service/tag.service.js';
+} from '../service/assignment/assign-player-tag.js';
+import { resolveRemovalReason } from '../service/assignment/remove-player-tag.js';
+import { TagRemovalReasonRequiredError } from '../service/assignment/assignment.errors.js';
+import { tagChangeAuditEntry } from '../service/shared/record-tag-change.js';
 
 type Metadata = NonNullable<Parameters<typeof mergeAssignMetadata>[0]>;
 
@@ -26,6 +23,7 @@ const amountBreach = (amount: string): NonNullable<Metadata['amountBreach']> => 
   amount,
   threshold: '100.00',
 });
+
 const countBreach = (count: number): NonNullable<Metadata['countBreach']> => ({
   count,
   thresholdCount: 3,
@@ -251,36 +249,6 @@ describe('resolveRemovalReason', () => {
   it('falls back to the default for a non sticky blank reason', () => {
     expect(resolveRemovalReason('   ', false)).toBe('manual tag removal');
     expect(resolveRemovalReason('', false)).toBe('manual tag removal');
-  });
-});
-
-describe('pgErrorCode', () => {
-  const dbError = (code: string) => {
-    const error = new DatabaseError('x', 0, 'error');
-    error.code = code;
-    return error;
-  };
-
-  it('reads the code of the driver error itself', () => {
-    expect(pgErrorCode(dbError('23505'))).toBe('23505');
-  });
-
-  it('reads the code of a driver error wrapped under .cause', () => {
-    expect(pgErrorCode(new Error('Failed query', { cause: dbError('23503') }))).toBe('23503');
-  });
-
-  it.each([
-    ['null', null],
-    ['a string', '23505'],
-    ['a plain object with a code', { code: '23505' }],
-    ['an error without a cause', new Error('x')],
-    ['an error with a plain object cause', new Error('x', { cause: { code: '23505' } })],
-    [
-      'a doubly wrapped driver error',
-      new Error('x', { cause: new Error('y', { cause: dbError('23505') }) }),
-    ],
-  ])('returns undefined for %s', (_name, error) => {
-    expect(pgErrorCode(error)).toBeUndefined();
   });
 });
 

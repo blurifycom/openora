@@ -9,9 +9,9 @@ description: >-
 
 Follow [the implementer brief](../deliver/implementer.md), plus this.
 
-1. Read an existing module such as `packages/core/src/wallet/` for the file shape.
-2. Run `pnpm gen module <name>`. It creates the files, registers the module in `extensions.config.ts` and wires a working `list` route. Fill the `// AGENT: implement here` regions and leave the wiring alone.
-3. Fill in: `schema/index.ts` (Drizzle tables, `propose-table-change` first), `contract/index.ts` (the source of truth for routes), `service/` (plain async methods, no HTTP concepts), `adapters/<vendor>/` (port implementations), `router/index.ts` (thin wiring, admin guard first), `plugin.ts` (DI wiring only).
+1. Read the target shape in `docs/standards/module-structure.md`; `packages/core/src/pam/player-note/` is a small module.
+2. Run `pnpm gen module <domain> <name>`. It writes a paginated read module with its e2e test and registers it.
+3. Extend: `schema/` (`propose-table-change` first), `contract/`, use cases (`pnpm gen use-case <module> <group> <name>`), `adapters/<vendor>/`, routes (`pnpm gen route`), `plugin.ts` (DI wiring only).
 4. Run `pnpm regen`, then `pnpm verify`.
 
 Done when the migration sits in the module's own `drizzle/migrations/`, the contract slice is exported through the domain barrel, every route has its E2E and every state change is audited.

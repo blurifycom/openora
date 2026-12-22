@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { HmacPaymentWebhookVerifier } from '../hmac-payment-webhook-verifier.js';
+import { createHmacPaymentWebhookVerifier } from '../create-hmac-payment-webhook-verifier.js';
 
 const SECRET = 'whsec_test_secret';
 const BODY = '{"event":"deposit.completed","amount":"10.50"}';
@@ -12,7 +12,7 @@ function sign(body: string, secret: string): string {
 }
 
 describe('HmacPaymentWebhookVerifier', () => {
-  const verifier = new HmacPaymentWebhookVerifier(SECRET);
+  const verifier = createHmacPaymentWebhookVerifier(SECRET);
 
   it('accepts a valid bare hex signature', () => {
     expect(verifier.verify(BODY, { [HEADER]: sign(BODY, SECRET) })).toBe(true);
@@ -49,9 +49,9 @@ describe('HmacPaymentWebhookVerifier', () => {
 
   it('rejects everything when the secret is unset or empty', () => {
     expect(
-      new HmacPaymentWebhookVerifier(undefined).verify(BODY, { [HEADER]: sign(BODY, '') }),
+      createHmacPaymentWebhookVerifier(undefined).verify(BODY, { [HEADER]: sign(BODY, '') }),
     ).toBe(false);
-    expect(new HmacPaymentWebhookVerifier('').verify(BODY, { [HEADER]: sign(BODY, '') })).toBe(
+    expect(createHmacPaymentWebhookVerifier('').verify(BODY, { [HEADER]: sign(BODY, '') })).toBe(
       false,
     );
   });
@@ -84,7 +84,7 @@ describe('HmacPaymentWebhookVerifier', () => {
         fc.string(),
         fc.string(),
         (secret, body, otherBody) => {
-          const v = new HmacPaymentWebhookVerifier(secret);
+          const v = createHmacPaymentWebhookVerifier(secret);
           expect(v.verify(body, { [HEADER]: sign(body, secret) })).toBe(true);
           expect(v.verify(body, { [HEADER]: `sha256=${sign(body, secret)}` })).toBe(true);
           if (otherBody !== body) {

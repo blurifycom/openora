@@ -1,51 +1,33 @@
-import { implement } from '@orpc/server';
-import { getUserId, mapErrors, type OssContext } from '@openora/core/server';
+import { getUserId, implementContract } from '@openora/core/server';
 import { profileContract } from '../contract/index.js';
+import { getMyProfile, type ProfileDeps } from '../service/get-profile.service.js';
+import { updateMyProfile } from '../service/update-profile.service.js';
 import {
-  ProfileService,
-  UnsupportedDisplayCurrencyError,
-  PhoneCountryMismatchError,
-  BioBlockedError,
-  UnderageDateOfBirthError,
-  DateOfBirthLockedError,
-  ProfileUpdateRefusedError,
-} from '../service/profile.service.js';
-import { UsernameBlockedError } from '../../shared/username.js';
+  getMyDisplayCurrency,
+  setMyDisplayCurrency,
+  setMyDisplayDecimalPlaces,
+} from '../service/display-currency.service.js';
 
-export function createProfileRouter(profile: ProfileService) {
-  const os = implement(profileContract).$context<OssContext>();
+export function createProfileRouter(profile: ProfileDeps) {
+  const os = implementContract(profileContract);
 
   return os.router({
-    get: os.get.handler(({ context }) => profile.getMyProfile(getUserId(context))),
+    get: os.get.handler(({ context }) => getMyProfile(profile, getUserId(context))),
 
     update: os.update.handler(({ input, context }) =>
-      mapErrors(
-        {
-          BAD_REQUEST: [
-            PhoneCountryMismatchError,
-            UsernameBlockedError,
-            BioBlockedError,
-            UnderageDateOfBirthError,
-            DateOfBirthLockedError,
-          ],
-          CONFLICT: ProfileUpdateRefusedError,
-        },
-        () => profile.updateMyProfile(getUserId(context), input),
-      ),
+      updateMyProfile(profile, getUserId(context), input),
     ),
 
     getDisplayCurrency: os.getDisplayCurrency.handler(({ context }) =>
-      profile.getMyDisplayCurrency(getUserId(context)),
+      getMyDisplayCurrency(profile, getUserId(context)),
     ),
 
     setDisplayCurrency: os.setDisplayCurrency.handler(({ input, context }) =>
-      mapErrors({ BAD_REQUEST: UnsupportedDisplayCurrencyError }, () =>
-        profile.setMyDisplayCurrency(getUserId(context), input),
-      ),
+      setMyDisplayCurrency(profile, getUserId(context), input),
     ),
 
     setDisplayDecimalPlaces: os.setDisplayDecimalPlaces.handler(({ input, context }) =>
-      profile.setMyDisplayDecimalPlaces(getUserId(context), input),
+      setMyDisplayDecimalPlaces(profile, getUserId(context), input),
     ),
   });
 }

@@ -22,11 +22,11 @@ import {
   promoRankChallengeTier,
   promoRankChallengeWager,
 } from '../../schema/index.js';
-import {
-  RankChallengeAdminService,
-  RankChallengeLadderTierClaimedError,
-} from '../rank-challenge-admin.service.js';
-import { RankChallengeService } from '../rank-challenge.service.js';
+import { RankChallengeLadderTierClaimedError } from '../rank-challenge/rank-challenge.errors.js';
+import { getAdminRankChallengeLadder } from '../rank-challenge/get-admin-rank-challenge-ladder.js';
+import { setRankChallengeLadder } from '../rank-challenge/set-rank-challenge-ladder.js';
+import { listRankChallengeClaims } from '../rank-challenge/list-rank-challenge-claims.js';
+import { recordChallengeWager } from '../rank-challenge/record-challenge-wager.js';
 
 const CURRENCY = 'USD';
 const FIRST_TIER = { key: 'bronze', name: 'Bronze', position: 0, wagerThreshold: '100' };
@@ -78,15 +78,15 @@ function services(adminPause: AdminPause | null = null) {
   });
   return {
     audit,
-    player: new RankChallengeService(db.drizzle, sameCurrencyOnly, silentLogger, identity),
-    admin: new RankChallengeAdminService(db.drizzle, audit, identity),
+    player: { drizzle: db.drizzle, rates: sameCurrencyOnly, logger: silentLogger, identity },
+    admin: { drizzle: db.drizzle, audit, identity },
   };
 }
 
 async function seedLadder() {
   const { admin } = services();
-  const empty = await admin.getLadder();
-  const ladder = await admin.setLadder(randomUUID(), {
+  const empty = await getAdminRankChallengeLadder(admin);
+  const ladder = await setRankChallengeLadder(admin, randomUUID(), {
     version: empty.version,
     currency: CURRENCY,
     tiers: [
@@ -142,13 +142,13 @@ describe('a ladder save racing a wager that claims the tier the save removes', (
     const claimed = gate();
     const wagerCommit = gate();
     const wagering = db.drizzle.db.transaction(async (tx) => {
-      await player.recordWager(tx, wagerOf(userId));
+      await recordChallengeWager(player, tx, wagerOf(userId));
       claimed.open();
       await wagerCommit.passed;
     });
     await claimed.passed;
 
-    const saving = admin.setLadder(randomUUID(), {
+    const saving = setRankChallengeLadder(admin, randomUUID(), {
       version: seeded.version,
       currency: CURRENCY,
       tiers: [seeded.second],
@@ -166,7 +166,7 @@ describe('a ladder save racing a wager that claims the tier the save removes', (
     expect(await claims()).toEqual([
       { tierId: seeded.first.id, userId, cashAmount: '10.000000000000000000' },
     ]);
-    expect((await admin.listClaims()).map((c) => c.tierKey)).toEqual([FIRST_TIER.key]);
+    expect((await listRankChallengeClaims(admin)).map((c) => c.tierKey)).toEqual([FIRST_TIER.key]);
     expect(audit.entries).toEqual([]);
   });
 
@@ -176,14 +176,16 @@ describe('a ladder save racing a wager that claims the tier the save removes', (
     const { audit, player, admin } = services(adminPause);
     const userId = randomUUID();
 
-    const saving = admin.setLadder(randomUUID(), {
+    const saving = setRankChallengeLadder(admin, randomUUID(), {
       version: seeded.version,
       currency: CURRENCY,
       tiers: [seeded.second],
     });
     await adminPause.reached.passed;
 
-    const wagering = db.drizzle.db.transaction((tx) => player.recordWager(tx, wagerOf(userId)));
+    const wagering = db.drizzle.db.transaction((tx) =>
+      recordChallengeWager(player, tx, wagerOf(userId)),
+    );
     await waitForAdvisoryLockWaiter(db);
     adminPause.commit.open();
 
@@ -214,14 +216,16 @@ describe('a ladder save that edits a tier while a wager waits to claim it', () =
     const { player, admin } = services(adminPause);
     const userId = randomUUID();
 
-    const saving = admin.setLadder(randomUUID(), {
+    const saving = setRankChallengeLadder(admin, randomUUID(), {
       version: seeded.version,
       currency: CURRENCY,
       tiers: [{ ...seeded.first, ...change }, seeded.second],
     });
     await adminPause.reached.passed;
 
-    const wagering = db.drizzle.db.transaction((tx) => player.recordWager(tx, wagerOf(userId)));
+    const wagering = db.drizzle.db.transaction((tx) =>
+      recordChallengeWager(player, tx, wagerOf(userId)),
+    );
     await waitForAdvisoryLockWaiter(db);
     adminPause.commit.open();
 

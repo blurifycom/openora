@@ -23,49 +23,61 @@ export function dropOffRate(previous: number, current: number): number {
   return (previous - current) / previous;
 }
 
-export class FunnelAnalyticsService {
-  constructor(
-    private readonly drizzle: DrizzleService,
-    private readonly cache: CacheAdapter,
-    private readonly reporting: MoneyReportingPort,
-  ) {}
+type FunnelAnalyticsServiceDeps = {
+  drizzle: DrizzleService;
+  cache: CacheAdapter;
+  reporting: MoneyReportingPort;
+};
 
-  async conversion(query: FunnelQuery): Promise<ConversionFunnel> {
-    const key = `analytics:funnel.conversion:${JSON.stringify(query, Object.keys(query).sort())}`;
-    const cached = await this.cache.get<ConversionFunnel>(key);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const value = await this.computeConversion(query);
-    await this.cache.set(key, value, { ttlMs: ANALYTICS_CACHE_TTL_MS });
-    return value;
+async function conversion(
+  deps: FunnelAnalyticsServiceDeps,
+  query: FunnelQuery,
+): Promise<ConversionFunnel> {
+  const key = `analytics:funnel.conversion:${JSON.stringify(query, Object.keys(query).toSorted())}`;
+  const cached = await deps.cache.get<ConversionFunnel>(key);
+  if (cached !== undefined) {
+    return cached;
   }
-
-  private async computeConversion({ dateFrom, dateTo }: FunnelQuery): Promise<ConversionFunnel> {
-    const range = resolveFunnelRange(dateFrom, dateTo);
-
-    const registered = await this.drizzle.db
-      .select({ id: user.id, emailVerified: user.emailVerified })
-      .from(user)
-      .where(between(user.createdAt, range.from, range.to));
-    const verified = registered.filter((row) => row.emailVerified).map((row) => row.id);
-    const activity = await this.reporting.funnelActivity(verified);
-    const deposited = new Set(activity.deposited);
-    const placedBet = new Set(activity.placedBet);
-    const counts = {
-      registered: registered.length,
-      email_verified: verified.length,
-      first_deposit: verified.filter((id) => deposited.has(id)).length,
-      first_bet: verified.filter((id) => deposited.has(id) && placedBet.has(id)).length,
-    };
-
-    return FUNNEL_STAGES.map((stage, index) => {
-      const previousStage = FUNNEL_STAGES[index - 1];
-      return {
-        stage,
-        count: counts[stage],
-        dropOffRate: previousStage ? dropOffRate(counts[previousStage], counts[stage]) : null,
-      };
-    });
-  }
+  const value = await computeConversion(deps, query);
+  await deps.cache.set(key, value, { ttlMs: ANALYTICS_CACHE_TTL_MS });
+  return value;
 }
+
+async function computeConversion(
+  deps: FunnelAnalyticsServiceDeps,
+  { dateFrom, dateTo }: FunnelQuery,
+): Promise<ConversionFunnel> {
+  const range = resolveFunnelRange(dateFrom, dateTo);
+
+  const registered = await deps.drizzle.db
+    .select({ id: user.id, emailVerified: user.emailVerified })
+    .from(user)
+    .where(between(user.createdAt, range.from, range.to));
+  const verified = registered.filter((row) => row.emailVerified).map((row) => row.id);
+  const activity = await deps.reporting.funnelActivity(verified);
+  const deposited = new Set(activity.deposited);
+  const placedBet = new Set(activity.placedBet);
+  const counts = {
+    registered: registered.length,
+    email_verified: verified.length,
+    first_deposit: verified.filter((id) => deposited.has(id)).length,
+    first_bet: verified.filter((id) => deposited.has(id) && placedBet.has(id)).length,
+  };
+
+  return FUNNEL_STAGES.map((stage, index) => {
+    const previousStage = FUNNEL_STAGES[index - 1];
+    return {
+      stage,
+      count: counts[stage],
+      dropOffRate: previousStage ? dropOffRate(counts[previousStage], counts[stage]) : null,
+    };
+  });
+}
+
+export function createFunnelAnalyticsService(deps: FunnelAnalyticsServiceDeps) {
+  return {
+    conversion: (query: FunnelQuery) => conversion(deps, query),
+  };
+}
+
+export type FunnelAnalyticsService = ReturnType<typeof createFunnelAnalyticsService>;

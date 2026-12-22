@@ -11,11 +11,15 @@ import {
   resolveDisplayCurrencies,
   resolveExchangeRatePivot,
   queue,
+  createCell,
 } from '@openora/core/contracts';
 import * as z from 'zod';
-import { ExchangeRateService } from './service/exchange-rate.service.js';
+import { createExchangeRateService } from './service/exchange-rate.service.js';
 import { createExchangeRateRouter } from './router/index.js';
-import { ExchangeRateReaderService } from './adapters/exchange-rate-reader.service.js';
+import {
+  createExchangeRateReaderService,
+  type ExchangeRateReaderService,
+} from './adapters/exchange-rate-reader.service.js';
 
 const logger = createLogger('exchange-rate');
 
@@ -29,17 +33,21 @@ const RateWarmJobSchema = z.object({});
 const WARM_INTERVAL_MS = 30_000;
 const WARM_CONCURRENCY = 4;
 
+type WarmUp = {
+  reader: ExchangeRateReaderService;
+  pivot: string;
+  currencies: readonly string[];
+};
+
 export default {
   id: 'exchange-rate',
   register(ctx) {
-    let reader: ExchangeRateReaderService | null = null;
-    let warmCurrencies: readonly string[] = [];
-    let warmPivot = '';
+    const warmUp = createCell<WarmUp | null>(null);
 
     ctx.provide(EXCHANGE_RATE_READER, (c: TypedContainer<CoreTokenCatalog>) => {
       const platformConfig = c.get(PLATFORM_CONFIG);
       const exchangeRateConfig = platformConfig.exchangeRate;
-      const service = new ExchangeRateReaderService({
+      const service = createExchangeRateReaderService({
         drizzle: c.get(DRIZZLE),
         pivot: resolveExchangeRatePivot(exchangeRateConfig),
         cryptoProvider: c.has(CRYPTO_EXCHANGE_RATE_PROVIDER)
@@ -54,10 +62,8 @@ export default {
         providerTimeoutMs: exchangeRateConfig?.providerTimeoutMs ?? DEFAULT_PROVIDER_TIMEOUT_MS,
         failureCooldownMs: exchangeRateConfig?.failureCooldownMs ?? DEFAULT_FAILURE_COOLDOWN_MS,
       });
-      reader = service;
       const pivot = resolveExchangeRatePivot(exchangeRateConfig);
-      warmPivot = pivot;
-      warmCurrencies = [
+      const currencies = [
         ...new Set(
           [
             ...(platformConfig.wallet?.cryptoCurrencies ?? DEFAULT_CRYPTO_CURRENCIES),
@@ -67,6 +73,7 @@ export default {
             .filter((code) => code !== pivot),
         ),
       ];
+      warmUp.set({ reader: service, pivot, currencies });
       return service;
     });
 
@@ -74,14 +81,14 @@ export default {
       queue: RATE_WARM_QUEUE,
       schema: RateWarmJobSchema,
       handler: async () => {
-        if (!reader) {
+        const warm = warmUp.get();
+        if (!warm) {
           throw new Error('exchange rate warm-up: reader not constructed yet');
         }
-        const svc = reader;
-        const pivot = warmPivot;
-        await mapConcurrent(warmCurrencies, WARM_CONCURRENCY, async (currency) => {
+        const { reader, pivot, currencies } = warm;
+        await mapConcurrent(currencies, WARM_CONCURRENCY, async (currency) => {
           try {
-            await svc.getRate(currency, pivot);
+            await reader.getRate(currency, pivot);
           } catch (err) {
             logger.warn({ err, currency }, 'exchange rate warm-up failed');
           }
@@ -104,7 +111,7 @@ export default {
       }
 
       return createExchangeRateRouter(
-        new ExchangeRateService(c.get(EXCHANGE_RATE_READER), supported),
+        createExchangeRateService(c.get(EXCHANGE_RATE_READER), supported),
       );
     });
   },

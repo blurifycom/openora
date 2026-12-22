@@ -148,6 +148,13 @@
       "when": 1797590527043,
       "tag": "0020_dedupe_active_rg_flags",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797914643741,
+      "tag": "0021_kyc_submission_claim",
+      "breakpoints": true
     }
   ]
 }

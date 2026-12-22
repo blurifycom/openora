@@ -1,16 +1,16 @@
-import type { ErrorContext } from '@openora/core/contracts';
+import { createCell, type ErrorContext } from '@openora/core/contracts';
 
 export type ErrorReporter = (error: unknown, context?: ErrorContext) => void;
 
-let reporter: ErrorReporter | undefined;
+const reporter = createCell<ErrorReporter | undefined>(undefined);
 
 export function setErrorReporter(next: ErrorReporter | undefined): void {
-  reporter = next;
+  reporter.set(next);
 }
 
 export function reportError(error: unknown, context?: ErrorContext): void {
   try {
-    reporter?.(error, context);
+    reporter.get()?.(error, context);
   } catch {
     return;
   }

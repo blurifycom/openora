@@ -1,36 +1,36 @@
 import { randomUUID } from 'node:crypto';
 import {
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisPubSubRealtimeTransport,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisPubSubRealtimeTransport,
+  createRedisStreamsBroker,
 } from '@openora/core/server';
-import { AuditService } from '../audit/service/audit.service.js';
-import { DrizzleAccountReader } from '../pam/identity/adapters/account-reader.service.js';
-import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
-import { DrizzleMailRecipientDirectory } from '../pam/identity/admin-user-directory.js';
-import { PlayEligibilityService } from '../pam/identity/service/play-eligibility.service.js';
+import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
+import { createDrizzleAccountReader } from '../pam/identity/adapters/account-reader.service.js';
+import { createIdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
+import { createDrizzleMailRecipientDirectory } from '../pam/identity/admin-user-directory.js';
+import { createPlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
 import type { TestDb, TestRedis } from './real-infra.js';
 
 export function engagementFlowHarness({ drizzle }: TestDb, { client }: TestRedis) {
   const scope = randomUUID();
-  const realtime = new RedisPubSubRealtimeTransport(client, scope);
-  const broker = new RedisStreamsBroker(client, { serviceName: scope });
+  const realtime = createRedisPubSubRealtimeTransport(client, scope);
+  const broker = createRedisStreamsBroker(client, { serviceName: scope });
   const events = createEventBus({
     broker,
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
-  const identity = new IdentityReaderService(drizzle);
+  const identity = createIdentityReaderService({ drizzle });
   return {
     events,
     realtime,
     identity,
-    accounts: new DrizzleAccountReader(drizzle),
-    audit: new AuditService(drizzle, events, identity),
-    eligibility: new PlayEligibilityService(drizzle),
-    directory: new DrizzleMailRecipientDirectory(drizzle),
+    accounts: createDrizzleAccountReader({ drizzle }),
+    audit: auditOutboxWriter(drizzle),
+    eligibility: createPlayEligibilityService(drizzle),
+    directory: createDrizzleMailRecipientDirectory({ drizzle }),
     async close() {
       await Promise.all([broker.close(), realtime.close()]);
     },

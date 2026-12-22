@@ -36,6 +36,16 @@ function buildQueryString(query?: QueryParams): string {
   return `?${params.toString()}`;
 }
 
+function messageOf(errorBody: unknown) {
+  return typeof errorBody === 'object' &&
+    errorBody !== null &&
+    'message' in errorBody &&
+    typeof errorBody.message === 'string' &&
+    errorBody.message !== ''
+    ? errorBody.message
+    : null;
+}
+
 function buildClient(config: OssApiClientConfig | OssApiClient): OssApiClient {
   if ('get' in config && 'post' in config && 'patch' in config) {
     return config;
@@ -46,25 +56,17 @@ function buildClient(config: OssApiClientConfig | OssApiClient): OssApiClient {
     path: string,
     body?: unknown,
   ): Promise<T> => {
-    const init: RequestInit = { method, credentials: 'include' };
-    if (body !== undefined) {
-      init.headers = { 'content-type': 'application/json' };
-      init.body = JSON.stringify(body);
-    }
-    const res = await fetch(`${baseUrl}${path}`, init);
+    const res = await fetch(`${baseUrl}${path}`, {
+      method,
+      credentials: 'include',
+      ...(body !== undefined && {
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    });
     if (!res.ok) {
-      let message = `${method} ${path} -> ${res.status}`;
       const errorBody: unknown = await res.json().catch(() => null);
-      if (
-        typeof errorBody === 'object' &&
-        errorBody !== null &&
-        'message' in errorBody &&
-        typeof errorBody.message === 'string' &&
-        errorBody.message
-      ) {
-        message = errorBody.message;
-      }
-      throw new Error(message);
+      throw new Error(messageOf(errorBody) ?? `${method} ${path} -> ${res.status}`);
     }
     if (res.status === 204) {
       return undefined as T;

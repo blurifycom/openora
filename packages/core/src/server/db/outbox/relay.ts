@@ -1,7 +1,15 @@
-import { DAY_MS, HOUR_MS, MINUTE_MS } from '@openora/core/contracts';
-import type { MessageBrokerAdapter, EventEnvelope } from '@openora/core/contracts';
+import {
+  createCell,
+  type Cell,
+  DAY_MS,
+  HOUR_MS,
+  MINUTE_MS,
+  type MessageBrokerAdapter,
+  type EventEnvelope,
+} from '@openora/core/contracts';
 import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { createLogger } from '../../kernel/logger.js';
+import { foldAsync } from '../../kernel/fold-async.js';
 import { EVENT_RETENTION_MS } from '../../kernel/event-bus.js';
 import { eventOutbox, processedEvents, type EventOutboxRow } from './schema.js';
 import type { DrizzleDb } from '../drizzle.js';
@@ -34,6 +42,22 @@ export type OutboxRelayOptions = {
   onError?: (err: unknown) => void;
 };
 
+type RelayState = {
+  timer: ReturnType<typeof setInterval> | undefined;
+  draining: boolean;
+  lastPruneAt: number;
+  lastLagCheckAt: number;
+};
+
+type RelayDeps = {
+  db: DrizzleDb;
+  broker: MessageBrokerAdapter;
+  opts: OutboxRelayOptions;
+  state: Cell<RelayState>;
+};
+
+type PublishOutcome = Record<'published' | 'unsent', EventOutboxRow['eventId'][]>;
+
 export function toEnvelope(row: EventOutboxRow): EventEnvelope {
   return {
     eventId: row.eventId,
@@ -59,158 +83,174 @@ export async function oldestUnrelayedEvent(
   return row;
 }
 
-export class OutboxRelay {
-  private timer: ReturnType<typeof setInterval> | undefined;
-  private draining = false;
-  private lastPruneAt = 0;
-  private lastLagCheckAt = 0;
+export type OutboxRelay = ReturnType<typeof createOutboxRelay>;
 
-  constructor(
-    private readonly db: DrizzleDb,
-    private readonly broker: MessageBrokerAdapter,
-    private readonly opts: OutboxRelayOptions = {},
-  ) {}
+async function claimBatch({ db, opts }: RelayDeps): Promise<EventOutboxRow[]> {
+  const leaseExpiredBefore = sql`now() - ${CLAIM_LEASE_MS} * interval '1 millisecond'`;
+  const claimable = db
+    .select({ eventId: eventOutbox.eventId })
+    .from(eventOutbox)
+    .where(
+      and(
+        isNull(eventOutbox.publishedAt),
+        or(isNull(eventOutbox.claimedAt), lt(eventOutbox.claimedAt, leaseExpiredBefore)),
+      ),
+    )
+    .orderBy(asc(eventOutbox.occurredAt), sql`${eventOutbox.seq} asc nulls first`)
+    .limit(opts.batchSize ?? 100)
+    .for('update', { skipLocked: true });
+  const rows = await db
+    .update(eventOutbox)
+    .set({ claimedAt: sql`now()`, attempts: sql`${eventOutbox.attempts} + 1` })
+    .where(inArray(eventOutbox.eventId, claimable))
+    .returning();
+  return rows.toSorted(
+    (a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || (a.seq ?? -1) - (b.seq ?? -1),
+  );
+}
 
-  start(): void {
-    if (this.timer) {
-      return;
+async function publishRow({ db, broker, opts }: RelayDeps, row: EventOutboxRow): Promise<boolean> {
+  try {
+    await broker.publish(toEnvelope(row));
+    return true;
+  } catch (err) {
+    opts.onError?.(err);
+    await db
+      .update(eventOutbox)
+      .set({ claimedAt: null })
+      .where(eq(eventOutbox.eventId, row.eventId))
+      .catch((releaseErr: unknown) => opts.onError?.(releaseErr));
+    return false;
+  }
+}
+
+async function reportLagIfDue({ db, opts, state }: RelayDeps): Promise<void> {
+  if (Date.now() - state.get().lastLagCheckAt < LAG_CHECK_INTERVAL_MS) {
+    return;
+  }
+  state.update((prev) => ({ ...prev, lastLagCheckAt: Date.now() }));
+  try {
+    const backlog = await eventOutboxBacklog(db);
+    if (backlog.oldestPendingAgeMs > LAG_THRESHOLD_MS) {
+      logger.warn(
+        { pending: backlog.pending, oldestPendingAgeMs: Math.round(backlog.oldestPendingAgeMs) },
+        'event outbox lagging',
+      );
     }
-    this.timer = setInterval(() => void this.drainUntilIdle(), this.opts.intervalMs ?? 200);
-    this.timer.unref?.();
+  } catch (err) {
+    logger.error({ err }, 'event outbox lag check failed');
+    opts.onError?.(err);
+  }
+}
+
+async function pruneIfDue({ db, opts, state }: RelayDeps): Promise<void> {
+  if (Date.now() - state.get().lastPruneAt < PRUNE_INTERVAL_MS) {
+    return;
+  }
+  state.update((prev) => ({ ...prev, lastPruneAt: Date.now() }));
+  try {
+    await db
+      .delete(eventOutbox)
+      .where(lt(eventOutbox.publishedAt, new Date(Date.now() - EVENT_RETENTION_MS)));
+    await db
+      .delete(processedEvents)
+      .where(lt(processedEvents.processedAt, new Date(Date.now() - PROCESSED_EVENTS_RETENTION_MS)));
+  } catch (err) {
+    opts.onError?.(err);
+  }
+}
+
+async function publishBatch(deps: RelayDeps): Promise<number> {
+  const batch = await claimBatch(deps);
+  const deadline = Date.now() + PUBLISH_BUDGET_MS;
+  const { published, unsent } = await foldAsync(batch, {
+    seed: { published: [], unsent: [] } as PublishOutcome,
+    step: async (outcome, row) => {
+      if (Date.now() > deadline) {
+        return { ...outcome, unsent: [...outcome.unsent, row.eventId] };
+      }
+      return (await publishRow(deps, row))
+        ? { ...outcome, published: [...outcome.published, row.eventId] }
+        : outcome;
+    },
+  });
+  if (published.length > 0) {
+    await deps.db
+      .update(eventOutbox)
+      .set({ publishedAt: sql`now()` })
+      .where(inArray(eventOutbox.eventId, published));
+  }
+  if (unsent.length > 0) {
+    await deps.db
+      .update(eventOutbox)
+      .set({ claimedAt: null })
+      .where(inArray(eventOutbox.eventId, unsent));
+  }
+  return published.length;
+}
+
+export function createOutboxRelay(
+  db: DrizzleDb,
+  broker: MessageBrokerAdapter,
+  opts: OutboxRelayOptions = {},
+) {
+  const state = createCell<RelayState>({
+    timer: undefined,
+    draining: false,
+    lastPruneAt: 0,
+    lastLagCheckAt: 0,
+  });
+  const deps: RelayDeps = { db, broker, opts, state };
+  const patch = (next: Partial<RelayState>) => state.update((prev) => ({ ...prev, ...next }));
+
+  async function drainUntilIdle(): Promise<void> {
+    const batchSize = opts.batchSize ?? 100;
+    for (;;) {
+      const published = await drainOnce();
+      if (!state.get().timer || published !== batchSize) {
+        return;
+      }
+    }
   }
 
-  async stop(): Promise<void> {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = undefined;
-    }
-    while (this.draining) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
-  }
-
-  private async drainUntilIdle(): Promise<void> {
-    const batchSize = this.opts.batchSize ?? 100;
-    let published: number;
-    do {
-      published = await this.drainOnce();
-    } while (this.timer && published === batchSize);
-  }
-
-  async drainOnce(): Promise<number> {
-    if (this.draining) {
+  async function drainOnce(): Promise<number> {
+    if (state.get().draining) {
       return 0;
     }
-    this.draining = true;
+    patch({ draining: true });
     try {
-      await this.pruneIfDue();
-      const batch = await this.claimBatch();
-      const deadline = Date.now() + PUBLISH_BUDGET_MS;
-      const published: EventOutboxRow['eventId'][] = [];
-      const unsent: EventOutboxRow['eventId'][] = [];
-      for (const row of batch) {
-        if (Date.now() > deadline) {
-          unsent.push(row.eventId);
-        } else if (await this.publishRow(row)) {
-          published.push(row.eventId);
-        }
-      }
-      if (published.length > 0) {
-        await this.db
-          .update(eventOutbox)
-          .set({ publishedAt: sql`now()` })
-          .where(inArray(eventOutbox.eventId, published));
-      }
-      if (unsent.length > 0) {
-        await this.db
-          .update(eventOutbox)
-          .set({ claimedAt: null })
-          .where(inArray(eventOutbox.eventId, unsent));
-      }
-      return published.length;
+      await pruneIfDue(deps);
+      return await publishBatch(deps);
     } catch (err) {
-      this.opts.onError?.(err);
+      opts.onError?.(err);
       return 0;
     } finally {
-      await this.reportLagIfDue();
-      this.draining = false;
+      await reportLagIfDue(deps);
+      patch({ draining: false });
     }
   }
 
-  private async claimBatch(): Promise<EventOutboxRow[]> {
-    const leaseExpiredBefore = sql`now() - ${CLAIM_LEASE_MS} * interval '1 millisecond'`;
-    const claimable = this.db
-      .select({ eventId: eventOutbox.eventId })
-      .from(eventOutbox)
-      .where(
-        and(
-          isNull(eventOutbox.publishedAt),
-          or(isNull(eventOutbox.claimedAt), lt(eventOutbox.claimedAt, leaseExpiredBefore)),
-        ),
-      )
-      .orderBy(asc(eventOutbox.occurredAt), sql`${eventOutbox.seq} asc nulls first`)
-      .limit(this.opts.batchSize ?? 100)
-      .for('update', { skipLocked: true });
-    const rows = await this.db
-      .update(eventOutbox)
-      .set({ claimedAt: sql`now()`, attempts: sql`${eventOutbox.attempts} + 1` })
-      .where(inArray(eventOutbox.eventId, claimable))
-      .returning();
-    return rows.sort(
-      (a, b) => a.occurredAt.getTime() - b.occurredAt.getTime() || (a.seq ?? -1) - (b.seq ?? -1),
-    );
-  }
-
-  private async publishRow(row: EventOutboxRow): Promise<boolean> {
-    try {
-      await this.broker.publish(toEnvelope(row));
-      return true;
-    } catch (err) {
-      this.opts.onError?.(err);
-      await this.db
-        .update(eventOutbox)
-        .set({ claimedAt: null })
-        .where(eq(eventOutbox.eventId, row.eventId))
-        .catch((releaseErr: unknown) => this.opts.onError?.(releaseErr));
-      return false;
-    }
-  }
-
-  private async reportLagIfDue(): Promise<void> {
-    if (Date.now() - this.lastLagCheckAt < LAG_CHECK_INTERVAL_MS) {
-      return;
-    }
-    this.lastLagCheckAt = Date.now();
-    try {
-      const backlog = await eventOutboxBacklog(this.db);
-      if (backlog.oldestPendingAgeMs > LAG_THRESHOLD_MS) {
-        logger.warn(
-          { pending: backlog.pending, oldestPendingAgeMs: Math.round(backlog.oldestPendingAgeMs) },
-          'event outbox lagging',
-        );
+  return {
+    start(): void {
+      if (state.get().timer) {
+        return;
       }
-    } catch (err) {
-      logger.error({ err }, 'event outbox lag check failed');
-      this.opts.onError?.(err);
-    }
-  }
+      const timer = setInterval(() => void drainUntilIdle(), opts.intervalMs ?? 200);
+      patch({ timer });
+      timer.unref?.();
+    },
 
-  private async pruneIfDue(): Promise<void> {
-    if (Date.now() - this.lastPruneAt < PRUNE_INTERVAL_MS) {
-      return;
-    }
-    this.lastPruneAt = Date.now();
-    try {
-      await this.db
-        .delete(eventOutbox)
-        .where(lt(eventOutbox.publishedAt, new Date(Date.now() - EVENT_RETENTION_MS)));
-      await this.db
-        .delete(processedEvents)
-        .where(
-          lt(processedEvents.processedAt, new Date(Date.now() - PROCESSED_EVENTS_RETENTION_MS)),
-        );
-    } catch (err) {
-      this.opts.onError?.(err);
-    }
-  }
+    async stop(): Promise<void> {
+      const { timer } = state.get();
+      if (timer) {
+        clearInterval(timer);
+        patch({ timer: undefined });
+      }
+      while (state.get().draining) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    },
+
+    drainOnce,
+  };
 }

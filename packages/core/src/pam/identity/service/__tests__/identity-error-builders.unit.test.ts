@@ -1,17 +1,10 @@
 import fc from 'fast-check';
 import { ORPCError } from '@orpc/server';
 import { describe, expect, it } from 'vitest';
-import {
-  OtpCancelledError,
-  OtpCooldownError,
-  OtpInvalidError,
-  phoneOtpShadowKey,
-} from '../phone-login.service.js';
-import {
-  phoneVerificationCooldownError,
-  phoneVerificationInvalidError,
-} from '../phone-verification.service.js';
-import { generatedAdminUsername } from '../user-commands.service.js';
+import { OtpCancelledError, OtpCooldownError, OtpInvalidError } from '../phone/phone.errors.js';
+import { phoneOtpShadowKey } from '../phone/phone-otp-shadow-key.js';
+import { phoneVerificationInvalidError } from '../phone/confirm-phone-verification.js';
+import { generatedAdminUsername } from '../registration/drizzle-user-commands.js';
 
 describe('generatedAdminUsername', () => {
   it('is admin_ followed by 12 lowercase hex characters', () => {
@@ -75,13 +68,6 @@ describe('phone login errors', () => {
 });
 
 describe('phone verification errors', () => {
-  it('cooldown matches the login cooldown shape', () => {
-    const error = phoneVerificationCooldownError(1500);
-    expect(error.code).toBe('TOO_MANY_REQUESTS');
-    expect(error.data).toEqual({ retryAfterMs: 1500 });
-    expect(error.message).toBe(OtpCooldownError(1500).message);
-  });
-
   it('invalid does not say whether the code expired or was wrong', () => {
     const error = phoneVerificationInvalidError();
     expect(error.code).toBe('UNPROCESSABLE_CONTENT');

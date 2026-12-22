@@ -1,5 +1,11 @@
 import type { Hono } from 'hono';
-import { MINUTE_MS, CACHE, JOB_QUEUE, READINESS_CHECK_NAMES } from '@openora/core/contracts';
+import {
+  createCell,
+  MINUTE_MS,
+  CACHE,
+  JOB_QUEUE,
+  READINESS_CHECK_NAMES,
+} from '@openora/core/contracts';
 import type { Liveness, Readiness } from '@openora/core/contracts';
 import type { CoreTokenCatalog } from './core-token-catalog.js';
 import type { Container } from '../kernel/container.js';
@@ -17,11 +23,10 @@ type CheckResult = 'ok' | 'fail' | 'skipped';
 const logger = createLogger('readiness');
 
 function withTimeout(probe: Promise<void>, timeoutMs: number): Promise<void> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('readiness check timed out')), timeoutMs);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('readiness check timed out')), timeoutMs);
+    void probe.then(resolve, reject).finally(() => clearTimeout(timer));
   });
-  return Promise.race([probe, timeout]).finally(() => clearTimeout(timer));
 }
 
 function buildChecks(container: Container<CoreTokenCatalog>): Record<CheckName, Check> {
@@ -53,8 +58,8 @@ function createReadinessProbe(
   const checks = buildChecks(container);
   const failureLoggedAt = new Map<CheckName, number>();
   const skipLogged = new Set<CheckName>();
-  let inFlight: Promise<Readiness> | undefined;
-  let last: { at: number; report: Readiness } | undefined;
+  const inFlight = createCell<Promise<Readiness> | undefined>(undefined);
+  const last = createCell<{ at: number; report: Readiness } | undefined>(undefined);
 
   function noteFailure(name: CheckName, err: unknown): void {
     const now = Date.now();
@@ -74,40 +79,39 @@ function createReadinessProbe(
   }
 
   async function evaluate(): Promise<Readiness> {
-    const report: Readiness['checks'] = {};
-    await Promise.all(
+    const results = await Promise.all(
       READINESS_CHECK_NAMES.map(async (name) => {
-        let result: CheckResult;
-        try {
-          result = await runCheck(checks[name], timeoutMs);
-        } catch (err) {
+        const result = await runCheck(checks[name], timeoutMs).catch((err: unknown) => {
           noteFailure(name, err);
-          result = 'fail';
-        }
+          return 'fail' as const;
+        });
         if (result === 'skipped') {
           noteSkipped(name);
-        } else {
-          report[name] = result;
+          return [];
         }
+        return [[name, result] as const];
       }),
     );
+    const report: Readiness['checks'] = Object.fromEntries(results.flat());
     const failed = Object.values(report).includes('fail');
     return { status: failed ? 'unavailable' : 'ok', checks: report };
   }
 
   return () => {
-    if (last && Date.now() - last.at < reuseMs) {
-      return Promise.resolve(last.report);
+    const reusable = last.get();
+    if (reusable && Date.now() - reusable.at < reuseMs) {
+      return Promise.resolve(reusable.report);
     }
-    inFlight ??= evaluate()
-      .then((report) => {
-        last = { at: Date.now(), report };
-        return report;
-      })
-      .finally(() => {
-        inFlight = undefined;
-      });
-    return inFlight;
+    const pending =
+      inFlight.get() ??
+      evaluate()
+        .then((report) => {
+          last.set({ at: Date.now(), report });
+          return report;
+        })
+        .finally(() => inFlight.set(undefined));
+    inFlight.set(pending);
+    return pending;
   };
 }
 

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { offerIneligibility, type OfferEligibilityInput } from '../offer-eligibility.js';
+import {
+  offerIneligibility,
+  type OfferEligibilityInput,
+} from '../../service/offer/offer-ineligibility.js';
 
 type Offer = OfferEligibilityInput['offer'];
 

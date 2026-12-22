@@ -2,7 +2,12 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["extensions.config.ts", ".rulesync/hooks/*.mjs", ".rulesync/hooks/*.d.mts"],
+      "entry": [
+        "extensions.config.ts",
+        ".rulesync/hooks/*.mjs",
+        ".rulesync/hooks/*.d.mts",
+        "tools/lint/lint-baseline.ts"
+      ],
       "ignore": ["tools/templates/**"],
       "ignoreDependencies": ["valibot", "vite"],
       "ignoreBinaries": ["codex", "gitleaks"]
@@ -10,7 +15,7 @@
     "packages/core": {
       "entry": [
         "src/**/drizzle.config.ts",
-        "src/audit/service/audit-copy.service.ts",
+        "src/audit/service/copy/main.ts",
         "src/server/db/outbox/replay.ts",
         "src/{compliance,casino/*,engagement/*,fx/*,pam/*,promo/*,sportsbook/*}/index.ts",
         "vitest.mutation.config.ts",

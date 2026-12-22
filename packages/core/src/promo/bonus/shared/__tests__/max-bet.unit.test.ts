@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { moneyEquals } from '@openora/core/server';
-import { maxBetTermsIssues, resolveMaxBet } from '../max-bet.js';
+import { maxBetTermsIssues, resolveMaxBet } from '../../service/shared/resolve-max-bet.js';
 
 describe('resolveMaxBet', () => {
   it.each([

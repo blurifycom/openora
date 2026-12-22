@@ -1,4 +1,3 @@
-import { implement } from '@orpc/server';
 import {
   MINUTE_MS,
   RATE_LIMIT_KEYS,
@@ -9,23 +8,18 @@ import {
 import {
   assertRateLimit,
   getUserId,
-  mapErrors,
+  implementContract,
+  requireAdmin,
   type AdminGuard,
-  type OssContext,
 } from '@openora/core/server';
 import { supportChatContract } from '../contract/index.js';
 import {
-  SupportChatLinkMissingError,
   SupportChatNotConfiguredError,
-  SupportChatPlayerNotFoundError,
-  SupportChatUnavailableError,
-  SupportTicketEmailNotVerifiedError,
-  type SupportChatService,
-} from '../service/support-chat.service.js';
-import {
   SupportHistoryNotConfiguredError,
-  type SupportHistoryService,
-} from '../service/support-history.service.js';
+} from '../service/support-chat.errors.js';
+import { openSupportSession, type SupportChatDeps } from '../service/open-session.service.js';
+import { createSupportTicket } from '../service/create-ticket.service.js';
+import { getSupportHistory, type SupportHistoryDeps } from '../service/support-history.service.js';
 
 const SESSION_RATE_LIMIT = { limit: 10, windowMs: MINUTE_MS, onUnavailable: 'allow' } as const;
 const TICKET_RATE_LIMIT = { limit: 5, windowMs: 10 * MINUTE_MS, onUnavailable: 'allow' } as const;
@@ -37,12 +31,12 @@ export function createSupportChatRouter({
   limiter,
   adminGuard,
 }: {
-  session: SupportChatService | null;
-  history: SupportHistoryService | null;
+  session: SupportChatDeps | null;
+  history: SupportHistoryDeps | null;
   limiter: RateLimiterAdapter<RateLimitKey>;
   adminGuard: AdminGuard;
 }) {
-  const os = implement(supportChatContract).$context<OssContext>();
+  const os = implementContract(supportChatContract);
 
   return os.router({
     session: os.session.handler(async ({ context }) => {
@@ -52,19 +46,10 @@ export function createSupportChatRouter({
         makeRateLimitKey(RATE_LIMIT_KEYS.SUPPORT_CHAT_SESSION, userId),
         SESSION_RATE_LIMIT,
       );
-      return mapErrors(
-        {
-          NOT_FOUND: SupportChatPlayerNotFoundError,
-          SERVICE_UNAVAILABLE: [SupportChatNotConfiguredError, SupportChatUnavailableError],
-          INTERNAL_SERVER_ERROR: SupportChatLinkMissingError,
-        },
-        async () => {
-          if (!session) {
-            throw new SupportChatNotConfiguredError();
-          }
-          return session.openSession(userId, context.clientMeta);
-        },
-      );
+      if (!session) {
+        throw new SupportChatNotConfiguredError();
+      }
+      return openSupportSession(session, userId, context.clientMeta);
     }),
 
     createTicket: os.createTicket.handler(async ({ input, context }) => {
@@ -74,41 +59,25 @@ export function createSupportChatRouter({
         makeRateLimitKey(RATE_LIMIT_KEYS.SUPPORT_TICKET_CREATE, userId),
         TICKET_RATE_LIMIT,
       );
-      return mapErrors(
-        {
-          NOT_FOUND: SupportChatPlayerNotFoundError,
-          FORBIDDEN: SupportTicketEmailNotVerifiedError,
-          SERVICE_UNAVAILABLE: [SupportChatNotConfiguredError, SupportChatUnavailableError],
-        },
-        async () => {
-          if (!session) {
-            throw new SupportChatNotConfiguredError();
-          }
-          await session.createTicket(userId, input, context.clientMeta);
-          return { success: true as const };
-        },
-      );
+      if (!session) {
+        throw new SupportChatNotConfiguredError();
+      }
+      await createSupportTicket(session, userId, input, context.clientMeta);
+      return { success: true as const };
     }),
 
-    playerHistory: os.playerHistory.handler(async ({ input, context }) => {
-      const { userId: adminId } = await adminGuard.assert(context, 'support-chat', 'view');
-      await assertRateLimit(
-        limiter,
-        makeRateLimitKey(RATE_LIMIT_KEYS.SUPPORT_CHAT_HISTORY, adminId),
-        HISTORY_RATE_LIMIT,
-      );
-      return mapErrors(
-        {
-          NOT_FOUND: SupportChatPlayerNotFoundError,
-          SERVICE_UNAVAILABLE: SupportHistoryNotConfiguredError,
-        },
-        async () => {
-          if (!history) {
-            throw new SupportHistoryNotConfiguredError();
-          }
-          return history.getHistory(input.userId, input.includeResolved ?? false);
-        },
-      );
-    }),
+    playerHistory: os.playerHistory
+      .use(requireAdmin(adminGuard, 'support-chat', 'view'))
+      .handler(async ({ input, context }) => {
+        await assertRateLimit(
+          limiter,
+          makeRateLimitKey(RATE_LIMIT_KEYS.SUPPORT_CHAT_HISTORY, context.admin.userId),
+          HISTORY_RATE_LIMIT,
+        );
+        if (!history) {
+          throw new SupportHistoryNotConfiguredError();
+        }
+        return getSupportHistory(history, input.userId, input.includeResolved ?? false);
+      }),
   });
 }

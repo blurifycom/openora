@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, like } from 'drizzle-orm';
 import {
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
   type EventBus,
 } from '@openora/core/server';
 import type {
@@ -12,22 +12,21 @@ import type {
   SportsbookLedgerOutcome,
   SportsbookReserveArgs,
 } from '@openora/core/contracts';
-import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
-import { WalletCommandsService } from '../wallet/service/wallet-commands.service.js';
-import { LedgerPlayEligibilityService } from '../wallet/service/ledger-play-eligibility.service.js';
-import { LedgerRgLimitsService } from '../wallet/service/ledger-rg-limits.service.js';
+import { createIdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
+import { createWalletCommands } from '../wallet/service/commands/create-wallet-commands.js';
+import { createLedgerPlayEligibility } from '../wallet/service/ledger-play-eligibility/create-ledger-play-eligibility.js';
+import { createLedgerRgLimits } from '../wallet/service/ledger-rg-limits/create-ledger-rg-limits.js';
 import { usdPivotRates } from './exchange-rates.js';
-import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
+import { createWalletReader } from '../wallet/service/reader/create-wallet-reader.js';
 import { ledgerPlayEligibility, walletBalance, walletTransaction } from '../wallet/schema/index.js';
-import { AuditService } from '../audit/service/audit.service.js';
+import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
+import { bonusGrantPort } from '../promo/bonus/wiring/grant.js';
+import { bonusWageringPort } from '../promo/bonus/wiring/wagering.js';
 import { createTestDb, type TestDb } from './real-infra.js';
 import { seedWalletWithBalance } from './seed-wallet.js';
 import { seedPlayerWithUser } from './seed-player.js';
-import { SportsbookConfigService } from '../sportsbook/betting/service/config.service.js';
-import { SportsbookDebtService } from '../sportsbook/betting/service/debt.service.js';
-import { SportsbookSessionService } from '../sportsbook/betting/service/session.service.js';
-import { SportsbookLedgerService } from '../sportsbook/betting/service/ledger.service.js';
 import { sportsbookConfig, sportsbookSession } from '../sportsbook/betting/schema/index.js';
+import { makeSportsbookLedger } from '../sportsbook/betting/wiring/bet.js';
 
 export const PROVIDER = 'int-provider';
 
@@ -44,36 +43,26 @@ export async function bootLedger() {
   const { drizzle } = testDb;
   const events: EventBus = createEventBus({
     broker: inertBroker,
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
-  const identity = new IdentityReaderService(drizzle);
-  const audit = new AuditService(drizzle, events, identity);
-  const playEligibility = new LedgerPlayEligibilityService(drizzle);
-  const walletReader = new WalletReaderService({ drizzle, pivotCurrency: 'USD' });
+  const identity = createIdentityReaderService({ drizzle });
+  const audit = auditOutboxWriter(drizzle);
+  const playEligibility = createLedgerPlayEligibility(drizzle);
+  const walletReader = createWalletReader({ drizzle, pivotCurrency: 'USD' });
   const rates = usdPivotRates(drizzle);
-  const rgLimits = new LedgerRgLimitsService(drizzle, rates);
-  const walletCommands = new WalletCommandsService(playEligibility, audit, {
+  const rgLimits = createLedgerRgLimits(drizzle, rates);
+  const grants = bonusGrantPort({ audit, concurrency: 'multiple' });
+  const walletCommands = createWalletCommands(playEligibility, audit, {
     identityReader: identity,
     rgLimits,
+    bonusWagering: bonusWageringPort({ audit }),
+    bonusGrants: grants,
   });
-  const config = new SportsbookConfigService(drizzle, audit);
-  const debts = new SportsbookDebtService({
-    drizzle,
-    events,
-    audit,
-    identity,
-    wallet: walletCommands,
-    walletReader,
-  });
-  const sessions = new SportsbookSessionService({
-    drizzle,
-    audit,
-    config,
-    playEligibility,
-    walletReader,
-  });
-  const ledger = new SportsbookLedgerService({
+  const config = { drizzle, audit };
+  const debts = { drizzle, events, audit, identity, wallet: walletCommands, walletReader };
+  const sessions = { drizzle, audit, config, playEligibility, walletReader };
+  const ledger = makeSportsbookLedger({
     drizzle,
     events,
     audit,
@@ -90,7 +79,7 @@ export async function bootLedger() {
     currencies: [{ currency: 'USD', decimals: 2 }],
     promotions: { enabled: true, maxPromotionStakeUsd: null, funder: {} },
   });
-  return { testDb, ledger, debts, walletCommands, rgLimits };
+  return { testDb, ledger, debts, walletCommands, rgLimits, grants };
 }
 
 export const money = (amount: number | string) => {

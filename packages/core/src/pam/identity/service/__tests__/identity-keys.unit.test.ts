@@ -1,6 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { loginShadowKey, makeLoginRateLimitKey, toUser } from '../identity.service.js';
+import { loginShadowKey } from '../login/login-shadow-key.js';
+import { makeLoginRateLimitKey } from '../login/login-throttle-key.js';
+import { toUser } from '../shared/to-user.js';
 
 type In = Parameters<typeof toUser>[0];
 

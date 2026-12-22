@@ -14,22 +14,22 @@ import {
   type WagerTrackingCommands,
 } from '@openora/core/contracts';
 import {
-  Container,
+  createContainer,
   DRIZZLE,
   EVENT_BUS,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  ModuleRegistryImpl,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createModuleRegistry,
   createEventBus,
   findOneOrThrow,
   type CoreTokenCatalog,
 } from '@openora/core/server';
-import { AuditService } from '../audit/service/audit.service.js';
+import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
 import gamingPlugin from '../casino/gaming/plugin.js';
 import { game, gameProvider } from '../casino/gaming/schema/index.js';
-import { applyLedgerGames } from '../casino/gaming/service/ledger-game.service.js';
-import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
-import { PlayEligibilityService } from '../pam/identity/service/play-eligibility.service.js';
+import { applyLedgerGames } from '../casino/gaming/service/shared/apply-ledger-games.js';
+import { createIdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
+import { createPlayEligibilityService } from '../pam/identity/service/eligibility/play-eligibility.service.js';
 import bonusPlugin from '../promo/bonus/plugin.js';
 import walletPlugin from '../wallet/plugin.js';
 import { ledgerPlayEligibility, walletBalance, walletTransaction } from '../wallet/schema/index.js';
@@ -52,21 +52,22 @@ export function createCasinoLedger(
 ) {
   const events = createEventBus({
     broker,
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(db.drizzle.db),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: db.drizzle.db }),
   });
-  const identity = new IdentityReaderService(db.drizzle);
-  const audit = new AuditService(db.drizzle, events, identity);
-  const container = new Container<CoreTokenCatalog>();
+  const identity = createIdentityReaderService({ drizzle: db.drizzle });
+  const audit = auditOutboxWriter(db.drizzle);
+  const playEligibility = createPlayEligibilityService(db.drizzle);
+  const container = createContainer<CoreTokenCatalog>();
   container.register(DRIZZLE, () => db.drizzle);
   container.register(EVENT_BUS, () => events);
   container.register(AUDIT_WRITER, () => audit);
   container.register(IDENTITY_READER, () => identity);
-  container.register(PLAY_ELIGIBILITY, () => new PlayEligibilityService(db.drizzle));
+  container.register(PLAY_ELIGIBILITY, () => playEligibility);
   if (wagerTracking) {
     container.register(WAGER_TRACKING, () => wagerTracking);
   }
-  const registry = new ModuleRegistryImpl<CoreTokenCatalog>(container);
+  const registry = createModuleRegistry<CoreTokenCatalog>(container);
   walletPlugin.register(registry);
   gamingPlugin.register(registry);
   bonusPlugin.register(registry);
@@ -78,6 +79,8 @@ export function createCasinoLedger(
     reporting: container.get(MONEY_REPORTING),
     events,
     audit,
+    identity,
+    playEligibility,
   };
 }
 

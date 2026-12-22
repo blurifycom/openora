@@ -1,11 +1,13 @@
+export type { CmsDeps } from './service/shared/deps.js';
+export { PageNotFoundError } from './service/page/page.errors.js';
 export {
-  CmsService,
-  PageNotFoundError,
   BannerConfigurationNotFoundError,
-  BannerImageNotFoundError,
   BannerConfigurationIsDefaultError,
   BannerConfigurationImageCountError,
+} from './service/configuration/configuration.errors.js';
+export {
+  BannerImageNotFoundError,
   BannerImageHostNotAllowedError,
-} from './service/cms.service.js';
+} from './service/image/image.errors.js';
 export { createCmsRouter } from './router/index.js';
 export { default } from './plugin.js';

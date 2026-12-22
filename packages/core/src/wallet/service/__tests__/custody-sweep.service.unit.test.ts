@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyAdd, moneySubtract } from '@openora/core/server';
-import { gateSweepBalance } from '../custody-sweep.service.js';
+import { gateSweepBalance } from '../custody-sweep/gate-sweep-balance.js';
 
 const U = '0.000000000000000001';
 

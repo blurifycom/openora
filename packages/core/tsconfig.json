@@ -1,6 +1,7 @@
 {
   "extends": "./tsconfig/node-service.json",
   "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
     "rootDir": "src",
     "outDir": "dist",
     "paths": {

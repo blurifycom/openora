@@ -18,6 +18,7 @@ export type AuditActorType = z.infer<typeof AuditActorTypeSchema>;
 export const AuditSnapshotSchema = z
   .union([z.record(z.string(), z.unknown()), z.array(z.unknown())])
   .nullable();
+export type AuditSnapshot = z.infer<typeof AuditSnapshotSchema>;
 
 export const AuditLogEntrySchema = z.object({
   id: UuidSchema,

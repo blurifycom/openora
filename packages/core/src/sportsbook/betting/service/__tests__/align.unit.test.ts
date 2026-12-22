@@ -1,10 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import type { SportsbookProviderBetStatus } from '@openora/core/contracts';
-import { SportsbookProviderIdSchema } from '@openora/core/contracts';
+import {
+  type SportsbookProviderBetStatus,
+  SportsbookProviderIdSchema,
+} from '@openora/core/contracts';
 import { SPORTSBOOK_TRANSACTION_KINDS } from '../../contract/index.js';
-import { alignTxId, alignmentSteps } from '../align.service.js';
-import { ALIGN_TX_PREFIX, providerRequest } from '../ledger.service.js';
+import { alignTxId, ALIGN_TX_PREFIX, providerRequest } from '../bet/align-tx-id.js';
+import { alignmentSteps } from '../bet/alignment-steps.js';
 import type { SportsbookBetRow } from '../../schema/index.js';
 
 const BET_ID = '11111111-1111-4111-8111-111111111111';
@@ -64,14 +66,17 @@ const settleStep = (version: number, over: Record<string, unknown> = {}) => ({
     ...over,
   },
 });
+
 const confirmStep = (version: number) => ({
   kind: 'confirm',
   args: { ...key, providerTxId: id(version, 'confirm') },
 });
+
 const reopenStep = (version: number) => ({
   kind: 'reopen',
   args: { ...key, providerTxId: id(version, 'reopen'), expectedVersion: version },
 });
+
 const cancelStep = (version: number, reason: string) => ({
   kind: 'cancel',
   args: { ...key, providerTxId: id(version, 'cancel'), reason },

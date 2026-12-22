@@ -23,23 +23,22 @@ export async function loadExtensions(
   return filter ? filter(resolved) : resolved;
 }
 
+const MAX_LOOKUP_DEPTH = 8;
+
+function withAncestors(dir: string, depth: number): string[] {
+  const parent = dirname(dir);
+  return depth === 1 || parent === dir ? [dir] : [dir, ...withAncestors(parent, depth - 1)];
+}
+
 function findConfigUpwards(start: string): string {
-  let dir = start;
-  for (let i = 0; i < 8; i++) {
-    for (const ext of ['.js', '.ts']) {
-      const candidate = resolve(dir, `extensions.config${ext}`);
-      if (existsSync(candidate)) {
-        return candidate;
-      }
-    }
-    const parent = dirname(dir);
-    if (parent === dir) {
-      break;
-    }
-    dir = parent;
+  const found = withAncestors(start, MAX_LOOKUP_DEPTH)
+    .flatMap((dir) => ['.js', '.ts'].map((ext) => resolve(dir, `extensions.config${ext}`)))
+    .find((candidate) => existsSync(candidate));
+  if (found === undefined) {
+    throw new Error(
+      `extensions.config.js not found above ${start}. ` +
+        `Set EXTENSIONS_CONFIG to point at it explicitly.`,
+    );
   }
-  throw new Error(
-    `extensions.config.js not found above ${start}. ` +
-      `Set EXTENSIONS_CONFIG to point at it explicitly.`,
-  );
+  return found;
 }

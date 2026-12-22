@@ -46,7 +46,7 @@ function totalsPerCurrency(summary: FinancialSummary): FinancialCurrencyTotals[]
   const bonusCost = byCurrency(summary.bonusCost);
   const ngr = byCurrency(summary.ngr);
   const currencies = new Set([...deposits.keys(), ...withdrawals.keys(), ...ggr.keys()]);
-  return [...currencies].sort().map((currency) => ({
+  return [...currencies].toSorted().map((currency) => ({
     currency,
     deposits: deposits.get(currency) ?? '0',
     withdrawals: withdrawals.get(currency) ?? '0',
@@ -57,88 +57,115 @@ function totalsPerCurrency(summary: FinancialSummary): FinancialCurrencyTotals[]
   }));
 }
 
-export class FinancialAnalyticsService {
-  constructor(
-    private readonly reporting: MoneyReportingPort,
-    private readonly cache: CacheAdapter,
-  ) {}
+type FinancialAnalyticsDeps = {
+  reporting: MoneyReportingPort;
+  cache: CacheAdapter;
+};
 
-  async summary(query: FinancialSummaryQuery): Promise<FinancialSummary> {
-    return this.cached('financial.summary.v3', query, () => this.reporting.summary(query));
-  }
-
-  async ggr(query: FinancialGgrQuery): Promise<GgrSeries[]> {
-    return this.cached('financial.ggr', query, () => this.reporting.ggr(query));
-  }
-
-  async products(query: FinancialSummaryQuery): Promise<ProductRevenue[]> {
-    return this.cached('financial.products', query, () => this.reporting.products(query));
-  }
-
-  async ggrSummary({ currency, granularity, ...dates }: GgrSummaryInput, now = new Date()) {
-    const range = resolveGgrSummaryRange(dates, now);
-    const series = await this.ggr({
-      dateFrom: `${range.dateFrom}T00:00:00.000Z`,
-      dateTo: `${range.dateTo}T23:59:59.999Z`,
-      currency: currency?.toUpperCase(),
-      granularity,
-    });
-    return { ...range, granularity, series };
-  }
-
-  async financialSummary(
-    { currency, ...dates }: FinancialSummaryInput,
-    now = new Date(),
-  ): Promise<FinancialSummaryOverview> {
-    const range = resolveFinancialSummaryRange(dates, now);
-    const query = {
-      dateFrom: `${range.dateFrom}T00:00:00.000Z`,
-      dateTo: `${range.dateTo}T23:59:59.999Z`,
-      currency: currency?.toUpperCase(),
-    };
-    const [summary, products] = await Promise.all([this.summary(query), this.products(query)]);
-    const currencies = totalsPerCurrency(summary);
-    return {
-      ...range,
-      currencies: currencies.slice(0, FINANCIAL_SUMMARY_MAX_CURRENCIES),
-      products: products.slice(0, FINANCIAL_SUMMARY_MAX_PRODUCT_ROWS),
-      truncated:
-        currencies.length > FINANCIAL_SUMMARY_MAX_CURRENCIES ||
-        products.length > FINANCIAL_SUMMARY_MAX_PRODUCT_ROWS,
-    };
-  }
-
-  async paymentsFlow(
-    { dateFrom, dateTo, types, statuses, currency, granularity }: PaymentsFlowInput,
-    now = new Date(),
-  ): Promise<PaymentsFlow> {
-    const range = resolvePaymentsFlowRange({ dateFrom, dateTo }, now);
-    const query: PaymentsFlowQuery = {
-      ...range,
-      granularity,
-      types: types ?? PAYMENT_FLOW_TYPES,
-      statuses: statuses ?? null,
-      currency: currency?.toUpperCase() ?? null,
-    };
-    const rows = await this.cached('payments.flow', query, () =>
-      this.reporting.paymentsFlow(query),
-    );
-    return {
-      ...range,
-      granularity,
-      rows: rows.slice(0, PAYMENTS_FLOW_MAX_ROWS),
-      truncated: rows.length > PAYMENTS_FLOW_MAX_ROWS,
-    };
-  }
-
-  private async cached<T>(scope: string, query: object, compute: () => Promise<T>): Promise<T> {
-    const key = `analytics:${scope}:${JSON.stringify(query, Object.keys(query).sort())}`;
-    const cached = await this.cache.get<T>(key);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const value = await compute();
-    await this.cache.set(key, value, { ttlMs: ANALYTICS_CACHE_TTL_MS });
-    return value;
-  }
+async function summary(
+  deps: FinancialAnalyticsDeps,
+  query: FinancialSummaryQuery,
+): Promise<FinancialSummary> {
+  return cached(deps, 'financial.summary.v3', query, () => deps.reporting.summary(query));
 }
+
+async function ggr(deps: FinancialAnalyticsDeps, query: FinancialGgrQuery): Promise<GgrSeries[]> {
+  return cached(deps, 'financial.ggr', query, () => deps.reporting.ggr(query));
+}
+
+async function products(
+  deps: FinancialAnalyticsDeps,
+  query: FinancialSummaryQuery,
+): Promise<ProductRevenue[]> {
+  return cached(deps, 'financial.products', query, () => deps.reporting.products(query));
+}
+
+async function ggrSummary(
+  deps: FinancialAnalyticsDeps,
+  { currency, granularity, ...dates }: GgrSummaryInput,
+  now = new Date(),
+) {
+  const range = resolveGgrSummaryRange(dates, now);
+  const series = await ggr(deps, {
+    dateFrom: `${range.dateFrom}T00:00:00.000Z`,
+    dateTo: `${range.dateTo}T23:59:59.999Z`,
+    currency: currency?.toUpperCase(),
+    granularity,
+  });
+  return { ...range, granularity, series };
+}
+
+async function financialSummary(
+  deps: FinancialAnalyticsDeps,
+  { currency, ...dates }: FinancialSummaryInput,
+  now = new Date(),
+): Promise<FinancialSummaryOverview> {
+  const range = resolveFinancialSummaryRange(dates, now);
+  const query = {
+    dateFrom: `${range.dateFrom}T00:00:00.000Z`,
+    dateTo: `${range.dateTo}T23:59:59.999Z`,
+    currency: currency?.toUpperCase(),
+  };
+  const [totals, revenue] = await Promise.all([summary(deps, query), products(deps, query)]);
+  const currencies = totalsPerCurrency(totals);
+  return {
+    ...range,
+    currencies: currencies.slice(0, FINANCIAL_SUMMARY_MAX_CURRENCIES),
+    products: revenue.slice(0, FINANCIAL_SUMMARY_MAX_PRODUCT_ROWS),
+    truncated:
+      currencies.length > FINANCIAL_SUMMARY_MAX_CURRENCIES ||
+      revenue.length > FINANCIAL_SUMMARY_MAX_PRODUCT_ROWS,
+  };
+}
+
+async function paymentsFlow(
+  deps: FinancialAnalyticsDeps,
+  { dateFrom, dateTo, types, statuses, currency, granularity }: PaymentsFlowInput,
+  now = new Date(),
+): Promise<PaymentsFlow> {
+  const range = resolvePaymentsFlowRange({ dateFrom, dateTo }, now);
+  const query: PaymentsFlowQuery = {
+    ...range,
+    granularity,
+    types: types ?? PAYMENT_FLOW_TYPES,
+    statuses: statuses ?? null,
+    currency: currency?.toUpperCase() ?? null,
+  };
+  const rows = await cached(deps, 'payments.flow', query, () => deps.reporting.paymentsFlow(query));
+  return {
+    ...range,
+    granularity,
+    rows: rows.slice(0, PAYMENTS_FLOW_MAX_ROWS),
+    truncated: rows.length > PAYMENTS_FLOW_MAX_ROWS,
+  };
+}
+
+async function cached<T>(
+  deps: FinancialAnalyticsDeps,
+  scope: string,
+  query: object,
+  compute: () => Promise<T>,
+): Promise<T> {
+  const key = `analytics:${scope}:${JSON.stringify(query, Object.keys(query).toSorted())}`;
+  const cached = await deps.cache.get<T>(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const value = await compute();
+  await deps.cache.set(key, value, { ttlMs: ANALYTICS_CACHE_TTL_MS });
+  return value;
+}
+
+export function createFinancialAnalyticsService(deps: FinancialAnalyticsDeps) {
+  return {
+    summary: (query: FinancialSummaryQuery) => summary(deps, query),
+    ggr: (query: FinancialGgrQuery) => ggr(deps, query),
+    products: (query: FinancialSummaryQuery) => products(deps, query),
+    ggrSummary: (input: GgrSummaryInput, now?: Date) => ggrSummary(deps, input, now),
+    financialSummary: (input: FinancialSummaryInput, now?: Date) =>
+      financialSummary(deps, input, now),
+    paymentsFlow: (input: PaymentsFlowInput, now?: Date) => paymentsFlow(deps, input, now),
+  };
+}
+
+export type FinancialAnalyticsService = ReturnType<typeof createFinancialAnalyticsService>;

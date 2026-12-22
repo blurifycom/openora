@@ -1,8 +1,8 @@
 import { implement } from '@orpc/server';
 import { AdminGuard, type OssContext } from '@openora/core/server';
 import { analyticsContract } from '../contract/index.js';
-import { FinancialAnalyticsService } from '../service/financial-analytics.service.js';
-import { FunnelAnalyticsService } from '../service/funnel-analytics.service.js';
+import { type FinancialAnalyticsService } from '../service/financial-analytics.service.js';
+import { type FunnelAnalyticsService } from '../service/funnel-analytics.service.js';
 
 export function createAnalyticsRouter(
   financial: FinancialAnalyticsService,

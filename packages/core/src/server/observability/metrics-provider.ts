@@ -1,4 +1,4 @@
-import { MINUTE_MS } from '@openora/core/contracts';
+import { MINUTE_MS, createCell } from '@openora/core/contracts';
 import {
   createNoopMeter,
   metrics,
@@ -19,6 +19,7 @@ import {
   type ResourceMetrics,
 } from '@opentelemetry/sdk-metrics';
 import { createLogger } from '../kernel/logger.js';
+import { once } from '../kernel/once.js';
 import { rebindMeters } from './meter-binding.js';
 
 type Env = Record<string, string | undefined>;
@@ -83,50 +84,42 @@ export function buildMetricsResource(env: Env = process.env): Resource {
   return base.merge(detectResources({ detectors: [envDetector] }));
 }
 
-class FailureTolerantExporter implements PushMetricExporter {
-  private lastLoggedAt = Number.NEGATIVE_INFINITY;
-
-  readonly selectAggregationTemporality: PushMetricExporter['selectAggregationTemporality'];
-  readonly selectAggregation: PushMetricExporter['selectAggregation'];
-
-  constructor(private readonly inner: PushMetricExporter) {
-    this.selectAggregationTemporality = inner.selectAggregationTemporality?.bind(inner);
-    this.selectAggregation = inner.selectAggregation?.bind(inner);
-  }
-
-  export(batch: ResourceMetrics, done: (result: ExportResult) => void): void {
-    try {
-      this.inner.export(batch, (result) => {
-        if (result.code !== ExportResultCode.SUCCESS) {
-          this.noteFailure(result.error);
-        }
-        done(result);
-      });
-    } catch (error) {
-      this.noteFailure(error);
-      done({ code: ExportResultCode.FAILED });
-    }
-  }
-
-  async forceFlush(): Promise<void> {
-    await this.inner.forceFlush().catch((error: unknown) => this.noteFailure(error));
-  }
-
-  async shutdown(): Promise<void> {
-    await this.inner.shutdown().catch((error: unknown) => this.noteFailure(error));
-  }
-
-  private noteFailure(error: unknown): void {
+function createFailureTolerantExporter(inner: PushMetricExporter): PushMetricExporter {
+  const lastLoggedAt = createCell(Number.NEGATIVE_INFINITY);
+  const noteFailure = (error: unknown): void => {
     const now = Date.now();
-    if (now - this.lastLoggedAt < FAILURE_LOG_INTERVAL_MS) {
+    if (now - lastLoggedAt.get() < FAILURE_LOG_INTERVAL_MS) {
       return;
     }
-    this.lastLoggedAt = now;
+    lastLoggedAt.set(now);
     logger.warn({ err: error }, 'metrics export failed; will retry on the next interval');
-  }
+  };
+  return {
+    selectAggregationTemporality: inner.selectAggregationTemporality?.bind(inner),
+    selectAggregation: inner.selectAggregation?.bind(inner),
+    export: (batch: ResourceMetrics, done: (result: ExportResult) => void): void => {
+      try {
+        inner.export(batch, (result) => {
+          if (result.code !== ExportResultCode.SUCCESS) {
+            noteFailure(result.error);
+          }
+          done(result);
+        });
+      } catch (error) {
+        noteFailure(error);
+        done({ code: ExportResultCode.FAILED });
+      }
+    },
+    forceFlush: async (): Promise<void> => {
+      await inner.forceFlush().catch(noteFailure);
+    },
+    shutdown: async (): Promise<void> => {
+      await inner.shutdown().catch(noteFailure);
+    },
+  };
 }
 
-let globalOwner: MeterProvider | undefined;
+const globalOwner = createCell<MeterProvider | undefined>(undefined);
 
 export function isMetricsActive(): boolean {
   return metrics.getMeter('openora') !== createNoopMeter();
@@ -135,11 +128,20 @@ export function isMetricsActive(): boolean {
 function createProvider(env: Env, exporter: PushMetricExporter | undefined): MeterProvider {
   const { intervalMs, timeoutMs } = resolveExportTiming(env);
   const reader = new PeriodicExportingMetricReader({
-    exporter: new FailureTolerantExporter(exporter ?? new OTLPMetricExporter()),
+    exporter: createFailureTolerantExporter(exporter ?? new OTLPMetricExporter()),
     exportIntervalMillis: intervalMs,
     exportTimeoutMillis: timeoutMs,
   });
   return new MeterProvider({ resource: buildMetricsResource(env), readers: [reader] });
+}
+
+function tryCreateProvider(env: Env, exporter: PushMetricExporter | undefined) {
+  try {
+    return createProvider(env, exporter);
+  } catch (err) {
+    logger.warn({ err }, 'metrics not started: the exporter could not be created');
+    return undefined;
+  }
 }
 
 export function startMetrics(
@@ -149,11 +151,8 @@ export function startMetrics(
   if (!options.exporter && !isMetricsEnabled(env)) {
     return undefined;
   }
-  let provider: MeterProvider;
-  try {
-    provider = createProvider(env, options.exporter);
-  } catch (err) {
-    logger.warn({ err }, 'metrics not started: the exporter could not be created');
+  const provider = tryCreateProvider(env, options.exporter);
+  if (!provider) {
     return undefined;
   }
   const registerGlobal = options.registerGlobal !== false;
@@ -166,11 +165,20 @@ export function startMetrics(
       rebindMeters();
       return undefined;
     }
-    globalOwner = provider;
+    globalOwner.set(provider);
     rebindMeters();
   }
   const settleTimeoutMs = options.settleTimeoutMs ?? SETTLE_TIMEOUT_MS;
-  let stopped: Promise<void> | undefined;
+  const shutdown = once(async () => {
+    if (globalOwner.get() === provider) {
+      globalOwner.set(undefined);
+      metrics.disable();
+    }
+    await settleWithin(
+      provider.shutdown().catch((err: unknown) => logger.warn({ err }, 'metrics shutdown failed')),
+      settleTimeoutMs,
+    );
+  });
   return {
     provider,
     forceFlush: () =>
@@ -178,31 +186,17 @@ export function startMetrics(
         provider.forceFlush().catch((err: unknown) => logger.warn({ err }, 'metrics flush failed')),
         settleTimeoutMs,
       ),
-    shutdown: () => {
-      stopped ??= (async () => {
-        if (globalOwner === provider) {
-          globalOwner = undefined;
-          metrics.disable();
-        }
-        await settleWithin(
-          provider
-            .shutdown()
-            .catch((err: unknown) => logger.warn({ err }, 'metrics shutdown failed')),
-          settleTimeoutMs,
-        );
-      })();
-      return stopped;
-    },
+    shutdown,
   };
 }
 
 async function settleWithin(work: Promise<void>, timeoutMs: number): Promise<void> {
-  let timer: NodeJS.Timeout | undefined;
+  const timer = createCell<NodeJS.Timeout | undefined>(undefined);
   await Promise.race([
     work,
     new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, timeoutMs);
+      timer.set(setTimeout(resolve, timeoutMs));
     }),
   ]);
-  clearTimeout(timer);
+  clearTimeout(timer.get());
 }

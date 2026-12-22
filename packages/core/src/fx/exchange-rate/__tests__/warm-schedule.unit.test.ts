@@ -7,12 +7,12 @@ import {
   PLATFORM_CONFIG,
   type JobQueueAdapter,
 } from '@openora/core/contracts';
-import { Container, loadPlugins } from '@openora/core/server';
+import { createContainer, loadPlugins } from '@openora/core/server';
 
 const path = fileURLToPath(new URL('../plugin.ts', import.meta.url));
 
 async function schedulesUpserted(noRoutes: boolean) {
-  const container = new Container();
+  const container = createContainer();
   const registry = await loadPlugins([{ id: 'exchange-rate', path, noRoutes }], container);
   const scheduled: string[] = [];
   const jobQueue: JobQueueAdapter = {

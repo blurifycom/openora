@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, globSync, readFileSync } from 'node:fs';
 import { cite, DOCS } from '../lint/_messages.mjs';
 
 const PLUGINS = [
   'tools/lint/oxlint-boundaries-plugin.mjs',
   'tools/lint/oxlint-module-shape-plugin.mjs',
+  ...globSync('tools/lint/module-shape/*.mjs'),
+  'tools/lint/oxlint-functional-plugin.mjs',
+  ...globSync('tools/lint/functional/*.mjs'),
   'packages/core/oxlint/no-comments-plugin.mjs',
 ];
 const REPORT_CALLS = /\b(context\.report|reportUnlessBaselined)\(/g;

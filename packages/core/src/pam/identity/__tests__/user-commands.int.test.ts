@@ -3,9 +3,9 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisStreamsBroker,
 } from '@openora/core/server';
 import {
   createTestDb,
@@ -17,8 +17,8 @@ import {
 } from '../../../testing/real-infra.js';
 import { seedUser, uniqueUsername } from '../../../testing/seed-player.js';
 import { user } from '../schema/index.js';
-import { PlayEligibilityPublisher } from '../service/play-eligibility.service.js';
-import { DrizzleUserCommands } from '../service/user-commands.service.js';
+import { createPlayEligibilityPublisher } from '../service/eligibility/play-eligibility-publisher.js';
+import { createDrizzleUserCommands } from '../service/registration/drizzle-user-commands.js';
 
 let testDb: TestDb;
 let redis: TestRedis;
@@ -35,14 +35,18 @@ afterAll(async () => {
 function userCommands() {
   const { drizzle } = testDb;
   const events = createEventBus({
-    broker: new RedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
+    broker: createRedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
-  return new DrizzleUserCommands(
+  return createDrizzleUserCommands({
     drizzle,
-    new PlayEligibilityPublisher(drizzle, events, () => undefined),
-  );
+    playEligibility: createPlayEligibilityPublisher({
+      drizzle,
+      events,
+      projection: () => undefined,
+    }),
+  });
 }
 
 it('holds the user row from the name check to the write when no transaction is passed', async () => {

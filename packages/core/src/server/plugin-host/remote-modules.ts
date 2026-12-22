@@ -38,27 +38,23 @@ export function dependentsOf<C extends TokenCatalog>(
   plugins: readonly Plugin<C>[],
   domains: readonly RemoteDomain[],
 ): Map<string, RemoteDomain> {
-  const dropped = new Map<string, RemoteDomain>();
-  for (const domain of domains) {
-    for (const root of REMOTE_DOMAINS[domain].roots) {
-      dropped.set(root, domain);
-    }
-  }
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const plugin of plugins) {
-      if (dropped.has(plugin.id)) {
-        continue;
-      }
-      const cause = plugin.dependsOn?.map((id) => dropped.get(id)).find(Boolean);
-      if (cause) {
-        dropped.set(plugin.id, cause);
-        grew = true;
-      }
-    }
-  }
-  return dropped;
+  const roots = domains.flatMap((domain) =>
+    REMOTE_DOMAINS[domain].roots.map((root) => [root, domain] as const),
+  );
+  return withDependents(plugins, new Map<string, RemoteDomain>(roots));
+}
+
+function withDependents<C extends TokenCatalog>(
+  plugins: readonly Plugin<C>[],
+  dropped: Map<string, RemoteDomain>,
+): Map<string, RemoteDomain> {
+  const grown = plugins.reduce((known, plugin) => {
+    const cause = known.has(plugin.id)
+      ? undefined
+      : plugin.dependsOn?.map((id) => known.get(id)).find(Boolean);
+    return cause ? new Map([...known, [plugin.id, cause] as const]) : known;
+  }, dropped);
+  return grown.size === dropped.size ? dropped : withDependents(plugins, grown);
 }
 
 export async function withoutRemoteModules<C extends TokenCatalog>(

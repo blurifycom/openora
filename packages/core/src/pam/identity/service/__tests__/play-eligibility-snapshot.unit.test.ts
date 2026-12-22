@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { snapshotOf } from '../play-eligibility.service.js';
+import { snapshotOf } from '../eligibility/snapshot-of.js';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 

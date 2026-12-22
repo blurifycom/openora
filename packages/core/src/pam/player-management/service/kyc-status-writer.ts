@@ -1,5 +1,4 @@
-import { DrizzleService } from '@openora/core/server';
-import type { DrizzleDb } from '@openora/core/server';
+import { DrizzleService, type DrizzleDb } from '@openora/core/server';
 import type {
   KycStatus,
   KycStatusTransition,
@@ -9,55 +8,70 @@ import type {
 } from '@openora/core/contracts';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { player } from '@openora/core/pam/schema/profile';
-import { PlayerNotFoundError } from './player.service.js';
+import { PlayerNotFoundError } from './player-management.errors.js';
 
 type ConditionalUpdateRow = { previous_status: KycStatus; player_id: string };
 
-export class PlayerKycStatusWriter implements KycStatusWriter {
-  constructor(private readonly drizzle: DrizzleService) {}
+type PlayerKycStatusWriterDeps = {
+  drizzle: DrizzleService;
+};
 
-  async setStatus(
-    userId: Player['userId'],
-    status: KycStatus,
-    opts: { actorId: Player['userId'] | null; reason?: string; source: KycStatusSource },
-    tx?: unknown,
-  ): Promise<KycStatusTransition | null> {
-    const db = (tx as DrizzleDb | undefined) ?? this.drizzle.db;
+async function setStatus(
+  deps: PlayerKycStatusWriterDeps,
+  { userId, status, tx }: { userId: Player['userId']; status: KycStatus; tx?: unknown },
+): Promise<KycStatusTransition | null> {
+  const db = (tx as DrizzleDb | undefined) ?? deps.drizzle.db;
 
-    const { rows } = await db.execute<ConditionalUpdateRow>(sql`
+  const { rows } = await db.execute<ConditionalUpdateRow>(sql`
       UPDATE player
       SET kyc_status = ${status}
       FROM (SELECT kyc_status FROM player WHERE user_id = ${userId} FOR UPDATE) AS prev
       WHERE player.user_id = ${userId} AND prev.kyc_status <> ${status}
       RETURNING prev.kyc_status AS previous_status, player.id AS player_id
     `);
-    const changed = rows[0];
+  const changed = rows[0];
 
-    if (!changed) {
-      const [existing] = await db
-        .select({ id: player.id })
-        .from(player)
-        .where(eq(player.userId, userId));
-      if (!existing) {
-        throw new PlayerNotFoundError(userId);
-      }
-      return null;
+  if (!changed) {
+    const [existing] = await db
+      .select({ id: player.id })
+      .from(player)
+      .where(eq(player.userId, userId));
+    if (!existing) {
+      throw new PlayerNotFoundError(userId);
     }
-
-    return { playerId: changed.player_id, previousStatus: changed.previous_status };
+    return null;
   }
 
-  async fillDateOfBirth(
-    userId: Player['userId'],
-    dateOfBirth: NonNullable<Player['dateOfBirth']>,
-    tx?: unknown,
-  ): Promise<Player['id'] | null> {
-    const db = (tx as DrizzleDb | undefined) ?? this.drizzle.db;
-    const [filled] = await db
-      .update(player)
-      .set({ dateOfBirth })
-      .where(and(eq(player.userId, userId), isNull(player.dateOfBirth)))
-      .returning({ id: player.id });
-    return filled?.id ?? null;
-  }
+  return { playerId: changed.player_id, previousStatus: changed.previous_status };
+}
+
+async function fillDateOfBirth(
+  deps: PlayerKycStatusWriterDeps,
+  userId: Player['userId'],
+  dateOfBirth: NonNullable<Player['dateOfBirth']>,
+  tx?: unknown,
+): Promise<Player['id'] | null> {
+  const db = (tx as DrizzleDb | undefined) ?? deps.drizzle.db;
+  const [filled] = await db
+    .update(player)
+    .set({ dateOfBirth })
+    .where(and(eq(player.userId, userId), isNull(player.dateOfBirth)))
+    .returning({ id: player.id });
+  return filled?.id ?? null;
+}
+
+export function createPlayerKycStatusWriter(deps: PlayerKycStatusWriterDeps) {
+  return {
+    setStatus: (
+      userId: Player['userId'],
+      status: KycStatus,
+      _opts: { actorId: Player['userId'] | null; reason?: string; source: KycStatusSource },
+      tx?: unknown,
+    ) => setStatus(deps, { userId, status, tx }),
+    fillDateOfBirth: (
+      userId: Player['userId'],
+      dateOfBirth: NonNullable<Player['dateOfBirth']>,
+      tx?: unknown,
+    ) => fillDateOfBirth(deps, userId, dateOfBirth, tx),
+  } satisfies KycStatusWriter;
 }

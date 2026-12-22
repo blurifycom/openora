@@ -37,7 +37,7 @@ recipient as restricted (fail closed). The default renderer ignores it.
 
 The `mail` module binds both at boot (`packages/core/src/mail/plugin.ts`):
 
-- `EMAIL_SENDER` -> `StdoutEmailSender` (logs metadata, never sends).
+- `EMAIL_SENDER` -> `createStdoutEmailSender` (logs metadata, never sends).
 - `EMAIL_TEMPLATE_RENDERER` -> `DefaultEmailTemplateRenderer` (English-only plain text
   for every key, with a minimal generated HTML body).
 

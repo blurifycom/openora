@@ -1,30 +1,41 @@
-const WALLET_SERVICE = 'wallet/service/wallet.service.ts';
-const WALLET_RAILS = [
-  'wallet/service/reconciliation.service.ts',
-  'wallet/service/wallet-commands.service.ts',
-  'wallet/service/on-ramp.service.ts',
-];
+const walletGroups = (...groups) => groups.map((group) => `wallet/service/${group}/**/*.ts`);
+const WALLET_FUNDS = walletGroups('shared', 'balance', 'deposit', 'deposit-address', 'withdrawal');
+const WALLET_STAFF = walletGroups(
+  'withdrawal-approval',
+  'auto-approval',
+  'withdrawal-queue',
+  'adjustment',
+  'asset',
+  'address-book',
+  'history',
+  'ledger-row',
+);
+const WALLET_RAILS = walletGroups(
+  'reconciliation',
+  'reconciliation-checks',
+  'reconciliation-finding',
+  'commands',
+  'on-ramp',
+);
 const COMPLIANCE_CORE = [
-  'compliance/service/compliance.service.ts',
-  'compliance/service/kyc.service.ts',
-  'compliance/service/rg.service.ts',
+  'compliance/service/{country-rule,game-geo*,geo-check,kyc*,provider-geo}/*.ts',
+  'compliance/service/{rg-exclusion,rg-limit}/*.ts',
 ];
-const AUDIT_PLUGIN = 'audit/plugin.ts';
-const IDENTITY_SERVICE = 'pam/identity/service/identity.service.ts';
+const AUDIT_EVENTS = ['audit/plugin.ts', 'audit/service/event-record/**/*.ts'];
+const IDENTITY_SERVICE = 'pam/identity/service/**/*.ts';
 
 const SHARDS = {
-  'wallet-service-a': [`${WALLET_SERVICE}:1-2295`],
-  'wallet-service-b': [`${WALLET_SERVICE}:2296-99999`],
+  'wallet-service-a': WALLET_FUNDS,
+  'wallet-service-b': WALLET_STAFF,
   'wallet-rails': WALLET_RAILS,
   'wallet-rest': [
     'wallet/**/*.ts',
-    `!${WALLET_SERVICE}`,
-    ...WALLET_RAILS.map((file) => `!${file}`),
+    ...[...WALLET_FUNDS, ...WALLET_STAFF, ...WALLET_RAILS].map((file) => `!${file}`),
   ],
   'compliance-core': COMPLIANCE_CORE,
   'compliance-rest': ['compliance/**/*.ts', ...COMPLIANCE_CORE.map((file) => `!${file}`)],
-  'audit-plugin': [AUDIT_PLUGIN],
-  'audit-rest': ['audit/**/*.ts', `!${AUDIT_PLUGIN}`],
+  'audit-plugin': AUDIT_EVENTS,
+  'audit-rest': ['audit/**/*.ts', ...AUDIT_EVENTS.map((file) => `!${file}`)],
   'identity-service': [IDENTITY_SERVICE],
   'identity-rest': ['pam/identity/**/*.ts', `!${IDENTITY_SERVICE}`],
   'promo-gamification': ['promo/gamification/**/*.ts'],

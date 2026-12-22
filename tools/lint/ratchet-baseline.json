@@ -1,212 +1,350 @@
 {
-  "packages/core/src/admin-console/service/backoffice.service.ts": {
-    "max-params:BackofficeService.constructor": 5
+  "apps/mcp-server-dev/src/intent.ts": {
+    "max-lines-per-function:buildPlaybook": 81
   },
-  "packages/core/src/audit/plugin.ts": {
-    "max-lines": 1370,
-    "max-lines-per-function:mapEventToRecord": 1205
+  "packages/core/generators/src/config.ts": {
+    "max-lines-per-function:generator": 178
   },
-  "packages/core/src/casino/gaming/plugin.ts": {
-    "max-lines-per-function:register": 240
+  "packages/core/src/admin-console/contract/index.ts": {
+    "index-is-barrel": 24,
+    "unique-export-name:AdminUserSortBy": 1,
+    "unique-export-name:GamePerformanceFilter": 1,
+    "unique-export-name:GamePerformanceTrend": 1,
+    "unique-export-name:GamePerformanceTrendFilter": 1,
+    "unique-export-name:PlayerActivityFilter": 1
   },
-  "packages/core/src/casino/gaming/router/index.ts": {
-    "max-lines-per-function:createGamingRouter": 410
+  "packages/core/src/admin-console/router/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/casino/gaming/service/game-bulk.service.ts": {
-    "max-lines-per-function:GameBulkService.setGamesActive": 134
+  "packages/core/src/admin-console/service/backoffice.errors.ts": {
+    "unique-export-name:GameNotFoundError": 1,
+    "unique-export-name:UserNotFoundError": 1
   },
-  "packages/core/src/casino/gaming/service/game-category.service.ts": {
-    "max-params:GameCategoryService.constructor": 6
+  "packages/core/src/analytics/router/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/casino/gaming/service/gaming.service.ts": {
-    "max-lines-per-function:GamingService.accumulateExternalRound": 122,
-    "max-lines-per-function:GamingService.listGames": 122,
-    "max-lines-per-function:GamingService.updateGame": 196,
-    "max-lines-per-function:GamingService.updateGame.this.drizzle.db.transaction()": 164,
-    "max-params:GamingService.constructor": 9,
-    "max-params:GamingService.startRound": 5
+  "packages/core/src/audit/contract/index.ts": {
+    "index-is-barrel": 10
   },
-  "packages/core/src/cms/router/index.ts": {
-    "max-lines-per-function:createCmsRouter": 149
+  "packages/core/src/audit/migrate.ts": {
+    "max-lines-per-function:migrate": 99
   },
-  "packages/core/src/cms/service/cms.service.ts": {
-    "max-lines": 1366,
-    "max-lines-per-function:CmsService.setBannerImage": 121,
-    "max-params:CmsService.constructor": 5
+  "packages/core/src/audit/router/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/compliance/adapters/rg-standing-reader.service.ts": {
-    "max-params:readStandingFacts": 5
+  "packages/core/src/audit/schema/index.ts": {
+    "index-is-barrel": 11
   },
-  "packages/core/src/compliance/plugin.ts": {
-    "max-lines": 593,
-    "max-lines-per-function:register": 427
+  "packages/core/src/audit/service/copy/main.ts": {
+    "unique-export-name:main": 1
   },
-  "packages/core/src/compliance/router/index.ts": {
-    "max-lines-per-function:createComplianceRouter": 369
+  "packages/core/src/casino/gaming/adapters/rules/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/compliance/service/compliance.service.ts": {
-    "max-lines": 1408,
-    "max-params:ComplianceService.bulkWriteGameGeoRules": 5,
-    "max-params:ComplianceService.constructor": 8
+  "packages/core/src/casino/gaming/adapters/sort/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/compliance/service/kyc.service.ts": {
-    "max-lines-per-function:KycVerificationService.reconcile": 158,
-    "max-lines-per-function:KycVerificationService.reconcile.this.drizzle.db.transaction()": 138,
-    "max-params:KycVerificationService.overrideStatus": 5
+  "packages/core/src/casino/gaming/contract/shared.ts": {
+    "unique-export-name:SYSTEM_ACTOR_ID": 1
   },
-  "packages/core/src/compliance/service/rg-monitoring.service.ts": {
-    "max-params:RgMonitoringService.spendFor": 6
+  "packages/core/src/casino/gaming/service/catalog/update-game.ts": {
+    "max-lines-per-function:updateGame": 96
   },
-  "packages/core/src/compliance/service/rg-self-service.service.ts": {
-    "max-params:RgSelfServiceService.emitRequested": 6
+  "packages/core/src/casino/gaming/service/category/reorder-category-games.ts": {
+    "max-lines-per-function:reorderCategoryGames": 81
   },
-  "packages/core/src/compliance/service/rg.service.ts": {
-    "max-params:assertLimitOrdering": 6,
-    "max-params:RgService.activateCoolingOff": 5,
-    "max-params:RgService.activateSelfExclusion": 5,
-    "max-params:RgService.setPlayerLimit": 5
+  "packages/core/src/casino/gaming/service/provider/create-game-provider.ts": {
+    "max-lines-per-function:updateGameProvider": 83
+  },
+  "packages/core/src/casino/gaming/service/round/end-round.ts": {
+    "max-lines-per-function:accumulateExternalRound": 82
+  },
+  "packages/core/src/casino/gaming/service/round/round.errors.ts": {
+    "unique-export-name:InsufficientBalanceError": 1
+  },
+  "packages/core/src/casino/gaming/service/shared/shared.errors.ts": {
+    "unique-export-name:GameNotFoundError": 1
+  },
+  "packages/core/src/casino/lobby/contract/index.ts": {
+    "index-is-barrel": 12
+  },
+  "packages/core/src/casino/lobby/router/index.ts": {
+    "index-is-barrel": 3
+  },
+  "packages/core/src/casino/lobby/schema/index.ts": {
+    "index-is-barrel": 10
+  },
+  "packages/core/src/cms/service/configuration/get-public-banner.ts": {
+    "max-lines-per-function:getPublicBanner": 83
+  },
+  "packages/core/src/cms/service/image/set-banner-image.ts": {
+    "max-lines-per-function:setBannerImage": 102
+  },
+  "packages/core/src/compliance/schema/index.ts": {
+    "index-is-barrel": 28
+  },
+  "packages/core/src/compliance/service/kyc-staff/reverify-on-deposit.ts": {
+    "max-lines-per-function:reverifyOnDeposit": 94
+  },
+  "packages/core/src/compliance/service/shared/shared.errors.ts": {
+    "unique-export-name:PlayerNotFoundError": 1
+  },
+  "packages/core/src/contracts/adapters/admin-game-reporting.ts": {
+    "unique-export-name:GamePerformanceFilter": 1,
+    "unique-export-name:GamePerformanceTrend": 1,
+    "unique-export-name:GamePerformanceTrendFilter": 1
+  },
+  "packages/core/src/contracts/adapters/admin-permission.ts": {
+    "unique-export-name:AdminGrant": 1
+  },
+  "packages/core/src/contracts/adapters/admin-player-activity.ts": {
+    "unique-export-name:PlayerActivityFilter": 1
+  },
+  "packages/core/src/contracts/adapters/admin-user-directory.ts": {
+    "unique-export-name:AdminUserSortBy": 1
+  },
+  "packages/core/src/contracts/adapters/chat-moderation.ts": {
+    "unique-export-name:ChatModerationRoomId": 1,
+    "unique-export-name:ChatModerationScope": 1,
+    "unique-export-name:ChatPlatformBan": 1
+  },
+  "packages/core/src/contracts/adapters/index.ts": {
+    "max-lines": 792
+  },
+  "packages/core/src/contracts/adapters/mail-recipient-directory.ts": {
+    "unique-export-name:MailRecipient": 1
   },
   "packages/core/src/contracts/adapters/wallet-commands.ts": {
     "max-params:WalletCorrectionExceedsRoundError.constructor": 5
   },
-  "packages/core/src/contracts/schemas/events.ts": {
-    "max-lines": 1461
+  "packages/core/src/contracts/kit.ts": {
+    "unique-export-name:SortOrder": 1
   },
-  "packages/core/src/engagement/chat-commands/service/chat-commands.service.ts": {
-    "max-params:ChatCommandsService.constructor": 6
+  "packages/core/src/contracts/orpc/index.ts": {
+    "index-is-barrel": 2
   },
-  "packages/core/src/engagement/chat/plugin.ts": {
-    "max-lines": 527,
-    "max-lines-per-function:register": 391
+  "packages/core/src/contracts/schemas/identity.ts": {
+    "unique-export-name:User": 1
   },
-  "packages/core/src/engagement/chat/router/index.ts": {
-    "max-lines": 811,
-    "max-lines-per-function:createChatRouter": 694
+  "packages/core/src/contracts/schemas/player.ts": {
+    "unique-export-name:Player": 1
   },
-  "packages/core/src/engagement/chat/service/chat-room-ban.service.ts": {
-    "max-params:ChatRoomBanService.constructor": 5
+  "packages/core/src/contracts/schemas/tag.ts": {
+    "unique-export-name:PlayerTag": 1,
+    "unique-export-name:Tag": 1,
+    "unique-export-name:TagRule": 1
   },
-  "packages/core/src/engagement/chat/service/chat-room-invite.service.ts": {
-    "max-params:ChatRoomInviteService.constructor": 5,
-    "max-params:ChatRoomInviteService.joinByInvite": 5,
-    "max-params:ChatRoomInviteService.refuseInvite": 5
+  "packages/core/src/contracts/schemas/wallet-tx.ts": {
+    "unique-export-name:railFor": 1
   },
-  "packages/core/src/engagement/chat/service/chat-room-membership.service.ts": {
-    "max-params:ChatRoomMembershipService.constructor": 5
+  "packages/core/src/engagement/chat-commands/contract/index.ts": {
+    "index-is-barrel": 7
   },
-  "packages/core/src/engagement/chat/service/chat.service.ts": {
-    "max-lines": 2720
+  "packages/core/src/engagement/chat-commands/router/index.ts": {
+    "index-is-barrel": 2
   },
-  "packages/core/src/engagement/notifications/plugin.ts": {
-    "max-lines": 933,
-    "max-lines-per-function:register": 385
+  "packages/core/src/engagement/chat-commands/schema/index.ts": {
+    "index-is-barrel": 2
   },
-  "packages/core/src/engagement/social/service/social.service.ts": {
-    "max-params:SocialService.dissolveFriendship": 6
+  "packages/core/src/engagement/chat-commands/seed/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/engagement/support-chat/plugin.ts": {
-    "max-lines-per-function:register": 129
+  "packages/core/src/engagement/chat/contract/membership.ts": {
+    "unique-export-name:ChatRoomInvite": 1,
+    "unique-export-name:ChatRoomMember": 1
   },
-  "packages/core/src/iam/router/index.ts": {
-    "max-lines-per-function:createIamRouter": 140
+  "packages/core/src/engagement/chat/contract/moderation.ts": {
+    "unique-export-name:ChatModerationRoomId": 1,
+    "unique-export-name:ChatModerationScope": 1
+  },
+  "packages/core/src/engagement/chat/contract/room.ts": {
+    "unique-export-name:ChatRoomConfiguration": 1,
+    "unique-export-name:ChatRoomRule": 1
+  },
+  "packages/core/src/engagement/chat/contract/shared.ts": {
+    "unique-export-name:ChatMessage": 1,
+    "unique-export-name:ChatRoom": 1,
+    "unique-export-name:SortOrder": 1
+  },
+  "packages/core/src/engagement/chat/schema/member.ts": {
+    "unique-export-name:ChatRoomInvite": 1,
+    "unique-export-name:ChatRoomMember": 1
+  },
+  "packages/core/src/engagement/chat/schema/message.ts": {
+    "unique-export-name:ChatMessage": 1
+  },
+  "packages/core/src/engagement/chat/schema/moderation.ts": {
+    "unique-export-name:ChatPlatformBan": 1
+  },
+  "packages/core/src/engagement/chat/schema/room.ts": {
+    "unique-export-name:ChatRoom": 1,
+    "unique-export-name:ChatRoomConfiguration": 1,
+    "unique-export-name:ChatRoomRule": 1
+  },
+  "packages/core/src/engagement/chat/service/membership/close-account-in-room.ts": {
+    "max-lines-per-function:closeAccountInRoom": 86,
+    "max-lines-per-function:closeAccountInRoom.withAdvisoryXactLock()": 84
+  },
+  "packages/core/src/engagement/chat/service/membership/invite-to-room.ts": {
+    "max-lines-per-function:inviteToRoom": 88
+  },
+  "packages/core/src/engagement/chat/service/membership/room-invite-deps.ts": {
+    "max-params:createRoomInviteDeps": 5
+  },
+  "packages/core/src/engagement/chat/service/room/get-room-configuration.ts": {
+    "max-lines-per-function:updateRoomConfiguration": 81
+  },
+  "packages/core/src/engagement/chat/service/room/list-rooms.ts": {
+    "max-lines-per-function:listRooms": 90
+  },
+  "packages/core/src/engagement/chat/service/shared/deps.ts": {
+    "max-params:createMembershipDeps": 5
+  },
+  "packages/core/src/engagement/notifications/contract/index.ts": {
+    "index-is-barrel": 15,
+    "unique-export-name:Notification": 1
+  },
+  "packages/core/src/engagement/notifications/router/index.ts": {
+    "index-is-barrel": 4
+  },
+  "packages/core/src/engagement/notifications/schema/index.ts": {
+    "index-is-barrel": 2,
+    "unique-export-name:Notification": 1
+  },
+  "packages/core/src/engagement/social/contract/index.ts": {
+    "index-is-barrel": 14,
+    "unique-export-name:Friendship": 1
+  },
+  "packages/core/src/engagement/social/router/index.ts": {
+    "index-is-barrel": 1
+  },
+  "packages/core/src/engagement/social/schema/index.ts": {
+    "index-is-barrel": 2,
+    "unique-export-name:Friendship": 1
+  },
+  "packages/core/src/engagement/social/service/remove-friendship.service.ts": {
+    "max-params:dissolveFriendship": 6
+  },
+  "packages/core/src/engagement/support-chat/contract/index.ts": {
+    "index-is-barrel": 4
+  },
+  "packages/core/src/engagement/support-chat/router/index.ts": {
+    "index-is-barrel": 4
+  },
+  "packages/core/src/engagement/support-chat/schema/index.ts": {
+    "index-is-barrel": 2
+  },
+  "packages/core/src/fx/exchange-rate/contract/index.ts": {
+    "index-is-barrel": 5
+  },
+  "packages/core/src/fx/exchange-rate/router/index.ts": {
+    "index-is-barrel": 1
+  },
+  "packages/core/src/fx/exchange-rate/schema/index.ts": {
+    "index-is-barrel": 3
+  },
+  "packages/core/src/iam/contract/index.ts": {
+    "index-is-barrel": 17,
+    "unique-export-name:AdminInvitation": 1,
+    "unique-export-name:AdminRole": 1,
+    "unique-export-name:AdminRoleAssignment": 1
+  },
+  "packages/core/src/iam/contract/mcp-token.ts": {
+    "unique-export-name:McpToken": 1
+  },
+  "packages/core/src/iam/schema/index.ts": {
+    "index-is-barrel": 12,
+    "unique-export-name:AdminInvitation": 1,
+    "unique-export-name:AdminRole": 1,
+    "unique-export-name:AdminRoleAssignment": 1,
+    "unique-export-name:McpToken": 1
+  },
+  "packages/core/src/iam/seed/index.ts": {
+    "index-is-barrel": 1
+  },
+  "packages/core/src/mail/contract/index.ts": {
+    "index-is-barrel": 3,
+    "unique-export-name:MailRecipient": 1
   },
   "packages/core/src/money-remote/service/remote-money-port.service.ts": {
     "max-params:callRemote": 5
   },
-  "packages/core/src/pam/identity/admin-user-directory.ts": {
-    "max-params:DrizzleAdminUserDirectory.update": 5
+  "packages/core/src/pam/identity/contract/device.ts": {
+    "unique-export-name:TrustedDeviceItem": 1
   },
-  "packages/core/src/pam/identity/plugin.ts": {
-    "max-lines": 492,
-    "max-lines-per-function:register": 265
+  "packages/core/src/pam/identity/schema/user.ts": {
+    "unique-export-name:User": 1
   },
-  "packages/core/src/pam/identity/router/index.ts": {
-    "max-lines-per-function:createIdentityRouter": 384,
-    "max-params:createIdentityRouter": 8
+  "packages/core/src/pam/identity/service/device/device.types.ts": {
+    "unique-export-name:TrustedDeviceItem": 1
   },
-  "packages/core/src/pam/identity/service/admin-security.service.ts": {
-    "max-params:AdminSecurityService.clearTwoFactor": 5,
-    "max-params:AdminSecurityService.endSessionsOnDevice": 5,
-    "max-params:AdminSecurityService.revokeTrustedDevice": 5
+  "packages/core/src/pam/identity/service/shared/shared.errors.ts": {
+    "unique-export-name:UserNotFoundError": 1
   },
-  "packages/core/src/pam/identity/service/identity.service.ts": {
-    "max-depth:IdentityService.login": 5,
-    "max-lines": 2990,
-    "max-lines-per-function:IdentityService.confirmEmailChange": 139,
-    "max-lines-per-function:IdentityService.login": 375,
-    "max-params:IdentityService.recordRegistrationConsent": 7
+  "packages/core/src/pam/player-management/contract/index.ts": {
+    "index-is-barrel": 8
   },
-  "packages/core/src/pam/identity/service/phone-login.service.ts": {
-    "max-lines-per-function:PhoneLoginService.verifyOtp": 210
+  "packages/core/src/pam/player-management/router/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/pam/player-management/service/player.service.ts": {
-    "max-params:PlayerService.constructor": 9
+  "packages/core/src/pam/player-management/service/player-management.errors.ts": {
+    "unique-export-name:PlayerNotFoundError": 1
   },
-  "packages/core/src/pam/tag/plugin.ts": {
-    "max-lines-per-function:register": 122
+  "packages/core/src/pam/player-note/contract/index.ts": {
+    "index-is-barrel": 8
   },
-  "packages/core/src/promo/bonus/plugin.ts": {
-    "max-lines-per-function:register": 199
+  "packages/core/src/pam/player-note/router/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/promo/bonus/router/index.ts": {
-    "max-lines-per-function:createBonusRouter": 219
+  "packages/core/src/pam/player-note/schema/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/promo/bonus/service/grant-conversion.service.ts": {
-    "max-params:GrantConversionService.constructor": 7
+  "packages/core/src/pam/player-note/service/player-note.service.ts": {
+    "unique-export-name:PlayerNotFoundError": 1
   },
-  "packages/core/src/promo/bonus/service/grant-lifecycle.service.ts": {
-    "max-params:GrantLifecycleService.constructor": 5
+  "packages/core/src/pam/profile/contract/index.ts": {
+    "index-is-barrel": 4
   },
-  "packages/core/src/promo/bonus/service/offer.service.ts": {
-    "max-lines-per-function:OfferService.applyDeposit": 144
+  "packages/core/src/pam/profile/router/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/promo/bonus/service/wagering.service.ts": {
-    "max-lines-per-function:WageringService.wager": 164,
-    "max-params:WageringService.roundStakes": 5
+  "packages/core/src/pam/profile/schema/index.ts": {
+    "index-is-barrel": 6,
+    "unique-export-name:Player": 1
   },
-  "packages/core/src/promo/bonus/shared/grant-slot.ts": {
-    "max-params:withGrantSlotLock": 5
+  "packages/core/src/pam/tag/contract/index.ts": {
+    "index-is-barrel": 6,
+    "unique-export-name:SYSTEM_ACTOR_ID": 1
   },
-  "packages/core/src/promo/gamification/plugin.ts": {
-    "max-lines": 670,
-    "max-lines-per-function:register": 475,
-    "max-lines-per-function:register.ctx.routers.add()": 189
+  "packages/core/src/pam/tag/router/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/promo/gamification/router/index.ts": {
-    "max-lines-per-function:createGamificationRouter": 265
+  "packages/core/src/pam/tag/schema/index.ts": {
+    "index-is-barrel": 8,
+    "unique-export-name:PlayerTag": 1,
+    "unique-export-name:Tag": 1,
+    "unique-export-name:TagRule": 1
   },
-  "packages/core/src/promo/gamification/service/race-payout.service.ts": {
-    "max-lines-per-function:RacePayoutService.settleOne": 128
+  "packages/core/src/pam/tag/seed/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/promo/gamification/service/rakeback.service.ts": {
-    "max-params:RakebackService.constructor": 5
+  "packages/core/src/pam/tag/service/assignment/assignment.errors.ts": {
+    "unique-export-name:PlayerNotFoundError": 1
   },
-  "packages/core/src/promo/gamification/service/rank-challenge-payout.service.ts": {
-    "max-params:RankChallengePayoutService.constructor": 9
+  "packages/core/src/promo/bonus/contract/grant.ts": {
+    "unique-export-name:AdminGrant": 1
   },
-  "packages/core/src/promo/gamification/service/rank-payout.service.ts": {
-    "max-depth:RankPayoutService.announceRankChanges": 4,
-    "max-depth:RankPayoutService.payPeriodic": 4,
-    "max-params:RankPayoutService.constructor": 8,
-    "max-params:RankPayoutService.grant": 5,
-    "max-params:RankPayoutService.playersOwed": 5
+  "packages/core/src/promo/bonus/seed/index.ts": {
+    "index-is-barrel": 1
   },
-  "packages/core/src/promo/gamification/service/rank.service.ts": {
-    "max-lines-per-function:RankService.recordWager": 172,
-    "max-params:RankService.constructor": 6
+  "packages/core/src/promo/gamification/seed/index.ts": {
+    "index-is-barrel": 8
   },
-  "packages/core/src/promo/gamification/shared/payout-currency.ts": {
+  "packages/core/src/promo/gamification/service/shared/price-for-payout.ts": {
     "max-params:priceForPayout": 5
   },
   "packages/core/src/react/context/sse-realtime-client.ts": {
-    "max-lines-per-function:createSseRealtimeClientAdapter": 152
-  },
-  "packages/core/src/scripts/seed-demo-data.ts": {
-    "max-lines-per-function:seedDemoData": 329
-  },
-  "packages/core/src/server/auth/admin-guard.ts": {
-    "max-params:AdminGuard.constructor": 7,
-    "max-params:AdminGuard.emitUnauthorized": 6
+    "max-lines-per-function:createSseRealtimeClientAdapter": 125
   },
   "packages/core/src/server/auth/auth.ts": {
     "max-lines-per-function:createAuth": 142
@@ -215,40 +353,28 @@
     "max-lines-per-function:socialBetterAuthOptions": 146
   },
   "packages/core/src/server/db/migrate.ts": {
-    "max-lines-per-function:appendOnlyTableSql": 127
+    "max-lines-per-function:appendOnlyTableSql": 127,
+    "max-lines-per-function:runMigrations": 86
+  },
+  "packages/core/src/server/db/outbox/replay.ts": {
+    "unique-export-name:main": 1
   },
   "packages/core/src/server/kernel/cache.ts": {
     "max-params:cached": 5,
     "max-params:readThrough": 6
   },
-  "packages/core/src/server/kernel/redis-streams-broker.ts": {
-    "max-depth:RedisStreamsBroker.reclaimPending": 4,
-    "max-depth:RedisStreamsBroker.startLoop.<anonymous>": 5,
-    "max-params:RedisStreamsBroker.deadLetter": 6,
-    "max-params:RedisStreamsBroker.dispatch": 6,
-    "max-params:RedisStreamsBroker.reclaimPending": 5
+  "packages/core/src/server/observability/provider-metrics.ts": {
+    "max-lines-per-function:createProviderMetrics": 116
   },
   "packages/core/src/server/plugin-host/service-placement.ts": {
+    "max-lines-per-function:createServiceDefinition": 81
+  },
+  "packages/core/src/server/plugin-host/service-selection.ts": {
     "max-depth:closure": 4,
     "max-params:portBinders": 6
   },
-  "packages/core/src/server/runtime/create-app.ts": {
-    "max-lines-per-function:bootApp": 417
-  },
-  "packages/core/src/sportsbook/betting/plugin.ts": {
-    "max-lines-per-function:register": 166
-  },
   "packages/core/src/sportsbook/betting/router/index.ts": {
-    "max-lines-per-function:createSportsbookRouter": 205
-  },
-  "packages/core/src/sportsbook/betting/service/ledger.service.ts": {
-    "max-lines": 1832,
-    "max-lines-per-function:SportsbookLedgerService.reopenOnce": 155,
-    "max-lines-per-function:SportsbookLedgerService.reopenOnce.this.transaction()": 135,
-    "max-lines-per-function:SportsbookLedgerService.reserveOnce": 187,
-    "max-lines-per-function:SportsbookLedgerService.reserveOnce.this.transaction()": 160,
-    "max-lines-per-function:SportsbookLedgerService.settleOnce": 250,
-    "max-lines-per-function:SportsbookLedgerService.settleOnce.this.transaction()": 227
+    "index-is-barrel": 1
   },
   "packages/core/src/testing/doubles.ts": {
     "max-params:makeRgSpendLedger.spendFor": 6
@@ -257,68 +383,43 @@
     "max-lines-per-function:runRealtimeTransportConformanceSuite": 137,
     "max-lines-per-function:runRealtimeTransportConformanceSuite.describe()": 131
   },
+  "packages/core/src/testing/sportsbook-ledger-harness.ts": {
+    "unique-export-name:balanceOf": 1
+  },
   "packages/core/src/testing/wallet-flow-harness.ts": {
-    "max-lines-per-function:walletWorld": 149
+    "max-lines-per-function:walletWorld": 130,
+    "unique-export-name:balanceOf": 1
   },
-  "packages/core/src/wallet/plugin.ts": {
-    "max-lines": 731,
-    "max-lines-per-function:register": 569,
-    "max-lines-per-function:register.ctx.routers.add()": 156
+  "packages/core/src/wallet/service/ledger-invariant/backfill-baseline-page.ts": {
+    "max-params:backfillBaselinePage": 5
   },
-  "packages/core/src/wallet/router/index.ts": {
-    "max-lines": 875,
-    "max-lines-per-function:createWalletRouter": 680,
-    "max-params:dispatchWebhook": 5
-  },
-  "packages/core/src/wallet/service/custody-sweep.service.ts": {
-    "max-params:CustodySweepService.finishRun": 5
-  },
-  "packages/core/src/wallet/service/ledger-api.service.ts": {
-    "max-lines-per-function:LedgerApiService.bet": 122,
-    "max-params:LedgerApiService.closeBonusRound": 5,
-    "max-params:LedgerApiService.emitDebit": 5,
-    "max-params:LedgerApiService.keyed": 5
-  },
-  "packages/core/src/wallet/service/ledger-invariant.service.ts": {
-    "max-params:backfillBaselinePage": 5,
+  "packages/core/src/wallet/service/ledger-invariant/check-ledger-page.ts": {
     "max-params:checkLedgerPage": 5
   },
-  "packages/core/src/wallet/service/ledger-rg-limits.service.ts": {
-    "max-params:LedgerRgLimitsService.refusalOf": 5,
-    "max-params:LedgerRgLimitsService.spendFor": 6
+  "packages/core/src/wallet/service/ledger-row/assert-corrects.ts": {
+    "max-params:roundCorrectable": 5
   },
-  "packages/core/src/wallet/service/reconciliation.service.ts": {
-    "max-depth:ReconciliationService.reconcileProjection": 4,
-    "max-depth:ReconciliationService.resolveFinding.this.drizzle.db.transaction()": 4,
-    "max-depth:ReconciliationService.runCycle": 4,
-    "max-lines": 2562,
-    "max-lines-per-function:ReconciliationService.resolveFinding": 266,
-    "max-lines-per-function:ReconciliationService.resolveFinding.this.drizzle.db.transaction()": 255,
-    "max-lines-per-function:ReconciliationService.runCycle": 139,
-    "max-params:ReconciliationService.alertIfDue": 5,
-    "max-params:ReconciliationService.closeFindings": 5,
-    "max-params:ReconciliationService.reconcileLedgerRequests": 5,
-    "max-params:ReconciliationService.reconcileProvider": 5,
-    "max-params:ReconciliationService.reportUnrequestedLedgerMoves": 5
+  "packages/core/src/wallet/service/shared/credit-wallet-balance.ts": {
+    "max-params:creditAndStampBalance": 5
   },
-  "packages/core/src/wallet/service/wallet-commands.service.ts": {
-    "max-lines": 1331,
-    "max-lines-per-function:WalletCommandsService.creditIn": 263,
-    "max-lines-per-function:WalletCommandsService.debit": 238,
-    "max-params:WalletCommandsService.auditSignificantAmount": 5,
-    "max-params:WalletCommandsService.roundCorrectable": 5,
-    "max-params:WalletCommandsService.writeLedgerRow": 8
+  "packages/core/src/wallet/service/shared/payment-adapter-for.ts": {
+    "unique-export-name:railFor": 1
   },
-  "packages/core/src/wallet/service/wallet.service.ts": {
-    "max-lines": 5138,
-    "max-lines-per-function:WalletService.creditDepositByAddress": 224,
-    "max-lines-per-function:WalletService.getTransactions": 133,
-    "max-lines-per-function:WalletService.manualAdjust": 138,
-    "max-lines-per-function:WalletService.withdraw": 160,
-    "max-params:creditAndStampBalance": 5,
-    "max-params:WalletService.assertDestinationAddressMatured": 5,
-    "max-params:WalletService.findSavedWithdrawalAddress": 5,
-    "max-params:WalletService.requireWhitelistedWalletId": 5,
-    "max-params:WalletService.whitelistedWalletId": 5
+  "packages/core/src/wallet/service/shared/shared.errors.ts": {
+    "unique-export-name:InsufficientBalanceError": 1,
+    "unique-export-name:PlayerNotFoundError": 1
+  },
+  "packages/mcp/src/playbook.ts": {
+    "max-lines-per-function:buildConsumerPlaybook": 87
+  },
+  "tools/pr/classify.mjs": {
+    "max-lines-per-function:classify": 130
+  },
+  "tools/pr/migration-lint.mjs": {
+    "max-lines-per-function:analyzeStatement": 104,
+    "max-lines-per-function:splitStatements": 113
+  },
+  "tools/sdlc/check.mjs": {
+    "max-lines-per-function:run": 89
   }
 }

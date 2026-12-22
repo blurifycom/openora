@@ -1,37 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { BASELINE_FILE, LIST_KEYS_ENV } from '../lint/_baseline.mjs';
-
-const OXLINT = resolve('node_modules/.bin/oxlint');
-const KEY_TAG = /\[baseline-key (\S+) (.+)\]$/;
-
-function currentViolations() {
-  let output;
-  try {
-    output = execFileSync(OXLINT, ['--format', 'json', '.'], {
-      encoding: 'utf8',
-      maxBuffer: 256 * 1024 * 1024,
-      env: { ...process.env, [LIST_KEYS_ENV]: '1' },
-    });
-  } catch (error) {
-    output = error.stdout;
-  }
-  const violations = new Map();
-  for (const diagnostic of JSON.parse(output).diagnostics) {
-    const match = diagnostic.message.match(KEY_TAG);
-    if (!match) {
-      continue;
-    }
-    if (!violations.has(match[1])) {
-      violations.set(match[1], new Set());
-    }
-    violations.get(match[1]).add(match[2]);
-  }
-  return violations;
-}
+import { BASELINE_FILE, currentViolations } from '../lint/_baseline.mjs';
 
 const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
 const violations = currentViolations();

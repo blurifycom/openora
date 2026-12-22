@@ -4,7 +4,7 @@ import { and, eq } from 'drizzle-orm';
 import { DEFAULT_PAYMENT_PROVIDER, type PlatformConfig } from '@openora/core/contracts';
 import { migrate as migrateAudit } from '@openora/core/audit/migrate';
 import { auditLog } from '@openora/core/audit/schema';
-import { AuditService, drainAuditOutbox } from '@openora/core/audit/server';
+import { drainAuditOutbox, auditOutboxWriter } from '@openora/core/audit/server';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, type TestDb } from '@openora/core/testing';
 import {
@@ -21,12 +21,13 @@ import {
   walletReconciliationFinding,
   walletTransaction,
   type WalletJobRun,
-  type WalletReconciliationFinding,
+  type WalletReconciliationFindingRow,
   type WalletTransaction,
 } from '../../schema/index.js';
-import { recordReconciliationFinding } from '../reconciliation-finding.service.js';
-import { ReconciliationService } from '../reconciliation.service.js';
-import { WalletService } from '../wallet.service.js';
+import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
+import { createReconciliationDeps, type ReconciliationDeps } from '../reconciliation/deps.js';
+import { runReconciliationCycle } from '../reconciliation/run-reconciliation-cycle.js';
+import { type WalletDeps } from '../shared/deps.js';
 
 const RECONCILIATION_CONFIG: NonNullable<PlatformConfig['wallet']>['reconciliation'] = {
   cron: '0 * * * *',
@@ -54,12 +55,12 @@ afterEach(async () => {
 });
 
 function makeServices() {
-  const audit = new AuditService(db.drizzle, makeEventBus(), makeIdentityReader());
+  const audit = auditOutboxWriter(db.drizzle);
   const paymentProviders = makePaymentProviderRegistry();
   const platformConfig = mock<PlatformConfig>({
     wallet: { reconciliation: RECONCILIATION_CONFIG },
   });
-  const walletService = new WalletService({
+  const walletService = {
     ...makeWithdrawalPorts(),
     drizzle: db.drizzle,
     events: makeEventBus(),
@@ -68,8 +69,8 @@ function makeServices() {
     audit,
     identityReader: makeIdentityReader(),
     platformConfig,
-  });
-  const reconciliation = new ReconciliationService({
+  } satisfies WalletDeps;
+  const reconciliation = createReconciliationDeps({
     drizzle: db.drizzle,
     events: makeEventBus(),
     wallet: walletService,
@@ -137,7 +138,7 @@ async function stuckWithdrawalsFiled(runId: WalletJobRun['runId']) {
   return (run?.summary as { stuckWithdrawals?: number } | null)?.stuckWithdrawals;
 }
 
-async function reopenAudits(findingId: WalletReconciliationFinding['id']) {
+async function reopenAudits(findingId: WalletReconciliationFindingRow['id']) {
   await drainAuditOutbox(db.drizzle.db);
   return db.drizzle.db
     .select({ actorType: auditLog.actorType, before: auditLog.before, after: auditLog.after })
@@ -150,7 +151,7 @@ async function reopenAudits(findingId: WalletReconciliationFinding['id']) {
     );
 }
 
-async function closeAsMovedOn(findingId: WalletReconciliationFinding['id']) {
+async function closeAsMovedOn(findingId: WalletReconciliationFindingRow['id']) {
   await db.drizzle.db
     .update(walletReconciliationFinding)
     .set({
@@ -161,8 +162,8 @@ async function closeAsMovedOn(findingId: WalletReconciliationFinding['id']) {
     .where(eq(walletReconciliationFinding.id, findingId));
 }
 
-async function runCycle(reconciliation: ReconciliationService) {
-  const run = await reconciliation.runCycle();
+async function runCycle(reconciliation: ReconciliationDeps) {
+  const run = await runReconciliationCycle(reconciliation);
   if (!run) {
     throw new Error('runCycle: the cycle did not claim its run');
   }

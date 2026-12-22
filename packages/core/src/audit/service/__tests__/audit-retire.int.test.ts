@@ -5,15 +5,14 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { createTestDb, testDatabasePrefix, type TestDb } from '@openora/core/testing';
 import { migrate as migrateAudit, withDatabase } from '../../migrate.js';
-import {
-  appendAuditEntries,
-  enqueueAuditInTransaction,
-  type RecordInput,
-} from '../audit.service.js';
+import { appendAuditEntries } from '../chain/append-audit-entries.js';
+import { enqueueAuditInTransaction } from '../outbox/enqueue-audit-in-transaction.js';
+import { type RecordInput } from '../outbox/outbox-entry.js';
 import { CHAIN_MOVED_TRIGGER, HASH_VERSION } from '../../schema/index.js';
 import { UNSEAL_HASH_EPOCHS_SQL } from './hash-epochs.fixture.js';
-import { drainAuditOutbox } from '../audit-shipper.service.js';
-import { main as auditCopy, type CopyHooks } from '../audit-copy.service.js';
+import { drainAuditOutbox } from '../outbox/drain-audit-outbox.js';
+import { main as auditCopy } from '../copy/main.js';
+import { type CopyHooks } from '../copy/copy.types.js';
 
 type Env = Record<string, string>;
 

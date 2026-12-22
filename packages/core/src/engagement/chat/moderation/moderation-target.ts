@@ -12,7 +12,7 @@ import { chatRoom } from '../schema/index.js';
 import {
   ChatAdminPrivateRoomModerationError,
   ChatRoomNotFoundError,
-} from '../service/errors/chat-moderation.errors.js';
+} from '../service/shared/shared.errors.js';
 
 export type ModerationTarget = { scope: ChatModerationScope; roomId: Uuid | null };
 

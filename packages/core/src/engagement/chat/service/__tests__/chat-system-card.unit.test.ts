@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveSystemCardWrite } from '../chat-system-card.service.js';
+import { resolveSystemCardWrite } from '../message/apply-system-card.js';
 
 const ROOM = '3f6c1d0e-7a41-4b8e-9d52-0a1b2c3d4e5f';
 const OTHER_ROOM = '9b2e5f40-1c3d-4a6b-8e7f-5d4c3b2a1f00';
@@ -13,6 +13,7 @@ const stored = (over: Partial<Parameters<typeof resolveSystemCardWrite>[0]>) => 
   version: 3,
   ...over,
 });
+
 const incoming = (over: Partial<Parameters<typeof resolveSystemCardWrite>[1]>) => ({
   roomId: ROOM,
   actorId: ACTOR,

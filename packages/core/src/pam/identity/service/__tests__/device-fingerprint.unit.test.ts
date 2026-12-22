@@ -1,13 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  deviceHash,
-  isSameDevice,
-  isSuspiciousIpChange,
-  normalizeUserAgent,
-  trustedDeviceExpiry,
-  type IpChangePolicy,
-} from '../device-fingerprint.service.js';
+import { deviceHash, isSameDevice, normalizeUserAgent } from '../device/device-hash.js';
+import { isSuspiciousIpChange, type IpChangePolicy } from '../device/is-suspicious-ip-change.js';
+import { trustedDeviceExpiry } from '../device/trusted-device-expiry.js';
 
 const chrome = (version: string) =>
   `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version} Safari/537.36`;

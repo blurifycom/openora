@@ -15,9 +15,9 @@ import {
   promoRankChallengeTier,
   promoRankChallengeWager,
 } from '../schema/index.js';
-import { RacePayoutService } from '../service/race-payout.service.js';
-import { RaceService } from '../service/race.service.js';
-import { RankChallengeService } from '../service/rank-challenge.service.js';
+import { createRacePayoutService } from '../service/race/race-payout.service.js';
+import { recordRaceWager } from '../service/race/record-race-wager.js';
+import { recordChallengeWager } from '../service/rank-challenge/record-challenge-wager.js';
 
 let db: TestDb;
 let dependencies: ReturnType<typeof competitionDependencies>;
@@ -61,14 +61,14 @@ describe('competition payout', () => {
       new Error('Missing race'),
     );
     const { rates, identity } = dependencies;
-    const standings = new RaceService(drizzle, rates, logger, identity);
-    const payouts = new RacePayoutService({
+    const standings = { drizzle, rates, logger, identity };
+    const payouts = createRacePayoutService({
       ...dependencies,
       drizzle,
       payoutCurrency: 'USD',
       logger,
     });
-    await drizzle.db.transaction((tx) => standings.recordWager(tx, wager(base.userId, '20')));
+    await drizzle.db.transaction((tx) => recordRaceWager(standings, tx, wager(base.userId, '20')));
 
     const result = await Promise.all([payouts.closeDue(endAt), payouts.closeDue(endAt)]);
     expect(result.flat()).toHaveLength(1);
@@ -88,7 +88,7 @@ describe('competition payout', () => {
         ),
     ).toHaveLength(1);
     expect(moneyEquals((await balance()) ?? '0', '60')).toBe(true);
-    await drizzle.db.transaction((tx) => standings.recordWager(tx, wager(base.userId, '15')));
+    await drizzle.db.transaction((tx) => recordRaceWager(standings, tx, wager(base.userId, '15')));
     const [standing] = await drizzle.db
       .select()
       .from(promoRaceWager)
@@ -124,8 +124,8 @@ describe('competition payout', () => {
       new Error('Missing race'),
     );
     const { rates, identity } = dependencies;
-    const standings = new RaceService(drizzle, rates, logger, identity);
-    const payouts = new RacePayoutService({
+    const standings = { drizzle, rates, logger, identity };
+    const payouts = createRacePayoutService({
       ...dependencies,
       drizzle,
       payoutCurrency: 'USD',
@@ -141,7 +141,7 @@ describe('competition payout', () => {
       [last, '10'],
     ] as const) {
       await drizzle.db.transaction((tx) =>
-        standings.recordWager(tx, wager(player.base.userId, amount)),
+        recordRaceWager(standings, tx, wager(player.base.userId, amount)),
       );
     }
 
@@ -187,15 +187,17 @@ describe('competition payout', () => {
       new Error('Missing rank challenge tier'),
     );
     const accounts = await Promise.all([seedPlayerWithUser(db), seedPlayerWithUser(db)]);
-    const challenge = new RankChallengeService(
+    const challenge = {
       drizzle,
-      dependencies.rates,
+      rates: dependencies.rates,
       logger,
-      dependencies.identity,
-    );
+      identity: dependencies.identity,
+    };
     await Promise.all(
       accounts.map(({ account }) =>
-        drizzle.db.transaction((tx) => challenge.recordWager(tx, wager(account.id, '10'))),
+        drizzle.db.transaction((tx) =>
+          recordChallengeWager(challenge, tx, wager(account.id, '10')),
+        ),
       ),
     );
     const claims = await drizzle.db

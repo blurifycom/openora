@@ -1,11 +1,11 @@
-import { MINUTE_MS } from '@openora/core/contracts';
+import { MINUTE_MS, createCell } from '@openora/core/contracts';
 import { createNoopMeter, metrics, type Meter } from '@opentelemetry/api';
 import { createLogger } from '../kernel/logger.js';
 
 const logger = createLogger('metrics');
 const FAILURE_LOG_INTERVAL_MS = MINUTE_MS;
 const rebinders = new Set<() => void>();
-let failureLoggedAt = Number.NEGATIVE_INFINITY;
+const failureLoggedAt = createCell(Number.NEGATIVE_INFINITY);
 
 export type MeterResolver = () => Meter;
 
@@ -23,10 +23,10 @@ export function safely(record: () => void): void {
     record();
   } catch (err) {
     const now = Date.now();
-    if (now - failureLoggedAt < FAILURE_LOG_INTERVAL_MS) {
+    if (now - failureLoggedAt.get() < FAILURE_LOG_INTERVAL_MS) {
       return;
     }
-    failureLoggedAt = now;
+    failureLoggedAt.set(now);
     try {
       logger.warn(
         { errorName: err instanceof Error ? err.name : typeof err },
@@ -42,19 +42,21 @@ export function bindToMeter<T>(
   resolveMeter: MeterResolver,
   bind: (meter: Meter) => Bound<T>,
 ): MeterBinding<T> {
-  let state: { meter: Meter; bound: Bound<T> } | undefined;
-  let released = false;
+  const state = createCell<{ meter: Meter; bound: Bound<T> } | undefined>(undefined);
+  const released = createCell(false);
 
   function current(): T {
-    const meter = released ? createNoopMeter() : resolveMeter();
-    if (state?.meter !== meter) {
-      const previous = state;
-      state = { meter, bound: bind(meter) };
-      if (previous) {
-        safely(previous.bound.release);
-      }
+    const meter = released.get() ? createNoopMeter() : resolveMeter();
+    const previous = state.get();
+    if (previous?.meter === meter) {
+      return previous.bound.instruments;
     }
-    return state.bound.instruments;
+    const next = { meter, bound: bind(meter) };
+    state.set(next);
+    if (previous) {
+      safely(previous.bound.release);
+    }
+    return next.bound.instruments;
   }
 
   const rebind = () => {
@@ -66,10 +68,10 @@ export function bindToMeter<T>(
   return {
     current,
     release() {
-      released = true;
+      released.set(true);
       rebinders.delete(rebind);
-      const previous = state;
-      state = undefined;
+      const previous = state.get();
+      state.set(undefined);
       if (previous) {
         safely(previous.bound.release);
       }

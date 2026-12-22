@@ -2,14 +2,12 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   GameCategoryMembershipContendedError,
-  diffMembership,
-  failureReason,
-} from '../game-category-membership.service.js';
-import {
   GameCategoryRuleInvalidError,
   GameCategoryRuleTooBroadError,
   GameCategoryRuleUnavailableError,
-} from '../game-category-rule.service.js';
+} from '../category/category.errors.js';
+import { diffMembership } from '../category/apply-membership-diff.js';
+import { failureReason } from '../category/evaluate-category-membership.js';
 
 describe('diffMembership', () => {
   it.each([
