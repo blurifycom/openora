@@ -20,32 +20,8 @@ export type McpTokenServiceDeps = {
 
 export type IssuerMeta = ClientMeta & { role?: string | undefined };
 
-export type McpTokenDeps = {
-  drizzle: DrizzleService;
-  audit: AuditWritePort;
-  events: EventBus;
-  rateLimiter: RateLimiterAdapter<RateLimitKey>;
-  reauthentication: FreshReauthentication;
-  config: McpTransportConfig;
-  now: () => Date;
-};
+export type McpTokenDeps = Omit<McpTokenServiceDeps, 'now'> & { now: () => Date };
 
-export function createMcpTokenDeps({
-  drizzle,
-  audit,
-  events,
-  rateLimiter,
-  reauthentication,
-  config,
-  now,
-}: McpTokenServiceDeps): McpTokenDeps {
-  return {
-    drizzle,
-    audit,
-    events,
-    rateLimiter,
-    reauthentication,
-    config,
-    now: now ?? (() => new Date()),
-  };
+export function createMcpTokenDeps({ now, ...deps }: McpTokenServiceDeps): McpTokenDeps {
+  return { ...deps, now: now ?? (() => new Date()) };
 }

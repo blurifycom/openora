@@ -344,10 +344,6 @@
   "packages/core/src/iam/contract/mcp-token.ts": {
     "unique-export-name:McpToken": 1
   },
-  "packages/core/src/iam/router/index.ts": {
-    "index-is-barrel": 1,
-    "max-lines-per-function:createIamRouter": 140
-  },
   "packages/core/src/iam/schema/index.ts": {
     "index-is-barrel": 12,
     "unique-export-name:AdminInvitation": 1,
@@ -357,9 +353,6 @@
   },
   "packages/core/src/iam/seed/index.ts": {
     "index-is-barrel": 1
-  },
-  "packages/core/src/iam/service/iam.service.ts": {
-    "max-lines": 822
   },
   "packages/core/src/mail/contract/index.ts": {
     "index-is-barrel": 3,

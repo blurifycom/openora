@@ -47,14 +47,6 @@ export function revokeAllMcpTokens(deps: McpTokenDeps, actorId: User['id'], meta
   });
 }
 
-export function revokeAllMcpTokensForUser(
-  deps: McpTokenDeps,
-  { userId, ...revocation }: Parameters<McpTokenRevocation['revokeAllForUser']>[0],
-  tx?: DrizzleTx,
-) {
-  return revokeMcpTokensForUsers(deps, { ...revocation, userIds: [userId] }, tx);
-}
-
 export async function revokeMcpTokensForUsers(
   deps: McpTokenDeps,
   { userIds, reason, ...actor }: UsersRevocation,

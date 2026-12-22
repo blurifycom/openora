@@ -10,7 +10,7 @@ import { InvalidGrantError } from './permission.errors.js';
 
 const NON_ASSIGNABLE_MODULES: ReadonlySet<string> = new Set(['admin']);
 
-function buildCatalog() {
+export function listCatalog() {
   return {
     modules: (Object.keys(statement) as ResourceName[])
       .filter((resource) => !NON_ASSIGNABLE_MODULES.has(resource))
@@ -33,8 +33,4 @@ export function validateGrants(grants: ReadonlyArray<{ resource: string; level: 
       throw new InvalidGrantError();
     }
   }
-}
-
-export function listCatalog() {
-  return buildCatalog();
 }
