@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { WalletReplayMismatchError, type WalletProviderRef } from '@openora/core/contracts';
-import { assertReplayMatches } from '../wallet-commands.service.js';
+import { assertReplayMatches } from '../commands/assert-replay-matches.js';
 
 type Stored = Parameters<typeof assertReplayMatches>[0];
 type Request = Parameters<typeof assertReplayMatches>[1];

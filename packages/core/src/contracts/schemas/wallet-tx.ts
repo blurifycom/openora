@@ -76,6 +76,7 @@ export const WALLET_RECONCILIATION_FINDING_KINDS = [
   'rg_limits_drift',
   'outbox_relay_lag',
   'event_dead_letters',
+  'round_launch_unconfirmed',
 ] as const;
 
 export const WALLET_RECONCILIATION_FINDING_STATUSES = ['open', 'resolved'] as const;

@@ -56,9 +56,9 @@ import {
   makeConflictError,
   moneyAdd,
   moneyCompare,
-  moneyEquals,
   moneySubtract,
   type DrizzleDb,
+  type DrizzleTx,
 } from '@openora/core/server';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import {
@@ -69,6 +69,11 @@ import {
   type WalletTransaction,
 } from '../schema/index.js';
 import type { ManualAdjustmentDirection } from '../contract/index.js';
+import { assertReplayMatches, type LedgerRequest } from './commands/assert-replay-matches.js';
+import {
+  fileUnconfirmedLaunch,
+  type UnconfirmedLaunch,
+} from './commands/file-unconfirmed-launch.js';
 import type { TurnoverService, TurnoverStakeStamp } from './turnover.service.js';
 import {
   creditWalletBalance,
@@ -127,44 +132,10 @@ const WalletBonusConversionError = createDomainError<[walletId: string, currency
     `wallet ${walletId} has no ${currency} balance row to convert a completed bonus into`,
 );
 
-type LedgerRequest = {
-  walletId: Wallet['id'];
-  type: WalletTransactionType;
-  direction: ManualAdjustmentDirection;
-  amount: string;
-  currency: string | undefined;
-  externalRoundId: string | undefined;
-  reversesTransactionId?: string;
-};
-
 class DebitRefused extends Error {
   constructor(readonly available: string) {
     super('debit refused');
     this.name = 'DebitRefused';
-  }
-}
-
-export function assertReplayMatches(
-  stored: WalletTransaction,
-  request: LedgerRequest,
-  providerRef: WalletProviderRef,
-): void {
-  const matches =
-    stored.correctionRequestedAmount === null &&
-    stored.walletId === request.walletId &&
-    stored.type === request.type &&
-    (stored.direction ?? request.direction) === request.direction &&
-    (request.currency === undefined || balanceKey(stored.currency) === request.currency) &&
-    (stored.externalRoundId === null || stored.externalRoundId === request.externalRoundId) &&
-    (request.reversesTransactionId === undefined ||
-      stored.reversedTransactionId === request.reversesTransactionId) &&
-    moneyEquals(stored.amount, request.amount);
-  if (!matches) {
-    throw new WalletReplayMismatchError(
-      providerRef.providerName,
-      providerRef.providerRefId,
-      stored.id,
-    );
   }
 }
 
@@ -1197,6 +1168,10 @@ export class WalletCommandsService implements WalletCommands {
       },
     });
     return outcome;
+  }
+
+  reportUnconfirmedLaunch(tx: unknown, args: UnconfirmedLaunch): Promise<{ recorded: boolean }> {
+    return fileUnconfirmedLaunch(tx as DrizzleTx, args, this.audit);
   }
 
   async placeWithdrawalHold(

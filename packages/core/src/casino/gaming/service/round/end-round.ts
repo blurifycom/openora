@@ -3,7 +3,6 @@ import {
   SignedMoneyAmountSchema,
   type User,
   MoneyAmountSchema,
-  type BonusCompletion,
   type GamingAccumulateExternalRoundArgs,
   type GamingAccumulateExternalRoundOutcome,
   isWagerRtp,
@@ -23,12 +22,13 @@ import {
 import { type GameRoundRow, gameRound } from '../../schema/index.js';
 import { readLedgerGame } from '../shared/apply-ledger-games.js';
 import type { GamingDeps } from '../shared/deps.js';
+import { emitRoundBonusCompletions } from './emit-round-bonus-completions.js';
+import { INTERNAL_ROUND_PROVIDER } from './internal-round-provider.js';
 import {
   GameRoundNotFoundError,
   WinAmountInvalidError,
   WinCreditFailedError,
 } from './round.errors.js';
-import { INTERNAL_ROUND_PROVIDER } from './start-round.js';
 
 const logger = createLogger('gaming');
 
@@ -78,7 +78,7 @@ async function creditRoundWin(
       type: 'win',
       direction: 'credit',
     });
-    await emitBonusCompletions(deps, tx, { userId, currency }, credited.completed ?? []);
+    await emitRoundBonusCompletions(deps, tx, { userId, currency }, credited.completed);
   }
 }
 
@@ -136,29 +136,18 @@ export async function endRound(
         currency: round.currency,
         providerRef: { providerName: INTERNAL_ROUND_PROVIDER, externalRoundId: roundId },
       });
-      await emitBonusCompletions(deps, tx, { userId, currency: round.currency }, closed.completed);
+      await emitRoundBonusCompletions(
+        deps,
+        tx,
+        { userId, currency: round.currency },
+        closed.completed,
+      );
     }
     await deps.events.emitInTransaction(tx, 'gaming.round.ended', { roundId, userId, playerId });
     return true;
   });
 
   return { success: true, winAmount: paid ? winAmount : round.winAmount };
-}
-
-async function emitBonusCompletions(
-  deps: GamingDeps,
-  tx: DrizzleTx,
-  { userId, currency }: { userId: User['id']; currency: string },
-  completed: readonly BonusCompletion[],
-) {
-  for (const { grantId, convertedAmount } of completed) {
-    await deps.events.emitInTransaction(tx, 'promo.bonus.completed', {
-      userId,
-      grantId,
-      currency,
-      convertedAmount,
-    });
-  }
 }
 
 async function resolveStakeWager(
