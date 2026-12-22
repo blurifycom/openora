@@ -1,12 +1,7 @@
 import { Client } from 'pg';
-import { CHAIN_MOVED_TRIGGER, CHAIN_SPLIT_SQL } from '../../schema/index.js';
+import { CHAIN_SPLIT_SQL } from '../../schema/index.js';
+import { LEGACY_STATE_SQL, type LegacyState } from '../shared/legacy-state-sql.js';
 import { CopyError } from './copy.errors.js';
-import type { LegacyState } from './copy.types.js';
-
-const LEGACY_STATE_SQL = `SELECT to_regclass('public.audit_log') IS NOT NULL AS present,
-       EXISTS (SELECT 1 FROM pg_trigger
-                WHERE tgrelid = to_regclass('public.audit_log')
-                  AND tgname = '${CHAIN_MOVED_TRIGGER}' AND tgenabled = 'A') AS fenced`;
 
 const RETIRED =
   'the main audit_log was retired: the audit database holds the only copy of the chain';

@@ -9,12 +9,13 @@ import { CHAIN_LOCK_SQL, INSERT_EPOCH_SQL } from './copy-chain.js';
 import { CopyError } from './copy.errors.js';
 import type { CopyHooks } from './copy.types.js';
 import { epochsOf, epochText } from './epochs-of.js';
-import { headOf, holdsHead } from './head-of.js';
+import { anchorAt, headOf, holdsHead } from './head-of.js';
 import { isSplit, legacyState } from './legacy-state.js';
 import { targetUrlOf } from './parse-flags.js';
 import { say } from './say.js';
 import { legacyRuleText } from './verify-chain-at.js';
-import { withDb, withClient, LOCK_TIMEOUT } from './with-clients.js';
+import { inLockedTransaction } from './in-locked-transaction.js';
+import { withDb, withClient } from './with-clients.js';
 
 type SealOptions = {
   adminUrl: string;
@@ -90,9 +91,7 @@ export async function sealHashEpochs(
     if (!apply) {
       return { fromSeq: (scan.lastLegacyDateSeq ?? 0) + 1, applied: false, legacy };
     }
-    await chain.query('BEGIN');
-    try {
-      await chain.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+    return inLockedTransaction(chain, async () => {
       await chain.query(CHAIN_LOCK_SQL);
       await hooks.beforeSeal?.();
       if ((await epochsOf(chain)).length > 0) {
@@ -100,18 +99,10 @@ export async function sealHashEpochs(
           'audit_hash_epoch was written while sealing: run --seal-hash-epochs again',
         );
       }
-      const since = await legacyScan(
-        chainUrl,
-        head && { fromSeq: Number(head.seq), fromHash: head.hash },
-        legacyDates,
-      );
+      const since = await legacyScan(chainUrl, anchorAt(head), legacyDates);
       const fromSeq = (since.lastLegacyDateSeq ?? scan.lastLegacyDateSeq ?? 0) + 1;
       await chain.query(INSERT_EPOCH_SQL, [HASH_VERSION, fromSeq]);
-      await chain.query('COMMIT');
       return { fromSeq, applied: true, legacy };
-    } catch (err) {
-      await chain.query('ROLLBACK').catch(() => undefined);
-      throw err;
-    }
+    });
   });
 }

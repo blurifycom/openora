@@ -2,8 +2,6 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { Client, Pool } from 'pg';
 import type { DrizzleDb } from '@openora/core/server';
 
-export const LOCK_TIMEOUT = '5s';
-
 export const DRAIN_SESSION_OPTIONS = '-c lock_timeout=5s -c statement_timeout=60s';
 
 export function newClient(url: string): Client {

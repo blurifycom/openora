@@ -1,12 +1,12 @@
 import * as z from 'zod';
 import { sql, asc, inArray } from 'drizzle-orm';
 import { createLogger, type DrizzleTx, type DrizzleDb, auditOutbox } from '@openora/core/server';
-import { CHAIN_MOVED_TRIGGER } from '../../schema/index.js';
 import { INSTANCE_SQL } from '../shared/instance-sql.js';
+import { LEGACY_STATE_SQL, type LegacyState } from '../shared/legacy-state-sql.js';
 import { appendAuditEntries, chainMovedOut } from '../chain/append-audit-entries.js';
 import { type ShippableEntry, OutboxEntrySchema } from './outbox-entry.js';
 
-export const BATCH_SIZE = 1_000;
+export const SHIP_BATCH_SIZE = 1_000;
 
 const SHIPPER_LOCK_KEY = 'audit_shipper';
 
@@ -41,12 +41,7 @@ async function instanceOf(tx: DrizzleTx): Promise<string | undefined> {
 }
 
 async function refuseChainBeforeCopy(main: DrizzleTx, chainTx: DrizzleTx): Promise<void> {
-  const { rows: legacy } = await main.execute<{ present: boolean; fenced: boolean }>(
-    sql`SELECT to_regclass('public.audit_log') IS NOT NULL AS present,
-               EXISTS (SELECT 1 FROM pg_trigger
-                        WHERE tgrelid = to_regclass('public.audit_log')
-                          AND tgname = ${CHAIN_MOVED_TRIGGER} AND tgenabled = 'A') AS fenced`,
-  );
+  const { rows: legacy } = await main.execute<LegacyState>(sql.raw(LEGACY_STATE_SQL));
   if (!legacy[0]?.present || (await instanceOf(main)) === (await instanceOf(chainTx))) {
     return;
   }
@@ -71,6 +66,52 @@ async function refuseChainBeforeCopy(main: DrizzleTx, chainTx: DrizzleTx): Promi
   }
 }
 
+type OutboxRow = Pick<typeof auditOutbox.$inferSelect, 'id' | 'eventId' | 'entry'> & {
+  raw: string;
+};
+
+function sortBatch(batch: readonly OutboxRow[]) {
+  const shippable: Shippable[] = [];
+  const rejected: Rejection[] = [];
+  for (const { id: outboxId, eventId, entry, raw } of batch) {
+    const parsed = OutboxEntrySchema.safeParse(entry);
+    if (parsed.success) {
+      shippable.push({ outboxId, eventId, entry: parsed.data, raw });
+    } else {
+      rejected.push({ outboxId, eventId, error: z.prettifyError(parsed.error) });
+    }
+  }
+  return { shippable, rejected };
+}
+
+async function chainInMainDatabase(tx: DrizzleTx, shippable: Shippable[], isIdle: boolean) {
+  if (!isIdle && (await chainMovedOut(tx))) {
+    throw new Error(
+      'the audit chain of this database lives in a database of its own: ship with its chainDb (AUDIT_DRIZZLE) as the shipper role (AUDIT_SHIPPER_DRIZZLE)',
+    );
+  }
+  return chain(tx, shippable);
+}
+
+function chainInAuditDatabase(tx: DrizzleTx, chainDb: DrizzleDb, shippable: Shippable[]) {
+  return chainDb.transaction(async (chainTx) => {
+    if (shippable.length > 0) {
+      await refuseChainBeforeCopy(tx, chainTx);
+    }
+    return chain(chainTx, shippable);
+  });
+}
+
+async function moveToRejected(tx: DrizzleTx, rejected: readonly Rejection[]): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO audit_outbox_rejected (outbox_id, event_id, entry, error, created_at)
+    SELECT o.id, o.event_id, o.entry, r.error, o.created_at
+      FROM audit_outbox o
+      JOIN jsonb_to_recordset(${JSON.stringify(rejected)}::jsonb) AS r("outboxId" bigint, error text)
+        ON r."outboxId" = o.id
+    ON CONFLICT (outbox_id) DO NOTHING`);
+}
+
 export async function shipAuditBatch(
   db: DrizzleDb,
   { wait = false, chainDb = db }: { wait?: boolean; chainDb?: DrizzleDb } = {},
@@ -93,51 +134,15 @@ export async function shipAuditBatch(
       })
       .from(auditOutbox)
       .orderBy(asc(auditOutbox.id))
-      .limit(BATCH_SIZE);
-    const shippable: Shippable[] = [];
-    const rejected: Rejection[] = [];
-    for (const row of batch) {
-      const parsed = OutboxEntrySchema.safeParse(row.entry);
-      if (parsed.success) {
-        shippable.push({
-          outboxId: row.id,
-          eventId: row.eventId,
-          entry: parsed.data,
-          raw: row.raw,
-        });
-      } else {
-        rejected.push({
-          outboxId: row.id,
-          eventId: row.eventId,
-          error: z.prettifyError(parsed.error),
-        });
-      }
-    }
-    if (chainDb === db) {
-      if (batch.length > 0 && (await chainMovedOut(tx))) {
-        throw new Error(
-          'the audit chain of this database lives in a database of its own: ship with its chainDb (AUDIT_DRIZZLE) as the shipper role (AUDIT_SHIPPER_DRIZZLE)',
-        );
-      }
-      rejected.push(...(await chain(tx, shippable)));
-    } else {
-      rejected.push(
-        ...(await chainDb.transaction(async (chainTx) => {
-          if (shippable.length > 0) {
-            await refuseChainBeforeCopy(tx, chainTx);
-          }
-          return chain(chainTx, shippable);
-        })),
-      );
-    }
+      .limit(SHIP_BATCH_SIZE);
+    const { shippable, rejected } = sortBatch(batch);
+    rejected.push(
+      ...(await (chainDb === db
+        ? chainInMainDatabase(tx, shippable, batch.length === 0)
+        : chainInAuditDatabase(tx, chainDb, shippable))),
+    );
     if (rejected.length > 0) {
-      await tx.execute(sql`
-        INSERT INTO audit_outbox_rejected (outbox_id, event_id, entry, error, created_at)
-        SELECT o.id, o.event_id, o.entry, r.error, o.created_at
-          FROM audit_outbox o
-          JOIN jsonb_to_recordset(${JSON.stringify(rejected)}::jsonb) AS r("outboxId" bigint, error text)
-            ON r."outboxId" = o.id
-        ON CONFLICT (outbox_id) DO NOTHING`);
+      await moveToRejected(tx, rejected);
     }
     if (batch.length > 0) {
       await tx.delete(auditOutbox).where(

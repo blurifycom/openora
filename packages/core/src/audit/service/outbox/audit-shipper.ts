@@ -1,5 +1,5 @@
 import type { DrizzleDb } from '@openora/core/server';
-import { shipAuditBatch, BATCH_SIZE } from './ship-audit-batch.js';
+import { shipAuditBatch, SHIP_BATCH_SIZE } from './ship-audit-batch.js';
 
 const DEFAULT_INTERVAL_MS = 200;
 
@@ -59,7 +59,7 @@ export class AuditShipper {
     try {
       while (current()) {
         const shipped = await shipAuditBatch(this.db, { chainDb: this.opts.chainDb ?? this.db });
-        if (shipped !== BATCH_SIZE) {
+        if (shipped !== SHIP_BATCH_SIZE) {
           break;
         }
       }

@@ -4,22 +4,18 @@ import type { LegacyDateRule } from '../chain/hash-version-at.js';
 import { drainAuditOutbox } from '../outbox/drain-audit-outbox.js';
 import { AUDIT_MIGRATION_LOCK } from '../shared/audit-migration-lock.js';
 import { INSTANCE_SQL } from '../shared/instance-sql.js';
-import { BATCH_SIZE, CHAIN_LOCK_SQL } from './copy-chain.js';
+import { COPY_BATCH_SIZE, CHAIN_LOCK_SQL } from './copy-chain.js';
 import { CopyError } from './copy.errors.js';
 import type { CopyHooks } from './copy.types.js';
 import { denyInsertSql } from './deny-insert-sql.js';
-import { headOf, snapshot } from './head-of.js';
+import { anchorAt, headOf, rowCount, snapshot } from './head-of.js';
 import { refuseRetired, isSplit } from './legacy-state.js';
 import { targetUrlOf } from './parse-flags.js';
-import { UNMARK_SPLIT_SQL } from './unmark-split-sql.js';
 import { verifyChainAt } from './verify-chain-at.js';
-import {
-  LOCK_TIMEOUT,
-  newClient,
-  withClients,
-  withDb,
-  DRAIN_SESSION_OPTIONS,
-} from './with-clients.js';
+import { inLockedTransaction } from './in-locked-transaction.js';
+import { newClient, withClients, withDb, DRAIN_SESSION_OPTIONS } from './with-clients.js';
+
+const UNMARK_SPLIT_SQL = `COMMENT ON FUNCTION audit_outbox_deny_unshipped_delete() IS NULL`;
 
 const CLOSED_TRIGGER = 'audit_log_closed';
 
@@ -41,7 +37,7 @@ async function assertTargetInLegacy(legacy: Client, target: Client): Promise<voi
     const { rows } = await target.query<{ batch: string; last: string | null }>(
       `SELECT coalesce(json_agg(json_build_object('seq', seq, 'hash', hash) ORDER BY seq), '[]')::text AS batch,
               max(seq)::text AS last
-         FROM (SELECT seq, hash FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${BATCH_SIZE}) t`,
+         FROM (SELECT seq, hash FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${COPY_BATCH_SIZE}) t`,
       [cursor],
     );
     const last = rows[0]?.last;
@@ -64,76 +60,45 @@ async function assertTargetInLegacy(legacy: Client, target: Client): Promise<voi
 }
 
 async function assertShipperIdle(main: Client): Promise<void> {
-  await main.query('BEGIN');
-  try {
+  await inLockedTransaction(main, async () => {
     const { rows } = await main.query<{ locked: boolean }>(
       `SELECT pg_try_advisory_xact_lock(hashtext('audit_shipper')) AS locked`,
     );
     if (!rows[0]?.locked) {
       throw new CopyError('a shipper holds the shipper lock: stop every shipper and writer first');
     }
-  } finally {
-    await main.query('ROLLBACK').catch(() => undefined);
-  }
+  });
 }
 
 async function liftFence(main: Client): Promise<void> {
-  await main.query('BEGIN');
-  try {
-    await main.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+  await inLockedTransaction(main, async () => {
     await main.query(`DROP TRIGGER IF EXISTS ${CHAIN_MOVED_TRIGGER} ON audit_log`);
-    await main.query('COMMIT');
-  } catch (err) {
-    await main.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  }
+  });
 }
 
 async function closeTarget(legacy: Client, target: Client): Promise<void> {
-  await target.query('BEGIN');
-  try {
-    await target.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+  await inLockedTransaction(target, async () => {
     await target.query(CHAIN_LOCK_SQL);
     await target.query('LOCK TABLE audit_log IN EXCLUSIVE MODE');
     await assertTargetInLegacy(legacy, target);
     for (const statement of DENY_CLOSED_SQL) {
       await target.query(statement);
     }
-    await target.query('COMMIT');
-  } catch (err) {
-    await target.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  }
+  });
 }
 
 async function assertOutboxEmpty(main: Client): Promise<void> {
-  const { rows } = await main.query<{ queued: string }>(
-    'SELECT count(*)::text AS queued FROM audit_outbox',
-  );
-  if (rows[0]?.queued !== '0') {
+  if ((await rowCount(main, 'audit_outbox')) !== 0) {
     throw new CopyError('audit_outbox still holds rows: a writer was not stopped, rerun the drain');
   }
 }
 
 async function unmarkSplit(main: Client): Promise<void> {
-  await main.query('BEGIN');
-  try {
-    await main.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
+  await inLockedTransaction(main, async () => {
     await main.query('SELECT pg_advisory_xact_lock(hashtext($1))', [AUDIT_MIGRATION_LOCK]);
     await assertOutboxEmpty(main);
     await main.query(UNMARK_SPLIT_SQL);
-    await main.query('COMMIT');
-  } catch (err) {
-    await main.query('ROLLBACK').catch(() => undefined);
-    throw err;
-  }
-}
-
-async function rejectedCount(main: Client): Promise<number> {
-  const { rows } = await main.query<{ rejected: string }>(
-    'SELECT count(*)::text AS rejected FROM audit_outbox_rejected',
-  );
-  return Number(rows[0]?.rejected ?? 0);
+  });
 }
 
 async function assertSameInstance(admin: Client, outboxUrl: string): Promise<void> {
@@ -169,20 +134,16 @@ export async function drainOutboxToLegacy(
       throw new CopyError('the main database is split: set AUDIT_SHIPPER_DATABASE_URL');
     }
     await assertSameInstance(legacy, outboxUrl);
-    const { rows } = await legacy.query<{ queued: string }>(
-      'SELECT count(*)::text AS queued FROM audit_outbox',
-    );
-    const queued = Number(rows[0]?.queued ?? 0);
+    const queued = await rowCount(legacy, 'audit_outbox');
     if (!apply) {
       await assertTargetInLegacy(legacy, target);
       return { queued, applied: false };
     }
     await assertShipperIdle(legacy);
     await closeTarget(legacy, target);
-    const rejectedBefore = await rejectedCount(legacy);
+    const rejectedBefore = await rowCount(legacy, 'audit_outbox_rejected');
     await hooks.duringDrain?.();
-    const head = await headOf(legacy);
-    const anchor = head && { fromSeq: Number(head.seq), fromHash: head.hash };
+    const anchor = anchorAt(await headOf(legacy));
     await liftFence(legacy);
     await hooks.afterFenceLift?.();
     await withDb(
@@ -192,7 +153,7 @@ export async function drainOutboxToLegacy(
       DRAIN_SESSION_OPTIONS,
     );
     await hooks.afterDrain?.();
-    const rejectedNow = await rejectedCount(legacy);
+    const rejectedNow = await rowCount(legacy, 'audit_outbox_rejected');
     if (rejectedNow > rejectedBefore) {
       throw new CopyError(
         `${rejectedNow - rejectedBefore} outbox rows rejected during drain; inspect audit_outbox_rejected`,

@@ -1,4 +1,4 @@
-import { desc, inArray, sql } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { type DrizzleTx, withAdvisoryXactLock, noteAuditWrite } from '@openora/core/server';
 import { auditLog, type AuditLog, HASH_VERSION, CHAIN_SPLIT_SQL } from '../../schema/index.js';
@@ -10,6 +10,7 @@ import {
   type RecordInput,
   outboxEntry,
 } from '../outbox/outbox-entry.js';
+import { chainedEventIds } from './chained-event-ids.js';
 import { HashVersionPendingError } from './chain.errors.js';
 import { computeHash } from './compute-hash.js';
 import { hashEpochsOf } from './hash-version-at.js';
@@ -62,18 +63,9 @@ export async function appendAuditEntries(
     return [];
   }
   return withAdvisoryXactLock(txn, 'audit_log', async () => {
-    const shipped = new Set(
-      (
-        await txn
-          .select({ eventId: auditLog.eventId })
-          .from(auditLog)
-          .where(
-            inArray(
-              auditLog.eventId,
-              parsed.map(({ eventId }) => eventId),
-            ),
-          )
-      ).map(({ eventId }) => eventId),
+    const shipped = await chainedEventIds(
+      txn,
+      parsed.map(({ eventId }) => eventId),
     );
     const fresh = parsed.filter(({ eventId }) => !shipped.has(eventId));
     if (fresh.length === 0) {
@@ -114,6 +106,7 @@ export async function chainMovedOut(tx: DrizzleTx): Promise<boolean> {
   return rows[0]?.split ?? false;
 }
 
+/** @deprecated Use `enqueueAuditInTransaction`. */
 export async function recordAuditInTransaction(
   txn: DrizzleTx,
   input: RecordInput,

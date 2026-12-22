@@ -1,8 +1,8 @@
-import { inArray, and, sql, asc } from 'drizzle-orm';
+import { and, sql, asc } from 'drizzle-orm';
 import type { User, Uuid } from '@openora/core/contracts';
 import { pageToOffset, auditOutbox, likePrefix } from '@openora/core/server';
 import type { MyRgHistoryFilters } from '../../contract/index.js';
-import { auditLog } from '../../schema/index.js';
+import { chainedEventIds } from '../chain/chained-event-ids.js';
 import { OutboxEntrySchema } from '../outbox/outbox-entry.js';
 import type { AuditDeps } from '../shared/deps.js';
 import { chainCount, chainPage, toDto } from './chain-page.js';
@@ -35,20 +35,9 @@ export async function listMyRgHistory(
   const newestFirst = (filters.sortOrder ?? 'desc') === 'desc';
   return deps.auditDrizzle.db.transaction(
     async (tx) => {
-      const chainedIds = new Set(
-        queued.length === 0
-          ? []
-          : (
-              await tx
-                .select({ eventId: auditLog.eventId })
-                .from(auditLog)
-                .where(
-                  inArray(
-                    auditLog.eventId,
-                    queued.map(({ eventId }) => eventId),
-                  ),
-                )
-            ).map(({ eventId }) => eventId),
+      const chainedIds = await chainedEventIds(
+        tx,
+        queued.map(({ eventId }) => eventId),
       );
       const pending = queued
         .filter(({ eventId }) => !chainedIds.has(eventId))

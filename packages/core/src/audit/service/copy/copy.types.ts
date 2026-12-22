@@ -4,8 +4,6 @@ export type Epoch = { version: number; fromSeq: string };
 
 export type CopyReport = { copied: number; applied: boolean };
 
-export type LegacyState = { present: boolean; fenced: boolean };
-
 export type Digest = { last: string | null; count: string; digest: string };
 
 export type CopyHooks = {

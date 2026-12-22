@@ -5,7 +5,7 @@ import { AUDIT_MIGRATION_LOCK } from '../shared/audit-migration-lock.js';
 import {
   assertSameShape,
   digestSql,
-  BATCH_SIZE,
+  COPY_BATCH_SIZE,
   type CopyOptions,
   CHAIN_LOCK_SQL,
 } from './copy-chain.js';
@@ -17,7 +17,8 @@ import { assertSplit, legacyState } from './legacy-state.js';
 import { targetUrlOf } from './parse-flags.js';
 import { say } from './say.js';
 import { verifyChainAt } from './verify-chain-at.js';
-import { withClients, LOCK_TIMEOUT } from './with-clients.js';
+import { inLockedTransaction } from './in-locked-transaction.js';
+import { withClients } from './with-clients.js';
 
 const RETIRE_SQL = [
   'DROP TABLE audit_log',
@@ -40,7 +41,7 @@ async function assertLegacyCopied(main: Client, target: Client): Promise<number>
   let rows = 0;
   for (;;) {
     const { rows: source } = await main.query<Digest>(
-      digestSql(`SELECT * FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${BATCH_SIZE}`),
+      digestSql(`SELECT * FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${COPY_BATCH_SIZE}`),
       [cursor],
     );
     const last = source[0]?.last;
@@ -82,10 +83,8 @@ export async function retireLegacy(
       return assertLegacyCopied(main, target);
     }
     await verifyChainAt(targetUrl, undefined, 'audit', legacyDates);
-    await main.query('BEGIN');
-    try {
+    return inLockedTransaction(main, async () => {
       await hooks.beforeRetireLock?.();
-      await main.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
       await main.query('SELECT pg_advisory_xact_lock(hashtext($1))', [AUDIT_MIGRATION_LOCK]);
       await main.query(CHAIN_LOCK_SQL);
       await main.query('LOCK TABLE audit_log IN EXCLUSIVE MODE');
@@ -100,11 +99,7 @@ export async function retireLegacy(
       for (const statement of RETIRE_SQL) {
         await main.query(statement);
       }
-      await main.query('COMMIT');
       return retired;
-    } catch (err) {
-      await main.query('ROLLBACK').catch(() => undefined);
-      throw err;
-    }
+    });
   });
 }

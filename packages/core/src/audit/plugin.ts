@@ -108,7 +108,7 @@ export default {
       const drizzle = c.get(DRIZZLE);
       const events = c.get(EVENT_BUS);
       const auditDrizzle = c.get(AUDIT_DRIZZLE);
-      const svc = { drizzle, identityReader: c.get(IDENTITY_READER), auditDrizzle };
+      const deps = { drizzle, identityReader: c.get(IDENTITY_READER), auditDrizzle };
       dbRef = drizzle.db;
       events.tapTransactional(async (tx, envelope) => {
         const record = auditRecordFor(envelope.topic, envelope.payload, envelope);
@@ -128,7 +128,7 @@ export default {
           shippedDatabases.delete(drizzle.db);
         });
       }
-      return createAuditRouter(svc, c.get(AUDIT_WRITER), c.get(ADMIN_GUARD));
+      return createAuditRouter(deps, c.get(AUDIT_WRITER), c.get(ADMIN_GUARD));
     });
   },
 } as const satisfies Plugin<CoreTokenCatalog>;

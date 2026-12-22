@@ -38,17 +38,8 @@
   "packages/core/src/audit/schema/index.ts": {
     "index-is-barrel": 11
   },
-  "packages/core/src/audit/service/audit-copy.service.ts": {
-    "max-lines": 854
-  },
-  "packages/core/src/audit/service/audit.service.ts": {
-    "max-lines": 748
-  },
   "packages/core/src/audit/service/copy/main.ts": {
     "unique-export-name:main": 1
-  },
-  "packages/core/src/audit/service/outbox/ship-audit-batch.ts": {
-    "max-lines-per-function:shipAuditBatch": 86
   },
   "packages/core/src/casino/gaming/adapters/rules/index.ts": {
     "index-is-barrel": 1

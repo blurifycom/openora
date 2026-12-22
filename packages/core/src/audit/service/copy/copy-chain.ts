@@ -4,13 +4,14 @@ import type { AuditChainAnchor } from '../chain/verify-audit-chain.js';
 import { CopyError } from './copy.errors.js';
 import type { Head, CopyReport } from './copy.types.js';
 import { epochGap, epochText } from './epochs-of.js';
-import { headOf, snapshot } from './head-of.js';
+import { anchorAt, headOf, rowCount, snapshot } from './head-of.js';
+import { inLockedTransaction } from './in-locked-transaction.js';
 import { refuseRetired } from './legacy-state.js';
 import { targetUrlOf } from './parse-flags.js';
 import { verifyChainAt } from './verify-chain-at.js';
-import { LOCK_TIMEOUT, withClients } from './with-clients.js';
+import { withClients } from './with-clients.js';
 
-export const BATCH_SIZE = 1000;
+export const COPY_BATCH_SIZE = 1000;
 
 export const CHAIN_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('audit_log'))`;
 
@@ -77,7 +78,7 @@ async function copyStep(source: Client, target: Client): Promise<number> {
   }
   const { rows } = await source.query<{ batch: string }>(
     `SELECT coalesce(json_agg(t ORDER BY seq), '[]')::text AS batch
-       FROM (SELECT * FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${BATCH_SIZE}) t`,
+       FROM (SELECT * FROM audit_log WHERE seq > $1 ORDER BY seq LIMIT ${COPY_BATCH_SIZE}) t`,
     [head?.seq ?? '0'],
   );
   if (extra.length > 0 && rows[0]?.batch !== '[]') {
@@ -101,18 +102,9 @@ async function copyStep(source: Client, target: Client): Promise<number> {
 async function copyBatches(source: Client, target: Client): Promise<number> {
   let total = 0;
   for (;;) {
-    await target.query('BEGIN');
-    let copied: number;
-    try {
-      await target.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
-      copied = await copyStep(source, target);
-      await target.query('COMMIT');
-    } catch (err) {
-      await target.query('ROLLBACK').catch(() => undefined);
-      throw err;
-    }
+    const copied = await inLockedTransaction(target, () => copyStep(source, target));
     total += copied;
-    if (copied < BATCH_SIZE) {
+    if (copied < COPY_BATCH_SIZE) {
       return total;
     }
   }
@@ -135,10 +127,7 @@ async function assertCaughtUp(source: Client, target: Client, complete: boolean)
     'SELECT count(*) FILTER (WHERE seq <= $1)::text AS count, max(seq)::text AS head FROM audit_log',
     [head?.seq ?? '0'],
   );
-  const { rows: t } = await target.query<{ count: string }>(
-    'SELECT count(*)::text AS count FROM audit_log',
-  );
-  if (s[0]?.count !== t[0]?.count) {
+  if (Number(s[0]?.count) !== (await rowCount(target, 'audit_log'))) {
     throw new CopyError('the target and the source hold a different number of rows');
   }
   if (complete && (s[0]?.head ?? null) !== (head?.seq ?? null)) {
@@ -153,7 +142,7 @@ export async function transfer(
 ): Promise<{ copied: number; anchor: AuditChainAnchor | undefined }> {
   await assertSameShape(source, target);
   const before = await headOf(target);
-  const anchor = before && { fromSeq: Number(before.seq), fromHash: before.hash };
+  const anchor = anchorAt(before);
   if (!apply) {
     return { copied: await pendingCount(source, before), anchor };
   }
