@@ -1,4 +1,11 @@
-import { Queue, Worker, type ConnectionOptions, type Job, type JobsOptions } from 'bullmq';
+import {
+  Queue,
+  Worker,
+  type ConnectionOptions,
+  type Job,
+  type JobsOptions,
+  type RedisConnection,
+} from 'bullmq';
 import type {
   JobQueueAdapter,
   QueueName,
@@ -40,6 +47,14 @@ type JobEnvelope = {
 function toJobId(idempotencyKey: string): string {
   const encoded = idempotencyKey.replaceAll('%', '%25').replaceAll(':', '%3A');
   return /^\d+$/.test(encoded) ? `key-${encoded}` : encoded;
+}
+
+function keepErrorListenerAfterClose(connection: RedisConnection): void {
+  const removeAllListeners = connection.removeAllListeners.bind(connection);
+  connection.removeAllListeners = (event) => {
+    removeAllListeners(event);
+    return connection.on('error', () => undefined);
+  };
 }
 
 export class BullMqJobQueue implements JobQueueAdapter {
@@ -111,6 +126,8 @@ export class BullMqJobQueue implements JobQueueAdapter {
       { connection: this.connection, concurrency: registration.options?.concurrency ?? 1 },
     );
 
+    keepErrorListenerAfterClose(worker['connection']);
+    keepErrorListenerAfterClose(worker['blockingConnection']);
     if (isMetricsActive()) {
       this.getQueue(queueName);
     }
@@ -205,6 +222,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
       connection: this.connection,
       skipMetasUpdate: queue === PROBE_QUEUE,
     });
+    keepErrorListenerAfterClose(created['connection']);
     created.on('error', (error) => this.logRedisError(queue, error));
     this.queues.set(queue, created);
     return created;

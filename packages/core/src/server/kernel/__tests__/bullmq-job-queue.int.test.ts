@@ -172,3 +172,34 @@ describe('BullMqJobQueue scheduled job observer', () => {
     expect(events).toEqual([]);
   });
 });
+
+describe('BullMqJobQueue close', () => {
+  it('keeps every job whose write was still in flight when the queue closed', async () => {
+    const redis = await createTestRedis();
+    const name = queue(`close-${randomUUID().slice(0, 8)}`);
+    const closing = new BullMqJobQueue(redisUrlForWorker());
+    const reopened = new BullMqJobQueue(redisUrlForWorker());
+    try {
+      const sent = Array.from({ length: 20 }, (_, index) => index);
+      const writes = Promise.all(sent.map((index) => closing.enqueue(name, index)));
+      await closing.close();
+      await writes;
+
+      const received: unknown[] = [];
+      reopened.registerWorker({
+        queue: name,
+        schema: payloadSchema,
+        handler: ({ payload }) => {
+          received.push(payload);
+        },
+      });
+      await waitFor(() => received.length === sent.length);
+
+      expect(received).toEqual(sent);
+    } finally {
+      await reopened.close();
+      await redis.flush();
+      await redis.quit();
+    }
+  });
+});
