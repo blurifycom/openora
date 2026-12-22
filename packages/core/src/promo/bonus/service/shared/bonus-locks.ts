@@ -1,21 +1,36 @@
 import { and, eq } from 'drizzle-orm';
-import type { BonusGrantSource, GrantConcurrencyMode } from '@openora/core/contracts';
+import type {
+  BonusCloseRoundArgs,
+  BonusGrantSource,
+  GrantConcurrencyMode,
+} from '@openora/core/contracts';
 import { type DrizzleTx, withAdvisoryXactLock } from '@openora/core/server';
 import { promoGrant } from '../../schema/index.js';
 
 export type GrantSlot = { userId: string; currency: string; source: BonusGrantSource };
 
+export type RoundKey = Pick<
+  BonusCloseRoundArgs,
+  'userId' | 'currency' | 'providerName' | 'externalRoundId'
+>;
+
+export const bonusLocks = {
+  grantSlot: ({ userId, currency }: Pick<GrantSlot, 'userId' | 'currency'>) =>
+    `promo-grant-slot:${userId}:${currency}`,
+  roundSettle: (round: RoundKey) =>
+    `promo-round-settle:${round.userId}:${round.providerName}:${round.currency}:${round.externalRoundId}`,
+};
+
 export function withGrantSlotLock<T>(
   tx: DrizzleTx,
   mode: GrantConcurrencyMode,
-  userId: GrantSlot['userId'],
-  currency: string,
+  slot: Pick<GrantSlot, 'userId' | 'currency'>,
   fn: () => Promise<T>,
 ): Promise<T> {
   if (mode === 'multiple') {
     return fn();
   }
-  return withAdvisoryXactLock(tx, `promo-grant-slot:${userId}:${currency}`, fn);
+  return withAdvisoryXactLock(tx, bonusLocks.grantSlot(slot), fn);
 }
 
 export async function isSlotTaken(

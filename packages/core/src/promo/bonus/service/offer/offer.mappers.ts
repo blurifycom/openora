@@ -5,10 +5,7 @@ import type {
   PublicOffer,
   CreatePromoOfferInput,
 } from '../../contract/index.js';
-import type {
-  PromoOffer as PromoOfferRow,
-  PromoOptIn as PromoOptInRow,
-} from '../../schema/index.js';
+import type { PromoOfferRow, PromoOptIn as PromoOptInRow } from '../../schema/index.js';
 
 const DATE_FIELDS = ['validFrom', 'validUntil', 'createdAt', 'updatedAt'] as const;
 

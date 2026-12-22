@@ -9,12 +9,8 @@ import {
 import { isRealMoneyOnlyProduct } from '../../contract/index.js';
 import { type PromoGrant, promoGrantEntry } from '../../schema/index.js';
 import { clampCounters } from '../shared/fund-bucket.js';
-import { attributeStake } from './attribute-stake.js';
-import { weightedStake } from './weighted-stake.js';
-import type { WageringDeps } from '../shared/deps.js';
-import { sumOutstandingRoundStake } from './read-round-stakes.js';
-import { lockLiveGrants, readPendingProgress, spendGrant, openGrantRound } from './spend-grant.js';
 import {
+  attributeStake,
   planGrant,
   strictestMaxBet,
   isPositive,
@@ -24,6 +20,23 @@ import {
   sumOf,
   EMPTY_COUNTERS,
 } from './split-across-grants.js';
+import { weightedStake } from './weighted-stake.js';
+import type { WageringDeps } from '../shared/deps.js';
+import { sumOutstandingRoundStake } from './read-round-stakes.js';
+import { lockLiveGrants, readPendingProgress, spendGrant, openGrantRound } from './spend-grant.js';
+
+type PlannedGrant = ReturnType<typeof planGrant>;
+
+type GrantCounters = ReturnType<typeof clampCounters>;
+
+type StakeSplit = NonNullable<ReturnType<typeof splitAcrossGrants>>;
+
+type StakeShares = {
+  grants: PlannedGrant[];
+  counters: GrantCounters[];
+  spent: StakeSplit;
+  attribution: ReturnType<typeof attributeStake>;
+};
 
 export async function wagerStake(
   deps: WageringDeps,
@@ -32,7 +45,6 @@ export async function wagerStake(
 ): Promise<BonusWagerOutcome> {
   const realOnly = isRealMoneyOnlyProduct(args.context.product);
   const locked = await lockLiveGrants(tx, args.userId, args.currency);
-  const round = { providerName: args.providerName, externalRoundId: args.externalRoundId };
   const grants = locked.map((grant) => planGrant(grant, args, realOnly));
   const [primary] = grants;
 
@@ -44,14 +56,79 @@ export async function wagerStake(
   }
 
   const maxBet = realOnly ? null : strictestMaxBet(locked, args.context.product);
-  if (maxBet !== null && isPositive(args.stake)) {
-    const roundStake = moneyAdd(await sumOutstandingRoundStake(tx, args), args.stake);
-    if (moneyCompare(roundStake, maxBet) > 0) {
-      return { ok: false, reason: 'max_bet_exceeded', maxBet, roundStake };
-    }
+  const overMaxBet = await checkMaxBet(tx, args, maxBet);
+  if (overMaxBet) {
+    return overMaxBet;
   }
 
-  let realLeft = isPositive(args.realAvailable) ? args.realAvailable : MONEY_ZERO;
+  const { counters, realLeft } = clampGrantCounters(grants, args.realAvailable);
+  const spent = splitAcrossGrants({
+    stake: args.stake,
+    free: realLeft,
+    grants: grants.map((plan, i) => ({
+      available: availableOf(plan, counters[i]),
+      allowed: plan.allowed,
+    })),
+    order: primary.settings.freeFundsOrder,
+  });
+  if (spent === null) {
+    return refuseStake(grants, counters, realLeft);
+  }
+
+  const attribution = await attributeShares(tx, grants, spent);
+  const ownTotal = attribution.reduce((sum, share) => moneyAdd(sum, share.bonusStake), MONEY_ZERO);
+  const progressTotal = attribution.reduce(
+    (sum, share) => moneyAdd(sum, share.progress),
+    MONEY_ZERO,
+  );
+  if (!isPositive(ownTotal) && !isPositive(progressTotal)) {
+    return recordUnattributedStake(deps, tx, args);
+  }
+
+  const { balanceAfter, attributedTo, bonusSpent, weightedAmount } = await spendShares(tx, args, {
+    grants,
+    counters,
+    spent,
+    attribution,
+  });
+
+  const walletCredits =
+    (await deps.wagerTracking?.recordWager(tx, {
+      userId: args.userId,
+      currency: args.currency,
+      amount: args.stake,
+      weightedAmount: realOnly ? args.stake : weightedAmount,
+      realAmount: moneySubtract(args.stake, bonusSpent),
+      context: args.context,
+      round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
+    })) ?? [];
+
+  return {
+    ok: true,
+    grantId: attributedTo,
+    bonusSpent,
+    weightedAmount: realOnly ? MONEY_ZERO : weightedAmount,
+    bonusBalanceAfter: [...balanceAfter.values()].reduce(sumOf, MONEY_ZERO),
+    walletCredits,
+  };
+}
+
+async function checkMaxBet(
+  tx: DrizzleTx,
+  args: BonusWagerArgs,
+  maxBet: string | null,
+): Promise<BonusWagerOutcome | null> {
+  if (maxBet === null || !isPositive(args.stake)) {
+    return null;
+  }
+  const roundStake = moneyAdd(await sumOutstandingRoundStake(tx, args), args.stake);
+  return moneyCompare(roundStake, maxBet) > 0
+    ? { ok: false, reason: 'max_bet_exceeded', maxBet, roundStake }
+    : null;
+}
+
+function clampGrantCounters(grants: PlannedGrant[], realAvailable: string) {
+  let realLeft = isPositive(realAvailable) ? realAvailable : MONEY_ZERO;
   const counters = grants.map(({ grant }) => {
     const clamped = clampCounters({
       real: realLeft,
@@ -61,51 +138,45 @@ export async function wagerStake(
     realLeft = moneySubtract(realLeft, moneyAdd(clamped.unlinked, clamped.linked));
     return clamped;
   });
+  return { counters, realLeft };
+}
 
-  const spent = splitAcrossGrants({
-    stake: args.stake,
-    free: realLeft,
-    grants: grants.map((plan, i) => ({
-      available: {
-        unlinked: counters[i]?.unlinked ?? MONEY_ZERO,
-        linked: counters[i]?.linked ?? MONEY_ZERO,
-        bonus: plan.grant.bonusBalance,
-      },
-      allowed: plan.allowed,
-    })),
-    order: primary.settings.freeFundsOrder,
-  });
-  if (spent === null) {
-    if (grants.some((plan) => plan.classRestricted)) {
-      const permitted = grants.reduce(
-        (sum, plan, i) =>
-          moneyAdd(
-            sum,
-            sumAllowed(
-              {
-                free: MONEY_ZERO,
-                unlinked: counters[i]?.unlinked ?? MONEY_ZERO,
-                linked: counters[i]?.linked ?? MONEY_ZERO,
-                bonus: plan.grant.bonusBalance,
-              },
-              plan.allowed,
-            ),
-          ),
-        realLeft,
-      );
-      return { ok: false, reason: 'restricted_funds', permitted };
-    }
-    const bonusAvailable = grants
-      .filter((plan) => plan.allowed.has('bonus'))
-      .reduce((sum, plan) => moneyAdd(sum, plan.grant.bonusBalance), MONEY_ZERO);
-    return { ok: false, reason: 'insufficient_bonus', bonusAvailable };
+function availableOf(plan: PlannedGrant, counters: GrantCounters | undefined) {
+  return {
+    unlinked: counters?.unlinked ?? MONEY_ZERO,
+    linked: counters?.linked ?? MONEY_ZERO,
+    bonus: plan.grant.bonusBalance,
+  };
+}
+
+function refuseStake(
+  grants: PlannedGrant[],
+  counters: GrantCounters[],
+  realLeft: string,
+): BonusWagerOutcome {
+  if (grants.some((plan) => plan.classRestricted)) {
+    const permitted = grants.reduce(
+      (sum, plan, i) =>
+        moneyAdd(
+          sum,
+          sumAllowed({ free: MONEY_ZERO, ...availableOf(plan, counters[i]) }, plan.allowed),
+        ),
+      realLeft,
+    );
+    return { ok: false, reason: 'restricted_funds', permitted };
   }
+  const bonusAvailable = grants
+    .filter((plan) => plan.allowed.has('bonus'))
+    .reduce((sum, plan) => moneyAdd(sum, plan.grant.bonusBalance), MONEY_ZERO);
+  return { ok: false, reason: 'insufficient_bonus', bonusAvailable };
+}
 
+async function attributeShares(tx: DrizzleTx, grants: PlannedGrant[], spent: StakeSplit) {
   const pending = await readPendingProgress(
     tx,
     grants.map((plan) => plan.grant.id),
   );
-  const attribution = attributeStake(
+  return attributeStake(
     grants.map((plan, i) => {
       const own = spent.grants[i] ?? EMPTY_GRANT_SPEND;
       const room = moneySubtract(
@@ -121,16 +192,13 @@ export async function wagerStake(
     }),
     spent.free,
   );
+}
 
-  const ownTotal = attribution.reduce((sum, share) => moneyAdd(sum, share.bonusStake), MONEY_ZERO);
-  const progressTotal = attribution.reduce(
-    (sum, share) => moneyAdd(sum, share.progress),
-    MONEY_ZERO,
-  );
-  if (!isPositive(ownTotal) && !isPositive(progressTotal)) {
-    return recordUnattributedStake(deps, tx, args);
-  }
-
+async function spendShares(
+  tx: DrizzleTx,
+  args: BonusWagerArgs,
+  { grants, counters, spent, attribution }: StakeShares,
+) {
   const balanceAfter = new Map(grants.map(({ grant }) => [grant.id, grant.bonusBalance]));
   let attributedTo: PromoGrant['id'] | null = null;
   let bonusSpent = MONEY_ZERO;
@@ -175,30 +243,12 @@ export async function wagerStake(
       wageringDelta: MONEY_ZERO,
       wagerInputs: plan.wagerInputs,
       balanceAfter: after.balanceAfter,
-      ...round,
+      providerName: args.providerName,
+      externalRoundId: args.externalRoundId,
     });
     await openGrantRound(tx, args, { grantId: plan.grant.id, weighted: share.progress });
   }
-
-  const walletCredits =
-    (await deps.wagerTracking?.recordWager(tx, {
-      userId: args.userId,
-      currency: args.currency,
-      amount: args.stake,
-      weightedAmount: realOnly ? args.stake : weightedAmount,
-      realAmount: moneySubtract(args.stake, bonusSpent),
-      context: args.context,
-      round,
-    })) ?? [];
-
-  return {
-    ok: true,
-    grantId: attributedTo,
-    bonusSpent,
-    weightedAmount: realOnly ? MONEY_ZERO : weightedAmount,
-    bonusBalanceAfter: [...balanceAfter.values()].reduce(sumOf, MONEY_ZERO),
-    walletCredits,
-  };
+  return { balanceAfter, attributedTo, bonusSpent, weightedAmount };
 }
 
 async function recordUnattributedStake(

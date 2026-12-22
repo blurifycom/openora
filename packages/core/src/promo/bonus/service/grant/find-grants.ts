@@ -1,15 +1,14 @@
+import { LIVE_STATUSES } from '../shared/is-live-grant-in.js';
 import { and, inArray, sql, eq, gte, lte, asc, desc, count } from 'drizzle-orm';
 import { userIdOfPlayer, dayStart, dayEnd, DAY_MS, withPlayerIds } from '@openora/core/contracts';
 import type { GrantsFindInput, GrantsFind } from '../../contract/index.js';
 import { promoGrant } from '../../schema/index.js';
-import type { GrantsFindDeps } from '../shared/deps.js';
-
-const LIVE_STATUSES = ['pending', 'active'] as const;
+import type { GrantReaderDeps } from '../shared/deps.js';
 
 const grant = promoGrant;
 
 export async function findGrants(
-  deps: GrantsFindDeps,
+  deps: GrantReaderDeps,
   {
     status,
     source,

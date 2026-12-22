@@ -2,7 +2,8 @@ import { eq, and, sql } from 'drizzle-orm';
 import { type DrizzleTx, MONEY_ZERO, moneyAdd, moneyMultiplyDivide } from '@openora/core/server';
 import { type PromoGrant, promoGrant, promoGrantRound } from '../../schema/index.js';
 import type { FundSplit } from '../shared/fund-bucket.js';
-import { type RoundKey, type Outstanding, roundWhere } from './read-round-stakes.js';
+import type { RoundKey } from '../shared/bonus-locks.js';
+import { type Outstanding, roundWhere } from './read-round-stakes.js';
 import { isPositive } from './split-across-grants.js';
 
 export async function readGrantStatus(tx: DrizzleTx, grantId: PromoGrant['id']) {

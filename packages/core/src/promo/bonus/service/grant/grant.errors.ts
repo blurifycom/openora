@@ -13,25 +13,25 @@ export const UnusableWeightProfileError = makeConflictError(
 );
 
 export const GrantNotForfeitableError = makeConflictError(
-  'GrantNotForfeitableError',
+  { name: 'GrantNotForfeitableError', code: 'CONFLICT' },
   'This bonus is no longer live, so there is nothing to forfeit',
 );
 
-export const GrantNotFoundError = makeNotFoundError('Grant');
+export const GrantNotFoundError = makeNotFoundError('Grant', 'NOT_FOUND');
 
 export const GrantNotActivatableError = makeConflictError(
-  'GrantNotActivatableError',
+  { name: 'GrantNotActivatableError', code: 'CONFLICT' },
   'Only a pending bonus inside its claim window can be activated',
   { code: 'BONUS_NOT_ACTIVATABLE' },
 );
 
 export const GrantActivationRestrictedError = makeConflictError(
-  'GrantActivationRestrictedError',
+  { name: 'GrantActivationRestrictedError', code: 'CONFLICT' },
   'Your account cannot start a bonus right now',
   { code: 'BONUS_PLAY_RESTRICTED' },
 );
 
 export const PlayerForfeitNotAllowedError = makeConflictError(
-  'PlayerForfeitNotAllowedError',
+  { name: 'PlayerForfeitNotAllowedError', code: 'FORBIDDEN' },
   'This bonus can only be forfeited by support',
 );

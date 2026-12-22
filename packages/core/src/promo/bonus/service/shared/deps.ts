@@ -24,14 +24,6 @@ export type GrantDeps = {
   rates?: ExchangeRateReader;
 };
 
-export function createGrantDeps(
-  audit: AuditWritePort,
-  concurrency: GrantConcurrencyMode = 'multiple',
-  rates?: ExchangeRateReader,
-): GrantDeps {
-  return { audit, concurrency, rates };
-}
-
 export type GrantLifecycleDeps = {
   drizzle: DrizzleService;
   audit: AuditWritePort;
@@ -40,16 +32,6 @@ export type GrantLifecycleDeps = {
   concurrency: GrantConcurrencyMode;
 };
 
-export function createGrantLifecycleDeps(
-  drizzle: DrizzleService,
-  audit: AuditWritePort,
-  events: EventBus,
-  playEligibility: PlayEligibilityPort,
-  concurrency: GrantConcurrencyMode = 'multiple',
-): GrantLifecycleDeps {
-  return { drizzle, audit, events, playEligibility, concurrency };
-}
-
 export type GrantReaderDeps = {
   drizzle: DrizzleService;
   identity: IdentityReader;
@@ -57,11 +39,6 @@ export type GrantReaderDeps = {
 
 export type GrantsSummaryDeps = {
   drizzle: DrizzleService;
-};
-
-export type GrantsFindDeps = {
-  drizzle: DrizzleService;
-  identity: IdentityReader;
 };
 
 export type GrantConversionDeps = {
@@ -74,7 +51,7 @@ export type GrantConversionDeps = {
   identity: Pick<IdentityReader, 'getPlayerIdByUserId'>;
 };
 
-type OfferServiceDeps = {
+export type OfferDeps = {
   drizzle: DrizzleService;
   audit: AuditWritePort;
   grants: BonusGrantCommands;
@@ -84,33 +61,9 @@ type OfferServiceDeps = {
     error: (context: object, message: string) => void;
     warn: (context: object, message: string) => void;
   };
-  concurrency?: GrantConcurrencyMode;
-  rates?: ExchangeRateReader;
-};
-
-export type OfferDeps = {
-  drizzle: DrizzleService;
-  audit: AuditWritePort;
-  grants: BonusGrantCommands;
-  wallet: WalletReader;
-  playEligibility: PlayEligibilityPort;
-  logger: OfferServiceDeps['logger'];
   concurrency: GrantConcurrencyMode;
   rates: ExchangeRateReader | undefined;
 };
-
-export function createOfferDeps({
-  drizzle,
-  audit,
-  grants,
-  wallet,
-  playEligibility,
-  logger,
-  concurrency = 'multiple',
-  rates,
-}: OfferServiceDeps): OfferDeps {
-  return { drizzle, audit, grants, wallet, playEligibility, logger, concurrency, rates };
-}
 
 export type WeightDeps = {
   drizzle: DrizzleService;

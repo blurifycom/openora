@@ -1,4 +1,3 @@
-import * as z from 'zod';
 import {
   AUDIT_WRITER,
   BONUS_DEPOSITS,
@@ -7,111 +6,31 @@ import {
   BONUS_GRANT_LEDGER,
   BONUS_LIFECYCLE,
   BONUS_WAGERING,
-  BonusForfeitReasonSchema,
-  type BonusDepositCommands,
-  type BonusLifecycleCommands,
   EXCHANGE_RATE_READER,
   GEO_CHECK_COMMANDS,
-  JOB_QUEUE,
-  PLATFORM_CONFIG,
   IDENTITY_READER,
-  LEDGER_PLAY_ELIGIBILITY,
+  JOB_QUEUE,
   PLAY_ELIGIBILITY,
-  resolvePromoConfig,
-  RATE_LIMITER,
   REALTIME_TRANSPORT,
-  UuidSchema,
   WAGER_TRACKING,
-  WALLET_COMMANDS,
-  WALLET_READER,
-  domainEventSchemas,
-  isTurnoverEnabled,
-  resolveWalletTurnoverConfig,
-  queue,
-  type JobQueueAdapter,
-  type RealtimeTransport,
-  type Uuid,
 } from '@openora/core/contracts';
-import {
-  optionalPort,
-  ADMIN_GUARD,
-  DRIZZLE,
-  EVENT_BUS,
-  createLogger,
-  type CoreTokenCatalog,
-  type DrizzleTx,
-  type Plugin,
-  type TypedContainer,
-} from '@openora/core/server';
-
-import {
-  createGrantLifecycleDeps,
-  type GrantLifecycleDeps,
-  createGrantDeps,
-  createOfferDeps,
-  type OfferDeps,
-} from './service/shared/deps.js';
-import { expireDueGrants, forfeitAllGrantsFor } from './service/grant/forfeit-held-grants.js';
-import { bonusGrantPort, createBonusLifecyclePort } from './wiring/grant.js';
-import { bonusFundLockPort } from './wiring/funds.js';
-import { bonusWageringPort } from './wiring/wagering.js';
-
+import { EVENT_BUS, optionalPort, type CoreTokenCatalog, type Plugin } from '@openora/core/server';
 import { bonusGrantLedger } from './service/grant/list-grants.js';
-import { findGrants } from './service/grant/find-grants.js';
-import { summarizeGrants } from './service/grant/summarize-grants.js';
-import { applyOfferDeposit } from './service/offer/apply-offer-deposit.js';
-
-import { bonusBalanceChannel, createBonusRouter } from './router/index.js';
+import { createBonusRouter } from './router/index.js';
+import { bonusFundLockPort, wireBalanceSignals } from './wiring/funds.js';
 import {
-  grantsFindTool,
-  grantsSummaryTool,
-  type BonusBalanceChangeReason,
-} from './contract/index.js';
-
-const logger = createLogger('promo-bonus');
-
-const EXPIRY_QUEUE = queue('promo-bonus-expiry');
-const FORFEIT_QUEUE = queue('promo-bonus-forfeit');
-const EXPIRY_CRON = '*/15 * * * *';
-const MONEY_JOB_RETRY = { attempts: 5, backoff: { type: 'exponential', delayMs: 1000 } } as const;
-
-function initiatedByOf(data: unknown): 'player' | 'admin' | 'system' | undefined {
-  if (typeof data !== 'object' || data === null || !('initiatedBy' in data)) {
-    return undefined;
-  }
-  const value = (data as { initiatedBy: unknown }).initiatedBy;
-  return value === 'player' || value === 'admin' || value === 'system' ? value : undefined;
-}
-
-const EmptyJobPayloadSchema = z.object({});
-
-const playEligibilityOf = (c: TypedContainer<CoreTokenCatalog>) =>
-  c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : c.get(PLAY_ELIGIBILITY);
-
-const exchangeRates = (c: TypedContainer<CoreTokenCatalog>) =>
-  optionalPort(c, EXCHANGE_RATE_READER);
-
-const offerServiceOf = (c: TypedContainer<CoreTokenCatalog>) =>
-  createOfferDeps({
-    drizzle: c.get(DRIZZLE),
-    audit: c.get(AUDIT_WRITER),
-    grants: c.get(BONUS_GRANTS),
-    wallet: c.get(WALLET_READER),
-    playEligibility: playEligibilityOf(c),
-    logger,
-    concurrency: grantConcurrency(c),
-    rates: exchangeRates(c),
-  });
-
-const grantConcurrency = (c: TypedContainer<CoreTokenCatalog>) =>
-  resolvePromoConfig(optionalPort(c, PLATFORM_CONFIG)).bonus.grantConcurrency;
-
-const ForfeitJobSchema = z.object({
-  userId: UuidSchema,
-  reason: BonusForfeitReasonSchema,
-  actorId: UuidSchema.nullable(),
-  actorIsAdmin: z.boolean(),
-});
+  bonusGrantPort,
+  createBonusLifecyclePort,
+  grantDepsOf,
+  lazyGrantLifecycle,
+  registerGrantTools,
+  scheduleGrantExpiry,
+  wireGrantClosing,
+} from './wiring/grant.js';
+import { bonusDepositPort, offerDepsOf } from './wiring/offer.js';
+import { bonusRouterDepsOf } from './wiring/router.js';
+import { bonusConfigOf } from './wiring/shared.js';
+import { bonusWageringPort } from './wiring/wagering.js';
 
 export default {
   id: 'bonus',
@@ -132,204 +51,33 @@ export default {
     },
   ],
   register(ctx) {
-    ctx.provide(BONUS_GRANTS, (c) =>
-      bonusGrantPort(createGrantDeps(c.get(AUDIT_WRITER), grantConcurrency(c), exchangeRates(c))),
-    );
+    const lifecycle = lazyGrantLifecycle();
+
+    ctx.provide(BONUS_GRANTS, (c) => bonusGrantPort(grantDepsOf(c)));
     ctx.provide(BONUS_GRANT_LEDGER, () => bonusGrantLedger);
-    ctx.mcp.tool(grantsSummaryTool, (c) => {
-      const summary = { drizzle: c.get(DRIZZLE) };
-      return (input) => summarizeGrants(summary, input);
-    });
-    ctx.mcp.tool(grantsFindTool, (c) => {
-      const grants = { drizzle: c.get(DRIZZLE), identity: c.get(IDENTITY_READER) };
-      return (input) => findGrants(grants, input);
-    });
-    ctx.provideSealed(BONUS_WAGERING, (c) => {
-      return bonusWageringPort({
+    registerGrantTools(ctx);
+    ctx.provideSealed(BONUS_WAGERING, (c) =>
+      bonusWageringPort({
         audit: c.get(AUDIT_WRITER),
         wagerTracking: optionalPort(c, WAGER_TRACKING),
-      });
-    });
-    ctx.provide(BONUS_DEPOSITS, (c): BonusDepositCommands => {
-      const service = offerServiceOf(c);
-      const bus = c.get(EVENT_BUS);
-      return {
-        async applyDeposit(tx: DrizzleTx, deposit) {
-          for (const bonus of await applyOfferDeposit(service, tx, deposit)) {
-            await bus.emitInTransaction(tx, 'promo.bonus.granted', { ...bonus, source: 'deposit' });
-          }
-        },
-      };
-    });
-    let lifecycleSvc: GrantLifecycleDeps | null = null;
-    const grantLifecycle = (c: TypedContainer<CoreTokenCatalog>) =>
-      (lifecycleSvc ??= createGrantLifecycleDeps(
-        c.get(DRIZZLE),
-        c.get(AUDIT_WRITER),
-        c.get(EVENT_BUS),
-        playEligibilityOf(c),
-        grantConcurrency(c),
-      ));
-    ctx.provide(
-      BONUS_LIFECYCLE,
-      (c): BonusLifecycleCommands => createBonusLifecyclePort(grantLifecycle(c)),
+      }),
     );
-    ctx.provideSealed(BONUS_FUND_LOCKS, (c) => {
-      return bonusFundLockPort({
-        lifecycle: grantLifecycle(c),
-        settings: resolvePromoConfig(optionalPort(c, PLATFORM_CONFIG)).bonus,
-      });
-    });
-
-    let offers: OfferDeps | null = null;
-    let jobs: JobQueueAdapter | null = null;
-    let realtime: RealtimeTransport | null = null;
-
-    const signalBalance = (
-      userId: Uuid,
-      currency: string,
-      reason: BonusBalanceChangeReason,
-      eventId: string,
-    ) => realtime?.publish(bonusBalanceChannel(userId), { eventId, currency, reason });
-
-    for (const [topic, reason] of [
-      ['promo.bonus.granted', 'granted'],
-      ['promo.bonus.activated', 'activated'],
-      ['promo.bonus.completed', 'completed'],
-      ['promo.bonus.expired', 'expired'],
-      ['promo.bonus.forfeited', 'forfeited'],
-    ] as const) {
-      ctx.events.on(topic, (payload: unknown, envelope) => {
-        const parsed = domainEventSchemas[topic].safeParse(payload);
-        if (!parsed.success || !envelope) {
-          return;
-        }
-        return signalBalance(parsed.data.userId, parsed.data.currency, reason, envelope.eventId);
-      });
-    }
-
-    ctx.jobs.worker({
-      queue: EXPIRY_QUEUE,
-      schema: EmptyJobPayloadSchema,
-      handler: async () => {
-        if (!lifecycleSvc) {
-          logger.warn('promo-bonus-expiry sweep skipped - grant lifecycle not resolved yet');
-          return;
-        }
-        const closed = await expireDueGrants(lifecycleSvc);
-        if (closed.length > 0) {
-          logger.info({ grants: closed.length }, 'promo bonus grants expired');
-        }
-      },
-    });
-
-    ctx.jobs.worker({
-      queue: FORFEIT_QUEUE,
-      schema: ForfeitJobSchema,
-      handler: async ({ payload }) => {
-        if (!lifecycleSvc) {
-          throw new Error('promo-bonus-forfeit: grant lifecycle not resolved yet');
-        }
-        await forfeitAllGrantsFor(
-          lifecycleSvc,
-          payload.userId,
-          payload.reason,
-          payload.actorId === null
-            ? undefined
-            : { id: payload.actorId, isAdmin: payload.actorIsAdmin },
-        );
-      },
-    });
-
-    const forfeitEverything =
-      <
-        K extends
-          | 'rg.self_exclusion.activated'
-          | 'rg.cooling_off.activated'
-          | 'player.account.closed'
-          | 'identity.user.deactivated',
-      >(
-        topic: K,
-        reason: 'self_exclusion' | 'cooling_off' | 'account_closed' | 'account_deactivated',
-      ) =>
-      async (payload: unknown) => {
-        const parsed = domainEventSchemas[topic].safeParse(payload);
-        if (!parsed.success) {
-          logger.error({ topic }, 'promo bonus forfeit skipped - event payload failed validation');
-          return;
-        }
-        if (!jobs) {
-          throw new Error(`promo bonus forfeit for '${topic}' - job queue not bound yet`);
-        }
-        const { userId, actorId } = parsed.data;
-        const initiatedBy: 'player' | 'admin' | 'system' =
-          topic === 'player.account.closed' || topic === 'identity.user.deactivated'
-            ? 'admin'
-            : (initiatedByOf(parsed.data) ?? 'system');
-        await jobs.enqueue(
-          FORFEIT_QUEUE,
-          {
-            userId,
-            reason,
-            actorId: initiatedBy === 'system' ? null : actorId,
-            actorIsAdmin: initiatedBy === 'admin',
-          },
-          MONEY_JOB_RETRY,
-        );
-      };
-
-    ctx.events.on(
-      'rg.self_exclusion.activated',
-      forfeitEverything('rg.self_exclusion.activated', 'self_exclusion'),
+    ctx.provide(BONUS_DEPOSITS, (c) => bonusDepositPort(offerDepsOf(c), c.get(EVENT_BUS)));
+    ctx.provide(BONUS_LIFECYCLE, (c) => createBonusLifecyclePort(lifecycle.resolve(c)));
+    ctx.provideSealed(BONUS_FUND_LOCKS, (c) =>
+      bonusFundLockPort({ lifecycle: lifecycle.resolve(c), settings: bonusConfigOf(c) }),
     );
-    ctx.events.on(
-      'rg.cooling_off.activated',
-      forfeitEverything('rg.cooling_off.activated', 'cooling_off'),
-    );
-    ctx.events.on(
-      'player.account.closed',
-      forfeitEverything('player.account.closed', 'account_closed'),
-    );
-    ctx.events.on(
-      'identity.user.deactivated',
-      forfeitEverything('identity.user.deactivated', 'account_deactivated'),
-    );
+    const bindRealtime = wireBalanceSignals(ctx);
+    const bindJobs = wireGrantClosing(ctx, lifecycle.current);
 
     ctx.routers.add('promo-bonus', (c, options) => {
-      offers = offerServiceOf(c);
-      jobs = c.get(JOB_QUEUE);
-      realtime = c.get(REALTIME_TRANSPORT);
+      const jobs = c.get(JOB_QUEUE);
+      bindJobs(jobs);
+      bindRealtime(c.get(REALTIME_TRANSPORT));
       if (options?.mounted !== false) {
-        void jobs
-          .schedule(EXPIRY_QUEUE, 'promo-bonus-expiry.cron', {}, { cron: EXPIRY_CRON })
-          .catch((err: unknown) => logger.error({ err }, 'promo-bonus-expiry schedule failed'));
+        scheduleGrantExpiry(jobs);
       }
-      return createBonusRouter({
-        grants: { drizzle: c.get(DRIZZLE), identity: c.get(IDENTITY_READER) },
-        funds: {
-          drizzle: c.get(DRIZZLE),
-          wallet: c.get(WALLET_READER),
-          locks: c.get(BONUS_FUND_LOCKS),
-        },
-        offers,
-        realtime: c.get(REALTIME_TRANSPORT),
-        weights: { drizzle: c.get(DRIZZLE), audit: c.get(AUDIT_WRITER) },
-        lifecycle: grantLifecycle(c),
-        conversion: {
-          drizzle: c.get(DRIZZLE),
-          audit: c.get(AUDIT_WRITER),
-          events: c.get(EVENT_BUS),
-          wallet: () => optionalPort(c, WALLET_COMMANDS),
-          turnoverOn: isTurnoverEnabled(
-            resolveWalletTurnoverConfig(optionalPort(c, PLATFORM_CONFIG)?.wallet),
-          ),
-          logger,
-          identity: c.get(IDENTITY_READER),
-        },
-        adminGuard: c.get(ADMIN_GUARD),
-        limiter: c.get(RATE_LIMITER),
-        geoCheck: optionalPort(c, GEO_CHECK_COMMANDS),
-      });
+      return createBonusRouter(bonusRouterDepsOf(c, lifecycle.resolve(c)));
     });
   },
 } as const satisfies Plugin<CoreTokenCatalog>;

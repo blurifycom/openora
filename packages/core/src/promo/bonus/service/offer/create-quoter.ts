@@ -1,8 +1,7 @@
-import type { Uuid } from '@openora/core/contracts';
-import { moneyCompare, type DrizzleTx, isPositiveMoney } from '@openora/core/server';
+import type { Uuid, BonusGrantTerms } from '@openora/core/contracts';
+import { moneyCompare, type DrizzleTx, isPositiveMoney, moneyScaleBy } from '@openora/core/server';
 import { ALL_CURRENCIES_DENOMINATION } from '../../contract/index.js';
-import type { PromoOffer as PromoOfferRow } from '../../schema/index.js';
-import { convertOfferAmounts } from './convert-offer-amounts.js';
+import type { PromoOfferRow } from '../../schema/index.js';
 import type { OfferDeps } from '../shared/deps.js';
 import type {
   OfferContext,
@@ -38,12 +37,11 @@ export async function findFirstQualifying(
   deps: OfferDeps,
   userId: Uuid,
   offer: PromoOfferRow,
-  context: OfferContext,
-  scope: { tx?: DrizzleTx; before?: Uuid; quote: Quote },
+  scope: { context: OfferContext; tx?: DrizzleTx; before?: Uuid; quote: Quote },
 ): Promise<FirstDepositFact> {
   if (
     !offer.rules.firstDepositOnly ||
-    context.isFirstDeposit !== undefined ||
+    scope.context.isFirstDeposit !== undefined ||
     !deps.wallet.hasQualifyingDeposit
   ) {
     return undefined;
@@ -120,3 +118,31 @@ export const firstDepositOf = (fact: FirstDepositFact, fallback: boolean | undef
   fact === undefined ? fallback : fact === true;
 
 export const positiveOrZero = (amount: string) => (moneyCompare(amount, '0') > 0 ? amount : '0');
+
+export type OfferAmounts = {
+  minDeposit: string;
+  maxGrantAmount: string;
+  terms: BonusGrantTerms;
+};
+
+const MAX_BET_AMOUNTS = ['maxBet', 'maxBetFloor', 'maxBetCeiling'] as const;
+
+export const hasRepresentableMaxBet = (terms: BonusGrantTerms) =>
+  MAX_BET_AMOUNTS.every((key) => {
+    const amount = terms[key];
+    return amount === null || amount === undefined || isPositiveMoney(amount);
+  });
+
+export function convertOfferAmounts(offer: OfferAmounts, rate: string): OfferAmounts {
+  const terms = MAX_BET_AMOUNTS.reduce<BonusGrantTerms>((converted, key) => {
+    const amount = offer.terms[key];
+    return amount === null || amount === undefined
+      ? converted
+      : { ...converted, [key]: moneyScaleBy(amount, rate) };
+  }, offer.terms);
+  return {
+    minDeposit: moneyScaleBy(offer.minDeposit, rate),
+    maxGrantAmount: moneyScaleBy(offer.maxGrantAmount, rate),
+    terms,
+  };
+}

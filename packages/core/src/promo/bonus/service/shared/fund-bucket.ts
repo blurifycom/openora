@@ -13,8 +13,9 @@ import {
   moneySubtract,
   moneyAdd,
   moneyCompare,
+  moneyDivide,
+  moneyScaleBy,
 } from '@openora/core/server';
-import { grantAmountFor } from './grant-amount-for.js';
 
 export type FundSplit = { free: string; unlinked: string; linked: string; bonus: string };
 
@@ -163,4 +164,13 @@ export function sumSplit(split: FundSplit): string {
 
 export function isDepleted(total: string, dust: string): boolean {
   return moneyCompare(total, MONEY_ZERO) <= 0 || moneyCompare(total, dust) < 0;
+}
+
+export function grantAmountFor(
+  deposit: string,
+  matchPercent: string,
+  maxGrantAmount: string,
+): string {
+  const matched = moneyDivide(moneyScaleBy(deposit, matchPercent), '100');
+  return moneyMin(matched, maxGrantAmount);
 }

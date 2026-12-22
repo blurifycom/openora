@@ -6,7 +6,8 @@ import {
   promoGrant,
   promoGrantEntry,
 } from '../../schema/index.js';
-import { type RoundKey, roundWhere } from './read-round-stakes.js';
+import type { RoundKey } from '../shared/bonus-locks.js';
+import { roundWhere } from './read-round-stakes.js';
 import { isPositive } from './split-across-grants.js';
 
 export async function lockRoundGrants(tx: DrizzleTx, args: RoundKey): Promise<PromoGrant['id'][]> {

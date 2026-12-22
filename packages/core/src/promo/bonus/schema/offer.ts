@@ -97,7 +97,7 @@ export const promoOptInDeposit = pgTable(
   ],
 );
 
-export type PromoOffer = typeof promoOffer.$inferSelect;
+export type PromoOfferRow = typeof promoOffer.$inferSelect;
 
 export type PromoOptIn = typeof promoOptIn.$inferSelect;
 

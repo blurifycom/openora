@@ -177,9 +177,7 @@ export const RULES = {
       label: 'risk:sealed',
       include: [
         `${CORE}/audit/service/{outbox,chain}/**`,
-        `${CORE}/promo/bonus/service/{wagering.service.ts,wagering/**}`,
-        `${CORE}/promo/bonus/service/{fund-lock.service.ts,fund-lock/**}`,
-        `${CORE}/promo/bonus/service/{grant-lifecycle.service.ts,grant-lifecycle/**}`,
+        `${CORE}/promo/bonus/service/{wagering,funds,grant,shared}/**`,
         `${CORE}/wallet/service/{ledger-play-eligibility.service.ts,ledger-play-eligibility/**}`,
         `${CORE}/wallet/service/{ledger-rg-limits.service.ts,ledger-rg-limits/**}`,
         `${CORE}/compliance/service/{rg-limits-publisher.service.ts,rg-limits-publisher/**}`,

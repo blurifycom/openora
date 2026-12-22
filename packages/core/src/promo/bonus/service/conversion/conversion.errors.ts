@@ -1,13 +1,13 @@
 import { makeConflictError } from '@openora/core/server';
 
 export const TransferGrantConversionUnavailableError = makeConflictError(
-  'TransferGrantConversionUnavailableError',
+  { name: 'TransferGrantConversionUnavailableError', code: 'CONFLICT' },
   'Transfer grants convert into turnover-locked cash only while the turnover requirement is on',
   { reason: 'turnover_disabled' },
 );
 
 export const TransferGrantConversionWalletUnavailableError = makeConflictError(
-  'TransferGrantConversionWalletUnavailableError',
+  { name: 'TransferGrantConversionWalletUnavailableError', code: 'CONFLICT' },
   'Transfer grants cannot convert: this process has no wallet commands bound',
   { reason: 'wallet_unavailable' },
 );

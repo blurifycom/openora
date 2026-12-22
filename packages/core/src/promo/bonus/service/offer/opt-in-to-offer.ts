@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Uuid } from '@openora/core/contracts';
 import type { PlayerOffer } from '../../contract/index.js';
 import { promoOptIn } from '../../schema/index.js';
-import { isSlotTaken } from '../shared/with-grant-slot-lock.js';
+import { isSlotTaken } from '../shared/bonus-locks.js';
 import { BonusSlotTakenError } from '../shared/shared.errors.js';
 import { offerIneligibility } from './offer-ineligibility.js';
 import type { OfferDeps } from '../shared/deps.js';
@@ -30,7 +30,8 @@ export async function optInToOffer(
   return deps.drizzle.db.transaction(async (tx) => {
     const offer = await requireOffer(tx, offerId);
     const isFirstDeposit = firstDepositOf(
-      await findFirstQualifying(deps, userId, offer, context, {
+      await findFirstQualifying(deps, userId, offer, {
+        context,
         tx,
         quote: createQuoter(deps, tx),
       }),

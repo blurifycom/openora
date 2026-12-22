@@ -1,5 +1,6 @@
-import * as z from 'zod';
+import { oc } from '@orpc/contract';
 import {
+  PageQuerySchema,
   UuidSchema,
   PromoOfferStatusSchema,
   CurrencyTickerSchema,
@@ -7,6 +8,7 @@ import {
   MoneyAmountSchema,
   TimestampSchema,
 } from '@openora/core/contracts';
+import * as z from 'zod';
 import { BonusGrantTermsSchema } from './grant.js';
 
 export const PromoOfferRulesSchema = z.object({
@@ -95,3 +97,33 @@ export const PlayerOfferSchema = PublicOfferSchema.extend({
 });
 
 export type PlayerOffer = z.infer<typeof PlayerOfferSchema>;
+
+export const offerContract = {
+  list: oc.route({ method: 'GET', path: '/promo/offers' }).output(z.array(PlayerOfferSchema)),
+
+  listPublic: oc
+    .route({ method: 'GET', path: '/promo/offers/public' })
+    .output(z.array(PublicOfferSchema)),
+
+  optIn: oc
+    .route({ method: 'POST', path: '/promo/offers/{id}/opt-in' })
+    .input(z.object({ id: UuidSchema }))
+    .output(PlayerOfferSchema),
+};
+
+export const offerAdminContract = {
+  list: oc
+    .route({ method: 'GET', path: '/backoffice/promo/offers' })
+    .input(z.object({ ...PageQuerySchema.shape, status: PromoOfferStatusSchema.optional() }))
+    .output(z.array(PromoOfferSchema)),
+
+  create: oc
+    .route({ method: 'POST', path: '/backoffice/promo/offers' })
+    .input(CreatePromoOfferInputSchema)
+    .output(PromoOfferSchema),
+
+  update: oc
+    .route({ method: 'PATCH', path: '/backoffice/promo/offers/{id}' })
+    .input(UpdatePromoOfferInputSchema)
+    .output(PromoOfferSchema),
+};

@@ -1,3 +1,4 @@
+import { oc, eventIterator } from '@orpc/contract';
 import * as z from 'zod';
 import {
   BonusGrantBucketSchema,
@@ -72,3 +73,21 @@ export const BonusBalanceUpdateSchema = z.object({
 });
 
 export type BonusBalanceUpdate = z.infer<typeof BonusBalanceUpdateSchema>;
+
+export const fundsAdminContract = {
+  funds: oc
+    .route({ method: 'GET', path: '/backoffice/promo/players/{userId}/funds' })
+    .input(z.object({ userId: UuidSchema }))
+    .output(AdminPlayerFundsSchema),
+};
+
+export const balanceContract = {
+  get: oc
+    .route({ method: 'GET', path: '/promo/balance' })
+    .input(z.object({ currency: CurrencyTickerSchema.optional() }))
+    .output(z.array(BonusBalanceSchema)),
+
+  stream: oc
+    .route({ method: 'GET', path: '/promo/balance/stream' })
+    .output(eventIterator(BonusBalanceUpdateSchema)),
+};

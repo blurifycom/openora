@@ -22,7 +22,7 @@ import {
   promoWeight,
 } from '../../schema/index.js';
 import { DEFAULT_FUND_SETTINGS } from '../shared/fund-bucket.js';
-import { withGrantSlotLock, isSlotTaken } from '../shared/with-grant-slot-lock.js';
+import { withGrantSlotLock, isSlotTaken } from '../shared/bonus-locks.js';
 import { maxBetTermsIssues, resolveMaxBet } from '../shared/resolve-max-bet.js';
 import type { GrantDeps } from '../shared/deps.js';
 import {
@@ -113,6 +113,14 @@ const grantArgsSchema = z
     path: ['amount'],
   });
 
+type ParsedGrantArgs = z.infer<typeof grantArgsSchema>;
+
+type OpenedGrant = {
+  status: 'pending' | 'active';
+  wageringRequired: string;
+  terms: GrantTermsSnapshot;
+};
+
 function requirementOf(args: {
   amount: string;
   terms: { wageringMultiplier: string };
@@ -127,15 +135,13 @@ export async function grantBonus(
   rawArgs: BonusGrantArgs,
 ): Promise<BonusGrantOutcome> {
   const args = grantArgsSchema.parse(rawArgs);
-  return withGrantSlotLock(tx, deps.concurrency, args.userId, args.currency, () =>
-    grantUnderSlotLock(deps, tx, args),
-  );
+  return withGrantSlotLock(tx, deps.concurrency, args, () => grantUnderSlotLock(deps, tx, args));
 }
 
 async function grantUnderSlotLock(
   deps: GrantDeps,
   tx: DrizzleTx,
-  args: z.infer<typeof grantArgsSchema>,
+  args: ParsedGrantArgs,
 ): Promise<BonusGrantOutcome> {
   const wageringRequired = requirementOf(args);
 
@@ -147,35 +153,13 @@ async function grantUnderSlotLock(
   if (slotTaken && args.onSlotTaken === 'refuse') {
     return { ok: false, reason: 'slot_taken' };
   }
-  const status = slotTaken ? 'pending' : 'active';
-  const terms = {
-    ...(await snapshotGrantTerms(tx, args.terms, args.amount)),
-    dustThreshold: await readDustThreshold(deps, tx, args.terms.funds, args.currency),
-    ...(args.convertedFrom === undefined ? {} : { convertedFrom: args.convertedFrom }),
+  const opened: OpenedGrant = {
+    status: slotTaken ? 'pending' : 'active',
+    wageringRequired,
+    terms: await readFullGrantTerms(deps, tx, args),
   };
-  const buckets = args.buckets ?? { linked: '0', unlinked: '0' };
 
-  const [inserted] = await tx
-    .insert(promoGrant)
-    .values({
-      userId: args.userId,
-      currency: args.currency,
-      source: args.source,
-      sourceRef: args.sourceRef,
-      offerId: args.offerId ?? null,
-      terms,
-      grantedAmount: args.amount,
-      bonusBalance: args.amount,
-      wageringRequired,
-      linkedCash: buckets.linked,
-      unlinkedCash: buckets.unlinked,
-      status,
-      expiresAt: sql`now() + make_interval(days => ${args.terms.expiryDays})`,
-      activatedAt: status === 'active' ? sql`now()` : null,
-    })
-    .onConflictDoNothing()
-    .returning({ id: promoGrant.id });
-
+  const inserted = await insertGrant(tx, args, opened);
   if (!inserted) {
     const winner = await findReplayedGrant(tx, args, wageringRequired);
     if (!winner) {
@@ -184,8 +168,61 @@ async function grantUnderSlotLock(
     return winner;
   }
 
+  await recordOpenedGrant(deps, tx, args, { ...opened, grantId: inserted.id });
+
+  return { ok: true, grantId: inserted.id, created: true, status: opened.status };
+}
+
+async function readFullGrantTerms(
+  deps: GrantDeps,
+  tx: DrizzleTx,
+  args: ParsedGrantArgs,
+): Promise<GrantTermsSnapshot> {
+  return {
+    ...(await snapshotGrantTerms(tx, args.terms, args.amount)),
+    dustThreshold: await readDustThreshold(deps, tx, args.terms.funds, args.currency),
+    ...(args.convertedFrom === undefined ? {} : { convertedFrom: args.convertedFrom }),
+  };
+}
+
+function bucketsOf(args: ParsedGrantArgs) {
+  return args.buckets ?? { linked: '0', unlinked: '0' };
+}
+
+async function insertGrant(tx: DrizzleTx, args: ParsedGrantArgs, opened: OpenedGrant) {
+  const buckets = bucketsOf(args);
+  const [inserted] = await tx
+    .insert(promoGrant)
+    .values({
+      userId: args.userId,
+      currency: args.currency,
+      source: args.source,
+      sourceRef: args.sourceRef,
+      offerId: args.offerId ?? null,
+      terms: opened.terms,
+      grantedAmount: args.amount,
+      bonusBalance: args.amount,
+      wageringRequired: opened.wageringRequired,
+      linkedCash: buckets.linked,
+      unlinkedCash: buckets.unlinked,
+      status: opened.status,
+      expiresAt: sql`now() + make_interval(days => ${args.terms.expiryDays})`,
+      activatedAt: opened.status === 'active' ? sql`now()` : null,
+    })
+    .onConflictDoNothing()
+    .returning({ id: promoGrant.id });
+  return inserted;
+}
+
+async function recordOpenedGrant(
+  deps: GrantDeps,
+  tx: DrizzleTx,
+  args: ParsedGrantArgs,
+  { grantId, status, wageringRequired, terms }: OpenedGrant & { grantId: string },
+) {
+  const buckets = bucketsOf(args);
   await tx.insert(promoGrantEntry).values({
-    grantId: inserted.id,
+    grantId,
     userId: args.userId,
     currency: args.currency,
     type: 'grant',
@@ -198,7 +235,7 @@ async function grantUnderSlotLock(
     actorType: args.actor.type,
     action: 'promo.bonus.granted',
     resourceType: 'promo_grant',
-    resourceId: inserted.id,
+    resourceId: grantId,
     after: {
       userId: args.userId,
       currency: args.currency,
@@ -220,13 +257,11 @@ async function grantUnderSlotLock(
       ...(args.convertedFrom === undefined ? {} : { convertedFrom: args.convertedFrom }),
     },
   });
-
-  return { ok: true, grantId: inserted.id, created: true, status };
 }
 
 async function findReplayedGrant(
   tx: DrizzleTx,
-  args: z.infer<typeof grantArgsSchema>,
+  args: ParsedGrantArgs,
   wageringRequired: string,
 ): Promise<BonusGrantOutcome | undefined> {
   const [existing] = await tx

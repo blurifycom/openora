@@ -55,7 +55,7 @@ export async function convertTransferGrants(
   for (const { id } of candidates) {
     const outcome = dryRun
       ? await previewConversion(deps, id, sources)
-      : await convertGrant(deps, wallet, id, sources, actor).catch((err: unknown) => {
+      : await convertGrant(deps, wallet, { grantId: id, sources }, actor).catch((err: unknown) => {
           deps.logger.error(
             { grantId: id, err },
             'transfer grant conversion failed; the grant stays live',

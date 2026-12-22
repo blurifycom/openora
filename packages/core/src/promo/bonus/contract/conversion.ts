@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   WALLET_TRANSFER_CREDIT_KINDS,
@@ -57,3 +58,10 @@ export const ConvertTransferGrantsResultSchema = z.object({
 });
 
 export type ConvertTransferGrantsResult = z.infer<typeof ConvertTransferGrantsResultSchema>;
+
+export const conversionAdminContract = {
+  convertTransferGrants: oc
+    .route({ method: 'POST', path: '/backoffice/promo/grants/convert-transfer-grants' })
+    .input(ConvertTransferGrantsInputSchema)
+    .output(ConvertTransferGrantsResultSchema),
+};

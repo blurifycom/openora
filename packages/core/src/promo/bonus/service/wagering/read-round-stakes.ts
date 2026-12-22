@@ -1,18 +1,9 @@
 import { sql, and, eq, inArray, asc } from 'drizzle-orm';
-import type { BonusCloseRoundArgs, BonusWagerArgs, Uuid } from '@openora/core/contracts';
+import type { BonusWagerArgs } from '@openora/core/contracts';
 import { type DrizzleTx, moneyAdd, moneySubtract, MONEY_ZERO } from '@openora/core/server';
-import {
-  type PromoGrant,
-  type PromoGrantEntry,
-  promoGrantEntry,
-  promoGrantRound,
-} from '../../schema/index.js';
+import { type PromoGrant, promoGrantEntry, promoGrantRound } from '../../schema/index.js';
+import type { RoundKey } from '../shared/bonus-locks.js';
 import { isPositive } from './split-across-grants.js';
-
-export type RoundKey = Pick<
-  BonusCloseRoundArgs,
-  'userId' | 'currency' | 'providerName' | 'externalRoundId'
->;
 
 type RoundStake = {
   grantId: PromoGrant['id'];
@@ -31,13 +22,7 @@ export async function sumOutstandingRoundStake(
   tx: DrizzleTx,
   args: BonusWagerArgs,
 ): Promise<string> {
-  const rows = await readRoundStakes(
-    tx,
-    args.userId,
-    args.currency,
-    args.providerName,
-    args.externalRoundId,
-  );
+  const rows = await readRoundStakes(tx, args);
   return rows.reduce(
     (sum, row) =>
       moneyAdd(
@@ -51,13 +36,7 @@ export async function sumOutstandingRoundStake(
   );
 }
 
-export async function readRoundStakes(
-  tx: DrizzleTx,
-  userId: Uuid,
-  currency: string,
-  providerName: string,
-  round: NonNullable<PromoGrantEntry['externalRoundId']>,
-): Promise<RoundStake[]> {
+export async function readRoundStakes(tx: DrizzleTx, round: RoundKey): Promise<RoundStake[]> {
   const onStake = sql`${promoGrantEntry.type} = 'stake'`;
   const onReversal = sql`${promoGrantEntry.type} = 'reversal'`;
   const always = sql`true`;
@@ -86,19 +65,15 @@ export async function readRoundStakes(
     .from(promoGrantEntry)
     .where(
       and(
-        eq(promoGrantEntry.userId, userId),
-        eq(promoGrantEntry.currency, currency),
-        eq(promoGrantEntry.providerName, providerName),
-        eq(promoGrantEntry.externalRoundId, round),
+        eq(promoGrantEntry.userId, round.userId),
+        eq(promoGrantEntry.currency, round.currency),
+        eq(promoGrantEntry.providerName, round.providerName),
+        eq(promoGrantEntry.externalRoundId, round.externalRoundId),
         inArray(promoGrantEntry.type, ['stake', 'reversal', 'progress']),
       ),
     )
     .groupBy(promoGrantEntry.grantId)
     .orderBy(asc(promoGrantEntry.grantId));
-}
-
-export function roundLockKey(args: RoundKey) {
-  return `promo-round-settle:${args.userId}:${args.providerName}:${args.currency}:${args.externalRoundId}`;
 }
 
 export function roundWhere(args: RoundKey) {

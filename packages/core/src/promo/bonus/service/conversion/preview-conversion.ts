@@ -1,11 +1,10 @@
+import { LIVE_STATUSES } from '../shared/is-live-grant-in.js';
 import { and, inArray, sql, eq, isNull } from 'drizzle-orm';
 import { moneySubtract, moneyCompare, MONEY_ZERO, type DrizzleTx } from '@openora/core/server';
 import type { TransferGrantSource } from '../../contract/index.js';
 import { promoGrant, promoGrantRound, type PromoGrant } from '../../schema/index.js';
 import { capConversion } from '../shared/complete-grant.js';
 import type { GrantConversionDeps } from '../shared/deps.js';
-
-export const LIVE_STATUSES = ['pending', 'active'] as const;
 
 export const isLiveTransferGrant = (sources: readonly TransferGrantSource[]) =>
   and(

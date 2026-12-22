@@ -46,7 +46,7 @@ export async function listOffersForPlayer(
   const open: PlayerOffer[] = [];
   for (const { offer, optIn } of rows) {
     const isFirstDeposit = firstDepositOf(
-      await findFirstQualifying(deps, userId, offer, context, { quote }),
+      await findFirstQualifying(deps, userId, offer, { context, quote }),
       facts.isFirstDeposit,
     );
     if (offerIneligibility({ offer: toOffer(offer), at, ...facts, isFirstDeposit }) === null) {

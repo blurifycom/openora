@@ -11,23 +11,23 @@ import {
   promoOffer,
   promoOptInDeposit,
   promoOptIn,
-  type PromoOffer as PromoOfferRow,
+  type PromoOfferRow,
   promoGrant,
   type PromoGrant,
   promoGrantDeposit,
   type PromoOptIn as PromoOptInRow,
 } from '../../schema/index.js';
 import { DEFAULT_FUND_SETTINGS, depositBuckets, wageringBase } from '../shared/fund-bucket.js';
-import { hasRepresentableMaxBet } from './convert-offer-amounts.js';
-import { offerIneligibility } from './offer-ineligibility.js';
-import type { OfferDeps } from '../shared/deps.js';
 import {
+  hasRepresentableMaxBet,
   isFirstDepositByLifetimeTotal,
   createQuoter,
   findFirstQualifying,
   denominateOffer,
   positiveOrZero,
 } from './create-quoter.js';
+import { offerIneligibility } from './offer-ineligibility.js';
+import type { OfferDeps } from '../shared/deps.js';
 import { toOffer } from './offer.mappers.js';
 import {
   type Deposit,
@@ -35,9 +35,22 @@ import {
   type GrantedBonus,
   isUnpriced,
   type GrantRefusal,
+  type DenominatedOffer,
+  type Quote,
 } from './offer.types.js';
 
 const isDepositTriggered = sql`${promoOffer.rules} ->> 'periodDays' is null`;
+
+type DepositRun = {
+  deposit: Deposit;
+  context: OfferContext;
+  isFirstDeposit: boolean;
+  at: Date;
+  quote: Quote;
+  currentRealBalance: () => Promise<string>;
+};
+
+type PricedClaim = { offer: PromoOfferRow; priced: DenominatedOffer };
 
 export async function applyOfferDeposit(
   deps: OfferDeps,
@@ -49,137 +62,33 @@ export async function applyOfferDeposit(
     ? await deps.wallet.isFirstDeposit(deposit.userId, deposit.transactionId, tx)
     : await isFirstDepositByLifetimeTotal(deps, deposit.userId, deposit.amount, tx);
   const isRestricted = await deps.playEligibility.isRestricted(deposit.userId, tx);
-  const at = new Date();
-  const quote = createQuoter(deps, tx);
-  const granted: GrantedBonus[] = [];
-  let realBalance: string | null = null;
-  const currentRealBalance = async () => {
-    realBalance ??=
-      (await deps.wallet.getBalances(deposit.userId, tx)).balances.find(
-        (row) => row.currency === deposit.currency,
-      )?.balance ?? '0';
-    return realBalance;
+  const run: DepositRun = {
+    deposit,
+    context,
+    isFirstDeposit,
+    at: new Date(),
+    quote: createQuoter(deps, tx),
+    currentRealBalance: realBalanceReader(deps, tx, deposit),
   };
+  const granted: GrantedBonus[] = [];
 
   for (const { optIn, offer } of await lockDepositClaims(tx, deposit)) {
     if (!offer.allCurrencies && offer.currency !== deposit.currency) {
       continue;
     }
-    const [counted] = await tx
-      .insert(promoOptInDeposit)
-      .values({ optInId: optIn.id, transactionId: deposit.transactionId, amount: deposit.amount })
-      .onConflictDoNothing()
-      .returning({ id: promoOptInDeposit.id });
-    if (!counted) {
+    if (!(await countOptInDeposit(tx, deposit, optIn.id)) || isRestricted) {
       continue;
     }
-
-    if (isRestricted) {
+    const priced = await priceClaim(deps, tx, run, offer);
+    if (priced === null) {
       continue;
     }
-
-    const first = await findFirstQualifying(deps, deposit.userId, offer, context, {
-      tx,
-      before: deposit.transactionId,
-      quote,
-    });
-    const priced = await denominateOffer(offer, deposit.currency, quote);
-    const refusal = offerIneligibility({
-      offer:
-        priced === null
-          ? toOffer(offer)
-          : { ...toOffer(offer), currency: priced.currency, minDeposit: priced.minDeposit },
-      at,
-      isFirstDeposit: first === undefined ? isFirstDeposit : first !== false,
-      ...(priced === null
-        ? {}
-        : { deposit: { amount: deposit.amount, currency: deposit.currency } }),
-      ...context,
-    });
-    if (refusal !== null) {
+    const bonus = await openOfferGrant(deps, tx, run, { offer, priced });
+    if (bonus === null) {
       continue;
     }
-    if (priced === null || isUnpriced(first)) {
-      await refuseOfferGrant(deps, tx, {
-        deposit,
-        offer,
-        grantRefusal: {
-          reason: 'no_exchange_rate',
-          unpricedCurrency: isUnpriced(first) ? first.unpricedCurrency : deposit.currency,
-        },
-      });
-      continue;
-    }
-    if (!hasRepresentableMaxBet(priced.terms)) {
-      await refuseOfferGrant(deps, tx, {
-        deposit,
-        offer,
-        grantRefusal: { reason: 'unrepresentable_terms' },
-      });
-      continue;
-    }
-
-    const funds = priced.terms.funds ?? DEFAULT_FUND_SETTINGS;
-    const buckets = depositBuckets({
-      deposit: deposit.amount,
-      matchPercent: offer.matchPercent,
-      maxGrantAmount: priced.maxGrantAmount,
-      decimals: funds.decimals,
-    });
-    const amount = buckets.bonus;
-    if (moneyCompare(amount, '0') <= 0) {
-      continue;
-    }
-
-    const unlinked =
-      funds.existingBalance === 'locked'
-        ? positiveOrZero(moneySubtract(await currentRealBalance(), buckets.linked))
-        : buckets.unlinked;
-    const wageringRequired = moneyScaleBy(
-      wageringBase(funds.rolloverBase, buckets),
-      priced.terms.wageringMultiplier,
-    );
-    const created = await deps.grants.grant(tx, {
-      userId: deposit.userId,
-      currency: priced.currency,
-      amount,
-      buckets: { linked: buckets.linked, unlinked },
-      wageringRequired,
-      source: 'deposit',
-      sourceRef: `${deposit.transactionId}:${offer.id}`,
-      actor: { type: 'system' },
-      offerId: offer.id,
-      terms: priced.terms,
-      ...(priced.convertedFrom === undefined ? {} : { convertedFrom: priced.convertedFrom }),
-      onSlotTaken: 'refuse',
-    });
-    if (!created.ok && created.reason === 'slot_taken') {
-      continue;
-    }
-    if (!created.ok) {
-      deps.logger.error(
-        { userId: deposit.userId, offerId: offer.id, reason: created.reason },
-        'promo offer grant refused',
-      );
-      continue;
-    }
-    await tx
-      .update(promoOptIn)
-      .set({
-        accumulatedDeposit: priced.convertedFrom
-          ? moneyDivide(deposit.amount, priced.convertedFrom.rate)
-          : deposit.amount,
-        grantId: created.grantId,
-      })
-      .where(eq(promoOptIn.id, optIn.id));
-    granted.push({
-      userId: deposit.userId,
-      grantId: created.grantId,
-      currency: priced.currency,
-      grantedAmount: amount,
-      wageringRequired,
-      offerId: offer.id,
-    });
+    await markOptInClaimed(tx, optIn.id, { deposit, priced, grantId: bonus.grantId });
+    granted.push(bonus);
   }
 
   const earned = granted.find((bonus) => bonus.currency === deposit.currency);
@@ -189,6 +98,152 @@ export async function applyOfferDeposit(
     await addDepositToUnlinked(tx, deposit);
   }
   return granted;
+}
+
+function realBalanceReader(deps: OfferDeps, tx: DrizzleTx, { userId, currency }: Deposit) {
+  let realBalance: string | null = null;
+  return async () => {
+    realBalance ??=
+      (await deps.wallet.getBalances(userId, tx)).balances.find((row) => row.currency === currency)
+        ?.balance ?? '0';
+    return realBalance;
+  };
+}
+
+async function countOptInDeposit(
+  tx: DrizzleTx,
+  deposit: Deposit,
+  optInId: PromoOptInRow['id'],
+): Promise<boolean> {
+  const inserted = await tx
+    .insert(promoOptInDeposit)
+    .values({ optInId, transactionId: deposit.transactionId, amount: deposit.amount })
+    .onConflictDoNothing()
+    .returning({ id: promoOptInDeposit.id });
+  return inserted.length > 0;
+}
+
+async function priceClaim(
+  deps: OfferDeps,
+  tx: DrizzleTx,
+  { deposit, context, isFirstDeposit, at, quote }: DepositRun,
+  offer: PromoOfferRow,
+): Promise<DenominatedOffer | null> {
+  const first = await findFirstQualifying(deps, deposit.userId, offer, {
+    context,
+    tx,
+    before: deposit.transactionId,
+    quote,
+  });
+  const priced = await denominateOffer(offer, deposit.currency, quote);
+  const refusal = offerIneligibility({
+    offer:
+      priced === null
+        ? toOffer(offer)
+        : { ...toOffer(offer), currency: priced.currency, minDeposit: priced.minDeposit },
+    at,
+    isFirstDeposit: first === undefined ? isFirstDeposit : first !== false,
+    ...(priced === null ? {} : { deposit: { amount: deposit.amount, currency: deposit.currency } }),
+    ...context,
+  });
+  if (refusal !== null) {
+    return null;
+  }
+  if (priced === null || isUnpriced(first)) {
+    await refuseOfferGrant(deps, tx, {
+      deposit,
+      offer,
+      grantRefusal: {
+        reason: 'no_exchange_rate',
+        unpricedCurrency: isUnpriced(first) ? first.unpricedCurrency : deposit.currency,
+      },
+    });
+    return null;
+  }
+  if (!hasRepresentableMaxBet(priced.terms)) {
+    await refuseOfferGrant(deps, tx, {
+      deposit,
+      offer,
+      grantRefusal: { reason: 'unrepresentable_terms' },
+    });
+    return null;
+  }
+  return priced;
+}
+
+async function openOfferGrant(
+  deps: OfferDeps,
+  tx: DrizzleTx,
+  { deposit, currentRealBalance }: DepositRun,
+  { offer, priced }: PricedClaim,
+): Promise<GrantedBonus | null> {
+  const funds = priced.terms.funds ?? DEFAULT_FUND_SETTINGS;
+  const buckets = depositBuckets({
+    deposit: deposit.amount,
+    matchPercent: offer.matchPercent,
+    maxGrantAmount: priced.maxGrantAmount,
+    decimals: funds.decimals,
+  });
+  const amount = buckets.bonus;
+  if (moneyCompare(amount, '0') <= 0) {
+    return null;
+  }
+
+  const unlinked =
+    funds.existingBalance === 'locked'
+      ? positiveOrZero(moneySubtract(await currentRealBalance(), buckets.linked))
+      : buckets.unlinked;
+  const wageringRequired = moneyScaleBy(
+    wageringBase(funds.rolloverBase, buckets),
+    priced.terms.wageringMultiplier,
+  );
+  const created = await deps.grants.grant(tx, {
+    userId: deposit.userId,
+    currency: priced.currency,
+    amount,
+    buckets: { linked: buckets.linked, unlinked },
+    wageringRequired,
+    source: 'deposit',
+    sourceRef: `${deposit.transactionId}:${offer.id}`,
+    actor: { type: 'system' },
+    offerId: offer.id,
+    terms: priced.terms,
+    ...(priced.convertedFrom === undefined ? {} : { convertedFrom: priced.convertedFrom }),
+    onSlotTaken: 'refuse',
+  });
+  if (!created.ok) {
+    if (created.reason !== 'slot_taken') {
+      deps.logger.error(
+        { userId: deposit.userId, offerId: offer.id, reason: created.reason },
+        'promo offer grant refused',
+      );
+    }
+    return null;
+  }
+  return {
+    userId: deposit.userId,
+    grantId: created.grantId,
+    currency: priced.currency,
+    grantedAmount: amount,
+    wageringRequired,
+    offerId: offer.id,
+  };
+}
+
+async function markOptInClaimed(
+  tx: DrizzleTx,
+  optInId: PromoOptInRow['id'],
+  { deposit, priced, grantId }: { deposit: Deposit; priced: DenominatedOffer; grantId: Uuid },
+) {
+  await tx
+    .update(promoOptIn)
+    .set({
+      accumulatedDeposit: priced.convertedFrom
+        ? moneyDivide(deposit.amount, priced.convertedFrom.rate)
+        : deposit.amount,
+      grantId,
+    })
+    .where(eq(promoOptIn.id, optInId));
 }
 
 async function refuseOfferGrant(

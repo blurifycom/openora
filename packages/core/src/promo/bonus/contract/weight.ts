@@ -1,3 +1,4 @@
+import { oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   UuidSchema,
@@ -82,3 +83,19 @@ export const SetWagerWeightsInputSchema = ContributionInputSchema.extend({
 }).refine(edgeMatchesMode, EDGE_MATCHES_MODE);
 
 export type SetWagerWeightsInput = z.infer<typeof SetWagerWeightsInputSchema>;
+
+export const weightAdminContract = {
+  list: oc
+    .route({ method: 'GET', path: '/backoffice/promo/weight-profiles' })
+    .output(z.array(WagerWeightProfileDetailSchema)),
+
+  create: oc
+    .route({ method: 'POST', path: '/backoffice/promo/weight-profiles' })
+    .input(CreateWagerWeightProfileInputSchema)
+    .output(WagerWeightProfileDetailSchema),
+
+  set: oc
+    .route({ method: 'PUT', path: '/backoffice/promo/weight-profiles/{id}/weights' })
+    .input(SetWagerWeightsInputSchema)
+    .output(WagerWeightProfileDetailSchema),
+};

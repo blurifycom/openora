@@ -98,12 +98,12 @@ export const AUDIT_COVERAGE_GAPS = {
   },
   'promo.bonus.granted': {
     kind: 'atSource',
-    writer: 'GrantService.grant via recordInTransaction',
+    writer: 'grantBonus via recordInTransaction',
     reason: 'joins the grant row and its opening ledger entry',
   },
   'promo.bonus.activated': {
     kind: 'atSource',
-    writer: 'GrantLifecycleService.activate via recordInTransaction',
+    writer: 'activateGrant via recordInTransaction',
     reason: 'joins the status change that starts the grant',
   },
   'promo.bonus.completed': {
@@ -113,12 +113,12 @@ export const AUDIT_COVERAGE_GAPS = {
   },
   'promo.bonus.forfeited': {
     kind: 'atSource',
-    writer: 'GrantLifecycleService.close via recordInTransaction',
+    writer: 'closeGrant via recordInTransaction',
     reason: 'joins the status change that takes the grant away',
   },
   'promo.bonus.expired': {
     kind: 'atSource',
-    writer: 'GrantLifecycleService.close via recordInTransaction',
+    writer: 'closeGrant via recordInTransaction',
     reason: 'joins the status change that takes the grant away',
   },
   'promo.streak.milestone.reached': {

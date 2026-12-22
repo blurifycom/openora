@@ -8,7 +8,8 @@ import {
 import type { DrizzleTx } from '@openora/core/server';
 import { promoGrant } from '../../schema/index.js';
 import type { GrantLifecycleDeps } from '../shared/deps.js';
-import { type ClosedGrant, LIVE_STATUSES, closeGrant } from './close-grant.js';
+import { type ClosedGrant, closeGrant } from './close-grant.js';
+import { LIVE_STATUSES } from '../shared/is-live-grant-in.js';
 
 const EXPIRY_SWEEP_BATCH = 500;
 

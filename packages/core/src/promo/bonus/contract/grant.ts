@@ -1,5 +1,6 @@
-import * as z from 'zod';
+import { oc } from '@orpc/contract';
 import {
+  paginated,
   MoneyAmountSchema,
   UuidSchema,
   WagerProductSchema,
@@ -12,6 +13,7 @@ import {
   SignedMoneyAmountSchema,
   PageQuerySchema,
 } from '@openora/core/contracts';
+import * as z from 'zod';
 import { BonusFundSettingsSchema } from './funds.js';
 
 const PositiveMoneyAmountSchema = MoneyAmountSchema.refine(
@@ -94,3 +96,42 @@ export const ListPlayerGrantsInputSchema = z.object({
   ...PageQuerySchema.shape,
   status: BonusGrantStatusSchema.optional(),
 });
+
+export const grantContract = {
+  list: oc
+    .route({ method: 'GET', path: '/promo/grants' })
+    .input(ListPlayerGrantsInputSchema)
+    .output(paginated(PlayerGrantSchema)),
+
+  get: oc
+    .route({ method: 'GET', path: '/promo/grants/{id}' })
+    .input(z.object({ id: UuidSchema }))
+    .output(PlayerGrantSchema),
+
+  activate: oc
+    .route({ method: 'POST', path: '/promo/grants/{id}/activate' })
+    .input(z.object({ id: UuidSchema }))
+    .output(PlayerGrantSchema),
+
+  entries: oc
+    .route({ method: 'GET', path: '/promo/grants/{id}/entries' })
+    .input(z.object({ id: UuidSchema, ...PageQuerySchema.shape }))
+    .output(paginated(PlayerGrantEntrySchema)),
+
+  forfeit: oc
+    .route({ method: 'POST', path: '/promo/grants/{id}/forfeit' })
+    .input(z.object({ id: UuidSchema }))
+    .output(PlayerGrantSchema),
+};
+
+export const grantAdminContract = {
+  list: oc
+    .route({ method: 'GET', path: '/backoffice/promo/players/{userId}/grants' })
+    .input(z.object({ userId: UuidSchema, ...PageQuerySchema.shape }))
+    .output(z.array(AdminGrantSchema)),
+
+  forfeit: oc
+    .route({ method: 'POST', path: '/backoffice/promo/grants/{id}/forfeit' })
+    .input(ForfeitGrantInputSchema)
+    .output(AdminGrantSchema),
+};

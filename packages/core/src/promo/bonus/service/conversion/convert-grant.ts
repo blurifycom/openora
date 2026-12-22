@@ -1,3 +1,4 @@
+import { LIVE_STATUSES } from '../shared/is-live-grant-in.js';
 import { eq, and } from 'drizzle-orm';
 import type {
   Uuid,
@@ -12,36 +13,29 @@ import { completeGrant } from '../shared/complete-grant.js';
 import type { GrantConversionDeps } from '../shared/deps.js';
 import { TransferGrantCreditRefusedError } from './conversion.errors.js';
 import type { WalletPorts, Outcome } from './conversion.types.js';
-import {
-  isLiveTransferGrant,
-  grantHasOpenRound,
-  LIVE_STATUSES,
-  remainingWagering,
-} from './preview-conversion.js';
+import { isLiveTransferGrant, grantHasOpenRound, remainingWagering } from './preview-conversion.js';
 
 const CONVERSION_PROVIDER = 'promo:grant-conversion';
+
+type ConvertGrantTarget = {
+  grantId: PromoGrant['id'];
+  sources: readonly TransferGrantSource[];
+};
+type ConvertingActor = { id: Uuid; meta?: ClientMeta | undefined };
+type ConvertedCash = { grant: PromoGrant; cash: string };
+type RecordedConversion = ConvertedCash & {
+  requiredInCurrency: string;
+  entry: Awaited<ReturnType<typeof addRemainingTurnover>>;
+};
 
 export function convertGrant(
   deps: GrantConversionDeps,
   wallet: WalletPorts,
-  grantId: PromoGrant['id'],
-  sources: readonly TransferGrantSource[],
-  actor: { id: Uuid; meta?: ClientMeta | undefined },
+  { grantId, sources }: ConvertGrantTarget,
+  actor: ConvertingActor,
 ): Promise<Outcome> {
   return deps.drizzle.db.transaction(async (tx) => {
-    const [owner] = await tx
-      .select({ userId: promoGrant.userId, currency: promoGrant.currency })
-      .from(promoGrant)
-      .where(eq(promoGrant.id, grantId));
-    if (!owner) {
-      return null;
-    }
-    await wallet.movableFunds(tx, owner);
-    const [grant] = await tx
-      .select()
-      .from(promoGrant)
-      .where(and(eq(promoGrant.id, grantId), isLiveTransferGrant(sources)))
-      .for('update');
+    const grant = await lockConvertibleGrant(tx, wallet, grantId, sources);
     if (!grant) {
       return null;
     }
@@ -55,44 +49,11 @@ export function convertGrant(
     const cash = completion.convertedAmount;
     const paysCash = moneyCompare(cash, MONEY_ZERO) > 0;
     if (paysCash) {
-      await creditConvertedCash(deps, tx, wallet, grant, cash);
+      await creditConvertedCash(deps, tx, wallet, { grant, cash });
     }
     const requiredInCurrency = paysCash ? remainingWagering(grant) : MONEY_ZERO;
-    const entry =
-      moneyCompare(requiredInCurrency, MONEY_ZERO) > 0
-        ? await wallet.addTurnoverRequirement(tx, {
-            userId: grant.userId,
-            currency: grant.currency,
-            requiredInCurrency,
-            source: 'grant_conversion',
-            sourceRef: grantId,
-          })
-        : null;
-    await deps.audit.recordInTransaction(tx, {
-      actorType: 'admin',
-      actorId: actor.id,
-      action: 'promo.bonus.converted_to_cash',
-      resourceType: 'promo_grant',
-      resourceId: grantId,
-      before: {
-        status: grant.status,
-        source: grant.source,
-        bonusBalance: grant.bonusBalance,
-        linkedCash: grant.linkedCash,
-        unlinkedCash: grant.unlinkedCash,
-        wageringRequired: grant.wageringRequired,
-        wageringProgress: grant.wageringProgress,
-      },
-      after: {
-        userId: grant.userId,
-        status: 'completed',
-        currency: grant.currency,
-        cash,
-        requiredInCurrency,
-        ...(entry === null ? {} : { turnoverEntryId: entry.entryId }),
-      },
-      ...actor.meta,
-    });
+    const entry = await addRemainingTurnover(tx, wallet, grant, requiredInCurrency);
+    await recordConversion(deps, tx, actor, { grant, cash, requiredInCurrency, entry });
     const entryStatus: TurnoverEntryStatus | null = entry?.status ?? null;
     return {
       grantId,
@@ -105,12 +66,33 @@ export function convertGrant(
   });
 }
 
+async function lockConvertibleGrant(
+  tx: DrizzleTx,
+  wallet: Pick<WalletPorts, 'movableFunds'>,
+  grantId: PromoGrant['id'],
+  sources: readonly TransferGrantSource[],
+): Promise<PromoGrant | null> {
+  const [owner] = await tx
+    .select({ userId: promoGrant.userId, currency: promoGrant.currency })
+    .from(promoGrant)
+    .where(eq(promoGrant.id, grantId));
+  if (!owner) {
+    return null;
+  }
+  await wallet.movableFunds(tx, owner);
+  const [grant] = await tx
+    .select()
+    .from(promoGrant)
+    .where(and(eq(promoGrant.id, grantId), isLiveTransferGrant(sources)))
+    .for('update');
+  return grant ?? null;
+}
+
 async function creditConvertedCash(
   deps: GrantConversionDeps,
   tx: DrizzleTx,
   wallet: Pick<WalletCommands, 'credit'>,
-  grant: PromoGrant,
-  cash: string,
+  { grant, cash }: ConvertedCash,
 ): Promise<void> {
   const credited = await wallet.credit(tx, {
     userId: grant.userId,
@@ -135,5 +117,56 @@ async function creditConvertedCash(
     transactionId: credited.transactionId,
     type: 'bonus',
     direction: 'credit',
+  });
+}
+
+function addRemainingTurnover(
+  tx: DrizzleTx,
+  wallet: Pick<WalletPorts, 'addTurnoverRequirement'>,
+  grant: PromoGrant,
+  requiredInCurrency: string,
+) {
+  if (moneyCompare(requiredInCurrency, MONEY_ZERO) <= 0) {
+    return null;
+  }
+  return wallet.addTurnoverRequirement(tx, {
+    userId: grant.userId,
+    currency: grant.currency,
+    requiredInCurrency,
+    source: 'grant_conversion',
+    sourceRef: grant.id,
+  });
+}
+
+async function recordConversion(
+  deps: GrantConversionDeps,
+  tx: DrizzleTx,
+  actor: ConvertingActor,
+  { grant, cash, requiredInCurrency, entry }: RecordedConversion,
+): Promise<void> {
+  await deps.audit.recordInTransaction(tx, {
+    actorType: 'admin',
+    actorId: actor.id,
+    action: 'promo.bonus.converted_to_cash',
+    resourceType: 'promo_grant',
+    resourceId: grant.id,
+    before: {
+      status: grant.status,
+      source: grant.source,
+      bonusBalance: grant.bonusBalance,
+      linkedCash: grant.linkedCash,
+      unlinkedCash: grant.unlinkedCash,
+      wageringRequired: grant.wageringRequired,
+      wageringProgress: grant.wageringProgress,
+    },
+    after: {
+      userId: grant.userId,
+      status: 'completed',
+      currency: grant.currency,
+      cash,
+      requiredInCurrency,
+      ...(entry === null ? {} : { turnoverEntryId: entry.entryId }),
+    },
+    ...actor.meta,
   });
 }

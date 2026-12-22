@@ -1,10 +1,9 @@
+import { LIVE_STATUSES } from '../shared/is-live-grant-in.js';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Uuid, BonusForfeitReason, ClientMeta } from '@openora/core/contracts';
 import { type DrizzleTx, MONEY_ZERO, moneyCompare } from '@openora/core/server';
 import { type PromoGrant, promoGrant, promoGrantEntry } from '../../schema/index.js';
 import type { GrantLifecycleDeps } from '../shared/deps.js';
-
-export const LIVE_STATUSES = ['pending', 'active'] as const;
 
 export type ClosedGrant = {
   grantId: PromoGrant['id'];
@@ -14,19 +13,45 @@ export type ClosedGrant = {
   actorId: Uuid | null;
 };
 
+type CloseOutcome = {
+  status: 'expired' | 'forfeited';
+  action: 'promo.bonus.expired' | 'promo.bonus.forfeited';
+  reason?: BonusForfeitReason;
+  actor?: { id: Uuid; isAdmin: boolean };
+  note?: string;
+  meta?: ClientMeta;
+};
+
 export async function closeGrant(
   deps: GrantLifecycleDeps,
   tx: DrizzleTx,
   grantId: PromoGrant['id'],
-  outcome: {
-    status: 'expired' | 'forfeited';
-    action: 'promo.bonus.expired' | 'promo.bonus.forfeited';
-    reason?: BonusForfeitReason;
-    actor?: { id: Uuid; isAdmin: boolean };
-    note?: string;
-    meta?: ClientMeta;
-  },
+  outcome: CloseOutcome,
 ): Promise<ClosedGrant | null> {
+  const locked = await lockLiveGrant(tx, grantId);
+  if (!locked) {
+    return null;
+  }
+
+  const claimed = await zeroLiveGrant(tx, grantId, outcome);
+  if (!claimed) {
+    return null;
+  }
+
+  const closed: ClosedGrant = {
+    grantId,
+    userId: claimed.userId,
+    currency: claimed.currency,
+    forfeitedAmount: locked.bonusBalance,
+    actorId: outcome.actor?.isAdmin ? outcome.actor.id : null,
+  };
+  await insertForfeitedBalanceEntry(tx, closed, outcome.status);
+  await recordClose(deps, tx, { closed, locked, outcome });
+  await announceClose(deps, tx, closed, outcome.reason);
+  return closed;
+}
+
+async function lockLiveGrant(tx: DrizzleTx, grantId: PromoGrant['id']) {
   const [locked] = await tx
     .select({
       status: promoGrant.status,
@@ -36,10 +61,10 @@ export async function closeGrant(
     .from(promoGrant)
     .where(and(eq(promoGrant.id, grantId), inArray(promoGrant.status, LIVE_STATUSES)))
     .for('update');
-  if (!locked) {
-    return null;
-  }
+  return locked;
+}
 
+async function zeroLiveGrant(tx: DrizzleTx, grantId: PromoGrant['id'], outcome: CloseOutcome) {
   const [claimed] = await tx
     .update(promoGrant)
     .set({
@@ -59,23 +84,40 @@ export async function closeGrant(
       currency: promoGrant.currency,
       grantedAmount: promoGrant.grantedAmount,
     });
-  if (!claimed) {
-    return null;
+  return claimed;
+}
+
+async function insertForfeitedBalanceEntry(
+  tx: DrizzleTx,
+  closed: ClosedGrant,
+  status: CloseOutcome['status'],
+) {
+  if (moneyCompare(closed.forfeitedAmount, MONEY_ZERO) <= 0) {
+    return;
   }
+  await tx.insert(promoGrantEntry).values({
+    grantId: closed.grantId,
+    userId: closed.userId,
+    currency: closed.currency,
+    type: status === 'expired' ? 'expire' : 'forfeit',
+    bonusAmount: `-${closed.forfeitedAmount}`,
+    balanceAfter: MONEY_ZERO,
+  });
+}
 
-  const forfeitedAmount = locked.bonusBalance;
-
-  if (moneyCompare(forfeitedAmount, MONEY_ZERO) > 0) {
-    await tx.insert(promoGrantEntry).values({
-      grantId,
-      userId: claimed.userId,
-      currency: claimed.currency,
-      type: outcome.status === 'expired' ? 'expire' : 'forfeit',
-      bonusAmount: `-${forfeitedAmount}`,
-      balanceAfter: MONEY_ZERO,
-    });
-  }
-
+async function recordClose(
+  deps: GrantLifecycleDeps,
+  tx: DrizzleTx,
+  {
+    closed,
+    locked,
+    outcome,
+  }: {
+    closed: ClosedGrant;
+    locked: Pick<PromoGrant, 'status' | 'wageringProgress'>;
+    outcome: CloseOutcome;
+  },
+) {
   await deps.audit.recordInTransaction(tx, {
     ...(outcome.actor === undefined
       ? { actorType: 'system' as const }
@@ -85,40 +127,38 @@ export async function closeGrant(
         }),
     action: outcome.action,
     resourceType: 'promo_grant',
-    resourceId: grantId,
+    resourceId: closed.grantId,
     before: {
       status: locked.status,
-      bonusBalance: forfeitedAmount,
+      bonusBalance: closed.forfeitedAmount,
       wageringProgress: locked.wageringProgress,
     },
     after: {
-      userId: claimed.userId,
+      userId: closed.userId,
       status: outcome.status,
       bonusBalance: MONEY_ZERO,
-      forfeitedAmount,
+      forfeitedAmount: closed.forfeitedAmount,
       wageringProgress: MONEY_ZERO,
       ...(outcome.reason === undefined ? {} : { reason: outcome.reason }),
       ...(outcome.note === undefined ? {} : { note: outcome.note }),
     },
     ...outcome.meta,
   });
+}
 
-  const closed: ClosedGrant = {
-    grantId,
-    userId: claimed.userId,
-    currency: claimed.currency,
-    forfeitedAmount,
-    actorId: outcome.actor?.isAdmin ? outcome.actor.id : null,
-  };
-  const { actorId, ...announced } = closed;
-  if (outcome.reason === undefined) {
+async function announceClose(
+  deps: GrantLifecycleDeps,
+  tx: DrizzleTx,
+  { actorId, ...announced }: ClosedGrant,
+  reason: BonusForfeitReason | undefined,
+) {
+  if (reason === undefined) {
     await deps.events.emitInTransaction(tx, 'promo.bonus.expired', announced);
-  } else {
-    await deps.events.emitInTransaction(tx, 'promo.bonus.forfeited', {
-      ...announced,
-      reason: outcome.reason,
-      actorId,
-    });
+    return;
   }
-  return closed;
+  await deps.events.emitInTransaction(tx, 'promo.bonus.forfeited', {
+    ...announced,
+    reason,
+    actorId,
+  });
 }

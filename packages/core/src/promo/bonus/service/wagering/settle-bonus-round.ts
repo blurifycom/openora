@@ -12,15 +12,11 @@ import {
   moneyCompare,
   moneySubtract,
 } from '@openora/core/server';
-import { promoGrantEntry } from '../../schema/index.js';
-import { splitAcross } from '../shared/fund-bucket.js';
+import { type PromoGrant, promoGrantEntry } from '../../schema/index.js';
+import { splitAcross, type FundSplit } from '../shared/fund-bucket.js';
+import { bonusLocks } from '../shared/bonus-locks.js';
 import type { WageringDeps } from '../shared/deps.js';
-import { roundLockKey, readRoundStakes, outstandingOf } from './read-round-stakes.js';
-import {
-  closeWagerTracking,
-  reverseWagerTracking,
-  recordWinTracking,
-} from './record-win-tracking.js';
+import { readRoundStakes, outstandingOf, type Outstanding } from './read-round-stakes.js';
 import { resolveGrants } from './resolve-grants.js';
 import {
   reverseGrantRound,
@@ -31,12 +27,54 @@ import {
 import { settleGrantRounds, lockRoundGrants } from './settle-grant-rounds.js';
 import { isPositive } from './split-across-grants.js';
 
+async function reverseWagerTracking(
+  deps: WageringDeps,
+  tx: DrizzleTx,
+  args: BonusSettleArgs,
+  realAmount: string,
+) {
+  if (!isPositive(realAmount)) {
+    return;
+  }
+  await deps.wagerTracking?.reverseWager?.(tx, {
+    userId: args.userId,
+    currency: args.currency,
+    round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
+    realAmount,
+  });
+}
+
+async function closeWagerTracking(deps: WageringDeps, tx: DrizzleTx, args: BonusCloseRoundArgs) {
+  await deps.wagerTracking?.closeRound?.(tx, {
+    userId: args.userId,
+    currency: args.currency,
+    round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
+  });
+}
+
+async function recordWinTracking(
+  deps: WageringDeps,
+  tx: DrizzleTx,
+  args: BonusSettleArgs,
+  realAmount: string,
+) {
+  if (!isPositive(realAmount)) {
+    return;
+  }
+  await deps.wagerTracking?.recordWin?.(tx, {
+    userId: args.userId,
+    currency: args.currency,
+    round: { providerName: args.providerName, externalRoundId: args.externalRoundId },
+    realAmount,
+  });
+}
+
 export async function settleBonusRound(
   deps: WageringDeps,
   tx: DrizzleTx,
   args: BonusSettleArgs,
 ): Promise<BonusSettleOutcome> {
-  return withAdvisoryXactLock(tx, roundLockKey(args), async () => {
+  return withAdvisoryXactLock(tx, bonusLocks.roundSettle(args), async () => {
     const outcome = await settleLockedRound(deps, tx, args);
     if (args.final) {
       await closeWagerTracking(deps, tx, args);
@@ -50,7 +88,7 @@ export async function closeBonusRound(
   tx: DrizzleTx,
   args: BonusCloseRoundArgs,
 ): Promise<{ completed: BonusCompletion[] }> {
-  return withAdvisoryXactLock(tx, roundLockKey(args), async () => {
+  return withAdvisoryXactLock(tx, bonusLocks.roundSettle(args), async () => {
     const grantIds = await settleGrantRounds(tx, args);
     await closeWagerTracking(deps, tx, args);
     return { completed: await resolveGrants(deps, tx, grantIds, args.realBalance) };
@@ -63,19 +101,11 @@ async function settleLockedRound(
   args: BonusSettleArgs,
 ): Promise<BonusSettleOutcome> {
   const lockedGrantIds = await lockRoundGrants(tx, args);
-  const stakes = await readRoundStakes(
-    tx,
-    args.userId,
-    args.currency,
-    args.providerName,
-    args.externalRoundId,
-  );
+  const stakes = await readRoundStakes(tx, args);
   const reversal = args.kind === 'bet_reversal';
 
   if (stakes.length === 0) {
-    await (reversal
-      ? reverseWagerTracking(deps, tx, args, args.amount)
-      : recordWinTracking(deps, tx, args, args.amount));
+    await trackReturn(deps, tx, args, args.amount);
     return { bonusShare: MONEY_ZERO, realShare: args.amount, completed: [] };
   }
 
@@ -92,6 +122,33 @@ async function settleLockedRound(
 
   const applyAmount =
     reversal && moneyCompare(args.amount, totalStake) > 0 ? totalStake : args.amount;
+  const slices = sliceOutstanding(outstanding, applyAmount);
+  const realReturned = slices.reduce((sum, { slice }) => moneyAdd(sum, realOf(slice)), MONEY_ZERO);
+  await trackReturn(deps, tx, args, realReturned);
+  const { settled, forfeited } = await applySlices(tx, args, slices);
+
+  const realShareOut = moneySubtract(moneySubtract(applyAmount, settled), forfeited);
+  const realShare = isPositive(realShareOut) ? realShareOut : MONEY_ZERO;
+
+  if (!args.final && !(reversal && moneyCompare(applyAmount, totalStake) >= 0)) {
+    return { bonusShare: settled, realShare, completed: [] };
+  }
+  const grantIds = await settleGrantRounds(tx, args, lockedGrantIds);
+  const completed = await resolveGrants(deps, tx, grantIds, moneyAdd(args.realBalance, realShare));
+  return { bonusShare: settled, realShare, completed };
+}
+
+function trackReturn(deps: WageringDeps, tx: DrizzleTx, args: BonusSettleArgs, amount: string) {
+  return args.kind === 'bet_reversal'
+    ? reverseWagerTracking(deps, tx, args, amount)
+    : recordWinTracking(deps, tx, args, amount);
+}
+
+function realOf(slice: FundSplit) {
+  return moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked));
+}
+
+function sliceOutstanding(outstanding: Outstanding[], applyAmount: string) {
   const count = outstanding.length;
   const pots = [
     ...outstanding.map((row) => row.bonus),
@@ -101,7 +158,7 @@ async function settleLockedRound(
   ];
   const shares = splitAcross(applyAmount, pots) ?? pots.map(() => MONEY_ZERO);
   const share = (i: number) => shares[i] ?? MONEY_ZERO;
-  const slices = outstanding.map((row, i) => ({
+  return outstanding.map((row, i) => ({
     row,
     slice: {
       bonus: share(i),
@@ -110,18 +167,18 @@ async function settleLockedRound(
       free: share(3 * count + i),
     },
   }));
-  const realReturned = slices.reduce(
-    (sum, { slice }) => moneyAdd(sum, moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked))),
-    MONEY_ZERO,
-  );
-  await (reversal
-    ? reverseWagerTracking(deps, tx, args, realReturned)
-    : recordWinTracking(deps, tx, args, realReturned));
+}
 
+async function applySlices(
+  tx: DrizzleTx,
+  args: BonusSettleArgs,
+  slices: ReturnType<typeof sliceOutstanding>,
+) {
+  const reversal = args.kind === 'bet_reversal';
   let settled = MONEY_ZERO;
   let forfeited = MONEY_ZERO;
   for (const { row, slice } of slices) {
-    const realSlice = moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked));
+    const realSlice = realOf(slice);
     if (!isPositive(slice.bonus) && !isPositive(realSlice)) {
       continue;
     }
@@ -130,20 +187,9 @@ async function settleLockedRound(
       ? await reverseGrantRound(tx, args, { outstanding: row, slice })
       : await creditGrantBonus(tx, row.stake.grantId, slice);
     if (applied === null) {
-      const status = await readGrantStatus(tx, row.stake.grantId);
-      if (status !== 'completed' && isPositive(slice.bonus)) {
+      const lost = { grantId: row.stake.grantId, bonus: slice.bonus };
+      if (await recordForfeitedSlice(tx, args, lost)) {
         forfeited = moneyAdd(forfeited, slice.bonus);
-        await tx.insert(promoGrantEntry).values({
-          grantId: row.stake.grantId,
-          userId: args.userId,
-          currency: args.currency,
-          type: 'forfeit',
-          bonusAmount: MONEY_ZERO,
-          realAmount: slice.bonus,
-          balanceAfter: await readGrantBalance(tx, row.stake.grantId),
-          providerName: args.providerName,
-          externalRoundId: args.externalRoundId,
-        });
       }
       continue;
     }
@@ -164,14 +210,28 @@ async function settleLockedRound(
       externalRoundId: args.externalRoundId,
     });
   }
+  return { settled, forfeited };
+}
 
-  const realShareOut = moneySubtract(moneySubtract(applyAmount, settled), forfeited);
-  const realShare = isPositive(realShareOut) ? realShareOut : MONEY_ZERO;
-
-  if (!args.final && !(reversal && moneyCompare(applyAmount, totalStake) >= 0)) {
-    return { bonusShare: settled, realShare, completed: [] };
+async function recordForfeitedSlice(
+  tx: DrizzleTx,
+  args: BonusSettleArgs,
+  { grantId, bonus }: { grantId: PromoGrant['id']; bonus: string },
+): Promise<boolean> {
+  const status = await readGrantStatus(tx, grantId);
+  if (status === 'completed' || !isPositive(bonus)) {
+    return false;
   }
-  const grantIds = await settleGrantRounds(tx, args, lockedGrantIds);
-  const completed = await resolveGrants(deps, tx, grantIds, moneyAdd(args.realBalance, realShare));
-  return { bonusShare: settled, realShare, completed };
+  await tx.insert(promoGrantEntry).values({
+    grantId,
+    userId: args.userId,
+    currency: args.currency,
+    type: 'forfeit',
+    bonusAmount: MONEY_ZERO,
+    realAmount: bonus,
+    balanceAfter: await readGrantBalance(tx, grantId),
+    providerName: args.providerName,
+    externalRoundId: args.externalRoundId,
+  });
+  return true;
 }
