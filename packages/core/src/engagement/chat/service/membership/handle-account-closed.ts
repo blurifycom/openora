@@ -1,6 +1,6 @@
 import { eq, and, isNull, asc, isNotNull } from 'drizzle-orm';
 import { type Uuid, chatChannel } from '@openora/core/contracts';
-import { withAdvisoryXactLock } from '@openora/core/server';
+import { mapConcurrent, withAdvisoryXactLock } from '@openora/core/server';
 import { CHAT_ROOM_SCHEDULED_FOR_DELETION_SIGNAL } from '../../contract/constants.js';
 import type { ChatRoomScheduledForDeletionSignal } from '../../contract/index.js';
 import { chatRoom, chatRoomMember, chatRoomInvite } from '../../schema/index.js';
@@ -56,13 +56,10 @@ export async function handleAccountClosed(
         )
         .orderBy(asc(chatRoom.id));
       const received = await expirePendingInvites(t, eq(chatRoomInvite.inviteeId, userId));
-      const results = [];
-      for (const { id: roomId } of rooms) {
-        results.push({
-          roomId,
-          result: await closeAccountInRoom(t, roomId, userId, closedAt),
-        });
-      }
+      const results = await mapConcurrent(rooms, 1, async ({ id: roomId }) => ({
+        roomId,
+        result: await closeAccountInRoom(t, roomId, userId, closedAt),
+      }));
       return { received, results };
     }),
   );
@@ -105,11 +102,10 @@ export async function handleAccountReopened(
           ),
         )
         .orderBy(asc(chatRoom.id));
-      const results = [];
-      for (const { id: roomId } of rooms) {
-        results.push({ roomId, restored: await reopenAccountInRoom(t, roomId, userId) });
-      }
-      return results;
+      return mapConcurrent(rooms, 1, async ({ id: roomId }) => ({
+        roomId,
+        restored: await reopenAccountInRoom(t, roomId, userId),
+      }));
     }),
   );
   for (const { roomId, restored: room } of restored) {

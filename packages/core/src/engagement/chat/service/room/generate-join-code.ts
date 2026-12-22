@@ -13,10 +13,6 @@ export function generateJoinCode(): string {
 }
 
 export function generatePrivateRoomSlug(joinCode: string): string {
-  const normalizedJoinCode = joinCode.toLowerCase();
-  let slug = `${PRIVATE_ROOM_SLUG_PREFIX}${randomUUID()}`;
-  while (slug.includes(normalizedJoinCode)) {
-    slug = `${PRIVATE_ROOM_SLUG_PREFIX}${randomUUID()}`;
-  }
-  return slug;
+  const slug = `${PRIVATE_ROOM_SLUG_PREFIX}${randomUUID()}`;
+  return slug.includes(joinCode.toLowerCase()) ? generatePrivateRoomSlug(joinCode) : slug;
 }

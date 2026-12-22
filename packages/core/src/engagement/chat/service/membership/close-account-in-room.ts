@@ -63,24 +63,7 @@ export function closeAccountInRoom(t: DrizzleTx, roomId: Uuid, userId: Uuid, clo
         .set({ role: 'member', roleAssignedAt: null })
         .where(and(eq(chatRoomMember.roomId, roomId), eq(chatRoomMember.userId, userId)));
 
-    let newOwnerId: Uuid | null = null;
-    for (const candidate of candidates) {
-      const promoted = await t
-        .update(chatRoomMember)
-        .set({ role: 'owner', roleAssignedAt: closedAt })
-        .where(
-          and(
-            eq(chatRoomMember.roomId, roomId),
-            eq(chatRoomMember.userId, candidate.userId),
-            isNull(chatRoomMember.accountClosedAt),
-          ),
-        )
-        .returning({ id: chatRoomMember.id });
-      if (promoted.length === 1) {
-        newOwnerId = candidate.userId;
-        break;
-      }
-    }
+    const newOwnerId = await promoteFirstCandidate(t, { roomId, candidates, closedAt });
 
     if (newOwnerId) {
       await t.update(chatRoom).set({ creatorId: newOwnerId }).where(eq(chatRoom.id, roomId));
@@ -107,7 +90,7 @@ export function closeAccountInRoom(t: DrizzleTx, roomId: Uuid, userId: Uuid, clo
     if (!scheduled?.scheduledDeletionAt) {
       return { handover: null, expired };
     }
-    expired.push(...(await expirePendingInvites(t, eq(chatRoomInvite.roomId, roomId))));
+    const roomInvites = await expirePendingInvites(t, eq(chatRoomInvite.roomId, roomId));
     const recipients = await t
       .select({ userId: chatRoomMember.userId })
       .from(chatRoomMember)
@@ -119,9 +102,36 @@ export function closeAccountInRoom(t: DrizzleTx, roomId: Uuid, userId: Uuid, clo
         scheduledDeletionAt: scheduled.scheduledDeletionAt,
         memberIds: recipients.map((m) => m.userId),
       },
-      expired,
+      expired: [...expired, ...roomInvites],
     } as const;
   });
+}
+
+async function promoteFirstCandidate(
+  t: DrizzleTx,
+  {
+    roomId,
+    candidates: [candidate, ...rest],
+    closedAt,
+  }: { roomId: Uuid; candidates: readonly { userId: Uuid }[]; closedAt: Date },
+): Promise<Uuid | null> {
+  if (!candidate) {
+    return null;
+  }
+  const promoted = await t
+    .update(chatRoomMember)
+    .set({ role: 'owner', roleAssignedAt: closedAt })
+    .where(
+      and(
+        eq(chatRoomMember.roomId, roomId),
+        eq(chatRoomMember.userId, candidate.userId),
+        isNull(chatRoomMember.accountClosedAt),
+      ),
+    )
+    .returning({ id: chatRoomMember.id });
+  return promoted.length === 1
+    ? candidate.userId
+    : promoteFirstCandidate(t, { roomId, candidates: rest, closedAt });
 }
 
 async function rederiveHandover(t: DrizzleTx, roomId: Uuid, userId: Uuid, closedAt: Date) {

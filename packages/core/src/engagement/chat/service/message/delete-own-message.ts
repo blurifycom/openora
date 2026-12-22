@@ -22,6 +22,18 @@ import { emitAccessRefused } from '../access/emit-access-refused.js';
 import { assertRoomModerator } from '../moderation/assert-room-moderator.js';
 import type { ChatDeps } from '../shared/deps.js';
 
+async function globalRoomId(deps: ChatDeps) {
+  const [globalRoom] = await deps.drizzle.db
+    .select({ id: chatRoom.id })
+    .from(chatRoom)
+    .where(and(eq(chatRoom.slug, GLOBAL_CHAT_ROOM_ID), isNull(chatRoom.deletedAt)))
+    .limit(1);
+  if (!globalRoom) {
+    throw new ChatRoomNotFoundError(GLOBAL_CHAT_ROOM_ID);
+  }
+  return globalRoom.id;
+}
+
 export async function deleteOwnMessage(
   deps: ChatDeps,
   id: ChatMessage['id'],
@@ -32,18 +44,7 @@ export async function deleteOwnMessage(
     await deps.drizzle.db.select().from(chatMessage).where(eq(chatMessage.id, id)),
     new ChatMessageNotFoundError(id),
   );
-  let roomId = message.roomId;
-  if (roomId === null) {
-    const [globalRoom] = await deps.drizzle.db
-      .select({ id: chatRoom.id })
-      .from(chatRoom)
-      .where(and(eq(chatRoom.slug, GLOBAL_CHAT_ROOM_ID), isNull(chatRoom.deletedAt)))
-      .limit(1);
-    if (!globalRoom) {
-      throw new ChatRoomNotFoundError(GLOBAL_CHAT_ROOM_ID);
-    }
-    roomId = globalRoom.id;
-  }
+  const roomId = message.roomId ?? (await globalRoomId(deps));
   await assertRoomModerator(deps.drizzle.db, roomId, userId);
   if (message.type === 'system') {
     await emitAccessRefused(deps.accounts, deps.events, {

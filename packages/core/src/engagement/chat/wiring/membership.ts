@@ -13,6 +13,7 @@ import {
   type JobQueueAdapter,
   JOB_QUEUE,
   queue,
+  createCell,
   CHAT_REALTIME_TRANSPORT,
   ACCOUNT_READER,
   AUDIT_WRITER,
@@ -56,23 +57,24 @@ export function membershipDepsFrom(c: Container) {
 }
 
 export function registerInviteExpiry(ctx: Ctx) {
-  let bound: RoomInviteDeps | undefined;
+  const bound = createCell<RoomInviteDeps | undefined>(undefined);
   ctx.jobs.worker({
     queue: CHAT_ROOM_INVITE_EXPIRY_QUEUE,
     schema: EmptyJobPayloadSchema,
     handler: async () => {
-      if (!bound) {
+      const inviteDeps = bound.get();
+      if (!inviteDeps) {
         chatLogger.warn('chat-room-invite-expiry sweep skipped - service not constructed');
         return;
       }
-      const expired = await expireLapsedInvites(bound);
+      const expired = await expireLapsedInvites(inviteDeps);
       if (expired > 0) {
         chatLogger.info({ expired }, 'chat room invites expired');
       }
     },
   });
   return (c: Container, deps: RoomInviteDeps, schedules: boolean) => {
-    bound = deps;
+    bound.set(deps);
     if (schedules) {
       void c
         .get(JOB_QUEUE)
@@ -90,13 +92,16 @@ export function registerInviteExpiry(ctx: Ctx) {
 }
 
 export function registerAccountLifecycle(ctx: Ctx) {
-  let bound: { membership: MembershipDeps; jobs: JobQueueAdapter } | undefined;
+  const bound = createCell<{ membership: MembershipDeps; jobs: JobQueueAdapter } | undefined>(
+    undefined,
+  );
 
   const requireJobQueue = () => {
-    if (!bound) {
+    const lifecycle = bound.get();
+    if (!lifecycle) {
       throw new Error('chat job queue not bound yet');
     }
-    return bound.jobs;
+    return lifecycle.jobs;
   };
 
   const onAccountClosed = async (userId: string, envelope?: EventEnvelope) => {
@@ -127,10 +132,11 @@ export function registerAccountLifecycle(ctx: Ctx) {
     queue: CHAT_ACCOUNT_CLOSED_QUEUE,
     schema: AccountClosedJobSchema,
     handler: async ({ payload }) => {
-      if (!bound) {
+      const lifecycle = bound.get();
+      if (!lifecycle) {
         throw new Error('chat account-closed: service not constructed yet');
       }
-      await handleAccountClosed(bound.membership, {
+      await handleAccountClosed(lifecycle.membership, {
         userId: payload.userId,
         closedAt: new Date(payload.closedAt),
       });
@@ -147,10 +153,11 @@ export function registerAccountLifecycle(ctx: Ctx) {
     queue: CHAT_ACCOUNT_REOPENED_QUEUE,
     schema: AccountReopenedJobSchema,
     handler: async ({ payload }) => {
-      if (!bound) {
+      const lifecycle = bound.get();
+      if (!lifecycle) {
         throw new Error('chat account-reopened: service not constructed yet');
       }
-      await handleAccountReopened(bound.membership, { userId: payload.userId });
+      await handleAccountReopened(lifecycle.membership, { userId: payload.userId });
     },
     onDeadLetter: (jobCtx, error) => {
       chatLogger.error(
@@ -161,6 +168,6 @@ export function registerAccountLifecycle(ctx: Ctx) {
   });
 
   return (c: Container, membershipDeps: MembershipDeps) => {
-    bound = { membership: membershipDeps, jobs: c.get(JOB_QUEUE) };
+    bound.set({ membership: membershipDeps, jobs: c.get(JOB_QUEUE) });
   };
 }

@@ -7,34 +7,51 @@ import {
 } from '@openora/core/contracts';
 import { type InternalClient, upstreamDownAs503 } from '@openora/core/server';
 
-export class RemoteAdminPermissionResolver implements AdminPermissionResolver {
-  constructor(private readonly client: InternalClient) {}
+type RemoteAdminPermissionResolverDeps = {
+  client: InternalClient;
+};
 
-  async getGrants(userId: Uuid): Promise<AdminGrant[]> {
-    const { grants } = await this.ask(ADMIN_PERMISSION_ROUTES.grants, AdminPermissionWire.grants, {
-      userId,
-    });
-    return grants;
-  }
+async function getGrants(
+  deps: RemoteAdminPermissionResolverDeps,
+  userId: Uuid,
+): Promise<AdminGrant[]> {
+  const { grants } = await ask(deps, ADMIN_PERMISSION_ROUTES.grants, AdminPermissionWire.grants, {
+    userId,
+  });
+  return grants;
+}
 
-  async isSuperAdmin(userId: Uuid): Promise<boolean> {
-    const { isSuperAdmin } = await this.ask(
-      ADMIN_PERMISSION_ROUTES.superAdmin,
-      AdminPermissionWire.superAdmin,
-      { userId },
-    );
-    return isSuperAdmin;
-  }
+async function isSuperAdmin(
+  deps: RemoteAdminPermissionResolverDeps,
+  userId: Uuid,
+): Promise<boolean> {
+  const { isSuperAdmin } = await ask(
+    deps,
+    ADMIN_PERMISSION_ROUTES.superAdmin,
+    AdminPermissionWire.superAdmin,
+    { userId },
+  );
+  return isSuperAdmin;
+}
 
-  private async ask<O>(
-    route: string,
-    wire: { output: { parse(value: unknown): O } },
-    body: { userId: Uuid },
-  ): Promise<O> {
-    try {
-      return wire.output.parse(await this.client.request('POST', route, body));
-    } catch (err) {
-      throw upstreamDownAs503(err);
-    }
+async function ask<O>(
+  deps: RemoteAdminPermissionResolverDeps,
+  route: string,
+  wire: { output: { parse(value: unknown): O } },
+  body: { userId: Uuid },
+): Promise<O> {
+  try {
+    return wire.output.parse(await deps.client.request('POST', route, body));
+  } catch (err) {
+    throw upstreamDownAs503(err);
   }
 }
+
+export function createRemoteAdminPermissionResolver(deps: RemoteAdminPermissionResolverDeps) {
+  return {
+    getGrants: (userId: Uuid) => getGrants(deps, userId),
+    isSuperAdmin: (userId: Uuid) => isSuperAdmin(deps, userId),
+  } satisfies AdminPermissionResolver;
+}
+
+export type RemoteAdminPermissionResolver = ReturnType<typeof createRemoteAdminPermissionResolver>;

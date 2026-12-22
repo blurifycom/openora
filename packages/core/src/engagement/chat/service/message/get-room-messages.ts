@@ -26,20 +26,20 @@ async function withAvatars<T extends { userId: string }>(deps: ChatDeps, message
 
 async function latestMessages(
   deps: ChatDeps,
-  conditions: ReturnType<typeof eq>[],
+  conditions: (ReturnType<typeof eq> | undefined)[],
   limit: number,
   viewerId?: User['id'],
 ) {
-  if (viewerId) {
-    const excluded = await excludedSenderIdsFor(deps, viewerId);
-    if (excluded.size > 0) {
-      conditions.push(notInArray(chatMessage.userId, [...excluded]));
-    }
-  }
+  const excluded = viewerId ? [...(await excludedSenderIdsFor(deps, viewerId))] : [];
   const messages = await deps.drizzle.db
     .select()
     .from(chatMessage)
-    .where(and(...conditions))
+    .where(
+      and(
+        ...conditions,
+        excluded.length > 0 ? notInArray(chatMessage.userId, excluded) : undefined,
+      ),
+    )
     .orderBy(desc(chatMessage.createdAt))
     .limit(limit);
   return toPublicMessages(await withAvatars(deps, messages));
@@ -65,10 +65,8 @@ export async function getRoomMessages(
     isGlobalRoom(room) ? isNull(chatMessage.roomId) : eq(chatMessage.roomId, roomId),
     eq(chatMessage.isDeleted, false),
     isNull(chatMessage.deletedAt),
+    before ? lt(chatMessage.createdAt, new Date(before)) : undefined,
   ];
-  if (before) {
-    conditions.push(lt(chatMessage.createdAt, new Date(before)));
-  }
   return latestMessages(deps, conditions, limit, viewerId);
 }
 

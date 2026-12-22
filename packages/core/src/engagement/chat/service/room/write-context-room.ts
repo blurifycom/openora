@@ -9,6 +9,7 @@ import {
   ChatContextRefSchema,
   type Uuid,
   chatChannel,
+  createCell,
 } from '@openora/core/contracts';
 import {
   type DrizzleService,
@@ -54,17 +55,22 @@ export type ContextRoomDeps = {
   systemWriter: ChatSystemWriter;
 };
 
+export type ContextRoomOutcome<T> = { result: T; effects: readonly Effect[] };
+
 export async function writeContextRoom<T extends object>(
   deps: ContextRoomDeps,
   tx: unknown,
-  fn: (t: DrizzleTx, effects: Effect[]) => Promise<T>,
+  fn: (t: DrizzleTx) => Promise<ContextRoomOutcome<T>>,
 ): Promise<ChatContextRoomWrite<T>> {
-  const effects: Effect[] = [];
-  const result = tx
-    ? await fn(tx as DrizzleTx, effects)
-    : await deps.drizzle.db.transaction((t) => fn(t, effects));
-  let pending: Promise<void> | undefined;
-  const afterCommit = () => (pending ??= runEffects(effects));
+  const { result, effects } = tx
+    ? await fn(tx as DrizzleTx)
+    : await deps.drizzle.db.transaction((t) => fn(t));
+  const pending = createCell<Promise<void> | undefined>(undefined);
+  const afterCommit = () => {
+    const running = pending.get() ?? runEffects(effects);
+    pending.set(running);
+    return running;
+  };
   if (!tx) {
     await afterCommit();
   }

@@ -6,12 +6,10 @@ export function validateUrl(
   raw: string,
   allowedHosts: readonly string[],
 ): AttachmentValidationResult {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
+  if (!URL.canParse(raw)) {
     return { ok: false, reason: `invalid URL: ${raw}` };
   }
+  const url = new URL(raw);
   if (url.protocol !== 'https:') {
     return { ok: false, reason: `unsupported protocol: ${url.protocol}` };
   }

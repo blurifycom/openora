@@ -14,9 +14,9 @@ import {
   ACCOUNT_READER,
   REALTIME_TRANSPORT,
 } from '@openora/core/contracts';
-import { RemoteAccountReader } from '../service/remote/remote-account-reader.js';
-import { RemoteAdminPermissionResolver } from '../service/remote/remote-admin-permission-resolver.js';
-import { RemoteAdminSecurityPolicy } from '../service/remote/remote-admin-security-policy.js';
+import { createRemoteAccountReader } from '../service/remote/remote-account-reader.js';
+import { createRemoteAdminPermissionResolver } from '../service/remote/remote-admin-permission-resolver.js';
+import { createRemoteAdminSecurityPolicy } from '../service/remote/remote-admin-security-policy.js';
 import { RemoteSessionResolver } from '../service/remote/remote-session-resolver.js';
 import { chatLogger } from '../service/shared/chat-logger.js';
 
@@ -69,10 +69,12 @@ export function registerRemoteIdentity(ctx: PluginContext<CoreTokenCatalog>) {
   if (!identity) {
     return false;
   }
-  const remoteAccounts = new RemoteAccountReader(identity);
+  const remoteAccounts = createRemoteAccountReader(identity);
   ctx.provide(ACCOUNT_READER, () => remoteAccounts);
-  ctx.provide(ADMIN_SECURITY_POLICY, () => new RemoteAdminSecurityPolicy(identity));
-  ctx.provide(ADMIN_PERMISSION_RESOLVER, () => new RemoteAdminPermissionResolver(identity));
+  ctx.provide(ADMIN_SECURITY_POLICY, () => createRemoteAdminSecurityPolicy({ client: identity }));
+  ctx.provide(ADMIN_PERMISSION_RESOLVER, () =>
+    createRemoteAdminPermissionResolver({ client: identity }),
+  );
   const remoteSessions = new RemoteSessionResolver(identity);
   let announcePurge: ((userId: string) => void | Promise<void>) | undefined;
   ctx.provide(REMOTE_SESSION_RESOLVER, (c) => {

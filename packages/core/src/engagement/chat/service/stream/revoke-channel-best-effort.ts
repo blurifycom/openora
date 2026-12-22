@@ -29,18 +29,20 @@ export async function revokeRoomChannelBestEffort(
   userId: Uuid,
   roomId: Uuid,
 ): Promise<void> {
-  let channelRoomId: Uuid | null = roomId;
+  const channelRoomId = await channelRoomIdOf(db, userId, roomId);
+  await revokeChannelBestEffort(transport, userId, channelRoomId);
+}
+
+async function channelRoomIdOf(db: DrizzleDb, userId: Uuid, roomId: Uuid): Promise<Uuid | null> {
   try {
     const [room] = await db
       .select({ slug: chatRoom.slug })
       .from(chatRoom)
       .where(eq(chatRoom.id, roomId))
       .limit(1);
-    if (room?.slug === GLOBAL_CHAT_ROOM_ID) {
-      channelRoomId = null;
-    }
+    return room?.slug === GLOBAL_CHAT_ROOM_ID ? null : roomId;
   } catch (err: unknown) {
     chatLogger.error({ err, roomId, userId }, 'chat room channel lookup failed');
+    return roomId;
   }
-  await revokeChannelBestEffort(transport, userId, channelRoomId);
 }

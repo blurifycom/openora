@@ -17,6 +17,13 @@ import { generateJoinCode } from './generate-join-code.js';
 import { ChatRoomSlugConflictError, ChatRoomProtectedError } from './room.errors.js';
 import { toRoom } from './room.mappers.js';
 
+function rethrowSlugClash(error: unknown): never {
+  if (uniqueConstraintName(error) === 'chat_room_slug_key') {
+    throw new ChatRoomSlugConflictError();
+  }
+  throw error;
+}
+
 export async function createRoom(
   deps: ChatDeps,
   {
@@ -33,9 +40,8 @@ export async function createRoom(
     actorId?: User['id'];
   } & ClientMeta,
 ) {
-  let record: typeof chatRoom.$inferSelect;
-  try {
-    record = await deps.drizzle.db.transaction(async (tx) => {
+  const record = await deps.drizzle.db
+    .transaction(async (tx) => {
       const [existing] = await tx
         .select({ id: chatRoom.id })
         .from(chatRoom)
@@ -58,13 +64,8 @@ export async function createRoom(
         });
       }
       return created;
-    });
-  } catch (error) {
-    if (uniqueConstraintName(error) === 'chat_room_slug_key') {
-      throw new ChatRoomSlugConflictError();
-    }
-    throw error;
-  }
+    })
+    .catch(rethrowSlugClash);
   deps.events.emit('chat.room.created', {
     roomId: record.id,
     name,
@@ -116,32 +117,15 @@ export async function updateRoom(
       throw new ChatRoomSlugConflictError();
     }
   }
-  const patch: Partial<typeof chatRoom.$inferInsert> = {};
-  if (name !== undefined) {
-    patch.name = name;
-  }
-  if (slug !== undefined) {
-    patch.slug = slug;
-  }
-  if (category !== undefined) {
-    patch.category = category;
-  }
-  let updated: typeof chatRoom.$inferSelect;
-  try {
-    updated = findOneOrThrow(
-      await deps.drizzle.db
-        .update(chatRoom)
-        .set(patch)
-        .where(and(eq(chatRoom.id, id), isNull(chatRoom.deletedAt)))
-        .returning(),
-      new ChatRoomNotFoundError(id),
-    );
-  } catch (error) {
-    if (uniqueConstraintName(error) === 'chat_room_slug_key') {
-      throw new ChatRoomSlugConflictError();
-    }
-    throw error;
-  }
+  const updated = findOneOrThrow(
+    await deps.drizzle.db
+      .update(chatRoom)
+      .set({ name, slug, category })
+      .where(and(eq(chatRoom.id, id), isNull(chatRoom.deletedAt)))
+      .returning()
+      .catch(rethrowSlugClash),
+    new ChatRoomNotFoundError(id),
+  );
   deps.events.emit('chat.room.updated', {
     roomId: id,
     actorId,

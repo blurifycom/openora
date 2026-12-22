@@ -1,7 +1,7 @@
 import { type SQL, sql, and, isNull, lte, or, eq, isNotNull, asc } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AuditWritePort, AuditAction, Uuid } from '@openora/core/contracts';
-import { type DrizzleTx, DrizzleService } from '@openora/core/server';
+import { type DrizzleTx, DrizzleService, mapConcurrent } from '@openora/core/server';
 import {
   chatMute,
   chatPlatformBan,
@@ -85,13 +85,8 @@ async function recordLapsedRows(
     .orderBy(asc(table.expiresAt))
     .limit(EXPIRY_SWEEP_BATCH_SIZE);
 
-  let recorded = 0;
-  for (const row of due) {
-    if (await recordLapsedRow(deps, kind, row)) {
-      recorded += 1;
-    }
-  }
-  return recorded;
+  const outcomes = await mapConcurrent(due, 1, (row) => recordLapsedRow(deps, kind, row));
+  return outcomes.filter(Boolean).length;
 }
 
 export async function recordLapsedRow(

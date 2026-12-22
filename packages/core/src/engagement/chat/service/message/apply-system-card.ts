@@ -4,7 +4,7 @@ import {
   type RealtimeTransport,
   GLOBAL_CHAT_ROOM_ID,
 } from '@openora/core/contracts';
-import type { DrizzleService } from '@openora/core/server';
+import type { DrizzleService, DrizzleTx } from '@openora/core/server';
 import { chatMessage, chatRoom } from '../../schema/index.js';
 import { publishChatEvent } from '../stream/publish-chat-event.js';
 import { toWrittenSystemMessage } from './post-system-message.js';
@@ -46,24 +46,32 @@ export async function applySystemCard(
   return outcome;
 }
 
+async function findCardRoom(tx: DrizzleTx, roomId: SystemCardUpsert['roomId']) {
+  if (roomId === null) {
+    return { roomId };
+  }
+  const [room] = await tx
+    .select({ slug: chatRoom.slug, deletedAt: chatRoom.deletedAt })
+    .from(chatRoom)
+    .where(eq(chatRoom.id, roomId))
+    .limit(1);
+  if (!room || room.deletedAt !== null) {
+    return null;
+  }
+  return { roomId: room.slug === GLOBAL_CHAT_ROOM_ID ? null : roomId };
+}
+
 function writeSystemCard(
   deps: SystemCardDeps,
   card: SystemCardUpsert,
   postedAt: Date | undefined,
 ): Promise<{ outcome: SystemCardOutcome; record?: typeof chatMessage.$inferSelect }> {
   return deps.drizzle.db.transaction(async (tx) => {
-    let roomId = card.roomId;
-    if (roomId !== null) {
-      const [room] = await tx
-        .select({ slug: chatRoom.slug, deletedAt: chatRoom.deletedAt })
-        .from(chatRoom)
-        .where(eq(chatRoom.id, roomId))
-        .limit(1);
-      if (!room || room.deletedAt !== null) {
-        return { outcome: 'room-gone' };
-      }
-      roomId = room.slug === GLOBAL_CHAT_ROOM_ID ? null : roomId;
+    const target = await findCardRoom(tx, card.roomId);
+    if (!target) {
+      return { outcome: 'room-gone' };
     }
+    const { roomId } = target;
     const [inserted] = await tx
       .insert(chatMessage)
       .values({

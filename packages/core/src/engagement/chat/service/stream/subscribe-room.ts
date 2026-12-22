@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { chatChannel, type RealtimeSignal } from '@openora/core/contracts';
+import { chatChannel, createCell, type RealtimeSignal } from '@openora/core/contracts';
 import type { User } from '@openora/core/pam/schema/identity';
 import type { ChatRoom, ChatMessage, ChatRoomStreamEvent } from '../../contract/index.js';
 import { excludedSenderIdsFor } from '../relation/excluded-sender-ids-for.js';
@@ -16,11 +16,12 @@ function subscribeMessages(
   const presenceMemberId = viewerId ?? `anonymous:${connectionId}`;
   const presence = deps.transport.presence;
   presence?.join(channel, presenceMemberId, connectionId);
-  let active = true;
-  let blocked: ReadonlySet<User['id']> | null = viewerId ? null : new Set();
-  const pending: ChatMessage[] = [];
+  const active = createCell(true);
+  const blocked = createCell<ReadonlySet<User['id']> | null>(viewerId ? null : new Set());
+  const pending = createCell<readonly ChatMessage[]>([]);
   const deliver = (message: ChatMessage) => {
-    if (blocked && !blocked.has(message.userId)) {
+    const blockedIds = blocked.get();
+    if (blockedIds && !blockedIds.has(message.userId)) {
       listener(message);
     }
   };
@@ -28,24 +29,24 @@ function subscribeMessages(
     excludedSenderIdsFor(deps, viewerId)
       .catch(() => new Set<User['id']>())
       .then((ids) => {
-        if (!active) {
+        if (!active.get()) {
           return;
         }
-        blocked = ids;
-        for (const message of pending) {
+        blocked.set(ids);
+        for (const message of pending.get()) {
           deliver(message);
         }
-        pending.length = 0;
+        pending.set([]);
       });
   }
   const unsubscribe = deps.transport.subscribe<ChatMessage>(
     channel,
     (message) => {
-      if (!active) {
+      if (!active.get()) {
         return;
       }
-      if (blocked === null) {
-        pending.push(message);
+      if (blocked.get() === null) {
+        pending.update((waiting) => [...waiting, message]);
       } else {
         deliver(message);
       }
@@ -53,7 +54,7 @@ function subscribeMessages(
     viewerId,
   );
   return () => {
-    active = false;
+    active.set(false);
     unsubscribe();
     presence?.leave(channel, presenceMemberId, connectionId);
   };

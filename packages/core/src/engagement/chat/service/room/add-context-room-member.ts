@@ -23,14 +23,13 @@ export function addContextRoomMember(
   deps: ContextRoomDeps,
   { ref, userId, tx }: Parameters<ChatContextRooms['addMember']>[0],
 ) {
-  return writeContextRoom(deps, tx, (t, effects) =>
+  return writeContextRoom(deps, tx, (t) =>
     withContextRoom(t, ref, async (room) => {
-      const added = await addContextRoomMembers(deps, t, {
+      const { addedUserIds, effects } = await addContextRoomMembers(deps, t, {
         roomId: room.id,
         userIds: [userId],
-        effects,
       });
-      return { added: added.length > 0 };
+      return { result: { added: addedUserIds.length > 0 }, effects };
     }),
   );
 }
@@ -39,14 +38,14 @@ export function removeContextRoomMember(
   deps: ContextRoomDeps,
   { ref, userId, tx }: Parameters<ChatContextRooms['removeMember']>[0],
 ) {
-  return writeContextRoom(deps, tx, (t, effects) =>
+  return writeContextRoom(deps, tx, (t) =>
     withContextRoom(t, ref, async (room) => {
       const [removed] = await t
         .delete(chatRoomMember)
         .where(and(eq(chatRoomMember.roomId, room.id), eq(chatRoomMember.userId, userId)))
         .returning({ id: chatRoomMember.id });
       if (!removed) {
-        return { removed: false };
+        return { result: { removed: false }, effects: [] };
       }
       await deps.audit.recordInTransaction(t, {
         actorType: 'system',
@@ -55,7 +54,7 @@ export function removeContextRoomMember(
         resourceId: removed.id,
         before: { roomId: room.id, userId },
       });
-      effects.push(async () => {
+      const announceRemoval = async () => {
         deps.events.emit('chat.room.member.removed', {
           roomId: room.id,
           userId,
@@ -64,8 +63,8 @@ export function removeContextRoomMember(
           userAgent: null,
         });
         await revokeChannelBestEffort(deps.transport, userId, room.id);
-      });
-      return { removed: true };
+      };
+      return { result: { removed: true }, effects: [announceRemoval] };
     }),
   );
 }
@@ -73,11 +72,11 @@ export function removeContextRoomMember(
 export async function addContextRoomMembers(
   deps: ContextRoomDeps,
   t: DrizzleTx,
-  { roomId, userIds, effects }: { roomId: Uuid; userIds: readonly Uuid[]; effects: Effect[] },
-) {
+  { roomId, userIds }: { roomId: Uuid; userIds: readonly Uuid[] },
+): Promise<{ addedUserIds: Uuid[]; effects: Effect[] }> {
   const unique = [...new Set(userIds)];
   if (unique.length === 0) {
-    return [];
+    return { addedUserIds: [], effects: [] };
   }
   const added = await t
     .insert(chatRoomMember)
@@ -95,10 +94,9 @@ export async function addContextRoomMembers(
     })),
   );
   const addedUserIds = added.map((member) => member.userId);
-  if (addedUserIds.length > 0) {
-    effects.push(() => announceContextRoomJoined(deps, roomId, addedUserIds));
-  }
-  return addedUserIds;
+  const effects =
+    addedUserIds.length > 0 ? [() => announceContextRoomJoined(deps, roomId, addedUserIds)] : [];
+  return { addedUserIds, effects };
 }
 
 async function announceContextRoomJoined(deps: ContextRoomDeps, roomId: Uuid, userIds: Uuid[]) {

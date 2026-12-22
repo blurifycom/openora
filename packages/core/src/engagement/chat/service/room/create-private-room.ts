@@ -26,11 +26,7 @@ import {
 } from '../stream/revoke-channel-best-effort.js';
 import { updateRoom } from './create-room.js';
 import { generateJoinCode, generatePrivateRoomSlug } from './generate-join-code.js';
-import {
-  ChatRoomOwnershipError,
-  ChatRoomLimitReachedError,
-  ChatRoomSlugConflictError,
-} from './room.errors.js';
+import { ChatRoomOwnershipError, ChatRoomLimitReachedError } from './room.errors.js';
 import { toRoom } from './room.mappers.js';
 
 export async function updatePrivateRoom(
@@ -149,59 +145,63 @@ export async function createPrivateRoom(
   } & ClientMeta,
 ) {
   const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const joinCode = generateJoinCode();
-    const slug = generatePrivateRoomSlug(joinCode);
-    try {
-      const record = await deps.drizzle.db.transaction((t) =>
-        withAdvisoryXactLock(t, userId, async () => {
-          const [{ total }] = await t
-            .select({ total: count() })
-            .from(chatRoom)
-            .where(
-              and(
-                eq(chatRoom.creatorId, userId),
-                eq(chatRoom.isPublic, false),
-                isNull(chatRoom.deletedAt),
-              ),
-            );
-          if (Number(total) >= MAX_PRIVATE_ROOMS_PER_PLAYER) {
-            throw new ChatRoomLimitReachedError();
-          }
+  const record = await insertPrivateRoom(deps, { userId, name, attempt: 1 });
+  deps.events.emit('chat.private_room.created', {
+    roomId: record.id,
+    creatorId: userId,
+    playerId,
+    ip: ip ?? null,
+    userAgent: userAgent ?? null,
+  });
+  return toRoom(record);
+}
 
-          const [room] = await t
-            .insert(chatRoom)
-            .values({
-              name,
-              slug,
-              category: 'private-channels',
-              isPublic: false,
-              joinCode,
-              creatorId: userId,
-            })
-            .returning();
-          await t.insert(chatRoomConfiguration).values({ roomId: room.id });
-          await t
-            .insert(chatRoomMember)
-            .values({ roomId: room.id, userId, role: 'owner', roleAssignedAt: new Date() })
-            .onConflictDoNothing();
-          return room;
-        }),
-      );
-      deps.events.emit('chat.private_room.created', {
-        roomId: record.id,
-        creatorId: userId,
-        playerId,
-        ip: ip ?? null,
-        userAgent: userAgent ?? null,
-      });
-      return toRoom(record);
-    } catch (e) {
-      if (attempt < 3 && isUniqueConstraintViolation(e)) {
-        continue;
-      }
-      throw e;
+async function insertPrivateRoom(
+  deps: ChatDeps,
+  { userId, name, attempt }: { userId: User['id']; name: string; attempt: number },
+): Promise<typeof chatRoom.$inferSelect> {
+  const joinCode = generateJoinCode();
+  const slug = generatePrivateRoomSlug(joinCode);
+  try {
+    return await deps.drizzle.db.transaction((t) =>
+      withAdvisoryXactLock(t, userId, async () => {
+        const [{ total }] = await t
+          .select({ total: count() })
+          .from(chatRoom)
+          .where(
+            and(
+              eq(chatRoom.creatorId, userId),
+              eq(chatRoom.isPublic, false),
+              isNull(chatRoom.deletedAt),
+            ),
+          );
+        if (Number(total) >= MAX_PRIVATE_ROOMS_PER_PLAYER) {
+          throw new ChatRoomLimitReachedError();
+        }
+
+        const [room] = await t
+          .insert(chatRoom)
+          .values({
+            name,
+            slug,
+            category: 'private-channels',
+            isPublic: false,
+            joinCode,
+            creatorId: userId,
+          })
+          .returning();
+        await t.insert(chatRoomConfiguration).values({ roomId: room.id });
+        await t
+          .insert(chatRoomMember)
+          .values({ roomId: room.id, userId, role: 'owner', roleAssignedAt: new Date() })
+          .onConflictDoNothing();
+        return room;
+      }),
+    );
+  } catch (e) {
+    if (attempt < 3 && isUniqueConstraintViolation(e)) {
+      return insertPrivateRoom(deps, { userId, name, attempt: attempt + 1 });
     }
+    throw e;
   }
-  throw new ChatRoomSlugConflictError();
 }

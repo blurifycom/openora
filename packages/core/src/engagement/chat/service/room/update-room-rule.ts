@@ -72,13 +72,7 @@ async function patchRoomRule(
     actorType: ChatAuditActorType;
   } & ClientMeta,
 ) {
-  const patch: Partial<typeof chatRoomRule.$inferInsert> = { updatedAt: new Date() };
-  if (orderNum !== undefined) {
-    patch.orderNum = orderNum;
-  }
-  if (content !== undefined) {
-    patch.content = content;
-  }
+  const patch = { updatedAt: new Date(), orderNum, content };
   const before = findOneOrThrow(
     await tx
       .select()

@@ -98,6 +98,16 @@ export async function adminCreateRoomRule(
   return toRule(created);
 }
 
+async function appendedOrderNum(tx: DrizzleTx, roomId: CreateRoomRuleInput['roomId']) {
+  const [last] = await tx
+    .select({ orderNum: chatRoomRule.orderNum })
+    .from(chatRoomRule)
+    .where(eq(chatRoomRule.roomId, roomId))
+    .orderBy(desc(chatRoomRule.orderNum))
+    .limit(1);
+  return Math.min((last?.orderNum ?? 0) + 1, 2 ** 31 - 1);
+}
+
 async function insertRoomRule(
   deps: ChatDeps,
   tx: DrizzleTx,
@@ -114,16 +124,7 @@ async function insertRoomRule(
     actorType: ChatAuditActorType;
   } & ClientMeta,
 ) {
-  let nextOrder = orderNum;
-  if (nextOrder === undefined) {
-    const [last] = await tx
-      .select({ orderNum: chatRoomRule.orderNum })
-      .from(chatRoomRule)
-      .where(eq(chatRoomRule.roomId, roomId))
-      .orderBy(desc(chatRoomRule.orderNum))
-      .limit(1);
-    nextOrder = Math.min((last?.orderNum ?? 0) + 1, 2 ** 31 - 1);
-  }
+  const nextOrder = orderNum === undefined ? await appendedOrderNum(tx, roomId) : orderNum;
   const [rule] = await tx
     .insert(chatRoomRule)
     .values({ roomId, createdBy: actorId, orderNum: nextOrder, content })

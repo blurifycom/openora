@@ -26,7 +26,7 @@ export async function ensureContextRoom(
   { tx, ...input }: Parameters<ChatContextRooms['ensureRoom']>[0],
 ) {
   const { ref, roomId, name, memberIds } = EnsureChatContextRoomInputSchema.parse(input);
-  return writeContextRoom(deps, tx, async (t, effects) => {
+  return writeContextRoom(deps, tx, async (t) => {
     const [inserted] = await t
       .insert(chatRoom)
       .values({
@@ -51,13 +51,16 @@ export async function ensureContextRoom(
         });
       }
       const closed = await isContextRoomClosed(t, room.id);
-      const addedMemberIds = closed
-        ? []
-        : await addContextRoomMembers(deps, t, { roomId: room.id, userIds: memberIds, effects });
+      const { addedUserIds, effects } = closed
+        ? { addedUserIds: [], effects: [] }
+        : await addContextRoomMembers(deps, t, { roomId: room.id, userIds: memberIds });
       return {
-        room: toContextRoom(room, ref, closed),
-        created: inserted !== undefined,
-        addedMemberIds,
+        result: {
+          room: toContextRoom(room, ref, closed),
+          created: inserted !== undefined,
+          addedMemberIds: addedUserIds,
+        },
+        effects,
       };
     });
   });
@@ -77,7 +80,7 @@ export function closeContextRoom(
   deps: ContextRoomDeps,
   { ref, tx }: Parameters<ChatContextRooms['close']>[0],
 ) {
-  return writeContextRoom(deps, tx, (t, effects) =>
+  return writeContextRoom(deps, tx, (t) =>
     withContextRoom(t, ref, async (room) => {
       const [closed] = await t
         .insert(chatRoomConfiguration)
@@ -89,7 +92,7 @@ export function closeContextRoom(
         })
         .returning({ id: chatRoomConfiguration.id });
       if (!closed) {
-        return { closed: false };
+        return { result: { closed: false }, effects: [] };
       }
       await deps.audit.recordInTransaction(t, {
         actorType: 'system',
@@ -100,8 +103,10 @@ export function closeContextRoom(
         after: { readOnlyMode: true },
       });
       const payload: ChatRoomClosedSignal = { roomId: room.id };
-      effects.push(() => signalContextRoom(deps, room.id, CHAT_ROOM_CLOSED_SIGNAL, payload));
-      return { closed: true };
+      return {
+        result: { closed: true },
+        effects: [() => signalContextRoom(deps, room.id, CHAT_ROOM_CLOSED_SIGNAL, payload)],
+      };
     }),
   );
 }
@@ -111,7 +116,7 @@ export async function postContextRoomEvent(
   { ref, messageId, code, params = {}, tx }: Parameters<ChatContextRooms['postSystemEvent']>[0],
 ) {
   const metadata = SystemEventMetadataSchema.parse({ command: 'system_event', code, params });
-  return writeContextRoom(deps, tx, (t, effects) =>
+  return writeContextRoom(deps, tx, (t) =>
     withContextRoom(t, ref, async (room) => {
       const message = await deps.systemWriter.postSystemMessage({
         messageId,
@@ -119,8 +124,10 @@ export async function postContextRoomEvent(
         metadata,
         tx: t,
       });
-      effects.push(() => publishContextRoomEffects(deps, room.id, message));
-      return { message };
+      return {
+        result: { message },
+        effects: [() => publishContextRoomEffects(deps, room.id, message)],
+      };
     }),
   );
 }

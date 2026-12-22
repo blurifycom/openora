@@ -7,7 +7,7 @@ import {
   type ChatCooldownEntry,
 } from '@openora/core/contracts';
 import type { User } from '@openora/core/pam/schema/identity';
-import type { DrizzleTx } from '@openora/core/server';
+import { mapConcurrent, type DrizzleTx } from '@openora/core/server';
 import { platformScopesFor } from '../../moderation/index.js';
 import {
   chatMessage,
@@ -111,29 +111,24 @@ export async function assertSendWindowElapsed(
   userId: User['id'],
   { roomId, reach, slowMode }: SendThrottle,
 ) {
-  const windows: { createdAt: Date; now: Date; seconds: number }[] = [];
-  for (const cooldown of await coveringCooldowns(deps, { userId, roomId, reach }, t)) {
+  const cooldowns = await coveringCooldowns(deps, { userId, roomId, reach }, t);
+  const cooldownWindows = await mapConcurrent(cooldowns, 1, async (cooldown) => {
     const last = await lastUserMessageWithin(
       t,
       userId,
       messagesInScope(t, cooldown.scope, cooldown.roomId),
       cooldown.cooldownSeconds,
     );
-    if (last) {
-      windows.push({ ...last, seconds: cooldown.cooldownSeconds });
-    }
-  }
-  if (slowMode) {
-    const last = await lastUserMessageWithin(
-      t,
-      userId,
-      messagesInRoom(roomId),
-      slowMode.slowModeSeconds,
-    );
-    if (last && !(await isSlowModeExempt(t, userId, slowMode.roomId))) {
-      windows.push({ ...last, seconds: slowMode.slowModeSeconds });
-    }
-  }
+    return last ? [{ ...last, seconds: cooldown.cooldownSeconds }] : [];
+  });
+  const slowModeLast =
+    slowMode &&
+    (await lastUserMessageWithin(t, userId, messagesInRoom(roomId), slowMode.slowModeSeconds));
+  const slowModeWindows =
+    slowMode && slowModeLast && !(await isSlowModeExempt(t, userId, slowMode.roomId))
+      ? [{ ...slowModeLast, seconds: slowMode.slowModeSeconds }]
+      : [];
+  const windows = [...cooldownWindows.flat(), ...slowModeWindows];
   const [first] = windows;
   if (!first) {
     return;

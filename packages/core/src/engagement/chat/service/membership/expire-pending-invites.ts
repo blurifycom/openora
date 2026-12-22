@@ -45,7 +45,7 @@ export function expireInvitesInvolving(db: DrizzleDb | DrizzleTx, userId: Uuid, 
 
 export function emitExpiredInvites(
   events: EventBus,
-  expired: ExpiredInvite[],
+  expired: readonly ExpiredInvite[],
   { actorId, actorPlayerId, ip, userAgent }: InviteExpiryMeta = {},
 ) {
   for (const row of expired) {
