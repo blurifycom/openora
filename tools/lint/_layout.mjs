@@ -55,3 +55,9 @@ export function placeInLayer(file) {
 
 export const nestsTooDeep = ({ layer, groups }) =>
   layer !== 'drizzle' && groups.length > MAX_GROUP_DEPTH;
+
+export const FUNCTION_NODE_TYPES = new Set([
+  'FunctionExpression',
+  'ArrowFunctionExpression',
+  'FunctionDeclaration',
+]);

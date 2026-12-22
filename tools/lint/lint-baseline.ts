@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BASELINE_FILE, BASELINE_FILE_ENV, currentViolations } from './_baseline.mjs';
@@ -29,6 +30,7 @@ function write(rules: string[], ids: Set<string>): void {
     lists[rule].push(id.slice(rule.length + 1));
   }
   writeFileSync(baselinePath, `${JSON.stringify(lists, null, 2)}\n`);
+  execFileSync('pnpm', ['exec', 'oxfmt', baselinePath], { stdio: 'pipe' });
 }
 
 function main(): void {
@@ -39,7 +41,7 @@ function main(): void {
     Object.entries(recorded).flatMap(([rule, keys]) => keys.map((key) => idOf(rule, key))),
   );
   const current = new Set(
-    [...violations].flatMap(([rule, keys]) => [...keys].map((key) => idOf(rule, key))),
+    [...violations].flatMap(([rule, keys]) => [...keys].map((key) => idOf(rule, key))).sort(),
   );
   const problems: string[] = [];
 

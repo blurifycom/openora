@@ -19,8 +19,7 @@ export function applyEdits(text: string, edits: readonly Edit[]) {
     .reduce((out, edit) => out.slice(0, edit.start) + edit.text + out.slice(edit.end), text);
 }
 
-export function openProject(packageDir: string) {
-  const root = resolve(packageDir);
+function parseConfig(root: string) {
   const config = ts.getParsedCommandLineOfConfigFile(
     join(root, 'tsconfig.json'),
     {},
@@ -34,6 +33,22 @@ export function openProject(packageDir: string) {
   if (!config) {
     throw new Error(`no tsconfig.json in ${root}`);
   }
+  return config;
+}
+
+function flushText(path: string, text: string) {
+  const isEmpty = text.replace(/export \{\s*\};?/g, '').trim() === '';
+  if (isEmpty) {
+    rmSync(path, { force: true });
+    return;
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+}
+
+export function openProject(packageDir: string) {
+  const root = resolve(packageDir);
+  const config = parseConfig(root);
   const files = new Set(config.fileNames);
   const overlay = new Map<string, string>();
   const versions = new Map<string, number>();
@@ -101,15 +116,7 @@ export function openProject(packageDir: string) {
       }
     },
     flush() {
-      for (const [path, text] of overlay) {
-        const isEmpty = text.replace(/export \{\s*\};?/g, '').trim() === '';
-        if (isEmpty) {
-          rmSync(path, { force: true });
-          continue;
-        }
-        mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, text);
-      }
+      overlay.forEach((text, path) => flushText(path, text));
       return [...overlay.keys()].filter((path) => existsSync(path));
     },
   };

@@ -180,7 +180,7 @@
     "max-lines-per-function:ComplianceQueuesService.kycQueue": 83
   },
   "packages/core/src/compliance/service/compliance.service.ts": {
-    "max-lines": 1408,
+    "max-lines": 1401,
     "max-lines-per-function:ComplianceService.decideCountryAccess": 86,
     "max-lines-per-function:ComplianceService.replaceGameGeoRuleBatch": 99,
     "max-lines-per-function:ComplianceService.upsertCountryRule": 102,
@@ -375,10 +375,8 @@
     "unique-export-name:Friendship": 1
   },
   "packages/core/src/engagement/social/service/social.service.ts": {
-    "max-lines": 686,
-    "max-params:SocialService.dissolveFriendship": 6,
-    "unique-export-name:isUniqueConstraintViolation": 1,
-    "unique-export-name:pgErrorCode": 1
+    "max-lines": 672,
+    "max-params:SocialService.dissolveFriendship": 6
   },
   "packages/core/src/engagement/support-chat/contract/index.ts": {
     "index-is-barrel": 4
@@ -548,8 +546,6 @@
     "max-lines": 775
   },
   "packages/core/src/pam/tag/service/tag.service.ts": {
-    "max-lines": 607,
-    "unique-export-name:pgErrorCode": 1,
     "unique-export-name:PlayerNotFoundError": 1
   },
   "packages/core/src/promo/bonus/contract/index.ts": {
@@ -695,15 +691,9 @@
   "packages/core/src/server/db/outbox/replay.ts": {
     "unique-export-name:main": 1
   },
-  "packages/core/src/server/db/query-helpers.ts": {
-    "unique-export-name:isUniqueConstraintViolation": 1
-  },
   "packages/core/src/server/kernel/cache.ts": {
     "max-params:cached": 5,
     "max-params:readThrough": 6
-  },
-  "packages/core/src/server/kernel/event-bus.ts": {
-    "unique-export-name:EventHandler": 1
   },
   "packages/core/src/server/kernel/platform-config-loader.ts": {
     "max-lines-per-function:parseTrivialYaml": 105
@@ -720,9 +710,6 @@
   },
   "packages/core/src/server/observability/provider-metrics.ts": {
     "max-lines-per-function:createProviderMetrics": 117
-  },
-  "packages/core/src/server/plugin-host/define-plugin.ts": {
-    "unique-export-name:EventHandler": 1
   },
   "packages/core/src/server/plugin-host/service-placement.ts": {
     "max-depth:closure": 4,
@@ -845,7 +832,7 @@
     "max-depth:ReconciliationService.reconcileProjection": 4,
     "max-depth:ReconciliationService.resolveFinding.this.drizzle.db.transaction()": 4,
     "max-depth:ReconciliationService.runCycle": 4,
-    "max-lines": 2562,
+    "max-lines": 2556,
     "max-lines-per-function:ReconciliationService.reconcileLedgerRequests": 92,
     "max-lines-per-function:ReconciliationService.reconcileProjection": 106,
     "max-lines-per-function:ReconciliationService.reconcileStuckWithdrawal": 83,
@@ -906,7 +893,7 @@
     "max-lines": 633
   },
   "tools/lint/oxlint-module-shape-plugin.mjs": {
-    "max-lines": 1097
+    "max-lines": 971
   },
   "tools/pr/classify.mjs": {
     "max-lines-per-function:classify": 130

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { type ClassPlan, classToFunctions } from './class-to-functions.js';
+import type { ClassPlan } from './class-shape.js';
+import { classToFunctions } from './class-to-functions.js';
 import { type Moves, moveSymbols } from './move-symbols.js';
 import { openProject } from './project.js';
 import { removeUnusedImports, tidy } from './tidy.js';

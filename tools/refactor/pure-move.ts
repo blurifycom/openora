@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
-import type { ClassPlan } from './class-to-functions.js';
+import type { ClassPlan } from './class-shape.js';
 import { statementNames } from './project.js';
 
 type Manifest = { package: string; module: string; classes?: ClassPlan[]; rewritten?: string[] };
