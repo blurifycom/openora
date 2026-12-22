@@ -175,7 +175,7 @@ export const AUDIT_COVERAGE_GAPS = {
   'chat.context_room.command_issued': {
     kind: 'atSource',
     writer:
-      'ensureContextRoom and closeContextRoom via recordInTransaction, when chat applies the command',
+      'ensureContextRoom, addContextRoomMembers and closeContextRoom via recordInTransaction, when chat applies the command',
     reason:
       'carries a context room write to the chat service, which audits the room, member and close rows it writes',
   },
