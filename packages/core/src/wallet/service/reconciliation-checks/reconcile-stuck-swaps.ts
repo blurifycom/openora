@@ -8,14 +8,22 @@ import {
 } from '../../schema/index.js';
 import { SWAP_DESK_PROVIDER_LABEL } from '../ledger-invariant/ledger-after.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
+import type { CycleTally } from '../reconciliation/cycle-tally.js';
 import type { ReconciliationDeps } from '../reconciliation/deps.js';
 
 export async function reconcileStuckSwaps(
   deps: ReconciliationDeps,
-  runId: WalletJobRun['runId'],
-  stuckSwapAfterMinutes: number,
-  batchSize: number,
-  counts: { stuckSwaps: number },
+  {
+    runId,
+    stuckSwapAfterMinutes,
+    batchSize,
+    tally,
+  }: {
+    runId: WalletJobRun['runId'];
+    stuckSwapAfterMinutes: number;
+    batchSize: number;
+    tally: CycleTally;
+  },
 ): Promise<void> {
   const cutoff = new Date(Date.now() - stuckSwapAfterMinutes * MINUTE_MS);
   const alreadyReported = sql<boolean>`EXISTS (
@@ -40,7 +48,7 @@ export async function reconcileStuckSwaps(
     .limit(batchSize);
 
   for (const tx of stuck) {
-    counts.stuckSwaps += 1;
+    tally.add({ stuckSwaps: 1 });
     await recordReconciliationFinding(
       deps.drizzle.db,
       {
@@ -60,10 +68,17 @@ export async function reconcileStuckSwaps(
 
 export async function reconcileStuckSweeps(
   deps: ReconciliationDeps,
-  runId: WalletJobRun['runId'],
-  unknownAfterMinutes: number,
-  batchSize: number,
-  counts: { stuckSweeps: number },
+  {
+    runId,
+    unknownAfterMinutes,
+    batchSize,
+    tally,
+  }: {
+    runId: WalletJobRun['runId'];
+    unknownAfterMinutes: number;
+    batchSize: number;
+    tally: CycleTally;
+  },
 ): Promise<void> {
   const cutoff = new Date(Date.now() - unknownAfterMinutes * MINUTE_MS);
   const alreadyReportedSweep = sql<boolean>`EXISTS (
@@ -86,7 +101,7 @@ export async function reconcileStuckSweeps(
     .limit(batchSize);
 
   for (const sweep of stuck) {
-    counts.stuckSweeps += 1;
+    tally.add({ stuckSweeps: 1 });
     await recordReconciliationFinding(
       deps.drizzle.db,
       {

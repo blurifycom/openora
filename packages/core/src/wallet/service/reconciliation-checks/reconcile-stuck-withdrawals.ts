@@ -6,7 +6,9 @@ import {
   walletTransaction,
   type WalletTransaction,
 } from '../../schema/index.js';
+import type { ReconciliationFindingInput } from '../reconciliation-finding/finding-values.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
+import type { CycleTally } from '../reconciliation/cycle-tally.js';
 import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 import { reconcileWithdrawalStatus } from '../withdrawal-approval/reconcile-withdrawal-status.js';
 import { requeueNeverDispatched } from '../withdrawal-approval/restore-queued.js';
@@ -18,10 +20,17 @@ const stillReported = sql`(${walletReconciliationFinding.status} = 'open'
 
 export async function reconcileStuckWithdrawals(
   deps: ReconciliationDeps,
-  runId: WalletJobRun['runId'],
-  stuckAfterMinutes: number,
-  batchSize: number,
-  counts: { unknownAtProvider: number; stuckWithdrawals: number },
+  {
+    runId,
+    stuckAfterMinutes,
+    batchSize,
+    tally,
+  }: {
+    runId: WalletJobRun['runId'];
+    stuckAfterMinutes: number;
+    batchSize: number;
+    tally: CycleTally;
+  },
 ): Promise<void> {
   const cutoff = new Date(Date.now() - stuckAfterMinutes * MINUTE_MS);
   const alreadyReported = sql<boolean>`EXISTS (
@@ -52,9 +61,9 @@ export async function reconcileStuckWithdrawals(
   for (const tx of stuck) {
     try {
       if (tx.providerName) {
-        await reconcileStuckWithdrawal(deps, runId, tx, counts);
+        await reconcileStuckWithdrawal(deps, { runId, tx, tally });
       } else {
-        await reportStuckWithdrawal(deps, runId, tx, 'no provider recorded', counts);
+        await reportStuckWithdrawal(deps, { runId, tx, why: 'no provider recorded', tally });
         await requeueNeverDispatched(deps.wallet, tx.id, cutoff);
       }
     } catch (err) {
@@ -62,17 +71,24 @@ export async function reconcileStuckWithdrawals(
         { err, transactionId: tx.id },
         'reconciliation: stuck withdrawal check failed',
       );
-      await reportStuckWithdrawal(deps, runId, tx, 'status check failed', counts);
+      await reportStuckWithdrawal(deps, { runId, tx, why: 'status check failed', tally });
     }
   }
 }
 
 async function reportStuckWithdrawal(
   deps: ReconciliationDeps,
-  runId: WalletJobRun['runId'],
-  tx: WalletTransaction,
-  why: string,
-  counts: { stuckWithdrawals: number },
+  {
+    runId,
+    tx,
+    why,
+    tally,
+  }: {
+    runId: WalletJobRun['runId'];
+    tx: WalletTransaction;
+    why: string;
+    tally: CycleTally;
+  },
 ): Promise<void> {
   try {
     const filed = await recordReconciliationFinding(
@@ -91,7 +107,7 @@ async function reportStuckWithdrawal(
       deps.audit,
     );
     if (filed) {
-      counts.stuckWithdrawals += 1;
+      tally.add({ stuckWithdrawals: 1 });
     }
   } catch (err) {
     reconciliationLogger.error(
@@ -101,63 +117,24 @@ async function reportStuckWithdrawal(
   }
 }
 
+type StuckWithdrawal = {
+  runId: WalletJobRun['runId'];
+  tx: WalletTransaction;
+  tally: CycleTally;
+};
+
 async function reconcileStuckWithdrawal(
   deps: ReconciliationDeps,
-  runId: WalletJobRun['runId'],
-  tx: WalletTransaction,
-  counts: { unknownAtProvider: number },
+  { runId, tx, tally }: StuckWithdrawal,
 ): Promise<void> {
   const providerName = tx.providerName ?? DEFAULT_PAYMENT_PROVIDER;
-  const provider = deps.paymentProviders.get(providerName);
 
   if (!tx.providerRefId) {
-    const found = await provider?.adapter.findWithdrawalByReference?.(tx.id);
-    if (found) {
-      const recovered = await deps.drizzle.db
-        .update(walletTransaction)
-        .set({ providerName, providerRefId: found.externalId })
-        .where(
-          and(
-            eq(walletTransaction.id, tx.id),
-            eq(walletTransaction.status, 'processing'),
-            isNull(walletTransaction.providerRefId),
-          ),
-        )
-        .returning({ id: walletTransaction.id });
-      if (recovered.length === 0) {
-        return;
-      }
-      await reconcileWithdrawalStatus(
-        deps.wallet,
-        {
-          kind: 'withdrawal',
-          externalId: found.externalId,
-          status: found.status,
-          ...(found.txHash ? { txHash: found.txHash } : {}),
-        },
-        providerName,
-      );
-      return;
-    }
-    counts.unknownAtProvider += 1;
-    await recordReconciliationFinding(
-      deps.drizzle.db,
-      {
-        runId,
-        providerName,
-        kind: 'unknown_at_provider',
-        currency: tx.currency,
-        network: tx.network,
-        amount: tx.amount,
-        transactionId: tx.id,
-        externalId: tx.id,
-        detail: 'withdrawal has no providerRefId to look up at the vendor',
-      },
-      deps.audit,
-    );
+    await recoverUnreferencedWithdrawal(deps, { runId, tx, tally }, providerName);
     return;
   }
 
+  const provider = deps.paymentProviders.get(providerName);
   const status = await provider?.adapter.getWithdrawalStatus?.(tx.providerRefId);
   if (status) {
     await reconcileWithdrawalStatus(
@@ -173,7 +150,71 @@ async function reconcileStuckWithdrawal(
     return;
   }
 
-  counts.unknownAtProvider += 1;
+  await fileUnknownAtProvider(
+    deps,
+    { runId, tx, tally },
+    {
+      providerName,
+      externalId: tx.providerRefId,
+      detail: 'vendor has no record of this withdrawal',
+    },
+  );
+}
+
+async function recoverUnreferencedWithdrawal(
+  deps: ReconciliationDeps,
+  stuck: StuckWithdrawal,
+  providerName: string,
+): Promise<void> {
+  const { tx } = stuck;
+  const provider = deps.paymentProviders.get(providerName);
+  const found = await provider?.adapter.findWithdrawalByReference?.(tx.id);
+  if (!found) {
+    await fileUnknownAtProvider(deps, stuck, {
+      providerName,
+      externalId: tx.id,
+      detail: 'withdrawal has no providerRefId to look up at the vendor',
+    });
+    return;
+  }
+  const recovered = await deps.drizzle.db
+    .update(walletTransaction)
+    .set({ providerName, providerRefId: found.externalId })
+    .where(
+      and(
+        eq(walletTransaction.id, tx.id),
+        eq(walletTransaction.status, 'processing'),
+        isNull(walletTransaction.providerRefId),
+      ),
+    )
+    .returning({ id: walletTransaction.id });
+  if (recovered.length === 0) {
+    return;
+  }
+  await reconcileWithdrawalStatus(
+    deps.wallet,
+    {
+      kind: 'withdrawal',
+      externalId: found.externalId,
+      status: found.status,
+      ...(found.txHash ? { txHash: found.txHash } : {}),
+    },
+    providerName,
+  );
+}
+
+type UnknownWithdrawal = {
+  providerName: string;
+  externalId: NonNullable<ReconciliationFindingInput['externalId']>;
+  detail: string;
+};
+
+async function fileUnknownAtProvider(
+  deps: ReconciliationDeps,
+  { runId, tx, tally }: StuckWithdrawal,
+  { providerName, externalId, detail }: UnknownWithdrawal,
+): Promise<void> {
+  tally.add({ unknownAtProvider: 1 });
   await recordReconciliationFinding(
     deps.drizzle.db,
     {
@@ -184,8 +225,8 @@ async function reconcileStuckWithdrawal(
       network: tx.network,
       amount: tx.amount,
       transactionId: tx.id,
-      externalId: tx.providerRefId,
-      detail: 'vendor has no record of this withdrawal',
+      externalId,
+      detail,
     },
     deps.audit,
   );
@@ -193,9 +234,11 @@ async function reconcileStuckWithdrawal(
 
 export async function reportStuckRequestedWithdrawals(
   deps: ReconciliationDeps,
-  runId: WalletJobRun['runId'],
-  batchSize: number,
-  counts: { stuckWithdrawals: number },
+  {
+    runId,
+    batchSize,
+    tally,
+  }: { runId: WalletJobRun['runId']; batchSize: number; tally: CycleTally },
 ): Promise<void> {
   const cutoff = new Date(Date.now() - STUCK_WITHDRAWAL_REQUESTED_AFTER_MINUTES * MINUTE_MS);
   const alreadyReported = sql<boolean>`EXISTS (
@@ -234,7 +277,7 @@ export async function reportStuckRequestedWithdrawals(
         deps.audit,
       );
       if (filed) {
-        counts.stuckWithdrawals += 1;
+        tally.add({ stuckWithdrawals: 1 });
       }
     } catch (err) {
       reconciliationLogger.error(

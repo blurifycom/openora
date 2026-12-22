@@ -106,7 +106,7 @@ async function completeInvariantRun(
   },
 ): Promise<void> {
   await deps.drizzle.db.transaction(async (txn) => {
-    if (!(await finishRun(deps, jobRunId, 'completed', counts, txn))) {
+    if (!(await finishRun(deps, { jobRunId, status: 'completed', summary: counts }, txn))) {
       return;
     }
     await deps.audit.recordInTransaction(txn, {
@@ -172,9 +172,10 @@ export async function runLedgerInvariantCheck(
       counts: tally.get(),
     });
   } catch (err) {
-    await finishRun(deps, jobRunId, 'failed', {
-      ...tally.get(),
-      error: errorMessage(err),
+    await finishRun(deps, {
+      jobRunId,
+      status: 'failed',
+      summary: { ...tally.get(), error: errorMessage(err) },
     });
     await deps.audit.record({
       actorType: 'system',

@@ -58,9 +58,15 @@ async function retryClaim(
 
 export async function finishRun(
   deps: ReconciliationDeps,
-  jobRunId: WalletJobRun['id'],
-  status: WalletJobRunStatus,
-  summary: Record<string, unknown>,
+  {
+    jobRunId,
+    status,
+    summary,
+  }: {
+    jobRunId: WalletJobRun['id'];
+    status: WalletJobRunStatus;
+    summary: Record<string, unknown>;
+  },
   db: DrizzleDb | DrizzleTx = deps.drizzle.db,
 ): Promise<boolean> {
   const finished = await db

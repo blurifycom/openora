@@ -5,6 +5,7 @@ import {
   depositStatusIsNoOp,
   recordDepositStatus,
 } from '../deposit-address/record-deposit-status.js';
+import type { CycleTally } from '../reconciliation/cycle-tally.js';
 import type { ReconciliationDeps } from '../reconciliation/deps.js';
 import { reconcileWithdrawalStatus } from '../withdrawal-approval/reconcile-withdrawal-status.js';
 import {
@@ -15,15 +16,18 @@ import { keepRecordable, reconcileDeposits } from './reconcile-deposits.js';
 
 export async function reconcileProvider(
   deps: ReconciliationDeps,
-  runId: WalletJobRun['runId'],
-  providerName: string,
-  since: Date,
-  until: Date,
-  counts: {
-    missingDeposit: number;
-    currencyMismatch: number;
-    amountMismatch: number;
-    withdrawalsReconciled: number;
+  {
+    runId,
+    providerName,
+    since,
+    until,
+    tally,
+  }: {
+    runId: WalletJobRun['runId'];
+    providerName: string;
+    since: Date;
+    until: Date;
+    tally: CycleTally;
   },
 ): Promise<void> {
   const provider = deps.paymentProviders.get(providerName);
@@ -62,11 +66,11 @@ export async function reconcileProvider(
     await recordDepositStatus(deps.wallet, event);
   }
 
-  await reconcileDeposits(deps, { runId, providerName, deposits, ledger, seen, counts });
+  await reconcileDeposits(deps, { runId, providerName, deposits, ledger, seen, tally });
 
   for (const event of withdrawals) {
     await reconcileWithdrawalStatus(deps.wallet, event, providerName);
-    counts.withdrawalsReconciled += 1;
+    tally.add({ withdrawalsReconciled: 1 });
   }
 }
 

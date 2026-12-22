@@ -1,34 +1,13 @@
-import { and, eq, desc, sql } from 'drizzle-orm';
+import { and, eq, desc } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { HOUR_MS } from '@openora/core/contracts';
-import { errorMessage, type DrizzleTx } from '@openora/core/server';
-import { walletJobRun, type WalletJobRun, walletTransaction } from '../../schema/index.js';
-import {
-  resolveMovedOnWithdrawalFindings,
-  resolveFindingsLeftBehind,
-} from '../reconciliation-checks/close-findings.js';
+import { errorMessage, foldAsync, type DrizzleTx } from '@openora/core/server';
+import { walletJobRun, type WalletJobRun } from '../../schema/index.js';
 import { countOpenFindings } from '../reconciliation-checks/file-and-alert.js';
-import { reconcileDeadLetters } from '../reconciliation-checks/reconcile-dead-letters.js';
-import {
-  reconcileLedgerRequests,
-  reportUnrequestedLedgerMoves,
-} from '../reconciliation-checks/reconcile-ledger-requests.js';
-import { reconcileOutboxLag } from '../reconciliation-checks/reconcile-outbox-lag.js';
-import { reconcileProjection } from '../reconciliation-checks/reconcile-projection.js';
-import { reconcileProvider } from '../reconciliation-checks/reconcile-provider.js';
-import {
-  reconcileStuckSwaps,
-  reconcileStuckSweeps,
-} from '../reconciliation-checks/reconcile-stuck-swaps.js';
-import {
-  reconcileStuckWithdrawals,
-  reportStuckRequestedWithdrawals,
-} from '../reconciliation-checks/reconcile-stuck-withdrawals.js';
 import { JOB_NAME, claimRun, finishRun } from './claim-run.js';
+import { type CycleCheck, type ReconciliationConfig, cycleChecks } from './cycle-checks.js';
+import { type CycleCounts, type CycleTally, createCycleTally } from './cycle-tally.js';
 import { type ReconciliationDeps, reconciliationLogger } from './deps.js';
-import { noteFailure } from './note-failure.js';
-
-const DEFAULT_UNKNOWN_AFTER_MINUTES = 60;
 
 export const DEFAULT_BATCH_SIZE = 200;
 
@@ -60,6 +39,13 @@ async function resolveWindow(
   };
 }
 
+type ClaimedRun = {
+  runId: WalletJobRun['runId'];
+  jobRunId: WalletJobRun['id'];
+  cfg: ReconciliationConfig | undefined;
+  tally: CycleTally;
+};
+
 export async function runReconciliationCycle(
   deps: ReconciliationDeps,
   runId: WalletJobRun['runId'] = randomUUID(),
@@ -69,141 +55,12 @@ export async function runReconciliationCycle(
     return null;
   }
 
-  const counts = {
-    missingDeposit: 0,
-    currencyMismatch: 0,
-    amountMismatch: 0,
-    withdrawalsReconciled: 0,
-    unknownAtProvider: 0,
-    stuckSweeps: 0,
-    stuckSwaps: 0,
-    stuckWithdrawals: 0,
-    swapFindingsClosed: 0,
-    withdrawalFindingsClosed: 0,
-    ledgerRequestMismatches: 0,
-    unrequestedLedgerMoves: 0,
-    projectionDrifts: 0,
-    projectionFindingsClosed: 0,
-    deliveryIncidents: 0,
-    failedChecks: [] as string[],
-    projectionRepairsDeferred: 0,
-    unreconciledHours: 0,
-  };
-
   const cfg = deps.platformConfig?.wallet?.reconciliation;
-  const status = cfg ? 'completed' : 'skipped';
-  let openFindings: number;
-  try {
-    if (cfg) {
-      const until = new Date();
-      const { since, unreconciledHours } = await resolveWindow(deps, until, cfg.lookbackHours);
-      counts.unreconciledHours = unreconciledHours;
-      if (unreconciledHours > 0) {
-        reconciliationLogger.error(
-          { runId, unreconciledHours, since },
-          'wallet reconciliation: catch-up window capped, an earlier span stays unreconciled',
-        );
-      }
-
-      let providerFailure: unknown;
-      for (const providerName of deps.paymentProviders.names()) {
-        try {
-          await reconcileProvider(deps, runId, providerName, since, until, counts);
-        } catch (err) {
-          providerFailure ??= err;
-          noteFailure(counts, `provider_diff:${providerName}`, { err, runId });
-        }
-      }
-
-      counts.withdrawalFindingsClosed += await resolveMovedOnWithdrawalFindings(deps);
-      await reconcileStuckWithdrawals(deps, runId, cfg.stuckAfterMinutes, cfg.batchSize, counts);
-      await reportStuckRequestedWithdrawals(deps, runId, cfg.batchSize, counts);
-
-      counts.swapFindingsClosed += await resolveFindingsLeftBehind(
-        deps,
-        'stuck_swap',
-        sql`${walletTransaction.status} = 'processing'`,
-        'settled_at_desk',
-        'the desk settled this swap after it was reported',
-      );
-      await reconcileStuckSwaps(
-        deps,
-        runId,
-        cfg.stuckSwapAfterMinutes ?? cfg.stuckAfterMinutes,
-        cfg.batchSize,
-        counts,
-      );
-
-      await reconcileStuckSweeps(
-        deps,
-        runId,
-        deps.platformConfig?.wallet?.sweep?.unknownAfterMinutes ?? DEFAULT_UNKNOWN_AFTER_MINUTES,
-        cfg.batchSize,
-        counts,
-      );
-
-      await runCheck(runId, 'ledger_request_mismatch', counts, () =>
-        reconcileLedgerRequests(deps, runId, since, until, cfg.batchSize, counts),
-      );
-      await runCheck(runId, 'ledger_unrequested_transaction', counts, () =>
-        reportUnrequestedLedgerMoves(deps, runId, since, until, cfg.batchSize, counts),
-      );
-      for (const check of deps.projectionChecks) {
-        await runCheck(runId, check.kind, counts, () =>
-          reconcileProjection(deps, runId, check, cfg.batchSize, counts),
-        );
-      }
-      await runCheck(runId, 'outbox_relay_lag', counts, () =>
-        reconcileOutboxLag(deps, runId, cfg.outboxLagAlertMinutes, counts),
-      );
-      await runCheck(runId, 'event_dead_letters', counts, () =>
-        reconcileDeadLetters(deps, runId, cfg.deadLetterAlertThreshold, counts),
-      );
-      if (providerFailure !== undefined) {
-        throw providerFailure;
-      }
-    }
-
-    openFindings = await countOpenFindings(deps);
-    await deps.drizzle.db.transaction(async (txn) => {
-      await finishRun(deps, jobRunId, status, { ...counts, openFindings }, txn);
-      await deps.audit.recordInTransaction(txn, {
-        actorType: 'system',
-        action: cfg ? 'wallet.reconciliation_run.completed' : 'wallet.reconciliation_run.skipped',
-        resourceType: 'wallet_job_run',
-        resourceId: runId,
-        after: { runId, ...counts, openFindings },
-      });
-      if (cfg) {
-        await alertIfDue(deps, txn, runId, cfg.alertThreshold, openFindings, counts);
-      }
-    });
-  } catch (err) {
-    await finishRun(deps, jobRunId, 'failed', {
-      ...counts,
-      error: errorMessage(err),
-    });
-    await deps.audit.record({
-      actorType: 'system',
-      action: 'wallet.reconciliation_run.failed',
-      resourceType: 'wallet_job_run',
-      resourceId: runId,
-      after: { runId, ...counts },
-    });
-    if (cfg) {
-      await deps.drizzle.db.transaction(async (txn) =>
-        alertIfDue(
-          deps,
-          txn,
-          runId,
-          cfg.alertThreshold,
-          await countOpenFindings(deps, txn),
-          counts,
-        ),
-      );
-    }
+  const run = { runId, jobRunId, cfg, tally: createCycleTally() };
+  const openFindings = await completeCycle(deps, run).catch(async (err: unknown) => {
+    await failCycle(deps, run, err);
     throw err;
-  }
+  });
 
   if (cfg && openFindings > cfg.alertThreshold) {
     reconciliationLogger.error(
@@ -215,16 +72,129 @@ export async function runReconciliationCycle(
   return { runId };
 }
 
+async function completeCycle(
+  deps: ReconciliationDeps,
+  { runId, jobRunId, cfg, tally }: ClaimedRun,
+): Promise<number> {
+  const status = cfg ? 'completed' : 'skipped';
+  if (cfg) {
+    await runCycleChecks(deps, { runId, cfg, tally });
+  }
+
+  const openFindings = await countOpenFindings(deps);
+  await deps.drizzle.db.transaction(async (txn) => {
+    const counts = tally.read();
+    await finishRun(deps, { jobRunId, status, summary: { ...counts, openFindings } }, txn);
+    await deps.audit.recordInTransaction(txn, {
+      actorType: 'system',
+      action: cfg ? 'wallet.reconciliation_run.completed' : 'wallet.reconciliation_run.skipped',
+      resourceType: 'wallet_job_run',
+      resourceId: runId,
+      after: { runId, ...counts, openFindings },
+    });
+    if (cfg) {
+      await alertIfDue(deps, txn, {
+        runId,
+        threshold: cfg.alertThreshold,
+        openFindings,
+        counts,
+      });
+    }
+  });
+  return openFindings;
+}
+
+async function runCycleChecks(
+  deps: ReconciliationDeps,
+  {
+    runId,
+    cfg,
+    tally,
+  }: { runId: WalletJobRun['runId']; cfg: ReconciliationConfig; tally: CycleTally },
+): Promise<void> {
+  const until = new Date();
+  const { since, unreconciledHours } = await resolveWindow(deps, until, cfg.lookbackHours);
+  tally.add({ unreconciledHours });
+  if (unreconciledHours > 0) {
+    reconciliationLogger.error(
+      { runId, unreconciledHours, since },
+      'wallet reconciliation: catch-up window capped, an earlier span stays unreconciled',
+    );
+  }
+
+  const deferredFailure = await foldAsync(cycleChecks(deps, { runId, since, until, cfg, tally }), {
+    seed: undefined as unknown,
+    step: async (failure, check) => {
+      const next = await runCheck(check, { runId, tally });
+      return failure ?? next;
+    },
+  });
+  if (deferredFailure !== undefined) {
+    throw deferredFailure;
+  }
+}
+
+async function runCheck(
+  { name, onFailure, run }: CycleCheck,
+  { runId, tally }: { runId: WalletJobRun['runId']; tally: CycleTally },
+): Promise<unknown> {
+  if (onFailure === 'abort') {
+    await run();
+    return undefined;
+  }
+  try {
+    await run();
+    return undefined;
+  } catch (err) {
+    tally.noteFailure(name, { err, runId });
+    return onFailure === 'fail_after_all' ? err : undefined;
+  }
+}
+
+async function failCycle(
+  deps: ReconciliationDeps,
+  { runId, jobRunId, cfg, tally }: ClaimedRun,
+  err: unknown,
+): Promise<void> {
+  const counts = tally.read();
+  await finishRun(deps, {
+    jobRunId,
+    status: 'failed',
+    summary: { ...counts, error: errorMessage(err) },
+  });
+  await deps.audit.record({
+    actorType: 'system',
+    action: 'wallet.reconciliation_run.failed',
+    resourceType: 'wallet_job_run',
+    resourceId: runId,
+    after: { runId, ...counts },
+  });
+  if (cfg) {
+    await deps.drizzle.db.transaction(async (txn) =>
+      alertIfDue(deps, txn, {
+        runId,
+        threshold: cfg.alertThreshold,
+        openFindings: await countOpenFindings(deps, txn),
+        counts,
+      }),
+    );
+  }
+}
+
 async function alertIfDue(
   deps: ReconciliationDeps,
   txn: DrizzleTx,
-  runId: WalletJobRun['runId'],
-  threshold: number,
-  openFindings: number,
   {
-    failedChecks,
-    projectionRepairsDeferred,
-  }: { failedChecks: string[]; projectionRepairsDeferred: number },
+    runId,
+    threshold,
+    openFindings,
+    counts: { failedChecks, projectionRepairsDeferred },
+  }: {
+    runId: WalletJobRun['runId'];
+    threshold: number;
+    openFindings: number;
+    counts: CycleCounts;
+  },
 ): Promise<void> {
   if (openFindings <= threshold && failedChecks.length === 0 && projectionRepairsDeferred === 0) {
     return;
@@ -236,17 +206,4 @@ async function alertIfDue(
     ...(failedChecks.length > 0 && { failedChecks }),
     ...(projectionRepairsDeferred > 0 && { projectionRepairsDeferred }),
   });
-}
-
-async function runCheck(
-  runId: WalletJobRun['runId'],
-  name: string,
-  counts: { failedChecks: string[] },
-  check: () => Promise<void>,
-): Promise<void> {
-  try {
-    await check();
-  } catch (err) {
-    noteFailure(counts, name, { err, runId });
-  }
 }

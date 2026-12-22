@@ -4,6 +4,7 @@ import type { WalletTransaction, WalletJobRun } from '../../schema/index.js';
 import { isRecordableDeposit } from '../deposit-address/assert-recordable-deposit.js';
 import { recordDepositIfBelowMinimum } from '../deposit-address/refuse-if-below-minimum.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
+import type { CycleTally } from '../reconciliation/cycle-tally.js';
 import { reconciliationLogger, type ReconciliationDeps } from '../reconciliation/deps.js';
 
 export const sameAddress = (a: string, b: string) =>
@@ -69,86 +70,109 @@ async function fileUnreadableDeposit(
   );
 }
 
+type DepositComparisonInput = {
+  runId: WalletJobRun['runId'];
+  providerName: string;
+  ledger: ReadonlyMap<string, WalletTransaction>;
+  seen: ReadonlyMap<string, ReadonlySet<WalletDepositStatusEventStatus>>;
+  tally: CycleTally;
+};
+
+const MISMATCH_COUNT = {
+  missing_deposit: 'missingDeposit',
+  currency_mismatch: 'currencyMismatch',
+  amount_mismatch: 'amountMismatch',
+} as const;
+
 export async function reconcileDeposits(
   deps: ReconciliationDeps,
   {
-    runId,
-    providerName,
     deposits,
-    ledger,
-    seen,
-    counts,
-  }: {
-    runId: WalletJobRun['runId'];
-    providerName: string;
+    ...input
+  }: DepositComparisonInput & {
     deposits: readonly Extract<PaymentWebhookEvent, { kind: 'deposit' }>[];
-    ledger: ReadonlyMap<string, WalletTransaction>;
-    seen: ReadonlyMap<string, ReadonlySet<WalletDepositStatusEventStatus>>;
-    counts: { missingDeposit: number; currencyMismatch: number; amountMismatch: number };
   },
 ): Promise<void> {
   for (const event of deposits) {
     if (!isRecordableDeposit(event)) {
-      if (event.externalId.trim() === '') {
-        reconciliationLogger.error(
-          { providerName },
-          'wallet reconciliation: deposit with no id skipped',
-        );
-      } else if (ledger.has(event.externalId) || seen.get(event.externalId)?.has('below_minimum')) {
-        reconciliationLogger.error(
-          { providerName, externalId: event.externalId },
-          'wallet reconciliation: unreadable amount reported for a settled deposit, skipped',
-        );
-      } else {
-        await fileUnreadableDeposit(deps, runId, providerName, event);
-        counts.missingDeposit += 1;
-      }
+      await reportUnreadableDeposit(deps, event, input);
       continue;
     }
-    const tx = ledger.get(event.externalId);
-    const result = diffDeposit(event, tx);
-    if (result === null) {
-      continue;
-    }
-    if (result === 'missing_deposit') {
-      if (seen.get(event.externalId)?.has('below_minimum')) {
-        continue;
-      }
-      const refused = await recordDepositIfBelowMinimum(deps.wallet, event);
-      if (refused) {
-        continue;
-      }
-    }
-    counts[
-      result === 'missing_deposit'
-        ? 'missingDeposit'
-        : result === 'currency_mismatch'
-          ? 'currencyMismatch'
-          : 'amountMismatch'
-    ] += 1;
-    await recordReconciliationFinding(
-      deps.drizzle.db,
-      {
-        runId,
-        providerName,
-        kind: result,
-        currency: event.currency,
-        network: event.network ?? tx?.network ?? null,
-        amount: event.amount,
-        address: event.address,
-        tag: event.tag ?? null,
-        txHash: event.txHash,
-        sourceAddress: event.sourceAddress ?? null,
-        externalId: event.externalId,
-        transactionId: tx?.id ?? null,
-        detail:
-          result === 'currency_mismatch'
-            ? `ledger currency ${tx?.currency}, vendor reported ${event.currency}`
-            : result === 'amount_mismatch'
-              ? `ledger amount ${tx?.amount}, vendor reported ${event.amount}`
-              : null,
-      },
-      deps.audit,
-    );
+    await reportDepositMismatch(deps, event, input);
   }
+}
+
+async function reportUnreadableDeposit(
+  deps: ReconciliationDeps,
+  event: Extract<PaymentWebhookEvent, { kind: 'deposit' }>,
+  { runId, providerName, ledger, seen, tally }: DepositComparisonInput,
+) {
+  if (event.externalId.trim() === '') {
+    reconciliationLogger.error(
+      { providerName },
+      'wallet reconciliation: deposit with no id skipped',
+    );
+  } else if (ledger.has(event.externalId) || seen.get(event.externalId)?.has('below_minimum')) {
+    reconciliationLogger.error(
+      { providerName, externalId: event.externalId },
+      'wallet reconciliation: unreadable amount reported for a settled deposit, skipped',
+    );
+  } else {
+    await fileUnreadableDeposit(deps, runId, providerName, event);
+    tally.add({ missingDeposit: 1 });
+  }
+}
+
+async function reportDepositMismatch(
+  deps: ReconciliationDeps,
+  event: Extract<PaymentWebhookEvent, { kind: 'deposit' }>,
+  { runId, providerName, ledger, seen, tally }: DepositComparisonInput,
+) {
+  const tx = ledger.get(event.externalId);
+  const result = diffDeposit(event, tx);
+  if (result === null) {
+    return;
+  }
+  if (result === 'missing_deposit') {
+    if (seen.get(event.externalId)?.has('below_minimum')) {
+      return;
+    }
+    const refused = await recordDepositIfBelowMinimum(deps.wallet, event);
+    if (refused) {
+      return;
+    }
+  }
+  tally.add({ [MISMATCH_COUNT[result]]: 1 });
+  await recordReconciliationFinding(
+    deps.drizzle.db,
+    {
+      runId,
+      providerName,
+      kind: result,
+      currency: event.currency,
+      network: event.network ?? tx?.network ?? null,
+      amount: event.amount,
+      address: event.address,
+      tag: event.tag ?? null,
+      txHash: event.txHash,
+      sourceAddress: event.sourceAddress ?? null,
+      externalId: event.externalId,
+      transactionId: tx?.id ?? null,
+      detail: mismatchDetail(result, event, tx),
+    },
+    deps.audit,
+  );
+}
+
+function mismatchDetail(
+  result: NonNullable<ReturnType<typeof diffDeposit>>,
+  event: Extract<PaymentWebhookEvent, { kind: 'deposit' }>,
+  tx: LedgerMatch | undefined,
+) {
+  if (result === 'currency_mismatch') {
+    return `ledger currency ${tx?.currency}, vendor reported ${event.currency}`;
+  }
+  return result === 'amount_mismatch'
+    ? `ledger amount ${tx?.amount}, vendor reported ${event.amount}`
+    : null;
 }

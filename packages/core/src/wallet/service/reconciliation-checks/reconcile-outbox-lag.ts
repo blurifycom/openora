@@ -1,14 +1,17 @@
 import { MINUTE_MS } from '@openora/core/contracts';
 import { oldestUnrelayedEvent } from '@openora/core/server';
 import type { WalletJobRun } from '../../schema/index.js';
+import type { CycleTally } from '../reconciliation/cycle-tally.js';
 import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 import { trackIncident } from './track-incident.js';
 
 export async function reconcileOutboxLag(
   deps: ReconciliationDeps,
-  runId: WalletJobRun['runId'],
-  lagAlertMinutes: number,
-  counts: { deliveryIncidents: number },
+  {
+    runId,
+    lagAlertMinutes,
+    tally,
+  }: { runId: WalletJobRun['runId']; lagAlertMinutes: number; tally: CycleTally },
 ): Promise<void> {
   const oldest = await oldestUnrelayedEvent(deps.drizzle.db);
   const lagged =
@@ -21,7 +24,7 @@ export async function reconcileOutboxLag(
       'reconciliation: the event outbox is not relaying',
     );
   }
-  counts.deliveryIncidents += await trackIncident(
+  const filed = await trackIncident(
     deps,
     runId,
     'outbox_relay_lag',
@@ -30,4 +33,5 @@ export async function reconcileOutboxLag(
       detail: `event ${lagged.eventId} waits to be relayed since ${lagged.occurredAt.toISOString()}`,
     },
   );
+  tally.add({ deliveryIncidents: filed });
 }

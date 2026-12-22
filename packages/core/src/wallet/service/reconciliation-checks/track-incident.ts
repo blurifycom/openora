@@ -15,7 +15,11 @@ export async function trackIncident(
 ): Promise<number> {
   const filed = await deps.drizzle.db.transaction(async (txn) => {
     if (!incident) {
-      await closeFindings(deps, txn, kind, undefined, 'cleared', 'the backlog cleared');
+      await closeFindings(deps, txn, {
+        kind,
+        outcome: 'cleared',
+        resolutionNote: 'the backlog cleared',
+      });
       return 0;
     }
     const [open] = await txn
