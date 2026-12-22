@@ -14,6 +14,8 @@ const CHECKED_PATH_ROOTS = ['packages/', 'tools/', '.rulesync/', 'docs/', 'apps/
 
 const OSS_DEV_SERVER = 'apps/mcp-server-dev/src/main.ts';
 
+const OSS_DEV_SOURCES = 'apps/mcp-server-dev/src/';
+
 const SHARED_MCP_TOOLS = 'packages/mcp/src/tools.ts';
 
 const GENERATOR_CONFIG = 'packages/core/generators/src/config.ts';
@@ -164,7 +166,14 @@ const ossDevTools = (() => {
   if (server === null) {
     return null;
   }
-  const names = new Set([...server.matchAll(TOOL_REGISTRATION)].map(([, name]) => name));
+  const sources = trackedFiles
+    .filter((path) => path.startsWith(OSS_DEV_SOURCES))
+    .map((path) => readRepoFile(path) ?? '');
+  const names = new Set(
+    [server, ...sources].flatMap((source) =>
+      [...source.matchAll(TOOL_REGISTRATION)].map(([, name]) => name),
+    ),
+  );
   const shared = readRepoFile(SHARED_MCP_TOOLS) ?? '';
   for (const block of shared.split(/^export function /m).slice(1)) {
     const register = /^\w+/.exec(block)?.[0];
