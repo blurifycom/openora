@@ -11,7 +11,7 @@ import {
   sportsbookPlayerDebt,
   sportsbookDebtAction,
 } from '../../schema/index.js';
-import { locks } from '../shared/locks.js';
+import { sportsbookLocks } from '../shared/sportsbook-locks.js';
 import type { DebtChange, DebtMove } from '../shared/shared.types.js';
 import { announceDebtChange } from './announce-debt-change.js';
 import {
@@ -49,7 +49,7 @@ export async function changeDebtAsAdmin(
   }
   try {
     return await deps.drizzle.db.transaction(async (tx) => {
-      await locks.lockPlayer(tx, found.userId);
+      await sportsbookLocks.lockPlayer(tx, found.userId);
       const [stored] = await tx
         .select()
         .from(sportsbookDebtAction)

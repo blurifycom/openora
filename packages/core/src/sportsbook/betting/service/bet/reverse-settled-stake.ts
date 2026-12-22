@@ -1,7 +1,7 @@
 import { type DrizzleTx, isPositiveMoney } from '@openora/core/server';
 import type { SportsbookBetRow } from '../../schema/index.js';
 import type { LedgerDeps, SettleArgs } from './bet.types.js';
-import { settledReversal } from './settled-reversal.js';
+import { settledReversal } from './wallet-ref.js';
 
 export async function reverseSettledStake(
   deps: LedgerDeps,

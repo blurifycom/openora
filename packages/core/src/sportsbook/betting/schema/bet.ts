@@ -23,7 +23,7 @@ import {
 } from '../contract/index.js';
 import { sportsbookPromotionFunderEnum } from './config.js';
 import { sportsbookSession } from './session.js';
-import { money } from './shared.js';
+import { moneyAmount } from './shared.js';
 
 export const sportsbookBetStatusEnum = pgEnum('sportsbook_bet_status', SPORTSBOOK_BET_STATUSES);
 
@@ -53,17 +53,17 @@ export const sportsbookBet = pgTable(
     currencyDecimals: integer().notNull(),
     status: sportsbookBetStatusEnum().notNull(),
     result: sportsbookBetResultEnum(),
-    stake: money().notNull(),
-    potentialPayout: money().notNull(),
-    payoutTotal: money().notNull().default('0'),
-    cashStake: money().notNull(),
-    voidPayout: money().notNull(),
-    maxLossRefund: money().notNull().default('0'),
+    stake: moneyAmount().notNull(),
+    potentialPayout: moneyAmount().notNull(),
+    payoutTotal: moneyAmount().notNull().default('0'),
+    cashStake: moneyAmount().notNull(),
+    voidPayout: moneyAmount().notNull(),
+    maxLossRefund: moneyAmount().notNull().default('0'),
     promotionType: text(),
     promotionId: text(),
     promotionFunder: sportsbookPromotionFunderEnum(),
-    promotionPotential: money(),
-    promotionPaid: money().notNull().default('0'),
+    promotionPotential: moneyAmount(),
+    promotionPaid: moneyAmount().notNull().default('0'),
     version: integer().notNull().default(1),
     legs: jsonb().$type<SportsbookBetLeg[]>().notNull(),
     lastLegStartsAt: timestamp({ withTimezone: true }).notNull(),
@@ -135,10 +135,10 @@ export const sportsbookBetTransaction = pgTable(
     betId: uuid().references(() => sportsbookBet.id),
     userId: uuid(),
     kind: sportsbookTransactionKindEnum().notNull(),
-    amount: money().notNull().default('0'),
-    potentialPayout: money(),
+    amount: moneyAmount().notNull().default('0'),
+    potentialPayout: moneyAmount(),
     legs: jsonb().$type<SportsbookBetLeg[]>(),
-    promotionPotential: money(),
+    promotionPotential: moneyAmount(),
     betVersion: integer().notNull().default(0),
     fingerprint: text().notNull(),
     result: sportsbookBetResultEnum(),
@@ -147,9 +147,9 @@ export const sportsbookBetTransaction = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::uuid[]`),
-    balanceAfter: money(),
+    balanceAfter: moneyAmount(),
     currency: text(),
-    promotionAmount: money(),
+    promotionAmount: moneyAmount(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

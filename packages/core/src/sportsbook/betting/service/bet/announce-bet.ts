@@ -5,8 +5,7 @@ import type { BetTopic, LedgerDeps, StepHook } from './bet.types.js';
 export async function announceBet<K extends BetTopic>(
   deps: LedgerDeps,
   tx: DrizzleTx,
-  topic: K,
-  payload: DomainEventPayload<K>,
+  { topic, payload }: { topic: K; payload: DomainEventPayload<K> },
   step: StepHook | undefined,
 ): Promise<void> {
   await deps.events.emitInTransaction(tx, topic, payload);

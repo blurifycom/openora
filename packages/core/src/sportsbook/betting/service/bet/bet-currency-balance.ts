@@ -2,7 +2,7 @@ import type { DrizzleTx } from '@openora/core/server';
 import type { SportsbookBetRow } from '../../schema/index.js';
 import type { LedgerDeps } from './bet.types.js';
 
-export async function balanceOf(
+export async function betCurrencyBalance(
   deps: LedgerDeps,
   tx: DrizzleTx,
   bet: SportsbookBetRow,

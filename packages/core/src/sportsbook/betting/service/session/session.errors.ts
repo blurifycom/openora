@@ -2,19 +2,19 @@ import type { PlayRefusal } from '@openora/core/contracts';
 import { createDomainError, makeNotFoundError } from '@openora/core/server';
 
 export const SportsbookUnavailableError = createDomainError<[]>(
-  'SportsbookUnavailableError',
+  { name: 'SportsbookUnavailableError', code: 'SERVICE_UNAVAILABLE' },
   () => 'Sportsbook is not available',
   { reason: 'unavailable' },
 );
 
 export const SportsbookCurrencyNotOfferedError = createDomainError<[currency: string]>(
-  'SportsbookCurrencyNotOfferedError',
+  { name: 'SportsbookCurrencyNotOfferedError', code: 'BAD_REQUEST' },
   (currency) => `Sportsbook does not offer ${currency}`,
   { reason: 'currency_not_offered' },
 );
 
 export const SportsbookGeoRestrictedError = createDomainError<[]>(
-  'SportsbookGeoRestrictedError',
+  { name: 'SportsbookGeoRestrictedError', code: 'FORBIDDEN' },
   () => 'Sportsbook is not available in your country',
   { reason: 'geo_restricted' },
 );
@@ -29,7 +29,7 @@ export class SportsbookPlayerBlockedError extends Error {
 }
 
 export const SportsbookProviderUnavailableError = createDomainError<[]>(
-  'SportsbookProviderUnavailableError',
+  { name: 'SportsbookProviderUnavailableError', code: 'SERVICE_UNAVAILABLE' },
   () => 'The sportsbook provider could not open a session',
   { reason: 'provider_unavailable' },
 );

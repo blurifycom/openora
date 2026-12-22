@@ -4,7 +4,7 @@ import { debtAdminContract } from './debt.js';
 import { findingAdminContract } from './finding.js';
 import { reportAdminContract } from './report.js';
 import { restrictionAdminContract } from './restriction.js';
-import { sessionContract } from './session.js';
+import { sportsbookSessionContract } from './session.js';
 
 export {
   SportsbookBetLegSchema,
@@ -24,7 +24,7 @@ export * from './report.js';
 
 export const sportsbookContract = {
   ...betContract,
-  ...sessionContract,
+  ...sportsbookSessionContract,
 };
 
 export const sportsbookAdminContract = {

@@ -18,7 +18,7 @@ import {
   type SportsbookDebt,
 } from '../contract/index.js';
 import { sportsbookBet } from './bet.js';
-import { money } from './shared.js';
+import { moneyAmount } from './shared.js';
 
 export const sportsbookDebtStatusEnum = pgEnum('sportsbook_debt_status', SPORTSBOOK_DEBT_STATUSES);
 
@@ -38,10 +38,10 @@ export const sportsbookPlayerDebt = pgTable(
     id: uuid().primaryKey().defaultRandom(),
     userId: uuid().notNull(),
     currency: text().notNull(),
-    owed: money().notNull().default('0'),
-    collected: money().notNull().default('0'),
-    writtenOff: money().notNull().default('0'),
-    outstanding: money().notNull().default('0'),
+    owed: moneyAmount().notNull().default('0'),
+    collected: moneyAmount().notNull().default('0'),
+    writtenOff: moneyAmount().notNull().default('0'),
+    outstanding: moneyAmount().notNull().default('0'),
     status: sportsbookDebtStatusEnum().notNull().default('open'),
     writtenOffBy: uuid(),
     writtenOffReason: text(),
@@ -75,7 +75,7 @@ export const sportsbookDebtShortfall = pgTable(
       .notNull()
       .references(() => sportsbookBet.id),
     type: sportsbookDebtShortfallTypeEnum().notNull(),
-    amount: money().notNull(),
+    amount: moneyAmount().notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

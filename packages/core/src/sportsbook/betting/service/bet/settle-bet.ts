@@ -5,7 +5,7 @@ import {
 } from '@openora/core/contracts';
 import type { LedgerDeps } from './bet.types.js';
 import { parseRequest } from './parse-request.js';
-import { providerRequest } from './provider-request.js';
+import { providerRequest } from './align-tx-id.js';
 import { runLedgerOp } from './run-ledger-op.js';
 import { settleOnce } from './settle-once.js';
 

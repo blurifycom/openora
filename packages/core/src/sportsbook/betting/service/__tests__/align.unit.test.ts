@@ -5,9 +5,8 @@ import {
   SportsbookProviderIdSchema,
 } from '@openora/core/contracts';
 import { SPORTSBOOK_TRANSACTION_KINDS } from '../../contract/index.js';
-import { alignTxId } from '../bet/align-tx-id.js';
+import { alignTxId, ALIGN_TX_PREFIX, providerRequest } from '../bet/align-tx-id.js';
 import { alignmentSteps } from '../bet/alignment-steps.js';
-import { ALIGN_TX_PREFIX, providerRequest } from '../bet/provider-request.js';
 import type { SportsbookBetRow } from '../../schema/index.js';
 
 const BET_ID = '11111111-1111-4111-8111-111111111111';

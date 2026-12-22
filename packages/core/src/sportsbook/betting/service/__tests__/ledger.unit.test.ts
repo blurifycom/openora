@@ -2,12 +2,13 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { moneyCompare, moneyEquals } from '@openora/core/server';
 import type { SportsbookBetLeg, SportsbookBetResult } from '@openora/core/contracts';
-import { cashPromotionCeiling } from '../bet/cash-promotion-ceiling.js';
-import { invalidTerms } from '../bet/invalid-terms.js';
-import { isUnusualPromotionPayout } from '../bet/is-unusual-promotion-payout.js';
-import { isValidPromotionAmount } from '../bet/is-valid-promotion-amount.js';
-import { isValidSettlement } from '../bet/is-valid-settlement.js';
-import { oddsDirection } from '../bet/odds-direction.js';
+import {
+  cashPromotionCeiling,
+  invalidTerms,
+  isValidPromotionAmount,
+  isValidSettlement,
+} from '../bet/is-valid-settlement.js';
+import { isUnusualPromotionPayout, oddsDirection } from '../bet/times-decimal.js';
 import { resolveStake } from '../bet/resolve-stake.js';
 
 const RESULTS = ['won', 'lost', 'void', 'half_won', 'half_lost', 'cashed_out'] as const;

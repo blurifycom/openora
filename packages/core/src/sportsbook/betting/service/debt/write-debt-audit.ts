@@ -1,6 +1,6 @@
 import type { DrizzleTx } from '@openora/core/server';
 import type { DebtChange } from '../shared/shared.types.js';
-import { snapshot } from './debt.mappers.js';
+import { debtSnapshot } from './debt.mappers.js';
 import type { DebtDeps } from './debt.types.js';
 
 export async function writeDebtAudit(
@@ -14,8 +14,8 @@ export async function writeDebtAudit(
     action: 'sportsbook.debt.changed',
     resourceType: 'sportsbook_player_debt',
     resourceId: debt.id,
-    before: snapshot(before),
-    after: { ...snapshot(debt), cause, amount, ...(reason ? { reason } : {}), ...voided },
+    before: debtSnapshot(before),
+    after: { ...debtSnapshot(debt), cause, amount, ...(reason ? { reason } : {}), ...voided },
     ip: actor?.ip,
     userAgent: actor?.userAgent,
   });

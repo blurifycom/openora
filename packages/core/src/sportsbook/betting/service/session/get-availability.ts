@@ -1,9 +1,9 @@
 import type { SportsbookAvailability } from '../../contract/index.js';
 import { findRegion } from './find-region.js';
-import type { SessionDeps } from './session.types.js';
+import type { SportsbookSessionDeps } from './session.types.js';
 
 export async function getAvailability(
-  deps: SessionDeps,
+  deps: SportsbookSessionDeps,
   ipAddress: string | null,
 ): Promise<SportsbookAvailability> {
   const region = await findRegion(deps, ipAddress);

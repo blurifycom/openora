@@ -6,7 +6,7 @@ import {
 import type { LedgerDeps } from './bet.types.js';
 import { confirmOnce } from './confirm-once.js';
 import { parseRequest } from './parse-request.js';
-import { providerRequest } from './provider-request.js';
+import { providerRequest } from './align-tx-id.js';
 import { runLedgerOp } from './run-ledger-op.js';
 
 export async function confirmBet(

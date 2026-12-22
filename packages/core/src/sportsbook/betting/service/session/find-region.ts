@@ -1,7 +1,10 @@
 import { readConfig } from '../config/read-config.js';
-import type { SessionDeps, Region } from './session.types.js';
+import type { SportsbookSessionDeps, Region } from './session.types.js';
 
-export async function findRegion(deps: SessionDeps, ipAddress: string | null): Promise<Region> {
+export async function findRegion(
+  deps: SportsbookSessionDeps,
+  ipAddress: string | null,
+): Promise<Region> {
   if (!deps.provider || !deps.geoCheck) {
     return { available: false, reason: 'unavailable' };
   }

@@ -2,18 +2,18 @@ import { and, eq, isNotNull, isNull, gt } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
 import type { SportsbookRgRevokeJob } from '../../contract/index.js';
 import { sportsbookSession } from '../../schema/index.js';
-import { locks } from '../shared/locks.js';
+import { sportsbookLocks } from '../shared/sportsbook-locks.js';
 import { revokeAtProvider } from './revoke-at-provider.js';
 import { revokeLiveSessions } from './revoke-live-sessions.js';
-import type { SessionDeps } from './session.types.js';
+import type { SportsbookSessionDeps } from './session.types.js';
 
-export async function revokeAllSessions(
-  deps: SessionDeps,
+export async function revokeSportsbookSessions(
+  deps: SportsbookSessionDeps,
   userId: User['id'],
   trigger: SportsbookRgRevokeJob['trigger'] | 'reconcile',
 ): Promise<void> {
   await deps.drizzle.db.transaction(async (tx) => {
-    await locks.lockPlayer(tx, userId);
+    await sportsbookLocks.lockPlayer(tx, userId);
     const ids = await revokeLiveSessions(tx, userId);
     if (ids.length > 0) {
       await deps.audit.recordInTransaction(tx, {

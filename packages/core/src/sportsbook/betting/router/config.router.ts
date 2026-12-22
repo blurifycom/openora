@@ -1,8 +1,6 @@
-import { type AdminGuard } from '@openora/core/server';
-import { mapErrors } from '@openora/core/server';
-import { SportsbookConfigInvalidError } from '../service/config/config.errors.js';
-import { readConfig } from '../service/config/read-config.js';
+import { requireAdmin, type AdminGuard } from '@openora/core/server';
 import { changeConfig } from '../service/config/change-config.js';
+import { readConfig } from '../service/config/read-config.js';
 import { setSportsbookSuspended } from '../service/config/set-sportsbook-suspended.js';
 import { type SportsbookOs, type SportsbookRouterDeps } from './shared.js';
 
@@ -11,27 +9,27 @@ export function configRouter(
   { config }: SportsbookRouterDeps,
   adminGuard: AdminGuard,
 ) {
+  const canView = requireAdmin(adminGuard, 'sportsbook', 'view');
+  const canConfigure = requireAdmin(adminGuard, 'sportsbook', 'configure');
+  const canSuspend = requireAdmin(adminGuard, 'sportsbook', 'suspend');
+
   return {
-    getConfig: os.getConfig.handler(async ({ context }) => {
-      await adminGuard.assert(context, 'sportsbook', 'view');
-      return readConfig(config);
-    }),
+    getConfig: os.getConfig.use(canView).handler(() => readConfig(config)),
 
-    updateConfig: os.updateConfig.handler(async ({ input, context }) => {
-      const actor = await adminGuard.assert(context, 'sportsbook', 'configure');
-      return mapErrors({ BAD_REQUEST: SportsbookConfigInvalidError }, () =>
-        changeConfig(config, input, actor),
-      );
-    }),
+    updateConfig: os.updateConfig
+      .use(canConfigure)
+      .handler(({ input, context }) => changeConfig(config, input, context.admin)),
 
-    suspend: os.suspend.handler(async ({ input, context }) => {
-      const actor = await adminGuard.assert(context, 'sportsbook', 'suspend');
-      return setSportsbookSuspended(config, true, input.reason, actor);
-    }),
+    suspend: os.suspend
+      .use(canSuspend)
+      .handler(({ input, context }) =>
+        setSportsbookSuspended(config, true, input.reason, context.admin),
+      ),
 
-    resume: os.resume.handler(async ({ input, context }) => {
-      const actor = await adminGuard.assert(context, 'sportsbook', 'suspend');
-      return setSportsbookSuspended(config, false, input.reason, actor);
-    }),
+    resume: os.resume
+      .use(canSuspend)
+      .handler(({ input, context }) =>
+        setSportsbookSuspended(config, false, input.reason, context.admin),
+      ),
   };
 }

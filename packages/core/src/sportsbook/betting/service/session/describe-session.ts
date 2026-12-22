@@ -9,10 +9,10 @@ import {
 import { sportsbookSession } from '../../schema/index.js';
 import { isLiveSession } from '../shared/is-live-session.js';
 import { isPlayerRestricted } from '../shared/is-player-restricted.js';
-import type { SessionDeps } from './session.types.js';
+import type { SportsbookSessionDeps } from './session.types.js';
 
 export async function describeSession(
-  deps: SessionDeps,
+  deps: SportsbookSessionDeps,
   args: SportsbookSessionArgs,
 ): Promise<SportsbookSessionOutcome> {
   const parsed = SportsbookSessionArgsSchema.safeParse(args);

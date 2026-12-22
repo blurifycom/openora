@@ -6,7 +6,7 @@ import { sportsbookPlayerRestriction } from '../../schema/index.js';
 import { revokeLiveSessions } from '../session/revoke-live-sessions.js';
 import { revokeAtProvider } from '../session/revoke-at-provider.js';
 import { assertSportsbookPlayer } from '../shared/assert-sportsbook-player.js';
-import { locks } from '../shared/locks.js';
+import { sportsbookLocks } from '../shared/sportsbook-locks.js';
 import { changed } from './changed.js';
 import { toRestriction } from './restriction.mappers.js';
 import type { RestrictionDeps, RestrictionRow } from './restriction.types.js';
@@ -21,7 +21,7 @@ export async function changeRestriction(
 ): Promise<SportsbookRestriction> {
   await assertSportsbookPlayer(deps.identity, userId);
   const { after, revoked } = await deps.drizzle.db.transaction(async (tx) => {
-    await locks.lockPlayer(tx, userId);
+    await sportsbookLocks.lockPlayer(tx, userId);
     const [current] = await tx
       .select()
       .from(sportsbookPlayerRestriction)

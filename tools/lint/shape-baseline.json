@@ -11,9 +11,6 @@
   "packages/core/src/promo/gamification/service": {
     "files-in-layer": 18
   },
-  "packages/core/src/sportsbook/betting/service": {
-    "files-in-layer": 15
-  },
   "packages/core/src/wallet/service": {
     "files-in-layer": 17
   }

@@ -31,4 +31,4 @@ async function lockBet(
   );
 }
 
-export const locks = { lockConfig, lockPlayer, lockBet };
+export const sportsbookLocks = { lockConfig, lockPlayer, lockBet };

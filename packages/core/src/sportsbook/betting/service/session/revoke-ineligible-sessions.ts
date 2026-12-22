@@ -4,12 +4,12 @@ import { mapConcurrent } from '@openora/core/server';
 import { SPORTSBOOK_RECONCILE_BATCH } from '../../contract/index.js';
 import { sportsbookSession } from '../../schema/index.js';
 import { logger } from './logger.js';
-import { revokeAllSessions } from './revoke-all-sessions.js';
+import { revokeSportsbookSessions } from './revoke-sportsbook-sessions.js';
 import { PROVIDER_REVOKE_CONCURRENCY } from './revoke-at-provider.js';
-import type { SessionDeps } from './session.types.js';
+import type { SportsbookSessionDeps } from './session.types.js';
 
 export async function revokeIneligibleSessions(
-  deps: SessionDeps,
+  deps: SportsbookSessionDeps,
   now = new Date(),
 ): Promise<number> {
   let revoked = 0;
@@ -40,7 +40,7 @@ export async function revokeIneligibleSessions(
         return;
       }
       revoked += 1;
-      await revokeAllSessions(deps, userId, 'reconcile').catch((err: unknown) =>
+      await revokeSportsbookSessions(deps, userId, 'reconcile').catch((err: unknown) =>
         logger.warn({ err, userId }, 'sportsbook: revoke of an ineligible player failed'),
       );
     });

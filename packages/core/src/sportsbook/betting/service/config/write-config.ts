@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { type AdminCaller, findOneOrThrow } from '@openora/core/server';
 import type { SportsbookConfig } from '../../contract/index.js';
 import { type SportsbookConfigRow, sportsbookConfig } from '../../schema/index.js';
-import { locks } from '../shared/locks.js';
+import { sportsbookLocks } from '../shared/sportsbook-locks.js';
 import { SportsbookConfigNotFoundError } from './config.errors.js';
 import { toConfig } from './config.mappers.js';
 import type { ConfigDeps } from './config.types.js';
@@ -23,7 +23,7 @@ export async function writeConfig(
   },
 ): Promise<SportsbookConfig> {
   return deps.drizzle.db.transaction(async (tx) => {
-    await locks.lockConfig(tx, 'exclusive');
+    await sportsbookLocks.lockConfig(tx, 'exclusive');
     const before = await readConfig(deps, tx);
     const unchanged =
       before.updatedAt !== null &&

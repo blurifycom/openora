@@ -20,7 +20,7 @@ export function toDebt(row: SportsbookPlayerDebtRow, holdActive: boolean): Sport
   };
 }
 
-export function snapshot(row: SportsbookPlayerDebtRow | undefined) {
+export function debtSnapshot(row: SportsbookPlayerDebtRow | undefined) {
   return row
     ? {
         currency: row.currency,

@@ -13,7 +13,7 @@ export type Region =
   | { available: true; countryCode: string }
   | { available: false; reason: NonNullable<SportsbookAvailability['reason']> };
 
-export type SessionDeps = {
+export type SportsbookSessionDeps = {
   drizzle: DrizzleService;
   audit: AuditWritePort;
   config: ConfigDeps;

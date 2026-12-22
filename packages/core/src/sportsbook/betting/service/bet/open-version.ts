@@ -4,7 +4,7 @@ import type { DrizzleTx } from '@openora/core/server';
 import type { SportsbookTransactionKind } from '../../contract/index.js';
 import { type SportsbookBetRow, sportsbookBet } from '../../schema/index.js';
 import type { SettleArgs, ReopenArgs, TxKey } from './bet.types.js';
-import { transitionRefused } from './transition-refused.js';
+import { transitionRefused } from './bet.errors.js';
 
 export async function openVersion(
   tx: DrizzleTx,

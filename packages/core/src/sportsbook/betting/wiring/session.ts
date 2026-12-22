@@ -5,7 +5,7 @@ import {
   SportsbookRgRevokeJobSchema,
 } from '../contract/index.js';
 import { logger } from '../service/session/logger.js';
-import { revokeAllSessions } from '../service/session/revoke-all-sessions.js';
+import { revokeSportsbookSessions } from '../service/session/revoke-sportsbook-sessions.js';
 import type { SportsbookPluginContext, SportsbookWiring } from './shared.js';
 
 const RG_REVOKE_RETRY = { attempts: 5, backoff: { type: 'exponential', delayMs: 1000 } } as const;
@@ -37,7 +37,7 @@ export function wireRgRevoke(ctx: SportsbookPluginContext, services: SportsbookW
       if (!built) {
         throw new Error('sportsbook RG revoke: service not constructed yet');
       }
-      await revokeAllSessions(built.sessions, payload.userId, payload.trigger);
+      await revokeSportsbookSessions(built.sessions, payload.userId, payload.trigger);
     },
     onDeadLetter: (jobCtx, error) => {
       logger.error({ err: error, jobId: jobCtx.id }, 'sportsbook: RG session revoke failed');

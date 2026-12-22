@@ -1,6 +1,6 @@
 import type { AdminGuard } from '@openora/core/server';
 import { implementSportsbook, type SportsbookRouterDeps } from './shared.js';
-import { sessionRouter } from './session.router.js';
+import { sportsbookSessionRouter } from './session.router.js';
 import { betRouter } from './bet.router.js';
 import { configRouter } from './config.router.js';
 import { restrictionRouter } from './restriction.router.js';
@@ -14,7 +14,7 @@ export function createSportsbookRouter({ adminGuard, ...deps }: SportsbookRouter
   const os = implementSportsbook();
 
   return os.router({
-    ...sessionRouter(os, deps),
+    ...sportsbookSessionRouter(os, deps),
     ...betRouter(os, deps, adminGuard),
     ...configRouter(os, deps, adminGuard),
     ...restrictionRouter(os, deps, adminGuard),

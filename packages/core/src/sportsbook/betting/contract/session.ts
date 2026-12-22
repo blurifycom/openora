@@ -79,7 +79,7 @@ export const SportsbookRgRevokeJobSchema = z.object({
 
 export type SportsbookRgRevokeJob = z.infer<typeof SportsbookRgRevokeJobSchema>;
 
-export const sessionContract = {
+export const sportsbookSessionContract = {
   availability: oc
     .route({ method: 'GET', path: '/sportsbook/availability' })
     .output(SportsbookAvailabilitySchema),

@@ -2,10 +2,10 @@ import { eq, sql } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
 import { type SportsbookSessionRow, sportsbookSession } from '../../schema/index.js';
 import { logger } from './logger.js';
-import type { SessionDeps } from './session.types.js';
+import type { SportsbookSessionDeps } from './session.types.js';
 
 export async function revokeOneAtProvider(
-  deps: SessionDeps,
+  deps: SportsbookSessionDeps,
   userId: User['id'],
   sessionId: SportsbookSessionRow['id'],
 ) {

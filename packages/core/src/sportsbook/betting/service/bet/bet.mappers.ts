@@ -4,6 +4,7 @@ import type {
   SportsbookBetTransaction,
 } from '../../contract/index.js';
 import type { SportsbookBetRow, SportsbookBetTransactionRow } from '../../schema/index.js';
+import type { SportsbookLedgerApplied } from '@openora/core/contracts';
 
 export function toBet(row: SportsbookBetRow): SportsbookBet {
   return {
@@ -58,5 +59,38 @@ export function toTransaction(row: SportsbookBetTransactionRow): SportsbookBetTr
     walletTransactionIds: row.walletTransactionIds,
     balanceAfter: row.balanceAfter,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function appliedOutcome(bet: SportsbookBetRow, balance: string): SportsbookLedgerApplied {
+  return {
+    status: 'applied',
+    betId: bet.id,
+    betStatus: bet.status,
+    betVersion: bet.version,
+    balance,
+    currency: bet.currency,
+  };
+}
+
+export function betEvent({
+  bet,
+  providerTxId,
+  playerId,
+}: {
+  bet: SportsbookBetRow;
+  providerTxId: SportsbookBetTransactionRow['providerTxId'];
+  playerId: string | null;
+}) {
+  return {
+    auditRecorded: true as const,
+    betId: bet.id,
+    userId: bet.userId,
+    playerId,
+    provider: bet.provider,
+    providerBetId: bet.providerBetId,
+    providerTxId,
+    currency: bet.currency,
+    version: bet.version,
   };
 }

@@ -4,9 +4,9 @@ import { SPORTSBOOK_RECONCILE_BATCH } from '../../contract/index.js';
 import { sportsbookSession } from '../../schema/index.js';
 import { PROVIDER_REVOKE_CONCURRENCY } from './revoke-at-provider.js';
 import { revokeOneAtProvider } from './revoke-one-at-provider.js';
-import type { SessionDeps } from './session.types.js';
+import type { SportsbookSessionDeps } from './session.types.js';
 
-export async function retryProviderRevokes(deps: SessionDeps): Promise<number> {
+export async function retryProviderRevokes(deps: SportsbookSessionDeps): Promise<number> {
   const provider = deps.provider;
   if (!provider?.revokeSession) {
     return 0;

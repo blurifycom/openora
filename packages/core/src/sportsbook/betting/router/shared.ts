@@ -5,7 +5,7 @@ import type { ConfigDeps } from '../service/config/config.types.js';
 import type { DebtDeps } from '../service/debt/debt.types.js';
 import type { FindingDeps } from '../service/finding/finding.types.js';
 import type { RestrictionDeps } from '../service/restriction/restriction.types.js';
-import type { SessionDeps } from '../service/session/session.types.js';
+import type { SportsbookSessionDeps } from '../service/session/session.types.js';
 
 export type SportsbookRouterDeps = {
   align: AlignDeps;
@@ -14,7 +14,7 @@ export type SportsbookRouterDeps = {
   debts: DebtDeps;
   findings: FindingDeps;
   restrictions: RestrictionDeps;
-  sessions: SessionDeps;
+  sessions: SportsbookSessionDeps;
 };
 
 export const implementSportsbook = () =>

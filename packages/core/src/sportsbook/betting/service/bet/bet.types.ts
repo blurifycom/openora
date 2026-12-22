@@ -21,13 +21,12 @@ import {
   type SportsbookProvider,
 } from '@openora/core/contracts';
 import type { DrizzleService, DrizzleTx, EventBus } from '@openora/core/server';
-
 import * as z from 'zod';
 import type { SportsbookBetRow } from '../../schema/index.js';
 import type { ConfigDeps } from '../config/config.types.js';
 import type { DebtChange } from '../shared/shared.types.js';
 import type { DebtDeps } from '../debt/debt.types.js';
-import type { SessionDeps } from '../session/session.types.js';
+import type { SportsbookSessionDeps } from '../session/session.types.js';
 
 export type ReserveArgs = z.output<typeof SportsbookReserveArgsSchema>;
 
@@ -79,7 +78,7 @@ export type LedgerDeps = {
   events: EventBus;
   audit: AuditWritePort;
   config: ConfigDeps;
-  sessions: SessionDeps;
+  sessions: SportsbookSessionDeps;
   debts: DebtDeps;
   playEligibility: LedgerPlayEligibilityPort;
   identity: IdentityReader;

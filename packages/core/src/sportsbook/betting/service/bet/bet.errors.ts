@@ -1,11 +1,10 @@
 import { makeNotFoundError, makeConflictError } from '@openora/core/server';
-
 import type { SportsbookRefusalReason } from '@openora/core/contracts';
 import type { SportsbookTransactionKind } from '../../contract/index.js';
-
 import type { SportsbookFindingArgs } from '../shared/file-finding.js';
 import type { TxKey, BetKey } from './bet.types.js';
 import { walletRef } from './wallet-ref.js';
+import type { SportsbookBetRow } from '../../schema/index.js';
 
 export class LedgerRefusal extends Error {
   constructor(
@@ -46,13 +45,13 @@ export class LedgerRaceLost extends Error {
 }
 
 export const SportsbookAlignProviderError = makeConflictError(
-  'SportsbookAlignProviderError',
+  { name: 'SportsbookAlignProviderError', code: 'CONFLICT' },
   'This bet belongs to a provider that is not bound',
   { reason: 'provider_not_bound' },
 );
 
 export const SportsbookBetChangedError = makeConflictError(
-  'SportsbookBetChangedError',
+  { name: 'SportsbookBetChangedError', code: 'CONFLICT' },
   'The bet changed while the provider was asked; align it again',
   { reason: 'bet_changed' },
 );
@@ -67,4 +66,52 @@ export class SportsbookAlignRefusedError extends Error {
   }
 }
 
-export const SportsbookBetNotFoundError = makeNotFoundError('SportsbookBet');
+export const SportsbookBetNotFoundError = makeNotFoundError('SportsbookBet', 'NOT_FOUND');
+
+export function ledgerMismatch(
+  { provider, providerTxId }: TxKey,
+  owner: Pick<SportsbookFindingArgs, 'betId' | 'userId'>,
+  detail: Record<string, string>,
+): LedgerRefusal {
+  return new LedgerRefusal('illegal_transition', {
+    kind: 'provider_mismatch',
+    dedupeKey: `provider_mismatch:${provider}:${providerTxId}`,
+    provider,
+    ...owner,
+    detail: { providerTxId, ...detail },
+  });
+}
+
+export function transitionRefused(
+  { provider, providerTxId }: TxKey,
+  kind: SportsbookTransactionKind,
+  bet: SportsbookBetRow | undefined,
+): LedgerRefusal {
+  return new LedgerRefusal('illegal_transition', {
+    kind: 'provider_mismatch',
+    dedupeKey: `provider_mismatch:${provider}:${providerTxId}`,
+    provider,
+    betId: bet?.id ?? null,
+    userId: bet?.userId ?? null,
+    detail: {
+      providerTxId,
+      requested: kind,
+      betStatus: bet?.status ?? null,
+      betVersion: bet?.version ?? null,
+    },
+  });
+}
+
+export function invalidAmount(
+  { provider, providerTxId }: TxKey,
+  detail: Record<string, unknown>,
+  owner: Pick<SportsbookFindingArgs, 'betId' | 'userId'> = {},
+): LedgerRefusal {
+  return new LedgerRefusal('invalid_amount', {
+    kind: 'invalid_amount',
+    dedupeKey: `invalid_amount:${provider}:${providerTxId}`,
+    provider,
+    ...owner,
+    detail: { providerTxId, ...detail },
+  });
+}

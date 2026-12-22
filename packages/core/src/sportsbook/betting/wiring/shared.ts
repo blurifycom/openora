@@ -23,7 +23,7 @@ import type { ConfigDeps } from '../service/config/config.types.js';
 import type { DebtDeps } from '../service/debt/debt.types.js';
 import type { FindingDeps, ReconcileDeps } from '../service/finding/finding.types.js';
 import type { RestrictionDeps } from '../service/restriction/restriction.types.js';
-import type { SessionDeps } from '../service/session/session.types.js';
+import type { SportsbookSessionDeps } from '../service/session/session.types.js';
 
 export type SportsbookContainer = TypedContainer<CoreTokenCatalog>;
 
@@ -38,7 +38,7 @@ type SportsbookServices = {
   ledger: LedgerDeps;
   reconcile: ReconcileDeps;
   restrictions: RestrictionDeps;
-  sessions: SessionDeps;
+  sessions: SportsbookSessionDeps;
 };
 
 function makeSportsbookServices(c: SportsbookContainer): SportsbookServices {
