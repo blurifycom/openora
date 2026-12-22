@@ -442,7 +442,7 @@
     "packages/core/src/pam/player-management/service/account-manager.service.ts:AccountManagerIneligibleError",
     "packages/core/src/pam/profile/service/profile.service.ts:ProfileUpdateRefusedError",
     "packages/core/src/pam/shared/otp.ts:OtpDeliveryFailedError",
-    "packages/core/src/promo/bonus/service/grant-conversion.service.ts:TransferGrantCreditRefusedError",
+    "packages/core/src/promo/bonus/service/conversion/conversion.errors.ts:TransferGrantCreditRefusedError",
     "packages/core/src/promo/gamification/service/rank-challenge-admin.service.ts:RankChallengeLadderTierClaimedError",
     "packages/core/src/promo/gamification/service/rank-payout.service.ts:GrantRefusedError",
     "packages/core/src/server/db/outbox/replay.ts:ReplayError",

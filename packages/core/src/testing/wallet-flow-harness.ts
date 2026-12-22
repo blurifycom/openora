@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { bonusFundLockPort } from '../promo/bonus/wiring/funds.js';
 import { onTestFinished } from 'vitest';
 import { createRouterClient } from '@orpc/server';
 import { and, eq, sql } from 'drizzle-orm';
@@ -51,8 +52,8 @@ import {
   type WithdrawalPinServiceDeps,
 } from '../pam/identity/service/security/withdrawal-pin.service.js';
 import { TagService } from '../pam/tag/index.js';
-import { FundLockService } from '../promo/bonus/service/fund-lock.service.js';
-import { GrantLifecycleService } from '../promo/bonus/service/grant-lifecycle.service.js';
+
+import { createGrantLifecycleDeps } from '../promo/bonus/service/shared/deps.js';
 import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
 import { createWalletRouter } from '../wallet/router/index.js';
 import {
@@ -157,9 +158,12 @@ export function walletWorld(
   });
   const walletReader = new WalletReaderService({ drizzle, pivotCurrency: 'USD' });
   const bonusFundLocks = options.blockBonusWithdrawals
-    ? new FundLockService(new GrantLifecycleService(drizzle, audit, events, playEligibility), {
-        ...resolvePromoConfig(undefined).bonus,
-        withdrawalWhileActive: 'block',
+    ? bonusFundLockPort({
+        lifecycle: createGrantLifecycleDeps(drizzle, audit, events, playEligibility),
+        settings: {
+          ...resolvePromoConfig(undefined).bonus,
+          withdrawalWhileActive: 'block',
+        },
       })
     : undefined;
   const service = new WalletService({

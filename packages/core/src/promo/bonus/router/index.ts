@@ -19,39 +19,63 @@ import {
   type Uuid,
 } from '@openora/core/contracts';
 import { bonusContract, type BonusBalanceUpdate } from '../contract/index.js';
-
-export function bonusBalanceChannel(userId: Uuid): string {
-  return `promo:balance:${userId}`;
-}
-import { BonusSlotTakenError } from '../shared/grant-slot.js';
+import { BonusSlotTakenError } from '../service/shared/shared.errors.js';
 import {
-  GrantConversionService,
   TransferGrantConversionUnavailableError,
   TransferGrantConversionWalletUnavailableError,
-} from '../service/grant-conversion.service.js';
+} from '../service/conversion/conversion.errors.js';
+import { convertTransferGrants } from '../service/conversion/convert-transfer-grants.js';
 import {
-  GrantLifecycleService,
+  type GrantConversionDeps,
+  type GrantLifecycleDeps,
+  type GrantReaderDeps,
+  type PlayerFundsDeps,
+  type OfferDeps,
+  type WeightDeps,
+} from '../service/shared/deps.js';
+import {
   GrantActivationRestrictedError,
   GrantNotActivatableError,
   GrantNotForfeitableError,
-  GrantNotFoundError as GrantNotForfeitableNotFoundError,
+  GrantNotFoundError,
   PlayerForfeitNotAllowedError,
-} from '../service/grant-lifecycle.service.js';
-import { GrantNotFoundError, GrantReaderService } from '../service/grant-reader.service.js';
-import type { PlayerFundsService } from '../service/player-funds.service.js';
+} from '../service/grant/grant.errors.js';
+import { forfeitGrant, forfeitGrantByPlayer } from '../service/grant/forfeit-grant.js';
+import { activateGrant } from '../service/grant/activate-grant.js';
+import { listGrantsForAdmin, getGrantForAdmin } from '../service/grant/list-grants-for-admin.js';
+import {
+  listBonusBalances,
+  listGrants,
+  getGrant,
+  listGrantEntries,
+} from '../service/grant/list-grants.js';
+import { readPlayerFunds } from '../service/funds/read-player-funds.js';
 import {
   InvalidOfferTermsError,
   OfferClaimedError,
   OfferKeyTakenError,
   OfferNotEligibleError,
   OfferNotFoundError,
-  OfferService,
-} from '../service/offer.service.js';
+} from '../service/offer/offer.errors.js';
+import {
+  listOffersForPlayer,
+  listPublicOffers,
+  listOffersForAdmin,
+} from '../service/offer/list-offers-for-player.js';
+import { optInToOffer } from '../service/offer/opt-in-to-offer.js';
+import { createOffer } from '../service/offer/create-offer.js';
+import { updateOffer } from '../service/offer/update-offer.js';
 import {
   WagerWeightProfileNameTakenError,
   WeightProfileNotFoundError,
-  WeightService,
-} from '../service/weight.service.js';
+} from '../service/weight/weight.errors.js';
+import { listWeightProfiles } from '../service/weight/list-weight-profiles.js';
+import { createWeightProfile } from '../service/weight/create-weight-profile.js';
+import { setWeightProfile } from '../service/weight/set-weight-profile.js';
+
+export function bonusBalanceChannel(userId: Uuid): string {
+  return `promo:balance:${userId}`;
+}
 
 const PUBLIC_OFFERS_RATE_LIMIT = { limit: 60, windowMs: MINUTE_MS };
 
@@ -79,12 +103,12 @@ export function createBonusRouter({
   limiter,
   geoCheck,
 }: {
-  grants: GrantReaderService;
-  funds: PlayerFundsService;
-  offers: OfferService;
-  weights: WeightService;
-  lifecycle: GrantLifecycleService;
-  conversion: GrantConversionService;
+  grants: GrantReaderDeps;
+  funds: PlayerFundsDeps;
+  offers: OfferDeps;
+  weights: WeightDeps;
+  lifecycle: GrantLifecycleDeps;
+  conversion: GrantConversionDeps;
   realtime: RealtimeTransport;
   adminGuard: AdminGuard;
   limiter: RateLimiterAdapter<RateLimitKey>;
@@ -94,7 +118,9 @@ export function createBonusRouter({
 
   return os.router({
     offers: {
-      list: os.offers.list.handler(({ context }) => offers.listForPlayer(getUserId(context))),
+      list: os.offers.list.handler(({ context }) =>
+        listOffersForPlayer(offers, getUserId(context)),
+      ),
 
       listPublic: os.offers.listPublic.handler(async ({ context }) => {
         const { ip } = context.clientMeta;
@@ -109,13 +135,13 @@ export function createBonusRouter({
         if (decision && !decision.allowed) {
           return [];
         }
-        return offers.listPublic();
+        return listPublicOffers(offers);
       }),
 
       optIn: os.offers.optIn.handler(({ input, context }) =>
         mapErrors(
           { NOT_FOUND: OfferNotFoundError, CONFLICT: [OfferNotEligibleError, BonusSlotTakenError] },
-          () => offers.optIn(getUserId(context), input.id),
+          () => optInToOffer(offers, getUserId(context), input.id),
         ),
       ),
     },
@@ -125,14 +151,14 @@ export function createBonusRouter({
         funds: os.admin.players.funds.handler(async ({ input, context }) => {
           await adminGuard.assert(context, 'transaction', 'view');
           await adminGuard.assert(context, 'bonus', 'view');
-          return funds.read(input.userId);
+          return readPlayerFunds(funds, input.userId);
         }),
       },
 
       grants: {
         list: os.admin.grants.list.handler(async ({ input, context }) => {
           await adminGuard.assert(context, 'bonus', 'view');
-          return grants.listForAdmin(input.userId, input);
+          return listGrantsForAdmin(grants, input.userId, input);
         }),
 
         forfeit: os.admin.grants.forfeit.handler(async ({ input, context }) => {
@@ -143,17 +169,17 @@ export function createBonusRouter({
           return mapErrors(
             {
               CONFLICT: GrantNotForfeitableError,
-              NOT_FOUND: [GrantNotForfeitableNotFoundError, GrantNotFoundError],
+              NOT_FOUND: GrantNotFoundError,
             },
             async () => {
-              await lifecycle.forfeit({
+              await forfeitGrant(lifecycle, {
                 grantId: input.id,
                 reason: 'admin',
                 actor: { id: userId, isAdmin: true },
                 note: input.note,
                 meta: context.clientMeta,
               });
-              return grants.getForAdmin(input.id);
+              return getGrantForAdmin(grants, input.id);
             },
           );
         }),
@@ -171,7 +197,8 @@ export function createBonusRouter({
                   TransferGrantConversionWalletUnavailableError,
                 ],
               },
-              () => conversion.convert(input, { id: userId, meta: context.clientMeta }),
+              () =>
+                convertTransferGrants(conversion, input, { id: userId, meta: context.clientMeta }),
             );
             if (!input.dryRun) {
               for (const grant of result.converted) {
@@ -192,14 +219,14 @@ export function createBonusRouter({
       offers: {
         list: os.admin.offers.list.handler(async ({ input, context }) => {
           await adminGuard.assert(context, 'bonus', 'view');
-          return offers.listForAdmin(input);
+          return listOffersForAdmin(offers, input);
         }),
 
         create: os.admin.offers.create.handler(async ({ input, context }) => {
           const { userId } = await adminGuard.assert(context, 'bonus', 'create');
           return mapErrors(
             { CONFLICT: OfferKeyTakenError, UNPROCESSABLE_CONTENT: InvalidOfferTermsError },
-            () => offers.create(userId, input),
+            () => createOffer(offers, userId, input),
           );
         }),
 
@@ -211,7 +238,7 @@ export function createBonusRouter({
               CONFLICT: OfferClaimedError,
               UNPROCESSABLE_CONTENT: InvalidOfferTermsError,
             },
-            () => offers.update(userId, input),
+            () => updateOffer(offers, userId, input),
           );
         }),
       },
@@ -219,20 +246,20 @@ export function createBonusRouter({
       weights: {
         list: os.admin.weights.list.handler(async ({ context }) => {
           await adminGuard.assert(context, 'bonus', 'view');
-          return weights.list();
+          return listWeightProfiles(weights);
         }),
 
         create: os.admin.weights.create.handler(async ({ input, context }) => {
           const { userId } = await adminGuard.assert(context, 'bonus', 'create');
           return mapErrors({ CONFLICT: WagerWeightProfileNameTakenError }, () =>
-            weights.create(userId, input),
+            createWeightProfile(weights, userId, input),
           );
         }),
 
         set: os.admin.weights.set.handler(async ({ input, context }) => {
           const { userId } = await adminGuard.assert(context, 'bonus', 'update');
           return mapErrors({ NOT_FOUND: WeightProfileNotFoundError }, () =>
-            weights.set(userId, input),
+            setWeightProfile(weights, userId, input),
           );
         }),
       },
@@ -240,7 +267,7 @@ export function createBonusRouter({
 
     balance: {
       get: os.balance.get.handler(({ input, context }) =>
-        grants.balances(getUserId(context), input.currency),
+        listBonusBalances(grants, getUserId(context), input.currency),
       ),
 
       stream: os.balance.stream.handler(({ context, signal }) =>
@@ -253,18 +280,20 @@ export function createBonusRouter({
     },
 
     grants: {
-      list: os.grants.list.handler(({ input, context }) => grants.list(getUserId(context), input)),
+      list: os.grants.list.handler(({ input, context }) =>
+        listGrants(grants, getUserId(context), input),
+      ),
 
       get: os.grants.get.handler(({ input, context }) =>
         mapErrors({ NOT_FOUND: GrantNotFoundError }, () =>
-          grants.get(getUserId(context), input.id),
+          getGrant(grants, getUserId(context), input.id),
         ),
       ),
 
       activate: os.grants.activate.handler(({ input, context }) =>
         mapErrors(
           {
-            NOT_FOUND: [GrantNotForfeitableNotFoundError, GrantNotFoundError],
+            NOT_FOUND: GrantNotFoundError,
             CONFLICT: [
               GrantNotActivatableError,
               GrantActivationRestrictedError,
@@ -273,15 +302,15 @@ export function createBonusRouter({
           },
           async () => {
             const userId = getUserId(context);
-            await lifecycle.activate({ userId, grantId: input.id, meta: context.clientMeta });
-            return grants.get(userId, input.id);
+            await activateGrant(lifecycle, { userId, grantId: input.id, meta: context.clientMeta });
+            return getGrant(grants, userId, input.id);
           },
         ),
       ),
 
       entries: os.grants.entries.handler(({ input, context }) =>
         mapErrors({ NOT_FOUND: GrantNotFoundError }, () =>
-          grants.entries(getUserId(context), input.id, input),
+          listGrantEntries(grants, getUserId(context), input.id, input),
         ),
       ),
 
@@ -291,15 +320,15 @@ export function createBonusRouter({
           {
             FORBIDDEN: PlayerForfeitNotAllowedError,
             CONFLICT: GrantNotForfeitableError,
-            NOT_FOUND: [GrantNotForfeitableNotFoundError, GrantNotFoundError],
+            NOT_FOUND: GrantNotFoundError,
           },
           async () => {
-            await lifecycle.forfeitByPlayer({
+            await forfeitGrantByPlayer(lifecycle, {
               userId,
               grantId: input.id,
               meta: context.clientMeta,
             });
-            return grants.get(userId, input.id);
+            return getGrant(grants, userId, input.id);
           },
         );
       }),

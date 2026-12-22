@@ -43,18 +43,24 @@ import {
   type Plugin,
   type TypedContainer,
 } from '@openora/core/server';
-import { GrantConversionService } from './service/grant-conversion.service.js';
-import { GrantLifecycleService } from './service/grant-lifecycle.service.js';
-import { createBonusLifecyclePort } from './service/bonus-lifecycle-port.service.js';
-import { FundLockService } from './service/fund-lock.service.js';
-import { PlayerFundsService } from './service/player-funds.service.js';
-import { GrantReaderService, bonusGrantLedger } from './service/grant-reader.service.js';
-import { GrantService } from './service/grant.service.js';
-import { GrantsFindService } from './service/grants-find.service.js';
-import { GrantsSummaryService } from './service/grants-summary.service.js';
-import { OfferService } from './service/offer.service.js';
-import { WageringService } from './service/wagering.service.js';
-import { WeightService } from './service/weight.service.js';
+
+import {
+  createGrantLifecycleDeps,
+  type GrantLifecycleDeps,
+  createGrantDeps,
+  createOfferDeps,
+  type OfferDeps,
+} from './service/shared/deps.js';
+import { expireDueGrants, forfeitAllGrantsFor } from './service/grant/forfeit-held-grants.js';
+import { bonusGrantPort, createBonusLifecyclePort } from './wiring/grant.js';
+import { bonusFundLockPort } from './wiring/funds.js';
+import { bonusWageringPort } from './wiring/wagering.js';
+
+import { bonusGrantLedger } from './service/grant/list-grants.js';
+import { findGrants } from './service/grant/find-grants.js';
+import { summarizeGrants } from './service/grant/summarize-grants.js';
+import { applyOfferDeposit } from './service/offer/apply-offer-deposit.js';
+
 import { bonusBalanceChannel, createBonusRouter } from './router/index.js';
 import {
   grantsFindTool,
@@ -86,7 +92,7 @@ const exchangeRates = (c: TypedContainer<CoreTokenCatalog>) =>
   optionalPort(c, EXCHANGE_RATE_READER);
 
 const offerServiceOf = (c: TypedContainer<CoreTokenCatalog>) =>
-  new OfferService({
+  createOfferDeps({
     drizzle: c.get(DRIZZLE),
     audit: c.get(AUDIT_WRITER),
     grants: c.get(BONUS_GRANTS),
@@ -126,37 +132,38 @@ export default {
     },
   ],
   register(ctx) {
-    ctx.provide(
-      BONUS_GRANTS,
-      (c) => new GrantService(c.get(AUDIT_WRITER), grantConcurrency(c), exchangeRates(c)),
+    ctx.provide(BONUS_GRANTS, (c) =>
+      bonusGrantPort(createGrantDeps(c.get(AUDIT_WRITER), grantConcurrency(c), exchangeRates(c))),
     );
     ctx.provide(BONUS_GRANT_LEDGER, () => bonusGrantLedger);
     ctx.mcp.tool(grantsSummaryTool, (c) => {
-      const summary = new GrantsSummaryService(c.get(DRIZZLE));
-      return (input) => summary.grantsSummary(input);
+      const summary = { drizzle: c.get(DRIZZLE) };
+      return (input) => summarizeGrants(summary, input);
     });
     ctx.mcp.tool(grantsFindTool, (c) => {
-      const grants = new GrantsFindService(c.get(DRIZZLE), c.get(IDENTITY_READER));
-      return (input) => grants.find(input);
+      const grants = { drizzle: c.get(DRIZZLE), identity: c.get(IDENTITY_READER) };
+      return (input) => findGrants(grants, input);
     });
-    ctx.provideSealed(
-      BONUS_WAGERING,
-      (c) => new WageringService(c.get(AUDIT_WRITER), optionalPort(c, WAGER_TRACKING)),
-    );
+    ctx.provideSealed(BONUS_WAGERING, (c) => {
+      return bonusWageringPort({
+        audit: c.get(AUDIT_WRITER),
+        wagerTracking: optionalPort(c, WAGER_TRACKING),
+      });
+    });
     ctx.provide(BONUS_DEPOSITS, (c): BonusDepositCommands => {
       const service = offerServiceOf(c);
       const bus = c.get(EVENT_BUS);
       return {
         async applyDeposit(tx: DrizzleTx, deposit) {
-          for (const bonus of await service.applyDeposit(tx, deposit)) {
+          for (const bonus of await applyOfferDeposit(service, tx, deposit)) {
             await bus.emitInTransaction(tx, 'promo.bonus.granted', { ...bonus, source: 'deposit' });
           }
         },
       };
     });
-    let lifecycleSvc: GrantLifecycleService | null = null;
+    let lifecycleSvc: GrantLifecycleDeps | null = null;
     const grantLifecycle = (c: TypedContainer<CoreTokenCatalog>) =>
-      (lifecycleSvc ??= new GrantLifecycleService(
+      (lifecycleSvc ??= createGrantLifecycleDeps(
         c.get(DRIZZLE),
         c.get(AUDIT_WRITER),
         c.get(EVENT_BUS),
@@ -167,16 +174,14 @@ export default {
       BONUS_LIFECYCLE,
       (c): BonusLifecycleCommands => createBonusLifecyclePort(grantLifecycle(c)),
     );
-    ctx.provideSealed(
-      BONUS_FUND_LOCKS,
-      (c) =>
-        new FundLockService(
-          grantLifecycle(c),
-          resolvePromoConfig(optionalPort(c, PLATFORM_CONFIG)).bonus,
-        ),
-    );
+    ctx.provideSealed(BONUS_FUND_LOCKS, (c) => {
+      return bonusFundLockPort({
+        lifecycle: grantLifecycle(c),
+        settings: resolvePromoConfig(optionalPort(c, PLATFORM_CONFIG)).bonus,
+      });
+    });
 
-    let offers: OfferService | null = null;
+    let offers: OfferDeps | null = null;
     let jobs: JobQueueAdapter | null = null;
     let realtime: RealtimeTransport | null = null;
 
@@ -211,7 +216,7 @@ export default {
           logger.warn('promo-bonus-expiry sweep skipped - grant lifecycle not resolved yet');
           return;
         }
-        const closed = await lifecycleSvc.expireDue();
+        const closed = await expireDueGrants(lifecycleSvc);
         if (closed.length > 0) {
           logger.info({ grants: closed.length }, 'promo bonus grants expired');
         }
@@ -225,7 +230,8 @@ export default {
         if (!lifecycleSvc) {
           throw new Error('promo-bonus-forfeit: grant lifecycle not resolved yet');
         }
-        await lifecycleSvc.forfeitAllFor(
+        await forfeitAllGrantsFor(
+          lifecycleSvc,
           payload.userId,
           payload.reason,
           payload.actorId === null
@@ -299,25 +305,27 @@ export default {
           .catch((err: unknown) => logger.error({ err }, 'promo-bonus-expiry schedule failed'));
       }
       return createBonusRouter({
-        grants: new GrantReaderService(c.get(DRIZZLE), c.get(IDENTITY_READER)),
-        funds: new PlayerFundsService(
-          c.get(DRIZZLE),
-          c.get(WALLET_READER),
-          c.get(BONUS_FUND_LOCKS),
-        ),
+        grants: { drizzle: c.get(DRIZZLE), identity: c.get(IDENTITY_READER) },
+        funds: {
+          drizzle: c.get(DRIZZLE),
+          wallet: c.get(WALLET_READER),
+          locks: c.get(BONUS_FUND_LOCKS),
+        },
         offers,
         realtime: c.get(REALTIME_TRANSPORT),
-        weights: new WeightService(c.get(DRIZZLE), c.get(AUDIT_WRITER)),
+        weights: { drizzle: c.get(DRIZZLE), audit: c.get(AUDIT_WRITER) },
         lifecycle: grantLifecycle(c),
-        conversion: new GrantConversionService(
-          c.get(DRIZZLE),
-          c.get(AUDIT_WRITER),
-          c.get(EVENT_BUS),
-          () => optionalPort(c, WALLET_COMMANDS),
-          isTurnoverEnabled(resolveWalletTurnoverConfig(optionalPort(c, PLATFORM_CONFIG)?.wallet)),
+        conversion: {
+          drizzle: c.get(DRIZZLE),
+          audit: c.get(AUDIT_WRITER),
+          events: c.get(EVENT_BUS),
+          wallet: () => optionalPort(c, WALLET_COMMANDS),
+          turnoverOn: isTurnoverEnabled(
+            resolveWalletTurnoverConfig(optionalPort(c, PLATFORM_CONFIG)?.wallet),
+          ),
           logger,
-          c.get(IDENTITY_READER),
-        ),
+          identity: c.get(IDENTITY_READER),
+        },
         adminGuard: c.get(ADMIN_GUARD),
         limiter: c.get(RATE_LIMITER),
         geoCheck: optionalPort(c, GEO_CHECK_COMMANDS),

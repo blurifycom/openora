@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { convertOfferAmounts, hasRepresentableMaxBet } from '../offer-denomination.js';
+import {
+  convertOfferAmounts,
+  hasRepresentableMaxBet,
+} from '../../service/offer/convert-offer-amounts.js';
 
 const offer = {
   minDeposit: '10',

@@ -16,12 +16,13 @@ import {
   wageringBase,
   type FundBucket,
   type FundSplit,
-} from '../shared/fund-buckets.js';
+} from '../service/shared/fund-bucket.js';
 
 const ALL = new Set<FundBucket>(['free', 'unlinked', 'linked', 'bonus']);
 const NO_BONUS = new Set<FundBucket>(['free', 'unlinked', 'linked']);
 
 const eq = (a: string, b: string) => moneyCompare(a, b) === 0;
+
 const expectSplit = (actual: FundSplit | null, expected: Partial<FundSplit>) => {
   expect(actual).not.toBeNull();
   for (const bucket of ['free', 'unlinked', 'linked', 'bonus'] as const) {

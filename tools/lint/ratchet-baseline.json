@@ -478,9 +478,11 @@
   "packages/core/src/pam/tag/service/tag.service.ts": {
     "unique-export-name:PlayerNotFoundError": 1
   },
+  "packages/core/src/promo/bonus/contract/grant.ts": {
+    "unique-export-name:AdminGrant": 1
+  },
   "packages/core/src/promo/bonus/contract/index.ts": {
     "index-is-barrel": 39,
-    "unique-export-name:AdminGrant": 1,
     "unique-export-name:PromoOffer": 1
   },
   "packages/core/src/promo/bonus/plugin.ts": {
@@ -504,7 +506,6 @@
   "packages/core/src/promo/bonus/service/grant-lifecycle.service.ts": {
     "max-lines-per-function:GrantLifecycleService.activate": 81,
     "max-lines-per-function:GrantLifecycleService.close": 102,
-    "max-params:GrantLifecycleService.constructor": 5,
     "unique-export-name:GrantNotFoundError": 1
   },
   "packages/core/src/promo/bonus/service/grant-reader.service.ts": {
@@ -513,21 +514,26 @@
   "packages/core/src/promo/bonus/service/grant.service.ts": {
     "max-lines-per-function:GrantService.grantLocked": 84
   },
-  "packages/core/src/promo/bonus/service/grants-summary.service.ts": {
-    "max-lines-per-function:GrantsSummaryService.grantsSummary": 116
+  "packages/core/src/promo/bonus/service/grant/summarize-grants.ts": {
+    "max-lines-per-function:summarizeGrants": 115
   },
   "packages/core/src/promo/bonus/service/offer.service.ts": {
     "max-lines": 717,
     "max-lines-per-function:OfferService.applyDeposit": 144
   },
+  "packages/core/src/promo/bonus/service/shared/deps.ts": {
+    "max-params:createGrantLifecycleDeps": 5
+  },
+  "packages/core/src/promo/bonus/service/shared/with-grant-slot-lock.ts": {
+    "max-params:withGrantSlotLock": 5
+  },
   "packages/core/src/promo/bonus/service/wagering.service.ts": {
     "max-lines": 968,
     "max-lines-per-function:WageringService.settleLocked": 106,
-    "max-lines-per-function:WageringService.wager": 164,
-    "max-params:WageringService.roundStakes": 5
+    "max-lines-per-function:WageringService.wager": 164
   },
-  "packages/core/src/promo/bonus/shared/grant-slot.ts": {
-    "max-params:withGrantSlotLock": 5
+  "packages/core/src/promo/bonus/service/wagering/read-round-stakes.ts": {
+    "max-params:readRoundStakes": 5
   },
   "packages/core/src/promo/gamification/contract/index.ts": {
     "index-is-barrel": 107,
