@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { User } from '@openora/core/contracts';
+import type { KycTier, User } from '@openora/core/contracts';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { migrate as migrateIdentity } from '@openora/core/pam/migrate/identity';
 import { migrate as migrateProfile } from '@openora/core/pam/migrate/profile';
-import { createTestDb, type TestDb } from '@openora/core/testing';
+import { createTestDb, waitForAdvisoryLockWaiter, type TestDb } from '@openora/core/testing';
 import { migrate } from '../../migrate.js';
-import { KYC_SUBMISSION_CLAIM_LIFETIME_SECONDS } from '../kyc-submission-claim.service.js';
+import { ComplianceQueuesService } from '../compliance-queues.service.js';
+import {
+  KYC_SUBMISSION_CLAIM_LIFETIME_SECONDS,
+  withKycSubmitLock,
+} from '../kyc-submission-claim.service.js';
 import { heldVendor, kycSubmitFixture } from './kyc-submit-fixture.js';
 
 const UNDERAGE_BIRTH_DATE = '2020-01-01';
@@ -23,8 +27,8 @@ afterEach(async () => {
   await db.drop();
 });
 
-async function submitPastLifetime(userId: User['id']) {
-  const late = await kyc.submitHeld(userId);
+async function submitPastLifetime(userId: User['id'], tier: KycTier = 'basic') {
+  const late = await kyc.submitHeld(userId, tier);
   await kyc.expireClaim(userId);
   return late;
 }
@@ -269,5 +273,175 @@ describe('a vendor decision on a closed late result', () => {
       'compliance.kyc.underage_detected',
       expect.objectContaining({ userId, referenceId: 'late-session' }),
     );
+  });
+});
+
+describe('a closed late result with no other verification of the tier', () => {
+  async function closeWhileNextIsHeld(userId: User['id'], tier: KycTier) {
+    const late = await submitPastLifetime(userId, tier);
+    const next = await kyc.submitHeld(userId, tier);
+    late.vendor.resolve({ referenceId: 'late-session', status: 'approved' });
+    await late.outcome;
+    return next;
+  }
+
+  it('stays in the history and is not the current verification', async () => {
+    const userId = await kyc.seedPlayer();
+    const next = await closeWhileNextIsHeld(userId, 'advanced');
+
+    const { advanced } = await next.service.getForPlayer(userId);
+
+    expect(advanced.current).toBeNull();
+    expect(advanced.history).toEqual([
+      expect.objectContaining({ decisionReason: 'submission_superseded' }),
+    ]);
+    next.vendor.resolve({ referenceId: 'next-session', status: 'pending' });
+    await next.outcome;
+  });
+
+  it('does not hide the rejection of the submission that took over', async () => {
+    const userId = await kyc.seedPlayer();
+    const next = await closeWhileNextIsHeld(userId, 'advanced');
+
+    next.vendor.resolve({ referenceId: 'next-session', status: 'rejected' });
+    await next.outcome;
+
+    expect(next.events.emitInTransaction).toHaveBeenCalledWith(
+      expect.anything(),
+      'compliance.kyc.updated',
+      expect.objectContaining({ status: 'rejected', previousStatus: 'not_started' }),
+    );
+  });
+
+  it('does not make a staff rejection a repeated decision', async () => {
+    const userId = await kyc.seedPlayer();
+    const next = await closeWhileNextIsHeld(userId, 'advanced');
+    next.vendor.reject(new Error('vendor unavailable'));
+    await expect(next.outcome).rejects.toThrow('vendor unavailable');
+
+    await next.service.overrideStatus(userId, 'advanced', 'rejected', 'fraud', randomUUID());
+
+    expect(await kyc.latest(userId, 'advanced')).toMatchObject({
+      triggeredBy: 'manual',
+      decisionReason: 'fraud',
+    });
+  });
+
+  it('does not block an exemption', async () => {
+    const userId = await kyc.seedPlayer();
+    const next = await closeWhileNextIsHeld(userId, 'basic');
+    next.vendor.reject(new Error('vendor unavailable'));
+    await expect(next.outcome).rejects.toThrow('vendor unavailable');
+
+    await next.service.applyExemption(userId, { countryCode: null, reason: 'global_disabled' });
+
+    expect(await kyc.playerStatus(userId)).toBe('approved');
+    expect(await kyc.latest(userId)).toMatchObject({ triggeredBy: 'exemption' });
+  });
+});
+
+it('keeps a resubmission request in the staff queue above a closed late result', async () => {
+  const userId = await kyc.seedPlayer();
+  const { service } = kyc.makeService(heldVendor().submit);
+  await service.requestResubmission(userId, 'basic', 'blurred document', randomUUID());
+  const late = await submitPastLifetime(userId);
+  const next = await kyc.submitHeld(userId);
+  late.vendor.resolve({ referenceId: 'late-session', status: 'approved' });
+  await late.outcome;
+  next.vendor.reject(new Error('vendor unavailable'));
+  await expect(next.outcome).rejects.toThrow('vendor unavailable');
+
+  const queue = await new ComplianceQueuesService(db.drizzle).kycQueue({ limit: 10 });
+
+  expect(queue.resubmissionRequestedCount).toBe(1);
+});
+
+it('records the result of a session whose late result was closed as the latest', async () => {
+  const userId = await kyc.seedPlayer();
+  const late = await submitPastLifetime(userId);
+  await late.service.requestResubmission(userId, 'basic', 'blurred document', randomUUID());
+  const next = await kyc.submitHeld(userId);
+  late.vendor.resolve({ referenceId: 'shared-session', status: 'pending' });
+  await late.outcome;
+
+  next.vendor.resolve({ referenceId: 'shared-session', status: 'approved' });
+  await next.outcome;
+
+  expect(await kyc.playerStatus(userId)).toBe('approved');
+  expect(await kyc.latest(userId)).toMatchObject({
+    referenceId: 'shared-session',
+    status: 'approved',
+  });
+});
+
+it('reports the approval an underage decision on a closed late result ends', async () => {
+  const userId = await kyc.seedPlayer();
+  const late = await submitPastLifetime(userId, 'advanced');
+  const next = await kyc.submitHeld(userId, 'advanced');
+  next.vendor.resolve({ referenceId: 'next-session', status: 'approved' });
+  await next.outcome;
+  late.vendor.resolve({ referenceId: 'late-session', status: 'pending' });
+  await late.outcome;
+
+  await late.service.reconcile('late-session', 'approved', { dateOfBirth: UNDERAGE_BIRTH_DATE });
+
+  expect(late.events.emitInTransaction).toHaveBeenCalledWith(
+    expect.anything(),
+    'compliance.kyc.updated',
+    expect.objectContaining({ status: 'rejected', previousStatus: 'approved' }),
+  );
+});
+
+describe('an underage result', () => {
+  it('is the latest verification although staff approved during the vendor call', async () => {
+    const userId = await kyc.seedPlayer();
+    const { vendor, service, outcome } = await kyc.submitHeld(userId);
+    await service.overrideStatus(userId, 'basic', 'approved', 'documents seen', randomUUID());
+
+    vendor.resolve({
+      referenceId: 'held-session',
+      status: 'approved',
+      dateOfBirth: UNDERAGE_BIRTH_DATE,
+    });
+    await outcome;
+
+    expect(await kyc.playerStatus(userId)).toBe('rejected');
+    expect(await kyc.latest(userId)).toMatchObject({ decisionReason: 'underage' });
+  });
+
+  async function rejectFirstSession(userId: User['id']) {
+    const first = await kyc.submitHeld(userId);
+    first.vendor.resolve({ referenceId: 'first-session', status: 'rejected' });
+    await first.outcome;
+    return first.service;
+  }
+
+  it('from an earlier session holds against a submission still at the vendor', async () => {
+    const userId = await kyc.seedPlayer();
+    const service = await rejectFirstSession(userId);
+    const next = await kyc.submitHeld(userId);
+    await service.reconcile('first-session', 'approved', { dateOfBirth: UNDERAGE_BIRTH_DATE });
+
+    next.vendor.resolve({ referenceId: 'next-session', status: 'approved' });
+    await next.outcome;
+
+    expect(await kyc.playerStatus(userId)).toBe('rejected');
+    expect(await kyc.latest(userId)).toMatchObject({ decisionReason: 'underage' });
+  });
+
+  it('from a webhook waits for the submission being recorded', async () => {
+    const userId = await kyc.seedPlayer();
+    const service = await rejectFirstSession(userId);
+    const reconciled = await withKycSubmitLock(db.drizzle.db, userId, 'basic', async () => {
+      const reconcile = service.reconcile('first-session', 'approved', {
+        dateOfBirth: UNDERAGE_BIRTH_DATE,
+      });
+      await waitForAdvisoryLockWaiter(db);
+      expect(await kyc.latest(userId)).not.toMatchObject({ decisionReason: 'underage' });
+      return { reconcile };
+    });
+    await reconciled.reconcile;
+
+    expect(await kyc.latest(userId)).toMatchObject({ decisionReason: 'underage' });
   });
 });

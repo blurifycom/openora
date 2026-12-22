@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type {
   IdentityReader,
   KycAdapter,
@@ -68,13 +68,8 @@ export function kycSubmitFixture(db: TestDb) {
   };
   return {
     async latest(userId: User['id'], tier: KycTier = 'basic') {
-      const [row] = await db.drizzle.db
-        .select()
-        .from(kycVerification)
-        .where(and(eq(kycVerification.userId, userId), eq(kycVerification.tier, tier)))
-        .orderBy(desc(kycVerification.createdAt))
-        .limit(1);
-      return row;
+      const view = await makeService(heldVendor().submit).service.getForPlayer(userId);
+      return view[tier].current;
     },
     makeService,
     async submitHeld(userId: User['id'], tier: KycTier = 'basic') {

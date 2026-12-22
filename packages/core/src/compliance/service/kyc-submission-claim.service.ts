@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   findOneOrThrow,
   withAdvisoryXactLock,
+  withAdvisoryXactLocks,
   type DrizzleService,
   type DrizzleTx,
 } from '@openora/core/server';
@@ -38,6 +39,8 @@ const SUPERSEDED_REASON = 'submission_superseded';
 
 export const KYC_IN_PROGRESS_STATUSES: ReadonlySet<KycStatus> = new Set(['pending', 'not_started']);
 
+const submitLockKey = (userId: User['id'], tier: KycTier) => `kyc-submit:${userId}:${tier}`;
+
 export function withKycSubmitLock<T>(
   db: DrizzleService['db'],
   userId: User['id'],
@@ -45,8 +48,26 @@ export function withKycSubmitLock<T>(
   fn: (trx: DrizzleTx) => Promise<T>,
 ) {
   return db.transaction((trx) =>
-    withAdvisoryXactLock(trx, `kyc-submit:${userId}:${tier}`, () => fn(trx)),
+    withAdvisoryXactLock(trx, submitLockKey(userId, tier), () => fn(trx)),
   );
+}
+
+export function withKycReferenceLock<T>(
+  db: DrizzleService['db'],
+  referenceId: KycVerification['referenceId'],
+  fn: (trx: DrizzleTx) => Promise<T>,
+) {
+  return db.transaction(async (trx) => {
+    const holders = await trx
+      .selectDistinct({ userId: kycVerification.userId, tier: kycVerification.tier })
+      .from(kycVerification)
+      .where(eq(kycVerification.referenceId, referenceId));
+    return withAdvisoryXactLocks(
+      trx,
+      holders.map(({ userId, tier }) => submitLockKey(userId, tier)),
+      () => fn(trx),
+    );
+  });
 }
 
 export async function takeKycSubmissionClaim(
@@ -140,7 +161,10 @@ export async function insertKycSubmission(
     .values({ ...decision, userId, tier, referenceId, submittedAt: startedAt, createdAt })
     .onConflictDoUpdate({
       target: [kycVerification.userId, kycVerification.referenceId, kycVerification.tier],
-      set: { ...decision, ...(asLatest ? { createdAt } : {}) },
+      set: {
+        ...decision,
+        createdAt: sql`greatest(${kycVerification.createdAt}, excluded.created_at)`,
+      },
     })
     .returning();
   return findOneOrThrow(rows, new Error(`kyc submission ${referenceId} was not written`));
@@ -149,28 +173,29 @@ export async function insertKycSubmission(
 export async function closeSupersededKycSubmission(
   trx: KycDb,
   { userId, tier, claimedAt }: KycSubmissionClaim,
-  outcome: KycSubmissionOutcome,
-  standing: KycVerification | null,
-) {
+  { referenceId, ...outcome }: KycSubmissionOutcome,
+): Promise<KycVerification> {
   const submittedAt = new Date(claimedAt);
-  const createdAt =
-    standing && standing.createdAt <= submittedAt
-      ? new Date(standing.createdAt.getTime() - 1)
-      : submittedAt;
-  await trx
+  const rows = await trx
     .insert(kycVerification)
     .values({
       ...outcome,
       userId,
       tier,
+      referenceId,
       status: 'rejected',
       decisionReason: SUPERSEDED_REASON,
       decidedAt: new Date(),
       triggeredBy: 'submission',
       submittedAt,
-      createdAt,
+      createdAt: submittedAt,
     })
-    .onConflictDoNothing();
+    .onConflictDoUpdate({
+      target: [kycVerification.userId, kycVerification.referenceId, kycVerification.tier],
+      set: { referenceId },
+    })
+    .returning();
+  return findOneOrThrow(rows, new Error(`kyc submission ${referenceId} was not closed`));
 }
 
 type KycDecision = Pick<KycVerification, 'status' | 'decisionReason'>;
@@ -179,9 +204,19 @@ export function isHeldUnderage({ status, decisionReason }: KycDecision) {
   return status === 'rejected' && decisionReason === UNDERAGE_REASON;
 }
 
-export function isSupersededKycSubmission({ status, decisionReason }: KycDecision) {
-  return status === 'rejected' && decisionReason === SUPERSEDED_REASON;
+export function isSupersededKycSubmission({
+  status,
+  decisionReason,
+  triggeredBy,
+}: KycDecision & Pick<KycVerification, 'triggeredBy'>) {
+  return (
+    status === 'rejected' && decisionReason === SUPERSEDED_REASON && triggeredBy === 'submission'
+  );
 }
+
+export const isStandingKycVerification = sql`(
+  ${kycVerification.status}, ${kycVerification.decisionReason}, ${kycVerification.triggeredBy}
+) is distinct from ('rejected', ${SUPERSEDED_REASON}, 'submission')`;
 
 export async function supersedesKycSubmission(
   trx: KycDb,

@@ -155,9 +155,6 @@
     "unique-export-name:ProviderGeoRule": 1,
     "unique-export-name:RgExclusion": 1
   },
-  "packages/core/src/compliance/service/compliance-queues.service.ts": {
-    "max-lines-per-function:ComplianceQueuesService.kycQueue": 83
-  },
   "packages/core/src/compliance/service/compliance.service.ts": {
     "max-lines": 1401,
     "max-lines-per-function:ComplianceService.decideCountryAccess": 86,
@@ -168,10 +165,8 @@
     "max-params:ComplianceService.constructor": 8
   },
   "packages/core/src/compliance/service/kyc.service.ts": {
-    "max-lines": 1103,
+    "max-lines": 1101,
     "max-lines-per-function:KycVerificationService.handleDeposit": 98,
-    "max-lines-per-function:KycVerificationService.reconcile": 158,
-    "max-lines-per-function:KycVerificationService.reconcile.this.drizzle.db.transaction()": 138,
     "max-params:KycVerificationService.overrideStatus": 5,
     "unique-export-name:PlayerNotFoundError": 1
   },
