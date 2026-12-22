@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ExchangeRateReader } from '@openora/core/contracts';
-import { ExchangeRateService, UnsupportedExchangeCurrencyError } from '../exchange-rate.service.js';
+import {
+  createExchangeRateService,
+  UnsupportedExchangeCurrencyError,
+} from '../exchange-rate.service.js';
 
 const QUOTE = { rate: '1.25', asOf: '2026-03-01T00:00:00.000Z' };
 
@@ -23,7 +26,7 @@ describe('ExchangeRateService currency gate', () => {
     ['Btc', 'USD'],
   ])('reads %s to %s for configured codes in any case', async (from, to) => {
     const { reader, calls } = recordingReader();
-    const service = new ExchangeRateService(reader, ['USD', 'eur', 'BTC']);
+    const service = createExchangeRateService(reader, ['USD', 'eur', 'BTC']);
     await expect(service.getRate(from, to)).resolves.toEqual(QUOTE);
     expect(calls).toEqual([[from, to]]);
   });
@@ -36,21 +39,21 @@ describe('ExchangeRateService currency gate', () => {
     ['a cyrillic lookalike', 'UЅD', 'EUR'],
   ])('refuses %s without calling the reader', (_name, from, to) => {
     const { reader, calls } = recordingReader();
-    const service = new ExchangeRateService(reader, ['USD', 'EUR']);
+    const service = createExchangeRateService(reader, ['USD', 'EUR']);
     expect(() => service.getRate(from, to)).toThrow(UnsupportedExchangeCurrencyError);
     expect(calls).toEqual([]);
   });
 
   it('refuses everything when no currency is configured', () => {
     const { reader } = recordingReader();
-    expect(() => new ExchangeRateService(reader, []).getRate('USD', 'USD')).toThrow(
+    expect(() => createExchangeRateService(reader, []).getRate('USD', 'USD')).toThrow(
       UnsupportedExchangeCurrencyError,
     );
   });
 
   it('answers an unknown source with a null quote in a batch and reads only known ones', async () => {
     const { reader, calls } = recordingReader();
-    const service = new ExchangeRateService(reader, ['USD', 'EUR', 'BTC']);
+    const service = createExchangeRateService(reader, ['USD', 'EUR', 'BTC']);
     await expect(service.getRates('USD', ['BTC', 'XYZ', 'eur'])).resolves.toEqual([
       { from: 'BTC', quote: QUOTE },
       { from: 'XYZ', quote: null },
@@ -64,7 +67,7 @@ describe('ExchangeRateService currency gate', () => {
 
   it('refuses a batch to an unknown target before reading anything', () => {
     const { reader, calls } = recordingReader();
-    const service = new ExchangeRateService(reader, ['USD']);
+    const service = createExchangeRateService(reader, ['USD']);
     expect(() => service.getRates('XYZ', ['USD'])).toThrow(UnsupportedExchangeCurrencyError);
     expect(calls).toEqual([]);
   });
