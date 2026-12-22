@@ -1,16 +1,16 @@
 import { makeNotFoundError, createDomainError } from '@openora/core/server';
 
-export const LobbySectionNotFoundError = makeNotFoundError('LobbySection', 'NOT_FOUND');
+export const LobbySectionNotFoundError = makeNotFoundError('LobbySection');
 
 export const LobbySectionFieldError = createDomainError<[message: string]>(
-  { name: 'LobbySectionFieldError', code: 'BAD_REQUEST' },
+  'LobbySectionFieldError',
   (message) => message,
 );
 
 export const LobbyLayoutVersionConflictError = createDomainError<
   [expectedVersion: number, actualVersion: number]
 >(
-  { name: 'LobbyLayoutVersionConflictError', code: 'CONFLICT' },
+  'LobbyLayoutVersionConflictError',
   (expectedVersion, actualVersion) =>
     `Lobby layout version ${expectedVersion} is stale; current version is ${actualVersion}`,
 );

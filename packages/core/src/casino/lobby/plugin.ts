@@ -18,16 +18,16 @@ export default {
   register(ctx) {
     ctx.provide(LOBBY_SECTION_CATALOG, () => createLobbySectionCatalog([]));
     ctx.routers.add('lobby', (c) =>
-      createLobbyRouter(
-        {
+      createLobbyRouter({
+        lobby: {
           drizzle: c.get(DRIZZLE),
           events: c.get(EVENT_BUS),
           sectionCatalog: c.get(LOBBY_SECTION_CATALOG),
           cache: c.get(CACHE),
         },
-        c.get(ADMIN_GUARD),
-        { keyedLayouts: c.has(PLATFORM_CONFIG) && c.get(PLATFORM_CONFIG).lobby.keyedLayouts },
-      ),
+        adminGuard: c.get(ADMIN_GUARD),
+        keyedLayouts: c.has(PLATFORM_CONFIG) && c.get(PLATFORM_CONFIG).lobby.keyedLayouts,
+      }),
     );
   },
 } as const satisfies Plugin<CoreTokenCatalog>;

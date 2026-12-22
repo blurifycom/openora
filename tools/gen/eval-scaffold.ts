@@ -124,8 +124,8 @@ try {
   route('DELETE', `/${MODULE}/approvals`, GROUP);
   route('POST', `/${MODULE}/{id}/notes`, GROUP);
   route('GET', `/${MODULE}-public`, GROUP, 'public');
-  gen('route', 'casino', 'lobby', 'POST', '/lobby/eval-fixture', 'layout');
-  assertGuardReusesResource('casino/lobby', 'game-config');
+  gen('route', 'engagement', 'chat-commands', 'POST', '/chat-commands/eval-fixture');
+  assertGuardReusesResource('engagement/chat-commands', 'chat-command');
   tsx('sync tsconfig paths', ['tools/gen/sync-tsconfig-paths.ts']);
 
   run('lint', rootBin('oxlint'), ['--deny-warnings', moduleRel, e2eRel]);
