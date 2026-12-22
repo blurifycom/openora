@@ -18,7 +18,7 @@ import {
 import { TurnoverSummarySchema } from '@openora/core/contracts';
 import { wallet, walletOnRampOrder, walletTransaction } from '@openora/core/wallet/schema';
 import { ledgerPlayEligibilityProjection } from '@openora/core/wallet/seed';
-import { readJson, registerAndMaterializePlayer } from '../index.js';
+import { readJson, registerAndMaterializePlayer, registerEligiblePlayer } from '../index.js';
 import { blockTestAddressAfterAsks, unblockTestAddress } from '../test-address-blocklist-plugin.js';
 import { signTestOnRampWebhook, TEST_ON_RAMP_SIGNATURE_HEADER } from '../test-on-ramp-plugin.js';
 import {
@@ -489,7 +489,7 @@ describe('player on-ramp purchase', () => {
   });
 
   it('an on-ramp checkout from a restricted player is refused', async () => {
-    const { client, userId } = await newPlayer();
+    const { client, userId } = await registerEligiblePlayer(e2e, 'on-ramp-restricted');
     await db().update(user).set({ rgBlocked: true }).where(eq(user.id, userId));
     await backfillPlayEligibility(db(), ledgerPlayEligibilityProjection(db()));
 
