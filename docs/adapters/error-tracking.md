@@ -38,7 +38,7 @@ or logs with `logger.error({ err })`. To opt an expected/noisy error out of forw
 third-party timeout you log-and-retry - pass `report: false`: `logger.error({ err, report: false },
 'psp timeout, retrying')` is still logged, just not sent to the tracker (so it doesn't burn quota).
 
-Wiring: `createApp` (`packages/core/src/server/runtime/create-app.ts`) does this after plugins load. If
+Wiring: `createApp` (`packages/core/src/server/runtime/boot-plugins.ts`) does this after plugins load. If
 `ERROR_TRACKING` is bound, it resolves the tracker and installs it through `setErrorReporter`
 (`packages/core/src/server/kernel/error-reporter.ts`) so each reported error reaches
 `captureException` with its context.

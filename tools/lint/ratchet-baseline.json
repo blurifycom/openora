@@ -486,10 +486,6 @@
     "max-lines-per-function:createServiceDefinition": 81,
     "max-params:portBinders": 6
   },
-  "packages/core/src/server/runtime/create-app.ts": {
-    "max-lines": 873,
-    "max-lines-per-function:bootApp": 417
-  },
   "packages/core/src/server/runtime/internal-client.ts": {
     "max-lines-per-function:createInternalClient": 95,
     "max-lines-per-function:createInternalClient.request": 85
