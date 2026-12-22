@@ -28,6 +28,8 @@
     "check:ratchet": "tsx tools/lint/ratchet.ts",
     "check:pure-move": "tsx tools/refactor/pure-move.ts",
     "refactor:split": "tsx tools/refactor/split.ts",
+    "refactor:functional": "tsx tools/refactor/functional.ts",
+    "functional:report": "tsx tools/refactor/functional-report.ts",
     "outline": "tsx tools/refactor/outline.ts",
     "check:route-coverage": "tsx tools/lint/report-route-coverage.ts --check",
     "check:migrations": "tsx tools/verify/migration-drift.ts",

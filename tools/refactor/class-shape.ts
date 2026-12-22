@@ -56,7 +56,7 @@ function usesThis(node: ts.Node, visit: (access: ts.Node) => boolean): boolean {
   return ts.forEachChild(node, (child) => usesThis(child, visit)) ?? false;
 }
 
-function methodsNeedingDeps(methods: Map<string, Method>) {
+export function methodsNeedingDeps(methods: Map<string, Method>) {
   const needs = new Set<string>();
   let size = -1;
   while (size !== needs.size) {
@@ -135,7 +135,7 @@ function constructionOf(
   return isPlain ? { kind: 'object' } : factory;
 }
 
-function importedNames({ importClause }: ts.ImportDeclaration) {
+export function importedNames({ importClause }: ts.ImportDeclaration) {
   const bindings = importClause?.namedBindings;
   const named = bindings && ts.isNamedImports(bindings) ? bindings.elements : [];
   return [importClause, ...named].flatMap((item) => (item?.name ? [item.name.text] : []));

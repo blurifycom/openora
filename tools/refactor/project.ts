@@ -72,6 +72,7 @@ export function openProject(packageDir: string) {
       ts.sys.directoryExists(path) ||
       [...overlay.keys()].some((file) => file.startsWith(`${path}/`)),
     getDirectories: ts.sys.getDirectories,
+    realpath: ts.sys.realpath,
   });
 
   function program() {
