@@ -240,9 +240,11 @@ function appendBarrel(
   project.write(source, `${project.read(source).trimEnd()}\n${lines.join('\n')}\n`);
 }
 
+type Needs = { bindings: readonly Binding[]; globals: ReadonlySet<string> };
+
 const localName = ({ clause }: Binding) => /(\w+)\}?$/.exec(clause)?.[1] ?? clause;
 
-function assertNoClash(project: Project, group: Group, needs: readonly Binding[]) {
+function assertNoClash(project: Project, group: Group, { bindings, globals }: Needs) {
   const text = project.read(group.path);
   const target = ts.createSourceFile(group.path, text, ts.ScriptTarget.Latest, true);
   const imports = importBindings(target);
@@ -256,7 +258,8 @@ function assertNoClash(project: Project, group: Group, needs: readonly Binding[]
     ...group.statements
       .flatMap(statementNames)
       .filter((name) => declared.has(name) || imports.has(name)),
-    ...needs.filter(isOther).map(localName),
+    ...bindings.filter(isOther).map(localName),
+    ...[...globals].filter((name) => declared.has(name) || imports.has(name)),
   ];
   if (clashes.length > 0) {
     throw new Error(
@@ -277,11 +280,15 @@ export function moveSymbols(project: Project, sourcePath: string, moves: Moves) 
   );
   const shared = new Set<string>();
 
-  const needsOf = (group: Group) => {
+  const needsOf = (group: Group): Needs => {
     const bindings = new Map<string, Binding>();
+    const globals = new Set<string>();
     const visit = (node: ts.Node) => {
       if (ts.isIdentifier(node) && !isPropertyName(node)) {
         const found = checker.resolveName(node.text, node, ANY_MEANING, true);
+        if (!found) {
+          globals.add(node.text);
+        }
         const isFileLevel = found?.declarations?.some(
           (item) =>
             item.getSourceFile() === file &&
@@ -309,13 +316,16 @@ export function moveSymbols(project: Project, sourcePath: string, moves: Moves) 
       ts.forEachChild(node, visit);
     };
     group.statements.forEach(visit);
-    return [...bindings.values()];
+    return { bindings: [...bindings.values()], globals };
   };
 
   const needs = new Map(groups.map((group) => [group.path, needsOf(group)]));
-  groups
-    .filter((group) => group.path !== source)
-    .forEach((group) => assertNoClash(project, group, needs.get(group.path) ?? []));
+  for (const group of groups) {
+    const groupNeeds = needs.get(group.path);
+    if (groupNeeds && group.path !== source) {
+      assertNoClash(project, group, groupNeeds);
+    }
+  }
   const leaked = new Set(
     file.statements
       .filter((item) => !isExported(item))
@@ -335,7 +345,10 @@ export function moveSymbols(project: Project, sourcePath: string, moves: Moves) 
     });
     const isSource = group.path === source;
     const existing = isSource ? '' : project.read(group.path);
-    const lines = [...(isSource ? sideEffects : []), ...importLines(needs.get(group.path) ?? [])];
+    const lines = [
+      ...(isSource ? sideEffects : []),
+      ...importLines(needs.get(group.path)?.bindings ?? []),
+    ];
     project.write(
       group.path,
       [lines.join('\n'), existing.trim(), blocks.join('\n\n')].filter(Boolean).join('\n\n') + '\n',

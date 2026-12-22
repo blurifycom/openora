@@ -33,15 +33,42 @@ function enclosingHandler(node) {
   return null;
 }
 
+const WRAPPERS = new Set(['TSNonNullExpression', 'TSAsExpression', 'TSSatisfiesExpression']);
+
+function blockOf(node) {
+  let block = node.parent;
+  while (block.type !== 'Program' && block.type !== 'BlockStatement') {
+    block = block.parent;
+  }
+  return block;
+}
+
+function aliasAt(node, aliases) {
+  if (node?.type !== 'Identifier') {
+    return undefined;
+  }
+  for (let block = blockOf(node); block; block = block.parent && blockOf(block)) {
+    const alias = aliases.find((item) => item.name === node.name && item.block === block);
+    if (alias) {
+      return alias;
+    }
+  }
+  return undefined;
+}
+
 function procedureOf(node, aliases) {
+  if (WRAPPERS.has(node?.type)) {
+    return procedureOf(node.expression, aliases);
+  }
   if (node?.type === 'MemberExpression') {
     const { contract, path, middlewares } = procedureOf(node.object, aliases);
     const segment = node.property.name ?? node.property.value ?? '?';
     return { contract, path: [...path, segment], middlewares };
   }
-  if (node?.type === 'Identifier' && aliases.has(node.name)) {
-    const { init, segments } = aliases.get(node.name);
-    const others = new Map([...aliases].filter(([name]) => name !== node.name));
+  const alias = aliasAt(node, aliases);
+  if (alias) {
+    const { init, segments } = alias;
+    const others = aliases.filter((item) => item !== alias);
     const { contract, path, middlewares } = procedureOf(init, others);
     return { contract, path: [...path, ...segments], middlewares };
   }
@@ -54,7 +81,7 @@ function procedureOf(node, aliases) {
   }
   const procedure = procedureOf(node.callee.object, aliases);
   const [argument] = node.arguments;
-  const middleware = aliases.get(argument?.name)?.init ?? argument;
+  const middleware = aliasAt(argument, aliases)?.init ?? argument;
   const isRouteMiddleware =
     node.callee.property.name === 'use' &&
     (procedure.path.length > 0 || isRequireAdminCall(middleware));
@@ -63,14 +90,21 @@ function procedureOf(node, aliases) {
     : procedure;
 }
 
-function aliasesOf({ id, init }) {
+function aliasesOf(declarator) {
+  const { id, init } = declarator;
+  const block = blockOf(declarator);
   if (id.type === 'Identifier') {
-    return [[id.name, { init, segments: [] }]];
+    return [{ name: id.name, block, init, segments: [] }];
   }
   return id.type === 'ObjectPattern'
     ? id.properties
         .filter(({ value }) => value?.type === 'Identifier')
-        .map(({ key, value }) => [value.name, { init, segments: [key.name ?? key.value] }])
+        .map(({ key, value }) => ({
+          name: value.name,
+          block,
+          init,
+          segments: [key.name ?? key.value],
+        }))
     : [];
 }
 
@@ -163,13 +197,13 @@ export const adminGuardFirst = {
     if (!isCoreRouterFile(filename(context))) {
       return {};
     }
-    const aliases = new Map();
+    const aliases = [];
     const handlers = [];
     const calls = [];
     const guarded = new Set();
     return {
       VariableDeclarator(node) {
-        aliasesOf(node).forEach(([name, alias]) => aliases.set(name, alias));
+        aliases.push(...aliasesOf(node));
       },
       CallExpression(node) {
         const fn = node.arguments[0];

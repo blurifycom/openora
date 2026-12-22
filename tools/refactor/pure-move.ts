@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type Sources, compareBodies } from './bodies.js';
 import type { ClassPlan } from './class-shape.js';
@@ -15,7 +15,6 @@ if (!manifestPath) {
 }
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
 const plans = manifest.classes ?? [];
-const sourceDir = join(manifest.package, 'src');
 const rewritten = new Set(manifest.rewritten ?? []);
 const planned = new Set(plans.flatMap((plan) => [plan.class, plan.deps, `create${plan.deps}`]));
 
@@ -26,11 +25,20 @@ const file = (name: string, message: string) =>
   (rewritten.has(name) || planned.has(name) ? byHand : problems).push(message);
 
 function checkReplay(replayed: string, headRoot: string) {
-  const edited = changedFiles(readTree(replayed, sourceDir), readTree(headRoot, sourceDir));
+  const edited = changedFiles(
+    readTree(replayed, manifest.package),
+    readTree(headRoot, manifest.package),
+  );
   for (const path of edited) {
+    const sides = [replayed, headRoot].map((root) => join(root, path));
     const { stdout } = spawnSync(
       'git',
-      ['diff', '--no-index', '--no-color', join(replayed, path), join(headRoot, path)],
+      [
+        'diff',
+        '--no-index',
+        '--no-color',
+        ...sides.map((side) => (existsSync(side) ? side : '/dev/null')),
+      ],
       { encoding: 'utf8' },
     );
     file(path, `edited  ${path}\n${stdout}`);
@@ -60,7 +68,7 @@ const headRoot = head ? snapshot(head, manifest.package) : resolve('.');
 const replayed = replay(manifestPath, base, manifest.package);
 try {
   checkReplay(replayed, headRoot);
-  checkBodies(readTree(baseRoot, sourceDir), readTree(headRoot, sourceDir));
+  checkBodies(readTree(baseRoot, manifest.package), readTree(headRoot, manifest.package));
   checkExports(baseRoot, headRoot);
 } finally {
   [baseRoot, replayed, ...(head ? [headRoot] : [])].forEach((root) =>

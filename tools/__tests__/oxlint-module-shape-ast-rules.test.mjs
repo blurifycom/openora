@@ -124,6 +124,7 @@ test('admin-guard-first follows an alias back to the admin contract', () => {
     `const staff = os.admin; export const r = staff.wipe.${handler}`,
     `const { admin: staff } = os; export const r = staff.wipe.${handler}`,
     `const os = implement(contract.admin).$context(); export const r = os.wipe.${handler}`,
+    `const staff = os.admin!; export const r = (staff as Staff).wipe.${handler}`,
     `const staff = os['admin']; export const r = staff.wipe.${handler}`,
   ]) {
     const reports = lint('admin-guard-first', ROUTER, setup);
@@ -158,6 +159,20 @@ test('admin-guard-first follows a named requireAdmin', () => {
     )[0],
     /admin\.list handler does not call adminGuard/,
   );
+});
+
+test('admin-guard-first reads an alias in its own scope', () => {
+  const player = 'const s = os.player; return s.list.handler(async () => list());';
+  const staff = 'const s = os.admin; return s.wipe.handler(async () => wipe());';
+  for (const code of [
+    `function a() { ${player} } function b() { ${staff} }`,
+    `function b() { ${staff} } function a() { ${player} }`,
+    `const s = os.player; function b() { ${staff} } export const r = s.list.handler(async () => list());`,
+  ]) {
+    const reports = lint('admin-guard-first', ROUTER, code);
+    assert.equal(reports.length, 1, code);
+    assert.match(reports[0], /admin\.wipe handler does not call adminGuard/);
+  }
 });
 
 test('admin-guard-first refuses to hand only the admin part of a contract to a group router', () => {

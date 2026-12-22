@@ -292,6 +292,10 @@ test('refuses a comment that switches a cap off', () => {
     assert.equal(code, 1, comment);
     assert.match(output, /new offender .*demo\.service\.ts no-ratchet-disable = 1/);
   }
+  const hidden = "const glob = 'apps/*';\n// oxlint-disable-next-line max-lines\n";
+  assert.equal(run({ [SERVICE]: hidden + serviceSource(1) }, {}).code, 1);
+  const quoted = "const text = '// oxlint-disable-next-line max-lines';\n";
+  assert.equal(run({ [SERVICE]: quoted + serviceSource(1) }, {}).code, 0);
   const other = '// oxlint-disable-next-line no-console -- max-lines is not switched off here\n';
   assert.equal(run({ [SERVICE]: other + serviceSource(1) }, {}).code, 0);
 });

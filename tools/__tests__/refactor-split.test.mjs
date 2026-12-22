@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -140,6 +141,7 @@ function workspace(files = FILES, manifest = MANIFEST) {
     run,
     write,
     edit,
+    move: (from, to) => renameSync(join(root, from), join(root, to)),
     commit,
     has: (path) => existsSync(join(root, path)),
     read: (path) => readFileSync(join(root, path), 'utf8'),
@@ -245,15 +247,38 @@ test('a public name that disappears is a problem unless the plan names it', () =
   demo.remove();
 });
 
-test('a move into a file that binds the same name stops the split', () => {
-  const demo = workspace({
-    ...FILES,
-    [PRICE]: 'const TAX = 10;\n\nexport const tax = () => TAX;\n',
+for (const name of ['TAX', 'Math']) {
+  test(`a move into a file that binds ${name} itself stops the split`, () => {
+    const demo = workspace({
+      ...FILES,
+      [SERVICE]: FILES[SERVICE].replace('price * TAX', 'Math.floor(price * TAX)'),
+      [PRICE]: `const ${name} = { floor: () => 10 };\n\nexport const other = () => ${name};\n`,
+    });
+    const { code, output } = demo.run('split.ts');
+    assert.equal(code, 1);
+    assert.match(output, new RegExp(`price-of\\.ts already binds ${name} to something else`));
+    assert.equal(demo.has(SERVICE), true);
+    demo.remove();
   });
-  const { code, output } = demo.run('split.ts');
-  assert.equal(code, 1);
-  assert.match(output, /price-of\.ts already binds TAX to something else/);
-  assert.equal(demo.has(SERVICE), true);
+}
+
+test('a listed rename and an edit outside src are shown with their content', () => {
+  const [from, to, script] = ['pkg/src/shop/enums.ts', 'pkg/src/shop/shared.ts', 'pkg/bin/use.ts'];
+  const files = {
+    ...FILES,
+    [from]: 'export const LIMIT = 1;\n',
+    [script]: 'export const N = 1;\n',
+  };
+  const demo = workspace(files, { ...MANIFEST, rewritten: [...MANIFEST.rewritten, from, to] });
+  demo.run('split.ts');
+  demo.move(from, to);
+  const renamed = demo.run('pure-move.ts');
+  assert.equal(renamed.code, 0, renamed.output);
+  assert.match(renamed.output, /-export const LIMIT = 1;[\s\S]*\+export const LIMIT = 1;/);
+  demo.edit(script, 'N = 1', 'N = 2');
+  const edited = demo.run('pure-move.ts');
+  assert.equal(edited.code, 1, edited.output);
+  assert.match(edited.output, /changed {2}N/);
   demo.remove();
 });
 

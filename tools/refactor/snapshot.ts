@@ -33,12 +33,16 @@ export function replay(manifestPath: string, ref: string, packageDir: string) {
   return root;
 }
 
-export function readTree(root: string, dir: string) {
-  const files = readdirSync(join(root, dir), { recursive: true, withFileTypes: true });
+export function readTree(root: string, packageDir: string) {
+  const home = join(root, packageDir);
+  const isSource = (path: string) =>
+    path.startsWith(join(home, 'src/')) ||
+    (path.endsWith('.ts') && !/\/(?:node_modules|dist)\//.test(path.slice(home.length)));
   return new Map(
-    files
+    readdirSync(home, { recursive: true, withFileTypes: true })
       .filter((item) => item.isFile())
       .map((item) => join(item.parentPath, item.name))
+      .filter(isSource)
       .map((path) => [path.slice(root.length + 1), readFileSync(path, 'utf8')] as const),
   );
 }

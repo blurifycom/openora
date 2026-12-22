@@ -93,23 +93,41 @@ const DISABLE_DIRECTIVE = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?!
 
 const RATCHET_RULE = /\bmax-(?:lines|lines-per-function|params|depth)\b/;
 
-function countRatchetDisables(text: string): number {
-  return [...text.matchAll(/\/\*([\s\S]*?)\*\/|\/\/(.*)/g)].filter(([, block, line]) => {
-    const rules = DISABLE_DIRECTIVE.exec(block ?? line)?.[1].split(' --')[0];
+function commentsOf(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const comments = new Map<number, string>();
+  const visit = (node: ts.Node): void => {
+    if (node.getChildCount() === 0) {
+      for (const { pos, end } of [
+        ...(ts.getLeadingCommentRanges(text, node.pos) ?? []),
+        ...(ts.getTrailingCommentRanges(text, node.end) ?? []),
+      ]) {
+        comments.set(pos, text.slice(pos + 2, end).replace(/\*\/$/, ''));
+      }
+    }
+    node.getChildren().forEach(visit);
+  };
+  visit(source);
+  return [...comments.values()];
+}
+
+function countRatchetDisables(file: string, text: string): number {
+  return commentsOf(file, text).filter((comment) => {
+    const rules = DISABLE_DIRECTIVE.exec(comment)?.[1].split(' --')[0];
     return rules !== undefined && (rules.trim() === '' || RATCHET_RULE.test(rules));
   }).length;
 }
 
 function measureDisables(): Baseline {
-  const files = globSync(`{${SCANNED_DIRS.join(',')}}/**/*.{ts,tsx,js,jsx,mjs,cjs}`, {
+  const files = globSync(`{${SCANNED_DIRS.join(',')}}/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}`, {
     cwd: repoRoot,
     exclude: IGNORED,
   });
   return Object.fromEntries(
     files
-      .map(
-        (file) => [file, countRatchetDisables(readFileSync(join(repoRoot, file), 'utf8'))] as const,
-      )
+      .map((file) => [file, readFileSync(join(repoRoot, file), 'utf8')] as const)
+      .filter(([, text]) => text.includes('lint-disable'))
+      .map(([file, text]) => [file, countRatchetDisables(file, text)] as const)
       .filter(([, count]) => count > 0)
       .map(([file, count]) => [file, { 'no-ratchet-disable': count }]),
   );
