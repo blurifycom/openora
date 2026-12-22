@@ -1,7 +1,7 @@
-import type { TagRule, TagKey } from '@openora/core/contracts';
+import type { TagKey, TagRule } from '@openora/core/contracts';
 import { serializeRow } from '@openora/core/server';
-import type { PlayerTagWithTag } from '../contract/index.js';
-import { tag, playerTag, tagRule } from '../schema/index.js';
+import type { PlayerTagWithTag } from '../../contract/index.js';
+import { tag, playerTag, tagRule } from '../../schema/index.js';
 
 export function toTag(row: typeof tag.$inferSelect) {
   return serializeRow(row, { dateFields: ['createdAt', 'updatedAt'] });

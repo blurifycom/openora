@@ -5,18 +5,16 @@ import type { ControlPort, CoreTokenCatalog } from '@openora/core/server';
 import { PlayerTagAssignMetadataSchema, SYSTEM_ACTOR_ID } from '../contract/index.js';
 import tagPlugin, { manualReviewRefusal } from '../plugin.js';
 import { tagKeysOf } from '../adapters/player-segment-reader.service.js';
-import {
-  amlHighRiskReason,
-  isPendingKycStatus,
-  withdrawalScreeningInput,
-} from '../service/tag-evaluation.service.js';
+import { amlHighRiskReason } from '../service/evaluation/on-aml-high-risk-detected.js';
+import { isPendingKycStatus } from '../service/evaluation/on-kyc-status-updated.js';
+import { withdrawalScreeningInput } from '../service/evaluation/on-withdrawal-requested.js';
 import {
   assignedByCountBreachOnly,
   mergeAssignMetadata,
-  resolveRemovalReason,
-  TagRemovalReasonRequiredError,
-  tagChangeAuditEntry,
-} from '../service/tag.service.js';
+} from '../service/assignment/assign-player-tag.js';
+import { resolveRemovalReason } from '../service/assignment/remove-player-tag.js';
+import { TagRemovalReasonRequiredError } from '../service/assignment/assignment.errors.js';
+import { tagChangeAuditEntry } from '../service/shared/record-tag-change.js';
 
 type Metadata = NonNullable<Parameters<typeof mergeAssignMetadata>[0]>;
 
@@ -24,6 +22,7 @@ const amountBreach = (amount: string): NonNullable<Metadata['amountBreach']> => 
   amount,
   threshold: '100.00',
 });
+
 const countBreach = (count: number): NonNullable<Metadata['countBreach']> => ({
   count,
   thresholdCount: 3,

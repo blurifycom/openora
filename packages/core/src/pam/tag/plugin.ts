@@ -29,20 +29,47 @@ import {
 } from '@openora/core/contracts';
 import z from 'zod';
 import { PlayerSegmentReaderService } from './adapters/player-segment-reader.service.js';
-import { SegmentCountsService } from './service/segment-counts.service.js';
+import { countSegments } from './service/assignment/list-player-tags.js';
+import { TagNotFoundError } from './service/shared/shared.errors.js';
 import {
-  TagService,
-  TagNotFoundError,
   PlayerNotFoundError,
   PlayerNotEligibleForTagError,
-  type TagAssignmentRefusal,
-} from './service/tag.service.js';
-import { TagRuleService } from './service/tag-rule.service.js';
+} from './service/assignment/assignment.errors.js';
 import {
-  TagEvaluationService,
+  type TagAssignmentRefusal,
+  assignPlayerTagForProposal,
+  assignmentRefusal,
+} from './service/assignment/assignment-refusal.js';
+import { type TagDeps, type TagRuleDeps } from './service/shared/deps.js';
+import {
   WITHDRAWAL_SCREENING_QUEUE,
   WithdrawalScreeningJobSchema,
-} from './service/tag-evaluation.service.js';
+  onWithdrawalCompleted,
+  onWithdrawalRequested,
+  screenRequestedWithdrawal,
+} from './service/evaluation/on-withdrawal-requested.js';
+import {
+  createTagEvaluationDeps,
+  type TagEvaluationDeps,
+} from './service/evaluation/tag-evaluation-deps.js';
+import { onDepositCompleted } from './service/evaluation/on-deposit-completed.js';
+import { onUserLogin, onUserPhoneLogin } from './service/evaluation/on-user-login.js';
+import {
+  onKycSubmitted,
+  onKycStatusUpdated,
+  onKycReverifyRequired,
+} from './service/evaluation/on-kyc-status-updated.js';
+import {
+  onKycHighRiskSignalDetected,
+  onAmlHighRiskDetected,
+  onKycUnderageDetected,
+  onKycDobMismatchDetected,
+  onSelfExclusionActivated,
+  onSelfExclusionLifted,
+  onPlayerLevelChanged,
+} from './service/evaluation/on-aml-high-risk-detected.js';
+import { runDailyEvaluation } from './service/evaluation/run-daily-evaluation.js';
+import { playerTagsPort } from './wiring/assignment.js';
 import { createTagRouter } from './router/index.js';
 import {
   addTagAction,
@@ -69,11 +96,11 @@ export function manualReviewRefusal(refusal: TagAssignmentRefusal | null) {
 }
 
 async function assignForProposal(
-  tags: TagService,
+  tags: TagDeps,
   { playerId, tagKey, reason, actor }: ProposedAssignment,
 ): Promise<ActionExecutionOutcome> {
   try {
-    const outcome = await tags.assignPlayerTagForProposal({
+    const outcome = await assignPlayerTagForProposal(tags, {
       playerId,
       tagKey,
       assignReason: reason,
@@ -107,22 +134,24 @@ export default {
     },
   ],
   register(ctx) {
-    let svc: TagService | null = null;
+    let svc: TagDeps | null = null;
     const tagService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (svc ??= new TagService(
-        c.get(DRIZZLE),
-        c.get(EVENT_BUS),
-        c.has(LEDGER_PLAY_ELIGIBILITY) ? c.get(LEDGER_PLAY_ELIGIBILITY) : c.get(PLAY_ELIGIBILITY),
-        c.get(AUDIT_WRITER),
-      ));
+      (svc ??= {
+        drizzle: c.get(DRIZZLE),
+        event: c.get(EVENT_BUS),
+        playEligibility: c.has(LEDGER_PLAY_ELIGIBILITY)
+          ? c.get(LEDGER_PLAY_ELIGIBILITY)
+          : c.get(PLAY_ELIGIBILITY),
+        audit: c.get(AUDIT_WRITER),
+      });
 
-    let ruleSvc: TagRuleService | null = null;
+    let ruleSvc: TagRuleDeps | null = null;
     const ruleService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (ruleSvc ??= new TagRuleService(c.get(DRIZZLE), c.get(EVENT_BUS)));
+      (ruleSvc ??= { drizzle: c.get(DRIZZLE), events: c.get(EVENT_BUS) });
 
-    let evalSvc: TagEvaluationService | null = null;
+    let evalSvc: TagEvaluationDeps | null = null;
     const tagEvaluationService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (evalSvc ??= new TagEvaluationService({
+      (evalSvc ??= createTagEvaluationDeps({
         tag: tagService(c),
         rule: ruleService(c),
         walletReader: c.get(WALLET_READER),
@@ -132,57 +161,57 @@ export default {
         withdrawalScreener: optionalPort(c, WITHDRAWAL_SCREENER),
       }));
 
-    ctx.provide(PLAYER_TAGS, tagService);
+    ctx.provide(PLAYER_TAGS, (c) => playerTagsPort(tagService(c)));
     ctx.provide(PLAYER_SEGMENT_READER, (c) => new PlayerSegmentReaderService(c.get(DRIZZLE)));
     ctx.mcp.tool(segmentCountsTool, (c) => {
-      const segments = new SegmentCountsService(c.get(DRIZZLE));
-      return (input) => segments.counts(input);
+      const segments = { drizzle: c.get(DRIZZLE) };
+      return (input) => countSegments(segments, input);
     });
 
-    const requireEvaluation = (): TagEvaluationService => {
+    const requireEvaluation = (): TagEvaluationDeps => {
       if (!evalSvc) {
         throw new Error('tag evaluation service not constructed');
       }
       return evalSvc;
     };
 
-    ctx.events.on('wallet.deposit.completed', (p) => requireEvaluation().onDepositCompleted(p));
+    ctx.events.on('wallet.deposit.completed', (p) => onDepositCompleted(requireEvaluation(), p));
     ctx.events.on('wallet.withdrawal.completed', (p) =>
-      requireEvaluation().onWithdrawalCompleted(p),
+      onWithdrawalCompleted(requireEvaluation(), p),
     );
     ctx.events.on('wallet.withdrawal.requested', (p) =>
-      requireEvaluation().onWithdrawalRequested(p),
+      onWithdrawalRequested(requireEvaluation(), p),
     );
-    ctx.events.on('identity.user.login', (p) => requireEvaluation().onUserLogin(p));
-    ctx.events.on('identity.user.phone_login', (p) => requireEvaluation().onUserPhoneLogin(p));
-    ctx.events.on('compliance.kyc.submitted', (p) => requireEvaluation().onKycSubmitted(p));
-    ctx.events.on('compliance.kyc.updated', (p) => requireEvaluation().onKycStatusUpdated(p));
+    ctx.events.on('identity.user.login', (p) => onUserLogin(requireEvaluation(), p));
+    ctx.events.on('identity.user.phone_login', (p) => onUserPhoneLogin(requireEvaluation(), p));
+    ctx.events.on('compliance.kyc.submitted', (p) => onKycSubmitted(requireEvaluation(), p));
+    ctx.events.on('compliance.kyc.updated', (p) => onKycStatusUpdated(requireEvaluation(), p));
     ctx.events.on('compliance.kyc.reverify_required', (p) =>
-      requireEvaluation().onKycReverifyRequired(p),
+      onKycReverifyRequired(requireEvaluation(), p),
     );
     ctx.events.on('compliance.kyc.high_risk_signal_detected', (p) =>
-      requireEvaluation().onKycHighRiskSignalDetected(p),
+      onKycHighRiskSignalDetected(requireEvaluation(), p),
     );
     ctx.events.on('compliance.aml.high_risk_detected', (p) =>
-      requireEvaluation().onAmlHighRiskDetected(p),
+      onAmlHighRiskDetected(requireEvaluation(), p),
     );
     ctx.events.on('compliance.kyc.underage_detected', (p) =>
-      requireEvaluation().onKycUnderageDetected(p),
+      onKycUnderageDetected(requireEvaluation(), p),
     );
     ctx.events.on('compliance.kyc.dob_mismatch_detected', (p) =>
-      requireEvaluation().onKycDobMismatchDetected(p),
+      onKycDobMismatchDetected(requireEvaluation(), p),
     );
     ctx.events.on('rg.self_exclusion.activated', (p) =>
-      requireEvaluation().onSelfExclusionActivated(p),
+      onSelfExclusionActivated(requireEvaluation(), p),
     );
-    ctx.events.on('rg.self_exclusion.lifted', (p) => requireEvaluation().onSelfExclusionLifted(p));
-    ctx.events.on('player.level.changed', (p) => requireEvaluation().onPlayerLevelChanged(p));
+    ctx.events.on('rg.self_exclusion.lifted', (p) => onSelfExclusionLifted(requireEvaluation(), p));
+    ctx.events.on('player.level.changed', (p) => onPlayerLevelChanged(requireEvaluation(), p));
 
     ctx.jobs.worker({
       queue: WITHDRAWAL_SCREENING_QUEUE,
       schema: WithdrawalScreeningJobSchema,
       options: { concurrency: WITHDRAWAL_SCREENING_CONCURRENCY },
-      handler: ({ payload }) => requireEvaluation().screenRequestedWithdrawal(payload),
+      handler: ({ payload }) => screenRequestedWithdrawal(requireEvaluation(), payload),
       onDeadLetter: (job, err) => {
         logger.error(
           { err, transactionId: job.payload.transactionId, attempt: job.attempt },
@@ -195,7 +224,9 @@ export default {
       queue: queue('tag.daily-evaluation'),
       schema: z.object({}),
       handler: async () => {
-        await evalSvc?.runDailyEvaluation();
+        if (evalSvc) {
+          await runDailyEvaluation(evalSvc);
+        }
       },
     });
 
@@ -222,7 +253,7 @@ export default {
       const tags = tagService(c);
       return {
         precondition: async ({ playerId, tagKey }) =>
-          preconditionOutcome(await tags.assignmentRefusal(playerId, tagKey)),
+          preconditionOutcome(await assignmentRefusal(tags, playerId, tagKey)),
         execute: ({ playerId, tagKey, reason }, _proposalId, actor) =>
           assignForProposal(tags, { playerId, tagKey, reason, actor }),
       };
@@ -233,7 +264,7 @@ export default {
       return {
         precondition: async ({ playerId }) =>
           preconditionOutcome(
-            manualReviewRefusal(await tags.assignmentRefusal(playerId, 'withdrawal_review')),
+            manualReviewRefusal(await assignmentRefusal(tags, playerId, 'withdrawal_review')),
           ),
         execute: ({ playerId, reason }, _proposalId, actor) =>
           assignForProposal(tags, { playerId, tagKey: 'withdrawal_review', reason, actor }),

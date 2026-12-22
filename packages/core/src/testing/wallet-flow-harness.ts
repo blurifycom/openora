@@ -1,3 +1,4 @@
+import { playerTagsPort } from '../pam/tag/wiring/assignment.js';
 import { randomUUID } from 'node:crypto';
 import { onTestFinished } from 'vitest';
 import { createRouterClient } from '@orpc/server';
@@ -50,7 +51,7 @@ import {
   WithdrawalPinService,
   type WithdrawalPinServiceDeps,
 } from '../pam/identity/service/security/withdrawal-pin.service.js';
-import { TagService } from '../pam/tag/index.js';
+
 import { bonusFundLockPort } from '../promo/bonus/wiring/funds.js';
 import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
 import { createWalletRouter } from '../wallet/router/index.js';
@@ -169,7 +170,7 @@ export function walletWorld(
     paymentProviders,
     identityReader,
     withdrawalSecurity,
-    riskTags: new TagService(drizzle, events, playEligibility, audit),
+    riskTags: playerTagsPort({ drizzle, event: events, playEligibility, audit }),
     kycPolicy: new KycWithdrawalGate(drizzle, rates, walletReader),
     platformConfig,
     turnover,
