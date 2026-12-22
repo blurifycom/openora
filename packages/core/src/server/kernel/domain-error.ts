@@ -12,18 +12,18 @@ type DomainErrorId = string | { name: string; code: OrpcErrorCode };
 
 const DOMAIN_ERROR_CODE = Symbol.for('openora.domain-error-code');
 
-export function createDomainError<T extends unknown[]>(
+export function createDomainError<T extends unknown[], D extends object = Record<string, string>>(
   id: DomainErrorId,
   buildMessage: (...args: T) => string,
-  data?: Record<string, string>,
-): new (...args: T) => Error & { data?: Record<string, string> } {
+  data?: D | ((...args: T) => D),
+): new (...args: T) => Error & { data?: D } {
   const { name, code } = typeof id === 'string' ? { name: id, code: undefined } : id;
   return class extends Error {
-    data?: Record<string, string>;
+    data?: D;
     constructor(...args: T) {
       super(buildMessage(...args));
       this.name = name;
-      this.data = data;
+      this.data = typeof data === 'function' ? data(...args) : data;
     }
     get [DOMAIN_ERROR_CODE]() {
       return code;

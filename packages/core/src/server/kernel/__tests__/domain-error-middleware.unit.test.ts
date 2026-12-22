@@ -83,6 +83,19 @@ describe('implementContract', () => {
     });
   });
 
+  it('builds the error data from the constructor arguments', async () => {
+    const RangeTakenError = createDomainError<[from: number], { from: number }>(
+      { name: 'RangeTakenError', code: 'CONFLICT' },
+      (from) => `taken from ${from}`,
+      (from) => ({ from }),
+    );
+
+    await expect(thrownThroughRouter(new RangeTakenError(3))).resolves.toMatchObject({
+      code: 'CONFLICT',
+      data: { from: 3 },
+    });
+  });
+
   it.each([
     ['a domain error without a code', new (createDomainError('PlainError', () => 'plain'))()],
     [
