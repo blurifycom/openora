@@ -1,4 +1,3 @@
-import { playerTagsPort } from '../pam/tag/wiring/assignment.js';
 import { randomUUID } from 'node:crypto';
 import { onTestFinished } from 'vitest';
 import { createRouterClient } from '@orpc/server';
@@ -43,15 +42,14 @@ import { usdPivotRates } from './exchange-rates.js';
 import { KycWithdrawalGate } from '../compliance/adapters/kyc-withdrawal-gate.js';
 import { adminRole, adminRoleAssignment, adminRolePermission } from '../iam/schema/index.js';
 import { DbAdminPermissionResolver } from '../iam/service/permission/db-admin-permission-resolver.js';
+import { playerTagsPort } from '../pam/tag/wiring/assignment.js';
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { hashWithdrawalPin } from '../pam/identity/service/security/hash-withdrawal-pin.js';
 import { user } from '@openora/core/pam/schema/identity';
-
 import {
   WithdrawalPinService,
   type WithdrawalPinServiceDeps,
 } from '../pam/identity/service/security/withdrawal-pin.service.js';
-
 import { bonusFundLockPort } from '../promo/bonus/wiring/funds.js';
 import { WalletReaderService } from '../wallet/adapters/wallet-reader.service.js';
 import { createWalletRouter } from '../wallet/router/index.js';

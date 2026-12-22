@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ticketIdFromAnswer } from '../support-chat.service.js';
+import { ticketIdFromAnswer } from '../create-ticket.service.js';
 
 describe('ticketIdFromAnswer', () => {
   it('reads the ticket id from a well-formed vendor answer', () => {

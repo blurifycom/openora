@@ -1,4 +1,12 @@
-import { optionalPort, EVENT_BUS, DRIZZLE, ADMIN_GUARD } from '@openora/core/server';
+import {
+  optionalPort,
+  EVENT_BUS,
+  DRIZZLE,
+  ADMIN_GUARD,
+  type CoreTokenCatalog,
+  type Plugin,
+  type TypedContainer,
+} from '@openora/core/server';
 import {
   AUDIT_WRITER,
   KYC_STATUS_WRITER,
@@ -17,29 +25,38 @@ import {
   queue,
   UuidSchema,
   WALLET_READER,
+  type JobQueueAdapter,
 } from '@openora/core/contracts';
-import type { JobQueueAdapter } from '@openora/core/contracts';
-import type { CoreTokenCatalog, Plugin, TypedContainer } from '@openora/core/server';
 import * as z from 'zod';
-import { PlayerService, PlayerNotFoundError } from './service/player.service.js';
+import { PlayerNotFoundError } from './service/player-management.errors.js';
+import {
+  countActiveSince,
+  refreshTotalDeposits,
+  touchLastSeen,
+} from './service/player-stats.service.js';
+import { suspendBySystem } from './service/update-player.service.js';
+import { getPlayer, type PlayerDeps } from './service/list-players.service.js';
 import { PlayerKycStatusWriter } from './service/kyc-status-writer.js';
-import { AccountManagerService } from './service/account-manager.service.js';
-import { PlayersFindService } from './service/players-find.service.js';
+import {
+  getAccountManagerByPlayerUserId,
+  type AccountManagerDeps,
+} from './service/account-manager.service.js';
+import { findPlayers } from './service/players-find.service.js';
 import { createPlayerRouter } from './router/index.js';
 import { playerSummaryTool, playersFindTool } from './contract/agent-tools.js';
 
 function makePlayerService(c: TypedContainer<CoreTokenCatalog>) {
-  return new PlayerService(
-    c.get(DRIZZLE),
-    c.get(EVENT_BUS),
-    c.get(ADMIN_USER_DIRECTORY),
-    c.get(ADMIN_GAME_REPORTING),
-    c.get(CHAT_BLOCK_READER),
-    c.get(SESSION_COMMANDS),
-    c.get(USER_COMMANDS),
-    c.get(WALLET_READER),
-    optionalPort(c, EXCHANGE_RATE_READER),
-  );
+  return {
+    drizzle: c.get(DRIZZLE),
+    events: c.get(EVENT_BUS),
+    userDirectory: c.get(ADMIN_USER_DIRECTORY),
+    gameReporting: c.get(ADMIN_GAME_REPORTING),
+    blockReader: c.get(CHAT_BLOCK_READER),
+    sessionCommands: c.get(SESSION_COMMANDS),
+    userCommands: c.get(USER_COMMANDS),
+    walletReader: c.get(WALLET_READER),
+    rates: optionalPort(c, EXCHANGE_RATE_READER),
+  };
 }
 
 const TOTAL_DEPOSITS_QUEUE = queue('player-total-deposits');
@@ -50,20 +67,20 @@ export default {
   dependsOn: ['audit', 'identity'],
   requiresPorts: [WALLET_READER, CHAT_BLOCK_READER, ADMIN_GAME_REPORTING],
   register(ctx) {
-    let svc: PlayerService | null = null;
+    let svc: PlayerDeps | null = null;
     let jobQueue: JobQueueAdapter | null = null;
     const playerService = (c: TypedContainer<CoreTokenCatalog>) => {
       jobQueue ??= c.get(JOB_QUEUE);
       return (svc ??= makePlayerService(c));
     };
-    let accountManagers: AccountManagerService | null = null;
+    let accountManagers: AccountManagerDeps | null = null;
     const accountManagerService = (c: TypedContainer<CoreTokenCatalog>) =>
-      (accountManagers ??= new AccountManagerService({
+      (accountManagers ??= {
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
         audit: c.get(AUDIT_WRITER),
         adminGuard: c.get(ADMIN_GUARD),
-      }));
+      });
 
     ctx.events.on('wallet.deposit.completed', async (payload) => {
       const parsed = domainEventSchemas['wallet.deposit.completed'].safeParse(payload);
@@ -92,7 +109,7 @@ export default {
         if (!svc) {
           throw new Error('player service is not initialized');
         }
-        if (!(await svc.refreshTotalDeposits(payload.userId))) {
+        if (!(await refreshTotalDeposits(svc, payload.userId))) {
           throw new Error('could not price every deposit currency');
         }
       },
@@ -103,12 +120,21 @@ export default {
       if (!svc) {
         throw new Error('player service is not initialized');
       }
-      await svc.suspendBySystem(userId);
+      await suspendBySystem(svc, userId);
     });
 
     ctx.provide(KYC_STATUS_WRITER, (c) => new PlayerKycStatusWriter(c.get(DRIZZLE)));
-    ctx.provide(PLAYER_ACTIVITY_TRACKER, playerService);
-    ctx.provide(PLAYER_ACCOUNT_MANAGER_READER, accountManagerService);
+    ctx.provide(PLAYER_ACTIVITY_TRACKER, (c) => {
+      const deps = playerService(c);
+      return {
+        touchLastSeen: (userId) => touchLastSeen(deps, userId),
+        countActiveSince: (since) => countActiveSince(deps, since),
+      };
+    });
+    ctx.provide(PLAYER_ACCOUNT_MANAGER_READER, (c) => {
+      const deps = accountManagerService(c);
+      return { getByPlayerUserId: (userId) => getAccountManagerByPlayerUserId(deps, userId) };
+    });
     ctx.routers.add('player', (c) =>
       createPlayerRouter({
         player: playerService(c),
@@ -121,7 +147,7 @@ export default {
       const players = makePlayerService(c);
       return async ({ playerId }) => {
         try {
-          const { id, ...detail } = await players.get(playerId);
+          const { id, ...detail } = await getPlayer(players, playerId);
           return { playerId: id, ...detail, kycStatus: normalizeKycStatus(detail.kycStatus) };
         } catch (err) {
           throw err instanceof PlayerNotFoundError ? new McpToolError('player_not_found') : err;
@@ -129,8 +155,8 @@ export default {
       };
     });
     ctx.mcp.tool(playersFindTool, (c) => {
-      const players = new PlayersFindService(c.get(DRIZZLE));
-      return (input) => players.find(input);
+      const players = { drizzle: c.get(DRIZZLE) };
+      return (input) => findPlayers(players, input);
     });
   },
 } as const satisfies Plugin<CoreTokenCatalog>;

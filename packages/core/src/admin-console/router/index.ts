@@ -3,17 +3,27 @@ import { AdminGuard, mapErrors, type OssContext } from '@openora/core/server';
 import type { AuditWritePort } from '@openora/core/contracts';
 import { backofficeContract } from '../contract/index.js';
 import {
-  BackofficeService,
   GameNotFoundError,
   GamePerformanceTrendRangeError,
   LastActiveSuperAdminError,
   SelfAccountLockoutError,
   TransactionNotFoundError,
   UserNotFoundError,
-} from '../service/backoffice.service.js';
+} from '../service/backoffice.errors.js';
+import {
+  getBackofficeStats,
+  getPlayerActivity,
+  type BackofficeDeps,
+} from '../service/get-stats.service.js';
+import { listUsers, getUser, updateUser } from '../service/admin-users.service.js';
+import { listTransactions, getTransaction } from '../service/admin-transactions.service.js';
+import {
+  getGamePerformance,
+  getGamePerformanceTrend,
+} from '../service/game-performance.service.js';
 
 export function createBackofficeRouter(
-  backofficeService: BackofficeService,
+  backofficeService: BackofficeDeps,
   adminGuard: AdminGuard,
   audit: AuditWritePort,
 ) {
@@ -22,12 +32,12 @@ export function createBackofficeRouter(
   return os.router({
     getStats: os.getStats.handler(async ({ context }) => {
       await adminGuard.assert(context, 'report', 'view');
-      return backofficeService.getStats();
+      return getBackofficeStats(backofficeService);
     }),
 
     listUsers: os.listUsers.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'player', 'view');
-      return backofficeService.listUsers({
+      return listUsers(backofficeService, {
         page: input.page,
         limit: input.limit,
         search: input.search,
@@ -43,14 +53,14 @@ export function createBackofficeRouter(
     getUser: os.getUser.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'player', 'view');
       return mapErrors({ NOT_FOUND: UserNotFoundError }, () =>
-        backofficeService.getUser(input.userId),
+        getUser(backofficeService, input.userId),
       );
     }),
 
     updateUser: os.updateUser.handler(async ({ input, context }) => {
       const caller = await adminGuard.assert(context, 'player', 'update');
       const before = await mapErrors({ NOT_FOUND: UserNotFoundError }, () =>
-        backofficeService.getUser(input.userId),
+        getUser(backofficeService, input.userId),
       );
       if (before.role !== 'player' || input.role !== undefined) {
         await adminGuard.assertSuperAdmin(context);
@@ -61,7 +71,8 @@ export function createBackofficeRouter(
           CONFLICT: [SelfAccountLockoutError, LastActiveSuperAdminError],
         },
         () =>
-          backofficeService.updateUser(
+          updateUser(
+            backofficeService,
             input.userId,
             { isActive: input.isActive, role: input.role },
             caller.userId,
@@ -84,32 +95,32 @@ export function createBackofficeRouter(
 
     listTransactions: os.listTransactions.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'transaction', 'view');
-      return backofficeService.listTransactions(input);
+      return listTransactions(backofficeService, input);
     }),
 
     getTransaction: os.getTransaction.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'transaction', 'view');
       return mapErrors({ NOT_FOUND: TransactionNotFoundError }, () =>
-        backofficeService.getTransaction(input.id),
+        getTransaction(backofficeService, input.id),
       );
     }),
 
     getGamePerformance: os.getGamePerformance.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'report', 'view');
-      return backofficeService.getGamePerformance(input);
+      return getGamePerformance(backofficeService, input);
     }),
 
     getGamePerformanceTrend: os.getGamePerformanceTrend.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'report', 'view');
       return mapErrors(
         { NOT_FOUND: GameNotFoundError, BAD_REQUEST: GamePerformanceTrendRangeError },
-        () => backofficeService.getGamePerformanceTrend(input),
+        () => getGamePerformanceTrend(backofficeService, input),
       );
     }),
 
     getPlayerActivity: os.getPlayerActivity.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'report', 'view');
-      return backofficeService.getPlayerActivity(input);
+      return getPlayerActivity(backofficeService, input);
     }),
   });
 }

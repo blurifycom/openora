@@ -29,18 +29,21 @@ import {
   type DrizzleService,
   type Plugin,
 } from '@openora/core/server';
-import { SupportChatService, hasLinkedCustomer } from './service/support-chat.service.js';
-import { SupportHistoryService } from './service/support-history.service.js';
+import { hasLinkedCustomer, syncSupportCustomer } from './service/sync-customer.service.js';
+import { type SupportChatDeps } from './service/open-session.service.js';
+
 import { createSupportChatRouter } from './router/index.js';
 
 const logger = createLogger('support-chat');
 
 const SYNC_QUEUE = queue('support-chat.sync-customer');
 const SyncJobSchema = z.object({ userId: UuidSchema });
+
 const SYNC_ENQUEUE_OPTIONS = {
   attempts: 10,
   backoff: { type: 'exponential', delayMs: 30_000 },
 } as const;
+
 const RESYNC_EVERY_MS = HOUR_MS;
 const RESYNC_RETRY_PAUSE_MS = 1_000;
 
@@ -67,7 +70,7 @@ export default {
   register(ctx) {
     let jobQueue: JobQueueAdapter | null = null;
     let drizzle: DrizzleService | null = null;
-    let service: SupportChatService | null = null;
+    let service: SupportChatDeps | null = null;
 
     const scheduleSync = async (userId: Uuid) => {
       if (!jobQueue) {
@@ -103,7 +106,7 @@ export default {
           );
           throw new Error('support-chat sync needs a SUPPORT_CHAT_PROVIDER, none bound here');
         }
-        await service.syncCustomer(payload.userId).catch((err: unknown) => {
+        await syncSupportCustomer(service, payload.userId).catch((err: unknown) => {
           logger.warn({ err, userId: payload.userId, attempt }, 'support-chat sync attempt failed');
           throw err;
         });
@@ -153,7 +156,7 @@ export default {
       drizzle = c.get(DRIZZLE);
       if (c.has(SUPPORT_CHAT_PROVIDER)) {
         const provider = c.get(SUPPORT_CHAT_PROVIDER);
-        service = new SupportChatService({
+        service = {
           drizzle,
           audit: c.get(AUDIT_WRITER),
           events: c.get(EVENT_BUS),
@@ -166,7 +169,7 @@ export default {
             : null,
           provider,
           scheduleSync,
-        });
+        };
         if (!provider.createTicket) {
           logger.warn(
             'SUPPORT_CHAT_PROVIDER has no createTicket - /support-chat/tickets answers not configured',
@@ -178,12 +181,12 @@ export default {
         );
       }
       const history = c.has(SUPPORT_HISTORY_READER)
-        ? new SupportHistoryService({
+        ? {
             drizzle,
             cache: c.get(CACHE),
             reader: c.get(SUPPORT_HISTORY_READER),
             audit: c.get(AUDIT_READER),
-          })
+          }
         : null;
       if (!history) {
         logger.warn(

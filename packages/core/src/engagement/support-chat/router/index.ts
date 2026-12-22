@@ -20,12 +20,11 @@ import {
   SupportChatPlayerNotFoundError,
   SupportChatUnavailableError,
   SupportTicketEmailNotVerifiedError,
-  type SupportChatService,
-} from '../service/support-chat.service.js';
-import {
   SupportHistoryNotConfiguredError,
-  type SupportHistoryService,
-} from '../service/support-history.service.js';
+} from '../service/support-chat.errors.js';
+import { openSupportSession, type SupportChatDeps } from '../service/open-session.service.js';
+import { createSupportTicket } from '../service/create-ticket.service.js';
+import { getSupportHistory, type SupportHistoryDeps } from '../service/support-history.service.js';
 
 const SESSION_RATE_LIMIT = { limit: 10, windowMs: MINUTE_MS, onUnavailable: 'allow' } as const;
 const TICKET_RATE_LIMIT = { limit: 5, windowMs: 10 * MINUTE_MS, onUnavailable: 'allow' } as const;
@@ -37,8 +36,8 @@ export function createSupportChatRouter({
   limiter,
   adminGuard,
 }: {
-  session: SupportChatService | null;
-  history: SupportHistoryService | null;
+  session: SupportChatDeps | null;
+  history: SupportHistoryDeps | null;
   limiter: RateLimiterAdapter<RateLimitKey>;
   adminGuard: AdminGuard;
 }) {
@@ -62,7 +61,7 @@ export function createSupportChatRouter({
           if (!session) {
             throw new SupportChatNotConfiguredError();
           }
-          return session.openSession(userId, context.clientMeta);
+          return openSupportSession(session, userId, context.clientMeta);
         },
       );
     }),
@@ -84,7 +83,7 @@ export function createSupportChatRouter({
           if (!session) {
             throw new SupportChatNotConfiguredError();
           }
-          await session.createTicket(userId, input, context.clientMeta);
+          await createSupportTicket(session, userId, input, context.clientMeta);
           return { success: true as const };
         },
       );
@@ -106,7 +105,7 @@ export function createSupportChatRouter({
           if (!history) {
             throw new SupportHistoryNotConfiguredError();
           }
-          return history.getHistory(input.userId, input.includeResolved ?? false);
+          return getSupportHistory(history, input.userId, input.includeResolved ?? false);
         },
       );
     }),

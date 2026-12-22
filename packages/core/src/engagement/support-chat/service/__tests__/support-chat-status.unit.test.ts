@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER_STATUSES } from '@openora/core/contracts';
-import { accountStatusOf } from '../support-chat.service.js';
+import { accountStatusOf } from '../sync-customer.service.js';
 
 type Reading = Parameters<typeof accountStatusOf>[0];
 

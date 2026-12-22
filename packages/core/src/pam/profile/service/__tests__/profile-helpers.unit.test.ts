@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { BioBlockedError, moderateBio, pickChanged, pickFields } from '../profile.service.js';
+import { BioBlockedError } from '../profile.errors.js';
+import { moderateBio, pickChanged, pickFields } from '../update-profile.service.js';
 
 describe('pickFields', () => {
   const at = new Date('2026-03-01T10:00:00.000Z');

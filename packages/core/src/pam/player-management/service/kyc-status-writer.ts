@@ -1,5 +1,4 @@
-import { DrizzleService } from '@openora/core/server';
-import type { DrizzleDb } from '@openora/core/server';
+import { DrizzleService, type DrizzleDb } from '@openora/core/server';
 import type {
   KycStatus,
   KycStatusTransition,
@@ -9,7 +8,7 @@ import type {
 } from '@openora/core/contracts';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { player } from '@openora/core/pam/schema/profile';
-import { PlayerNotFoundError } from './player.service.js';
+import { PlayerNotFoundError } from './player-management.errors.js';
 
 type ConditionalUpdateRow = { previous_status: KycStatus; player_id: string };
 
