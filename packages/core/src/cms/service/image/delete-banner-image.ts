@@ -4,6 +4,7 @@ import {
   withAdvisoryXactLock,
   invalidate,
   type AdminCaller,
+  actorFields,
 } from '@openora/core/server';
 import {
   bannerImage as bannerImageTable,
@@ -11,13 +12,9 @@ import {
 } from '../../schema/index.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js';
-import {
-  bannerConfigurationMutationLockKey,
-  withBannerImageUrlLocks,
-} from '../shared/with-banner-image-url-locks.js';
 import { BannerImageNotFoundError } from './image.errors.js';
 import { unreferencedBannerImageUrls } from './unreferenced-banner-image-urls.js';
-import { actorFields } from '../shared/actor-fields.js';
+import { locks } from '../shared/locks.js';
 
 export async function deleteBannerImage(
   deps: CmsDeps,
@@ -36,13 +33,13 @@ export async function deleteBannerImage(
 
       return withAdvisoryXactLock(
         tx,
-        bannerConfigurationMutationLockKey(initial.bannerConfigurationId),
+        locks.bannerConfigurationMutationLockKey(initial.bannerConfigurationId),
         async () => {
           const existing = findOneOrThrow(
             await tx.select().from(bannerImageTable).where(eq(bannerImageTable.id, id)),
             new BannerImageNotFoundError(id),
           );
-          return withBannerImageUrlLocks(
+          return locks.withBannerImageUrlLocks(
             tx,
             [existing.desktopImageUrl, existing.mobileImageUrl],
             async () => {

@@ -1,18 +1,14 @@
-import { findOneOrThrow, invalidate, type AdminCaller } from '@openora/core/server';
+import { findOneOrThrow, invalidate, type AdminCaller, actorFields } from '@openora/core/server';
 import { page as pageTable } from '../../schema/index.js';
+import type { InferContractRouterInputs } from '@orpc/contract';
+import type { cmsContract } from '../../contract/index.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { PageNotFoundError } from './page.errors.js';
 import { pageCacheKey, toPage } from './page.mappers.js';
-import { actorFields } from '../shared/actor-fields.js';
 
 export async function createPage(
   deps: CmsDeps,
-  input: {
-    slug: string;
-    title: string;
-    content?: unknown;
-    publishedAt?: string;
-  },
+  input: InferContractRouterInputs<typeof cmsContract>['createPage'],
   actor: AdminCaller,
 ) {
   const record = findOneOrThrow(

@@ -4,6 +4,7 @@ import {
   findOneOrThrow,
   invalidate,
   type AdminCaller,
+  actorFields,
 } from '@openora/core/server';
 import { DEFAULT_LOCALE, type SetBannerImageInput } from '../../contract/index.js';
 import { validateBannerImageUrl } from '../../moderation/validate-banner-image-url.js';
@@ -13,14 +14,10 @@ import { findBannerConfiguration } from '../configuration/find-banner-configurat
 import { imageCountBoundsFor } from '../configuration/image-count-bounds-for.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js';
-import {
-  bannerConfigurationMutationLockKey,
-  withBannerImageUrlLocks,
-} from '../shared/with-banner-image-url-locks.js';
 import { BannerImageHostNotAllowedError, BannerSlotLimitError } from './image.errors.js';
 import { toBannerImage } from './image.mappers.js';
 import { unreferencedBannerImageUrls } from './unreferenced-banner-image-urls.js';
-import { actorFields } from '../shared/actor-fields.js';
+import { locks } from '../shared/locks.js';
 
 export async function setBannerImage(
   deps: CmsDeps,
@@ -38,7 +35,7 @@ export async function setBannerImage(
   const { configuration, record, droppedImageUrls } = await deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLock(
       tx,
-      bannerConfigurationMutationLockKey(input.bannerConfigurationId),
+      locks.bannerConfigurationMutationLockKey(input.bannerConfigurationId),
       async () => {
         const configuration = await findBannerConfiguration(tx, input.bannerConfigurationId);
 
@@ -72,7 +69,7 @@ export async function setBannerImage(
           ? [replaced.desktopImageUrl, replaced.mobileImageUrl].filter((url) => !retained.has(url))
           : [];
 
-        return withBannerImageUrlLocks(
+        return locks.withBannerImageUrlLocks(
           tx,
           [
             input.desktopImageUrl,

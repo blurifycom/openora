@@ -1,5 +1,5 @@
 import { eq, and } from 'drizzle-orm';
-import { findOneOrThrow, invalidate, type AdminCaller } from '@openora/core/server';
+import { findOneOrThrow, invalidate, type AdminCaller, actorFields } from '@openora/core/server';
 import {
   bannerConfiguration as bannerConfigurationTable,
   bannerSchedule as bannerScheduleTable,
@@ -17,9 +17,8 @@ import {
   BannerScheduleInvalidRangeError,
 } from './schedule.errors.js';
 import { toBannerSchedule, toScheduleEvent } from './schedule.mappers.js';
-import { withPlacementScheduleLock } from '../configuration/find-banner-configuration.js';
 import type { CreateBannerScheduleInput } from '../../contract/index.js';
-import { actorFields } from '../shared/actor-fields.js';
+import { locks } from '../shared/locks.js';
 
 export async function createBannerSchedule(
   deps: CmsDeps,
@@ -31,7 +30,7 @@ export async function createBannerSchedule(
   const endsAt = new Date(input.endsAt);
 
   const { record, placement } = await deps.drizzle.db.transaction((tx) =>
-    withPlacementScheduleLock(tx, bannerConfigurationId, async (config) => {
+    locks.withPlacementScheduleLock(tx, bannerConfigurationId, async (config) => {
       if (config.isDefault) {
         throw new DefaultBannerCannotBeScheduledError();
       }

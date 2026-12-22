@@ -1,15 +1,19 @@
 import { eq, and, gt } from 'drizzle-orm';
-import { withAdvisoryXactLock, invalidate, type AdminCaller } from '@openora/core/server';
+import {
+  withAdvisoryXactLock,
+  invalidate,
+  type AdminCaller,
+  actorFields,
+} from '@openora/core/server';
 import {
   bannerSchedule as bannerScheduleTable,
   bannerConfiguration as bannerConfigurationTable,
 } from '../../schema/index.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js';
-import { bannerScheduleLockKey } from '../shared/with-banner-image-url-locks.js';
 import { BannerPlacementHasScheduleError } from './configuration.errors.js';
 import { getPlacementSummary } from './get-placement-summary.js';
-import { actorFields } from '../shared/actor-fields.js';
+import { locks } from '../shared/locks.js';
 
 export async function unsetDefaultBannerConfiguration(
   deps: CmsDeps,
@@ -17,7 +21,7 @@ export async function unsetDefaultBannerConfiguration(
   actor: AdminCaller,
 ) {
   const previousBannerConfigurationId = await deps.drizzle.db.transaction((tx) =>
-    withAdvisoryXactLock(tx, bannerScheduleLockKey(placement), async () => {
+    withAdvisoryXactLock(tx, locks.bannerScheduleLockKey(placement), async () => {
       const [schedule] = await tx
         .select({ id: bannerScheduleTable.id })
         .from(bannerScheduleTable)

@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { withAdvisoryXactLock, type AdminCaller } from '@openora/core/server';
+import { withAdvisoryXactLock, type AdminCaller, actorFields } from '@openora/core/server';
 import {
   bannerConfiguration as bannerConfigurationTable,
   bannerSchedule as bannerScheduleTable,
@@ -8,15 +8,11 @@ import {
 import { unreferencedBannerImageUrls } from '../image/unreferenced-banner-image-urls.js';
 import type { CmsDeps } from '../shared/deps.js';
 import {
-  bannerConfigurationMutationLockKey,
-  withBannerImageUrlLocks,
-} from '../shared/with-banner-image-url-locks.js';
-import {
   BannerConfigurationIsDefaultError,
   BannerConfigurationHasScheduleError,
 } from './configuration.errors.js';
-import { actorFields } from '../shared/actor-fields.js';
 import { findBannerConfiguration } from './find-banner-configuration.js';
+import { locks } from '../shared/locks.js';
 
 export async function deleteBannerConfiguration(
   deps: CmsDeps,
@@ -24,7 +20,7 @@ export async function deleteBannerConfiguration(
   actor: AdminCaller,
 ): Promise<{ success: true }> {
   const droppedImageUrls = await deps.drizzle.db.transaction((tx) =>
-    withAdvisoryXactLock(tx, bannerConfigurationMutationLockKey(id), async () => {
+    withAdvisoryXactLock(tx, locks.bannerConfigurationMutationLockKey(id), async () => {
       const existing = await findBannerConfiguration(tx, id);
       if (existing.isDefault) {
         throw new BannerConfigurationIsDefaultError();
@@ -44,7 +40,7 @@ export async function deleteBannerConfiguration(
         .from(bannerImageTable)
         .where(eq(bannerImageTable.bannerConfigurationId, id));
       const imageUrls = images.flatMap((image) => [image.desktopImageUrl, image.mobileImageUrl]);
-      return withBannerImageUrlLocks(tx, imageUrls, async () => {
+      return locks.withBannerImageUrlLocks(tx, imageUrls, async () => {
         await tx.delete(bannerConfigurationTable).where(eq(bannerConfigurationTable.id, id));
         return unreferencedBannerImageUrls(tx, imageUrls);
       });

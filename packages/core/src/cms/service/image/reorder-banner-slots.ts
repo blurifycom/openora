@@ -1,13 +1,17 @@
 import { eq, asc, sql, and, inArray } from 'drizzle-orm';
-import { withAdvisoryXactLock, invalidate, type AdminCaller } from '@openora/core/server';
+import {
+  withAdvisoryXactLock,
+  invalidate,
+  type AdminCaller,
+  actorFields,
+} from '@openora/core/server';
 import type { ReorderBannerSlotsInput } from '../../contract/index.js';
 import { bannerImage as bannerImageTable } from '../../schema/index.js';
 import { findBannerConfiguration } from '../configuration/find-banner-configuration.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js';
-import { bannerConfigurationMutationLockKey } from '../shared/with-banner-image-url-locks.js';
 import { BannerSlotOrderConflictError } from './image.errors.js';
-import { actorFields } from '../shared/actor-fields.js';
+import { locks } from '../shared/locks.js';
 
 export async function reorderBannerSlots(
   deps: CmsDeps,
@@ -16,7 +20,7 @@ export async function reorderBannerSlots(
 ) {
   const { id, slotImageIds } = input;
   const outcome = await deps.drizzle.db.transaction((tx) =>
-    withAdvisoryXactLock(tx, bannerConfigurationMutationLockKey(id), async () => {
+    withAdvisoryXactLock(tx, locks.bannerConfigurationMutationLockKey(id), async () => {
       const configuration = await findBannerConfiguration(tx, id);
       const images = await tx
         .select({ id: bannerImageTable.id, sortOrder: bannerImageTable.sortOrder })

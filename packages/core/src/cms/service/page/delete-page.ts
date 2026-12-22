@@ -1,10 +1,9 @@
 import { eq } from 'drizzle-orm';
-import { findOneOrThrow, invalidate, type AdminCaller } from '@openora/core/server';
+import { findOneOrThrow, invalidate, type AdminCaller, actorFields } from '@openora/core/server';
 import { page as pageTable } from '../../schema/index.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { PageNotFoundError } from './page.errors.js';
 import { pageCacheKey } from './page.mappers.js';
-import { actorFields } from '../shared/actor-fields.js';
 
 export async function deletePage(
   deps: CmsDeps,

@@ -15,7 +15,7 @@ export function toPlacementSummary(
     placement: string;
     defaultRow: typeof bannerConfiguration.$inferSelect | undefined;
     images: BannerImage[];
-    updatedAt: Date;
+    updatedAt?: Date;
   },
 ) {
   return {
@@ -28,6 +28,6 @@ export function toPlacementSummary(
           imageCountBoundsFor(deps, defaultRow),
         )
       : null,
-    updatedAt: (defaultRow?.updatedAt ?? updatedAt).toISOString(),
+    updatedAt: (defaultRow?.updatedAt ?? updatedAt ?? new Date()).toISOString(),
   };
 }

@@ -125,9 +125,6 @@
     "unique-export-name:BannerSchedule": 1,
     "unique-export-name:Page": 1
   },
-  "packages/core/src/cms/router/index.ts": {
-    "index-is-barrel": 1
-  },
   "packages/core/src/cms/schema/index.ts": {
     "index-is-barrel": 9,
     "unique-export-name:BannerConfiguration": 1,

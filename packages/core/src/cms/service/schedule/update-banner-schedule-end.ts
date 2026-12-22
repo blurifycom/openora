@@ -1,5 +1,5 @@
 import { eq } from 'drizzle-orm';
-import { findOneOrThrow, invalidate, type AdminCaller } from '@openora/core/server';
+import { findOneOrThrow, invalidate, type AdminCaller, actorFields } from '@openora/core/server';
 import { bannerSchedule as bannerScheduleTable } from '../../schema/index.js';
 import type { CmsDeps } from '../shared/deps.js';
 import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js';
@@ -11,9 +11,8 @@ import {
   BannerScheduleExtensionError,
 } from './schedule.errors.js';
 import { toBannerSchedule, toScheduleEvent } from './schedule.mappers.js';
-import { withPlacementScheduleLock } from '../configuration/find-banner-configuration.js';
 import type { UpdateBannerScheduleEndInput } from '../../contract/index.js';
-import { actorFields } from '../shared/actor-fields.js';
+import { locks } from '../shared/locks.js';
 
 export async function updateBannerScheduleEnd(
   deps: CmsDeps,
@@ -24,7 +23,7 @@ export async function updateBannerScheduleEnd(
   const newEndsAt = new Date(input.endsAt);
 
   const { record, placement, previousEndsAt } = await deps.drizzle.db.transaction((tx) =>
-    withPlacementScheduleLock(tx, bannerConfigurationId, async (config) => {
+    locks.withPlacementScheduleLock(tx, bannerConfigurationId, async (config) => {
       const schedule = findOneOrThrow(
         await tx
           .select()

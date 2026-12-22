@@ -1,5 +1,5 @@
 import { eq, and } from 'drizzle-orm';
-import { invalidate, type AdminCaller } from '@openora/core/server';
+import { invalidate, type AdminCaller, actorFields } from '@openora/core/server';
 import {
   bannerConfiguration as bannerConfigurationTable,
   bannerSchedule as bannerScheduleTable,
@@ -7,14 +7,13 @@ import {
 import type { CmsDeps } from '../shared/deps.js';
 import { publicBannerCacheEpochKey } from '../shared/public-banner-cache-key.js';
 import { BannerConfigurationHasScheduleError } from './configuration.errors.js';
-import { withPlacementScheduleLock } from './find-banner-configuration.js';
 import { getPlacementSummary } from './get-placement-summary.js';
 import { assertBannerConfigurationImageCount } from './image-count-bounds-for.js';
-import { actorFields } from '../shared/actor-fields.js';
+import { locks } from '../shared/locks.js';
 
 export async function setDefaultBannerConfiguration(deps: CmsDeps, id: string, actor: AdminCaller) {
   const placement = await deps.drizzle.db.transaction((tx) =>
-    withPlacementScheduleLock(tx, id, async (config) => {
+    locks.withPlacementScheduleLock(tx, id, async (config) => {
       const [schedule] = await tx
         .select({ id: bannerScheduleTable.id })
         .from(bannerScheduleTable)

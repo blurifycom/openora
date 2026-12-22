@@ -1,4 +1,4 @@
-import type { AdminCaller } from '@openora/core/server';
+import type { AdminCaller } from './admin-guard.js';
 
 export const actorFields = ({ userId, ip, userAgent }: AdminCaller) => ({
   actorId: userId,

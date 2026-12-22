@@ -17,7 +17,7 @@ export async function getPlacementSummary(deps: CmsDeps, placement: string) {
       .from(bannerImage)
       .where(eq(bannerImage.bannerConfigurationId, defaultRow.id))
       .orderBy(asc(bannerImage.sortOrder));
-    return toPlacementSummary(deps, { placement, defaultRow, images, updatedAt: new Date() });
+    return toPlacementSummary(deps, { placement, defaultRow, images });
   }
   const [latest] = await db
     .select({ updatedAt: sql<string | null>`max(${bannerConfiguration.updatedAt})` })
@@ -27,6 +27,6 @@ export async function getPlacementSummary(deps: CmsDeps, placement: string) {
     placement,
     defaultRow,
     images: [],
-    updatedAt: latest?.updatedAt ? new Date(latest.updatedAt) : new Date(),
+    updatedAt: latest?.updatedAt ? new Date(latest.updatedAt) : undefined,
   });
 }
