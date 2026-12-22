@@ -3,6 +3,7 @@ import type {
   KycDocument,
   KycRiskSignals,
   KycCheckResult,
+  KycStatus,
   KycVendorStatus,
 } from '@openora/core/contracts';
 import { findOneOrThrow } from '@openora/core/server';
@@ -42,33 +43,40 @@ export type KycReconcileOutcome = {
   repeatsApproval: boolean;
 };
 
+const unchanged = (row: KycVerificationRow, repeatsApproval = false): KycReconcileOutcome => ({
+  row,
+  changed: false,
+  repeatsApproval,
+});
+
+function isAlreadySettled(row: KycVerificationRow, status: KycStatus, isUnderage: boolean) {
+  return (
+    isHeldUnderage(row) ||
+    (isSupersededKycSubmission(row) && !isUnderage) ||
+    (row.status === status &&
+      row.decidedAt !== null &&
+      (!isUnderage || row.decisionReason === UNDERAGE_REASON))
+  );
+}
+
+function isStaleDecision(row: KycVerificationRow, receivedAt: Date | undefined) {
+  return !!receivedAt && !!row.decisionReceivedAt && receivedAt < row.decisionReceivedAt;
+}
+
 export async function reconcileKycRow(
   deps: KycDeps,
   trx: KycDb,
   row: KycVerificationRow,
   { dob, underageLanded, ...decision }: KycReconcileDecision,
 ): Promise<KycReconcileOutcome> {
-  const persistedChecks = decision.checks ?? row.checks ?? undefined;
-  const { status, reason } = gateVendorDecision(decision.vendorStatus, persistedChecks, dob);
-  const reasonFromThisReconcile = reason ?? decision.reason;
-  const decisionReason = reasonFromThisReconcile ?? row.decisionReason;
+  const checks = decision.checks ?? row.checks ?? undefined;
+  const gated = gateVendorDecision(decision.vendorStatus, checks, dob);
+  const { status } = gated;
 
-  if (
-    isHeldUnderage(row) ||
-    (isSupersededKycSubmission(row) && !dob.underage) ||
-    (row.status === status &&
-      row.decidedAt &&
-      (!dob.underage || row.decisionReason === UNDERAGE_REASON))
-  ) {
-    const repeatsApproval = row.status === 'approved' && status === 'approved';
-    return { row, changed: false, repeatsApproval };
+  if (isAlreadySettled(row, status, dob.underage)) {
+    return unchanged(row, row.status === 'approved' && status === 'approved');
   }
-
-  const isStale =
-    !!decision.receivedAt &&
-    !!row.decisionReceivedAt &&
-    decision.receivedAt < row.decisionReceivedAt;
-  if (isStale && !dob.underage) {
+  if (isStaleDecision(row, decision.receivedAt) && !dob.underage) {
     kycLogger.warn(
       {
         referenceId: row.referenceId,
@@ -77,9 +85,8 @@ export async function reconcileKycRow(
       },
       'stale KYC decision refused: a newer decision is already applied for this reference',
     );
-    return { row, changed: false, repeatsApproval: false };
+    return unchanged(row);
   }
-
   if (underageLanded && status === 'approved') {
     await auditDecisionNotApplied(trx, deps.audit, {
       ...row,
@@ -87,10 +94,31 @@ export async function reconcileKycRow(
       source: 'webhook',
       reason: 'underage_decision_landed',
     });
-    return { row, changed: false, repeatsApproval: false };
+    return unchanged(row);
   }
 
-  const previousStatus = dob.underage
+  const updated = await applyVendorDecision(deps, trx, row, {
+    ...decision,
+    checks,
+    status,
+    reason: gated.reason ?? decision.reason,
+    isUnderage: dob.underage,
+  });
+  return { row: updated, changed: true, repeatsApproval: false };
+}
+
+async function applyVendorDecision(
+  deps: KycDeps,
+  trx: KycDb,
+  row: KycVerificationRow,
+  {
+    status,
+    reason,
+    isUnderage,
+    ...decision
+  }: KycVendorDecisionDetails & { status: KycStatus; isUnderage: boolean },
+): Promise<KycVerificationRow> {
+  const previousStatus = isUnderage
     ? ((await latestVerification(trx, row.userId, row.tier))?.status ?? null)
     : row.status;
   const updated = findOneOrThrow(
@@ -98,13 +126,13 @@ export async function reconcileKycRow(
       .update(kycVerification)
       .set({
         status,
-        decisionReason,
+        decisionReason: reason ?? row.decisionReason,
         documentTypes: decision.documentTypes ?? row.documentTypes,
         riskSignals: decision.riskSignals ?? row.riskSignals,
-        checks: persistedChecks ?? null,
+        checks: decision.checks ?? null,
         decidedAt: isDecided(status) ? new Date() : row.decidedAt,
         decisionReceivedAt: decision.receivedAt ?? row.decisionReceivedAt,
-        ...(dob.underage ? { createdAt: sql`clock_timestamp()` } : {}),
+        ...(isUnderage ? { createdAt: sql`clock_timestamp()` } : {}),
       })
       .where(eq(kycVerification.id, row.id))
       .returning(),
@@ -113,7 +141,7 @@ export async function reconcileKycRow(
   const playerTransition = await applyStandingStatus(deps, trx, updated, {
     actorId: null,
     source: 'webhook',
-    reason: reasonFromThisReconcile,
+    reason,
   });
   await emitKycUpdated(deps, trx, {
     userId: row.userId,
@@ -122,8 +150,8 @@ export async function reconcileKycRow(
     previousStatus,
     playerTransition,
     actorId: null,
-    reason: reasonFromThisReconcile ?? null,
+    reason: reason ?? null,
     source: 'webhook',
   });
-  return { row: updated, changed: true, repeatsApproval: false };
+  return updated;
 }

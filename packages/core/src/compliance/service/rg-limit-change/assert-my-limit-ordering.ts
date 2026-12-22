@@ -14,12 +14,10 @@ export async function assertMyLimitOrdering(
   if (input.type === 'session' || input.amount === null || input.currency === null) {
     return;
   }
-  await assertLimitOrdering(
-    tx,
+  await assertLimitOrdering(tx, deps.rates, {
     userId,
-    input.type,
-    input.period,
-    { amount: input.amount, currency: toDbCurrency(input.type, input.currency) },
-    deps.rates,
-  );
+    type: input.type,
+    period: input.period,
+    value: { amount: input.amount, currency: toDbCurrency(input.type, input.currency) },
+  });
 }

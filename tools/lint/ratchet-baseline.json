@@ -84,76 +84,11 @@
   "packages/core/src/cms/service/image/set-banner-image.ts": {
     "max-lines-per-function:setBannerImage": 102
   },
-  "packages/core/src/compliance/adapters/rg-standing-reader.service.ts": {
-    "max-params:readStandingFacts": 5
-  },
-  "packages/core/src/compliance/contract/index.ts": {
-    "index-is-barrel": 41,
-    "unique-export-name:CountryRule": 1,
-    "unique-export-name:GameGeoRule": 1,
-    "unique-export-name:GlobalKycConfig": 1,
-    "unique-export-name:KycVerification": 1,
-    "unique-export-name:ProviderGeoRule": 1
-  },
-  "packages/core/src/compliance/contract/rg.ts": {
-    "unique-export-name:RgExclusion": 1
-  },
-  "packages/core/src/compliance/plugin.ts": {
-    "max-lines": 593,
-    "max-lines-per-function:register": 427
-  },
-  "packages/core/src/compliance/router/index.ts": {
-    "index-is-barrel": 5,
-    "max-lines-per-function:createComplianceRouter": 369
-  },
   "packages/core/src/compliance/schema/index.ts": {
-    "index-is-barrel": 28,
-    "unique-export-name:CountryRule": 1,
-    "unique-export-name:GameGeoRule": 1,
-    "unique-export-name:GlobalKycConfig": 1,
-    "unique-export-name:KycVerification": 1,
-    "unique-export-name:ProviderGeoRule": 1,
-    "unique-export-name:RgExclusion": 1
-  },
-  "packages/core/src/compliance/service/compliance.service.ts": {
-    "max-lines": 1401,
-    "max-lines-per-function:ComplianceService.decideCountryAccess": 86,
-    "max-lines-per-function:ComplianceService.replaceGameGeoRuleBatch": 99,
-    "max-lines-per-function:ComplianceService.upsertCountryRule": 102,
-    "max-params:ComplianceService.bulkWriteGameGeoRules": 5
-  },
-  "packages/core/src/compliance/service/country-rule/upsert-country-rule.ts": {
-    "max-lines-per-function:upsertCountryRule.deps.drizzle.db.transaction()": 100
+    "index-is-barrel": 28
   },
   "packages/core/src/compliance/service/kyc-staff/reverify-on-deposit.ts": {
     "max-lines-per-function:reverifyOnDeposit": 94
-  },
-  "packages/core/src/compliance/service/kyc.service.ts": {
-    "max-lines": 1101,
-    "max-params:KycVerificationService.overrideStatus": 5
-  },
-  "packages/core/src/compliance/service/rg-limit/assert-limit-ordering.ts": {
-    "max-params:assertLimitOrdering": 6
-  },
-  "packages/core/src/compliance/service/rg-limit/set-player-limit.ts": {
-    "max-lines-per-function:setPlayerLimit": 82
-  },
-  "packages/core/src/compliance/service/rg-monitoring.service.ts": {
-    "max-params:RgMonitoringService.spendFor": 6
-  },
-  "packages/core/src/compliance/service/rg-self-service.service.ts": {
-    "max-lines": 657,
-    "max-lines-per-function:RgSelfServiceService.confirmPendingChange": 100,
-    "max-params:RgSelfServiceService.emitRequested": 6
-  },
-  "packages/core/src/compliance/service/rg.service.ts": {
-    "max-lines": 930,
-    "max-params:RgService.activateCoolingOff": 5,
-    "max-params:RgService.activateSelfExclusion": 5,
-    "max-params:RgService.setPlayerLimit": 5
-  },
-  "packages/core/src/compliance/service/shared/geo-deps.ts": {
-    "max-params:createGeoDeps": 8
   },
   "packages/core/src/compliance/service/shared/shared.errors.ts": {
     "unique-export-name:PlayerNotFoundError": 1
@@ -575,7 +510,7 @@
     "max-lines": 902
   },
   "packages/core/src/wallet/service/wallet-commands.service.ts": {
-    "max-lines": 1331,
+    "max-lines": 1307,
     "max-lines-per-function:WalletCommandsService.correctionDebit": 118,
     "max-lines-per-function:WalletCommandsService.creditIn": 263,
     "max-lines-per-function:WalletCommandsService.creditIn.txn.transaction()": 110,

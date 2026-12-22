@@ -52,9 +52,7 @@ type StandingFacts = Omit<RgStanding, 'restricted' | 'pivotCurrency' | 'windows'
 async function readStandingFacts(
   tx: DrizzleTx,
   walletReader: WalletReader,
-  userId: User['id'],
-  now: Date,
-  windowStarts: readonly Date[],
+  { userId, now, windowStarts }: { userId: User['id']; now: Date; windowStarts: readonly Date[] },
 ): Promise<StandingFacts | null> {
   const playerCurrency = await readPlayerCurrency(tx, userId);
   if (playerCurrency === null) {
@@ -106,7 +104,7 @@ export const createRgStandingReader = ({
     const now = new Date();
     const windowStarts = windowDays.map((days) => new Date(now.getTime() - days * DAY_MS));
     const facts = await drizzle.db.transaction(
-      (tx) => readStandingFacts(tx, walletReader, userId, now, windowStarts),
+      (tx) => readStandingFacts(tx, walletReader, { userId, now, windowStarts }),
       { isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
     if (facts === null) {

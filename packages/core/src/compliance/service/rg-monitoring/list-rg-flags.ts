@@ -1,4 +1,4 @@
-import { asc, desc, type SQL, eq, gte, lte, and, sql } from 'drizzle-orm';
+import { asc, desc, eq, gte, lte, and, sql } from 'drizzle-orm';
 import { pageToOffset } from '@openora/core/server';
 import type { ListRgFlagsInput, RgFlagListItem } from '../../contract/index.js';
 import { rgFlag } from '../../schema/index.js';
@@ -18,23 +18,13 @@ export async function listRgFlags(deps: RgMonitorDeps, filters: ListRgFlagsInput
     userId: rgFlag.userId,
   } as const;
 
-  const conditions: SQL[] = [];
-  if (flagType) {
-    conditions.push(eq(rgFlag.flagType, flagType));
-  }
-  if (limitType) {
-    conditions.push(eq(rgFlag.limitType, limitType));
-  }
-  if (status) {
-    conditions.push(eq(rgFlag.status, status));
-  }
-  if (fromDate) {
-    conditions.push(gte(rgFlag.flaggedAt, new Date(fromDate)));
-  }
-  if (toDate) {
-    conditions.push(lte(rgFlag.flaggedAt, new Date(toDate)));
-  }
-  const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const where = and(
+    flagType ? eq(rgFlag.flagType, flagType) : undefined,
+    limitType ? eq(rgFlag.limitType, limitType) : undefined,
+    status ? eq(rgFlag.status, status) : undefined,
+    fromDate ? gte(rgFlag.flaggedAt, new Date(fromDate)) : undefined,
+    toDate ? lte(rgFlag.flaggedAt, new Date(toDate)) : undefined,
+  );
 
   const [rows, countResult] = await Promise.all([
     db

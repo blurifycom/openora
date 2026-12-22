@@ -77,12 +77,11 @@ export function ranOutBeforeLift(row: ExclusionRow): boolean {
 }
 
 export function latestEnd(rows: readonly ExclusionRow[], kind: ExclusionRow['kind'], now: Date) {
-  let latest: Date | null = null;
-  for (const row of rows) {
-    const end = row.kind === kind ? endedAt(row, now) : null;
-    if (end !== null && (latest === null || end > latest)) {
-      latest = end;
-    }
-  }
-  return latest;
+  return rows
+    .filter((row) => row.kind === kind)
+    .map((row) => endedAt(row, now))
+    .reduce(
+      (latest, end) => (end !== null && (latest === null || end > latest) ? end : latest),
+      null,
+    );
 }

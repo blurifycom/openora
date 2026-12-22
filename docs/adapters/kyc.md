@@ -34,7 +34,7 @@ A second port, `KycWebhookVerifier` + the `KYC_WEBHOOK_VERIFIER` token (same sou
 name is vendor-specific (SumSub, a hosted-session vendor, and any future provider each name
 it differently), so each implementation extracts whatever header(s) it actually needs.
 
-The default binding is `HmacKycWebhookVerifier` (`compliance/adapters/hmac-kyc-webhook-verifier.ts`):
+The default binding is `createHmacKycWebhookVerifier` (`compliance/adapters/create-hmac-kyc-webhook-verifier.ts`):
 recomputes an HMAC-SHA256 of the raw request body keyed by a configured secret and
 constant-time compares it against the `x-kyc-signature` header (case-insensitive lookup;
 a leading `sha256=` prefix is tolerated). Fails closed when the secret is unset, the

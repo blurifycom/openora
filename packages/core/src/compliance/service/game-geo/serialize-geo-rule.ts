@@ -18,5 +18,5 @@ export function pairGeoRuleChanges<
       before: beforeByCountry.get(row.countryCode) ?? null,
       after: serializeGeoRule(row),
     }))
-    .sort((a, b) => a.after.countryCode.localeCompare(b.after.countryCode));
+    .toSorted((a, b) => a.after.countryCode.localeCompare(b.after.countryCode));
 }

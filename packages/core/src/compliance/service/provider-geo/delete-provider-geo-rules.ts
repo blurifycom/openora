@@ -14,7 +14,7 @@ export async function deleteProviderGeoRules(
   actorId: User['id'],
   meta: ClientMeta,
 ) {
-  const countryCodes = [...new Set(input.countryCodes)].sort();
+  const countryCodes = [...new Set(input.countryCodes)].toSorted();
   const deleted = await deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLocks(
       tx,
@@ -35,7 +35,7 @@ export async function deleteProviderGeoRules(
         }
         const removed = rows
           .map(serializeGeoRule)
-          .sort((a, b) => a.countryCode.localeCompare(b.countryCode));
+          .toSorted((a, b) => a.countryCode.localeCompare(b.countryCode));
         for (const before of removed) {
           await deps.events.emitInTransaction(tx, 'compliance.provider-geo-rule.deleted', {
             ruleId: before.id,

@@ -15,7 +15,7 @@ export async function upsertGameGeoRules(
   actorId: User['id'],
   meta: ClientMeta,
 ) {
-  const countryCodes = [...new Set(input.countryCodes)].sort();
+  const countryCodes = [...new Set(input.countryCodes)].toSorted();
   const changes = await deps.drizzle.db.transaction(async (tx) => {
     findOneOrThrow(
       await tx.select({ id: game.id }).from(game).where(eq(game.id, input.gameId)),

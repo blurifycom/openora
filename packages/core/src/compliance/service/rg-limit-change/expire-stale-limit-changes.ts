@@ -54,7 +54,7 @@ export async function expireStaleLimitChanges(deps: RgSelfDeps): Promise<void> {
     }
     const users = [
       ...new Set(candidates.filter((row) => clearedIds.has(row.id)).map((row) => row.userId)),
-    ].sort();
+    ].toSorted();
     for (const userId of users) {
       await publishMyLimits(deps, tx, userId);
     }

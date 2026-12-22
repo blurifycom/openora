@@ -4,7 +4,7 @@ import {
   type ClientMeta,
   limitSlotKey,
 } from '@openora/core/contracts';
-import { withAdvisoryXactLock, moneyCompare } from '@openora/core/server';
+import { withAdvisoryXactLock, moneyCompare, type DrizzleTx } from '@openora/core/server';
 import type { SetPlayerLimitInput, Limit } from '../../contract/index.js';
 import { notifyRgPlayer } from '../shared/notify-rg-player.js';
 import { assertLimitOrdering } from './assert-limit-ordering.js';
@@ -24,6 +24,42 @@ export async function isLimitCurrencyPriceable(
     return true;
   }
   return (await deps.rates.getRate(currency, deps.pivotCurrency)) !== null;
+}
+
+async function assertOverrideAllowed(
+  deps: RgDeps,
+  tx: DrizzleTx,
+  {
+    userId,
+    input,
+    isPriceable,
+  }: { userId: User['id']; input: SetPlayerLimitInput; isPriceable: boolean },
+) {
+  const currency = toDbCurrency(input.type, input.currency);
+  const existing = await readLimitSlot(tx, userId, input.type, input.period);
+  if (existing?.currency === null) {
+    await assertNoTwinIn(tx, existing, currency);
+  }
+  const resolvedExisting = existing && (await comparableLimit(tx, existing));
+  if (!isPriceable && existing?.currency !== currency) {
+    throw new UnpriceableLimitCurrencyError(input.currency);
+  }
+  if (existing && resolvedExisting === null) {
+    if (input.amount === null || moneyCompare(input.amount, '0') !== 0) {
+      throw new LimitRaiseNotAllowedError(existing, input);
+    }
+  } else if (resolvedExisting && (await isWeakening(resolvedExisting, input, deps.rates, tx))) {
+    throw new LimitRaiseNotAllowedError(resolvedExisting, input);
+  }
+  if (input.type !== 'session' && input.amount !== null && input.currency !== null) {
+    await assertLimitOrdering(tx, deps.rates, {
+      userId,
+      type: input.type,
+      period: input.period,
+      value: { amount: input.amount, currency },
+    });
+  }
+  return { existing, resolvedExisting };
 }
 
 export async function setPlayerLimit(
@@ -46,31 +82,11 @@ export async function setPlayerLimit(
   const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
   const row = await deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLock(tx, limitSlotKey(userId, input.type, input.period), async () => {
-      const existing = await readLimitSlot(tx, userId, input.type, input.period);
-      if (existing?.currency === null) {
-        await assertNoTwinIn(tx, existing, toDbCurrency(input.type, input.currency));
-      }
-      const resolvedExisting = existing && (await comparableLimit(tx, existing));
-      if (!isPriceable && existing?.currency !== toDbCurrency(input.type, input.currency)) {
-        throw new UnpriceableLimitCurrencyError(input.currency);
-      }
-      if (existing && resolvedExisting === null) {
-        if (input.amount === null || moneyCompare(input.amount, '0') !== 0) {
-          throw new LimitRaiseNotAllowedError(existing, input);
-        }
-      } else if (resolvedExisting && (await isWeakening(resolvedExisting, input, deps.rates, tx))) {
-        throw new LimitRaiseNotAllowedError(resolvedExisting, input);
-      }
-      if (input.type !== 'session' && input.amount !== null && input.currency !== null) {
-        await assertLimitOrdering(
-          tx,
-          userId,
-          input.type,
-          input.period,
-          { amount: input.amount, currency: toDbCurrency(input.type, input.currency) },
-          deps.rates,
-        );
-      }
+      const { existing, resolvedExisting } = await assertOverrideAllowed(deps, tx, {
+        userId,
+        input,
+        isPriceable,
+      });
       const written = await writeLimitRow(tx, userId, existing, input);
       if (existing?.pendingKind) {
         await deps.events.emitInTransaction(tx, 'rg.limit.change_cancelled', {

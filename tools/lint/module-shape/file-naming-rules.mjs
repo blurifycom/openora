@@ -1,12 +1,7 @@
 import { cite, DOCS } from '../_messages.mjs';
 import { filename, nestsTooDeep, placeInLayer } from '../_layout.mjs';
 
-const SERVICE_FILE_ALLOWLIST = new Set([
-  're-kyc-trigger.ts',
-  'kyc-status-writer.ts',
-  'rg-eval.ts',
-  'phone-country.ts',
-]);
+const SERVICE_FILE_ALLOWLIST = new Set(['kyc-status-writer.ts', 'phone-country.ts']);
 
 export const layerFileNaming = {
   create(context) {

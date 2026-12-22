@@ -11,5 +11,5 @@ export async function listGloballyBlockedCountries(deps: GeoDeps): Promise<strin
     ...(deps.igaming?.blockedCountries ?? []),
     ...rows.map((row) => row.countryCode),
   ]);
-  return [...blocked].sort();
+  return [...blocked].toSorted();
 }

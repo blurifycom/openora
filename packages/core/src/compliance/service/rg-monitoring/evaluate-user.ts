@@ -1,6 +1,6 @@
 import { and, eq, or, gt } from 'drizzle-orm';
 import { type User, periodWindow, RgRateUnavailableError } from '@openora/core/contracts';
-import { moneyToNumber } from '@openora/core/server';
+import { foldAsync, moneyToNumber } from '@openora/core/server';
 import { rgExclusion, userLimit, rgFlag } from '../../schema/index.js';
 import { type LimitReading, limitTypeVerdict, thresholdPct } from './limit-type-verdict.js';
 import { requireLimitCurrency } from '../rg-limit/require-limit-currency.js';
@@ -57,16 +57,22 @@ export async function evaluateUser(
       ),
   ]);
 
-  const readingsByType = new Map<string, LimitReading[]>(
-    flagged.flatMap((f) => (f.limitType === null ? [] : [[f.limitType, []]])),
-  );
-  for (const limit of limits.filter(isMoneyLimit)) {
-    const reading = await readLimitUsage(deps, { userId, limit, now });
-    readingsByType.set(limit.type, [...(readingsByType.get(limit.type) ?? []), reading]);
-  }
+  const readings = await foldAsync(limits.filter(isMoneyLimit), {
+    seed: [] as { limitType: string; reading: LimitReading }[],
+    step: async (done, limit) => [
+      ...done,
+      { limitType: limit.type, reading: await readLimitUsage(deps, { userId, limit, now }) },
+    ],
+  });
+  const limitTypes = new Set([
+    ...flagged.flatMap(({ limitType }) => limitType ?? []),
+    ...readings.map(({ limitType }) => limitType),
+  ]);
 
-  for (const [limitType, readings] of readingsByType) {
-    const verdict = limitTypeVerdict(readings);
+  for (const limitType of limitTypes) {
+    const verdict = limitTypeVerdict(
+      readings.filter((entry) => entry.limitType === limitType).map(({ reading }) => reading),
+    );
     if (verdict.kind === 'raise') {
       await raiseRgFlag(deps, {
         userId,

@@ -4,10 +4,7 @@ import { countryRule } from '../../schema/index.js';
 import { deniesAccess, mirrorTargetOf } from '../country-rule/denies-access.js';
 import { type GeoDeps, geoLogger } from '../shared/geo-deps.js';
 
-export async function decideCountryAccess(
-  deps: GeoDeps,
-  ipAddress: string | null,
-): Promise<
+type CountryAccess =
   | {
       allowed: true;
       countryCode: string | null;
@@ -21,60 +18,54 @@ export async function decideCountryAccess(
       reason: string;
       redirectUrl: null;
       isBlacklistAdmittedByMirror: false;
-    }
-> {
-  const open = (countryCode: string | null) =>
-    ({
-      allowed: true,
-      countryCode,
-      reason: null,
-      redirectUrl: null,
-      isBlacklistAdmittedByMirror: false,
-    }) as const;
-
-  if (ipAddress && (await deps.addressBlocklist?.isBlocked(ipAddress))) {
-    return {
-      allowed: false,
-      countryCode: await resolveCountryForBlockedAddress(deps, ipAddress),
-      reason: ADDRESS_BLOCKED_REASON,
-      redirectUrl: null,
-      isBlacklistAdmittedByMirror: false,
     };
-  }
 
+const open = (countryCode: string | null) =>
+  ({
+    allowed: true,
+    countryCode,
+    reason: null,
+    redirectUrl: null,
+    isBlacklistAdmittedByMirror: false,
+  }) as const satisfies CountryAccess;
+
+const denied = (countryCode: string | null, reason: string): CountryAccess => ({
+  allowed: false,
+  countryCode,
+  reason,
+  redirectUrl: null,
+  isBlacklistAdmittedByMirror: false,
+});
+
+export async function decideCountryAccess(
+  deps: GeoDeps,
+  ipAddress: string | null,
+): Promise<CountryAccess> {
+  if (ipAddress && (await deps.addressBlocklist?.isBlocked(ipAddress))) {
+    return denied(await resolveCountryForBlockedAddress(deps, ipAddress), ADDRESS_BLOCKED_REASON);
+  }
   if (!deps.geoIp) {
     return open(null);
   }
-
   const countryCode = normalizeCountryCode(
     ipAddress ? (await deps.geoIp.lookup(ipAddress)).countryCode : null,
   );
+  return countryCode ? decideKnownCountry(deps, countryCode) : decideUnknownCountry(deps);
+}
 
-  if (!countryCode) {
-    const [blacklistedRule] = await deps.drizzle.db
-      .select({ countryCode: countryRule.countryCode })
-      .from(countryRule)
-      .where(eq(countryRule.action, 'block'))
-      .limit(1);
-    return blacklistedRule || deps.igaming?.blockedCountries.length
-      ? {
-          allowed: false,
-          countryCode: null,
-          reason: 'Geolocation could not be determined',
-          redirectUrl: null,
-          isBlacklistAdmittedByMirror: false,
-        }
-      : open(null);
-  }
+async function decideUnknownCountry(deps: GeoDeps): Promise<CountryAccess> {
+  const [blacklistedRule] = await deps.drizzle.db
+    .select({ countryCode: countryRule.countryCode })
+    .from(countryRule)
+    .where(eq(countryRule.action, 'block'))
+    .limit(1);
+  return blacklistedRule || deps.igaming?.blockedCountries.length
+    ? denied(null, 'Geolocation could not be determined')
+    : open(null);
+}
 
-  const blocked = {
-    allowed: false,
-    countryCode,
-    reason: `Country ${countryCode} is blocked`,
-    redirectUrl: null,
-    isBlacklistAdmittedByMirror: false,
-  } as const;
-
+async function decideKnownCountry(deps: GeoDeps, countryCode: string): Promise<CountryAccess> {
+  const blocked = denied(countryCode, `Country ${countryCode} is blocked`);
   if (deps.igaming?.blockedCountries.includes(countryCode)) {
     return blocked;
   }
@@ -87,15 +78,14 @@ export async function decideCountryAccess(
     })
     .from(countryRule)
     .where(eq(countryRule.countryCode, countryCode));
-
   if (!rule) {
     return open(countryCode);
   }
+
   const settings = { ...rule, blacklisted: rule.action === 'block' };
   if (deniesAccess(settings)) {
     return blocked;
   }
-
   return {
     ...open(countryCode),
     redirectUrl: mirrorTargetOf(rule),

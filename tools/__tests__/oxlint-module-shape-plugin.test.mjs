@@ -84,8 +84,10 @@ test('layer-file-naming accepts the errors file of a flat service/', () => {
 });
 
 test('layer-file-naming allows the surveyed service/ exceptions', () => {
-  const reports = lint('layer-file-naming', `${REPO}/compliance/service/re-kyc-trigger.ts`, (v) =>
-    v.Program({}),
+  const reports = lint(
+    'layer-file-naming',
+    `${REPO}/compliance/service/kyc-status-writer.ts`,
+    (v) => v.Program({}),
   );
   assert.deepEqual(reports, []);
 });

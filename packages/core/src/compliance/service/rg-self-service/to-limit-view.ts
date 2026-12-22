@@ -1,12 +1,11 @@
 import {
   MONEY_SCALE,
   type User,
-  type LimitType,
-  type LimitPeriod,
   periodWindow,
   RgRateUnavailableError,
 } from '@openora/core/contracts';
 import {
+  foldAsync,
   serializeRow,
   moneyCompare,
   moneySubtract,
@@ -26,17 +25,71 @@ import { type RgSelfDeps, rgSelfServiceLogger } from './deps.js';
 
 const RG_LIMIT_MONEY_SCALE = MONEY_SCALE;
 
-export async function toLimitViews(
+export function toLimitViews(
   deps: RgSelfDeps,
   userId: User['id'],
   rows: UserLimit[],
 ): Promise<LimitView[]> {
-  const views: LimitView[] = [];
-  for (const row of rows) {
-    views.push(await toLimitView(deps, userId, row));
-  }
-  return views;
+  return foldAsync(rows, {
+    seed: [] as LimitView[],
+    step: async (views, row) => [...views, await toLimitView(deps, userId, row)],
+  });
 }
+
+async function readUsage(
+  deps: RgSelfDeps,
+  userId: User['id'],
+  row: UserLimit,
+  now: Date,
+): Promise<string | null> {
+  if (row.amount === null || row.period === 'session') {
+    return null;
+  }
+  try {
+    return await spendForLimit(deps.monitoring, {
+      db: deps.drizzle.db,
+      userId,
+      type: row.type,
+      period: row.period,
+      from: periodWindow(row.period, now).from,
+      limitCurrency: requireLimitCurrency(row).currency,
+    });
+  } catch (err) {
+    if (
+      !(err instanceof RgRateUnavailableError) &&
+      !(err instanceof RgLimitCurrencyUnresolvedError)
+    ) {
+      throw err;
+    }
+    rgSelfServiceLogger.warn(
+      { err, userId, limitId: row.id },
+      'RG limit usage unavailable: rate or currency missing',
+    );
+    return null;
+  }
+}
+
+function usageView(used: string | null, limit: string | null) {
+  if (used === null || limit === null) {
+    return { used: null, remaining: null, pct: null };
+  }
+  const remaining = moneyCompare(used, limit) >= 0 ? '0' : moneySubtract(limit, used);
+  return {
+    used: moneyCeilToScale(used, RG_LIMIT_MONEY_SCALE),
+    remaining: moneyFloorToScale(remaining, RG_LIMIT_MONEY_SCALE),
+    pct: thresholdPct(moneyToNumber(used), moneyToNumber(limit)),
+  };
+}
+
+const NO_PENDING_VIEW = {
+  pendingKind: null,
+  pendingAmount: null,
+  pendingMinutes: null,
+  pendingCurrency: null,
+  pendingStatus: null,
+  pendingEffectiveAt: null,
+  pendingExpiresAt: null,
+} as const;
 
 export async function toLimitView(
   deps: RgSelfDeps,
@@ -48,77 +101,26 @@ export async function toLimitView(
   const base = serializeRow(row, {
     dateFields: ['createdAt', 'pendingEffectiveAt', 'pendingExpiresAt'],
   });
-  const isMoneyLimit = row.amount !== null && row.period !== 'session';
-  let resolvedCurrency = row.currency;
-  let used: string | null = null;
-  if (isMoneyLimit) {
-    try {
-      const resolved = requireLimitCurrency(row);
-      resolvedCurrency = resolved.currency;
-      used = await spendForLimit(deps.monitoring, {
-        db: deps.drizzle.db,
-        userId,
-        type: row.type as LimitType,
-        period: row.period as LimitPeriod,
-        from: periodWindow(row.period as LimitPeriod, now).from,
-        limitCurrency: resolved.currency,
-      });
-    } catch (err) {
-      if (
-        !(err instanceof RgRateUnavailableError) &&
-        !(err instanceof RgLimitCurrencyUnresolvedError)
-      ) {
-        throw err;
-      }
-      rgSelfServiceLogger.warn(
-        { err, userId, limitId: row.id },
-        'RG limit usage unavailable: rate or currency missing',
-      );
-    }
-  }
-  const limit = row.amount;
-  const remaining =
-    used !== null && limit !== null
-      ? moneyCompare(used, limit) >= 0
-        ? '0'
-        : moneySubtract(limit, used)
-      : null;
   return {
     id: base.id,
     userId: base.userId,
     type: base.type,
     amount: base.amount,
     minutes: base.minutes,
-    currency: toWireCurrency(row.type as LimitType, resolvedCurrency),
+    currency: toWireCurrency(row.type, row.currency),
     period: base.period,
     createdAt: base.createdAt,
-    used: used !== null ? moneyCeilToScale(used, RG_LIMIT_MONEY_SCALE) : null,
-    remaining: remaining !== null ? moneyFloorToScale(remaining, RG_LIMIT_MONEY_SCALE) : null,
-    pct:
-      used !== null && limit !== null
-        ? thresholdPct(moneyToNumber(used), moneyToNumber(limit))
-        : null,
+    ...usageView(await readUsage(deps, userId, row, now), row.amount),
     ...(status === 'waiting' || status === 'ready'
       ? {
           pendingKind: row.pendingKind,
           pendingAmount: base.pendingAmount,
           pendingMinutes: row.pendingMinutes,
-          pendingCurrency:
-            row.pendingCurrency === null
-              ? null
-              : toWireCurrency(row.type as LimitType, row.pendingCurrency),
+          pendingCurrency: toWireCurrency(row.type, row.pendingCurrency),
           pendingStatus: status,
           pendingEffectiveAt: base.pendingEffectiveAt,
           pendingExpiresAt: base.pendingExpiresAt,
         }
-      : {
-          pendingKind: null,
-          pendingAmount: null,
-          pendingMinutes: null,
-          pendingCurrency: null,
-          pendingStatus: null,
-          pendingEffectiveAt: null,
-          pendingExpiresAt: null,
-        }),
+      : NO_PENDING_VIEW),
   };
 }

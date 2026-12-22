@@ -10,19 +10,17 @@ export async function assertNoActiveExclusion(
   userId: User['id'],
   kind: RgExclusion['kind'],
 ) {
-  const now = new Date();
-  const conditions = [
-    eq(rgExclusion.userId, userId),
-    eq(rgExclusion.kind, kind),
-    eq(rgExclusion.status, 'active'),
-  ];
-  if (kind === 'cooling_off') {
-    conditions.push(gt(rgExclusion.expiresAt, now));
-  }
   const [existing] = await tx
     .select({ id: rgExclusion.id })
     .from(rgExclusion)
-    .where(and(...conditions))
+    .where(
+      and(
+        eq(rgExclusion.userId, userId),
+        eq(rgExclusion.kind, kind),
+        eq(rgExclusion.status, 'active'),
+        kind === 'cooling_off' ? gt(rgExclusion.expiresAt, new Date()) : undefined,
+      ),
+    )
     .limit(1);
   if (existing) {
     throw new ActiveExclusionError();

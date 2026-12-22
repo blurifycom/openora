@@ -1,25 +1,32 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import type { User, LimitType, ExchangeRateReader } from '@openora/core/contracts';
-import { moneyCompare } from '@openora/core/server';
+import { foldAsync, moneyCompare } from '@openora/core/server';
 import { userLimit } from '../../schema/index.js';
 import { LIMIT_ORDERING_PERIODS, type OrderingPeriod } from './limit-ordering-periods.js';
-import { requireLimitCurrency } from './require-limit-currency.js';
 import { LimitOrderingViolationError } from './rg-limit.errors.js';
 import type { DrizzleTx } from '@openora/core/server';
 import type { UserLimit } from '../../schema/index.js';
 
+type LimitValue = { amount: string; currency: string };
+
+type PeriodBound = { period: OrderingPeriod; own: LimitValue; compare: string };
+
 export async function assertLimitOrdering(
   tx: DrizzleTx,
-  userId: User['id'],
-  type: LimitType,
-  changedPeriod: UserLimit['period'],
-  changedValue: { amount: string; currency: string },
   rates: ExchangeRateReader,
+  {
+    userId,
+    type,
+    period: changedPeriod,
+    value,
+  }: { userId: User['id']; type: LimitType; period: UserLimit['period']; value: LimitValue },
 ): Promise<void> {
   if (type === 'session' || !isOrderingPeriod(changedPeriod)) {
     return;
   }
-  const siblingRows = await tx
+  const violation = (conflictingPeriod: OrderingPeriod, bound: LimitValue) =>
+    new LimitOrderingViolationError({ type, period: changedPeriod, conflictingPeriod, bound });
+  const siblings = await tx
     .select()
     .from(userLimit)
     .where(
@@ -29,59 +36,36 @@ export async function assertLimitOrdering(
         inArray(userLimit.period, LIMIT_ORDERING_PERIODS),
       ),
     );
+  const siblingValues = siblings.flatMap(({ period, amount, currency }) =>
+    isOrderingPeriod(period) && period !== changedPeriod && amount !== null && currency !== null
+      ? [{ period, own: { amount, currency } }]
+      : [],
+  );
+  const bounds = await foldAsync(siblingValues, {
+    seed: [{ period: changedPeriod, own: value, compare: value.amount }] as PeriodBound[],
+    step: async (done, { period, own }) => {
+      const compare =
+        own.currency === value.currency
+          ? own.amount
+          : await rates.convert(own.amount, own.currency, value.currency, tx);
+      if (compare === null) {
+        throw violation(period, own);
+      }
+      return [...done, { period, own, compare }];
+    },
+  });
 
-  const entries = new Map<
-    OrderingPeriod,
-    { compare: string; own: { amount: string; currency: string } }
-  >();
-  entries.set(changedPeriod, { compare: changedValue.amount, own: changedValue });
-
-  for (const row of siblingRows) {
-    const period = row.period;
-    if (
-      !isOrderingPeriod(period) ||
-      period === changedPeriod ||
-      row.amount === null ||
-      row.currency === null
-    ) {
-      continue;
-    }
-    const resolved = requireLimitCurrency(row);
-    const own = { amount: resolved.amount as string, currency: resolved.currency };
-    const compare =
-      resolved.currency === changedValue.currency
-        ? own.amount
-        : await rates.convert(own.amount, resolved.currency, changedValue.currency, tx);
-    if (compare === null) {
-      throw new LimitOrderingViolationError({
-        type,
-        period: changedPeriod,
-        conflictingPeriod: period,
-        bound: own,
-      });
-    }
-    entries.set(period, { compare, own });
-  }
-
-  const ordered = LIMIT_ORDERING_PERIODS.filter((p) => entries.has(p));
-  for (let i = 0; i < ordered.length - 1; i++) {
-    const a = ordered.at(i);
-    const b = ordered.at(i + 1);
-    const va = a === undefined ? undefined : entries.get(a);
-    const vb = b === undefined ? undefined : entries.get(b);
-    if (a === undefined || b === undefined || va === undefined || vb === undefined) {
-      continue;
-    }
-    if (moneyCompare(va.compare, vb.compare) > 0) {
-      const conflictingPeriod = a === changedPeriod ? b : a;
-      const bound = a === changedPeriod ? vb.own : va.own;
-      throw new LimitOrderingViolationError({
-        type,
-        period: changedPeriod,
-        conflictingPeriod,
-        bound,
-      });
-    }
+  const ordered = LIMIT_ORDERING_PERIODS.flatMap(
+    (period) => bounds.findLast((bound) => bound.period === period) ?? [],
+  );
+  const crossed = ordered
+    .slice(1)
+    .map((longer, index) => ({ shorter: ordered.at(index), longer }))
+    .find(({ shorter, longer }) => shorter && moneyCompare(shorter.compare, longer.compare) > 0);
+  if (crossed?.shorter) {
+    const { shorter, longer } = crossed;
+    const conflicting = shorter.period === changedPeriod ? longer : shorter;
+    throw violation(conflicting.period, conflicting.own);
   }
 }
 

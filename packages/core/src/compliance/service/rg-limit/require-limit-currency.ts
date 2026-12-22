@@ -4,7 +4,7 @@ import type { ResolvedLimitRow } from './rg-limit.types.js';
 
 export function requireLimitCurrency(row: UserLimit): ResolvedLimitRow {
   if (row.currency === null) {
-    throw new RgLimitCurrencyUnresolvedError(row.userId);
+    throw new RgLimitCurrencyUnresolvedError();
   }
   return { ...row, currency: row.currency };
 }

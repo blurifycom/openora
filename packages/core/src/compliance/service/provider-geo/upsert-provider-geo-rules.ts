@@ -15,7 +15,7 @@ export async function upsertProviderGeoRules(
   actorId: User['id'],
   meta: ClientMeta,
 ) {
-  const countryCodes = [...new Set(input.countryCodes)].sort();
+  const countryCodes = [...new Set(input.countryCodes)].toSorted();
   const changes = await deps.drizzle.db.transaction(async (tx) => {
     findOneOrThrow(
       await tx

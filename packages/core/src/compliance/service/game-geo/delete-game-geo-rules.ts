@@ -13,7 +13,7 @@ export async function deleteGameGeoRules(
   actorId: User['id'],
   meta: ClientMeta,
 ) {
-  const countryCodes = [...new Set(input.countryCodes)].sort();
+  const countryCodes = [...new Set(input.countryCodes)].toSorted();
   const deleted = await deps.drizzle.db.transaction((tx) =>
     withGameGeoRuleLocks(tx, input.gameId, countryCodes, async () => {
       const rows = await tx
@@ -28,7 +28,7 @@ export async function deleteGameGeoRules(
       }
       const removed = rows
         .map(serializeGeoRule)
-        .sort((a, b) => a.countryCode.localeCompare(b.countryCode));
+        .toSorted((a, b) => a.countryCode.localeCompare(b.countryCode));
       for (const before of removed) {
         await deps.events.emitInTransaction(tx, 'compliance.game-geo-rule.deleted', {
           ruleId: before.id,

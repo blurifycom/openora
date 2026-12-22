@@ -26,7 +26,7 @@ export async function resolveBulkGeoScope(
     .where(bulkGameGeoTargetCondition(gameIds, providerIds))
     .limit(limit);
   const foundGameIds = new Set(games.map((row) => row.id));
-  const notFoundGameIds = gameIds.filter((id) => !foundGameIds.has(id)).sort();
+  const notFoundGameIds = gameIds.filter((id) => !foundGameIds.has(id)).toSorted();
 
   const foundProviderIds =
     providerIds.length > 0
@@ -39,7 +39,7 @@ export async function resolveBulkGeoScope(
           ).map((row) => row.id),
         )
       : new Set<string>();
-  const notFoundProviderIds = providerIds.filter((id) => !foundProviderIds.has(id)).sort();
+  const notFoundProviderIds = providerIds.filter((id) => !foundProviderIds.has(id)).toSorted();
 
   return { games, notFoundGameIds, notFoundProviderIds };
 }

@@ -9,15 +9,31 @@ import type { GeoDeps } from '../shared/geo-deps.js';
 import { resolveBulkGeoScope, assertWithinGeoCap } from './resolve-bulk-geo-scope.js';
 
 export function serializeBulkGeoRules(rows: (typeof gameGeoRule.$inferSelect)[]) {
-  return rows.map(serializeGeoRule).sort((a, b) => a.gameId.localeCompare(b.gameId));
+  return rows.map(serializeGeoRule).toSorted((a, b) => a.gameId.localeCompare(b.gameId));
 }
 
-export async function bulkWriteGameGeoRules<
-  T extends {
-    rules: ReturnType<typeof serializeBulkGeoRules>;
-    takenOverRules?: ReturnType<typeof geoRuleAuditEntry>[];
-  },
->(
+type BulkGeoResult = {
+  rules: ReturnType<typeof serializeBulkGeoRules>;
+  takenOverRules?: ReturnType<typeof geoRuleAuditEntry>[];
+};
+
+type BulkGeoOperation = 'restrict' | 'unrestrict';
+
+function rulesBefore(operation: BulkGeoOperation, { rules, takenOverRules }: BulkGeoResult) {
+  if (operation === 'unrestrict') {
+    return {
+      removedRules: rules.map(({ id, gameId, reason, source }) => ({
+        ruleId: id,
+        gameId,
+        reason,
+        source,
+      })),
+    };
+  }
+  return takenOverRules?.length ? { takenOverRules } : null;
+}
+
+export async function bulkWriteGameGeoRules<T extends BulkGeoResult>(
   deps: GeoDeps,
   {
     operation,
@@ -26,17 +42,17 @@ export async function bulkWriteGameGeoRules<
     meta,
     write,
   }: {
-    operation: 'restrict' | 'unrestrict';
+    operation: BulkGeoOperation;
     input: BulkGameGeoRuleInput;
     actorId: User['id'];
     meta: ClientMeta;
     write: (tx: DrizzleTx, games: { id: string; providerId: string }[]) => Promise<T>;
   },
 ) {
-  const gameIds = [...new Set(input.gameIds ?? [])].sort();
-  const providerIds = [...new Set(input.providerIds ?? [])].sort();
+  const gameIds = [...new Set(input.gameIds ?? [])].toSorted();
+  const providerIds = [...new Set(input.providerIds ?? [])].toSorted();
 
-  const outcome = await deps.drizzle.db.transaction((tx) =>
+  return deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLock(tx, gameGeoRuleCountryLockKey(input.countryCode), async () => {
       const { games, notFoundGameIds, notFoundProviderIds } = await resolveBulkGeoScope(
         tx,
@@ -48,52 +64,32 @@ export async function bulkWriteGameGeoRules<
       const result = await write(tx, games);
       const notFound = { gameIds: notFoundGameIds, providerIds: notFoundProviderIds };
       if (result.rules.length > 0) {
+        const change = {
+          operation,
+          countryCode: input.countryCode,
+          reason: input.reason,
+          changedGameIds: result.rules.map((rule) => rule.gameId),
+          target: { gameIds, providerIds },
+          notFound,
+        };
         await deps.audit.recordInTransaction(tx, {
           actorId,
           actorType: 'admin',
           action: 'compliance.game-geo-rules.bulk_updated',
           resourceType: 'game-geo-rule',
           resourceId: null,
-          before:
-            operation === 'unrestrict'
-              ? {
-                  removedRules: result.rules.map(({ id, gameId, reason, source }) => ({
-                    ruleId: id,
-                    gameId,
-                    reason,
-                    source,
-                  })),
-                }
-              : result.takenOverRules?.length
-                ? { takenOverRules: result.takenOverRules }
-                : null,
-          after: {
-            operation,
-            countryCode: input.countryCode,
-            reason: input.reason,
-            changedGameIds: result.rules.map((rule) => rule.gameId),
-            target: { gameIds, providerIds },
-            notFound,
-          },
+          before: rulesBefore(operation, result),
+          after: change,
           ...meta,
+        });
+        await deps.events.emitInTransaction(tx, 'compliance.game-geo-rules.bulk_updated', {
+          ...change,
+          actorId,
+          ip: meta.ip,
+          userAgent: meta.userAgent,
         });
       }
       return { ...result, matchedCount: games.length, notFound };
     }),
   );
-
-  if (outcome.rules.length > 0) {
-    deps.events.emit('compliance.game-geo-rules.bulk_updated', {
-      operation,
-      countryCode: input.countryCode,
-      reason: input.reason,
-      changedGameIds: outcome.rules.map((rule) => rule.gameId),
-      target: { gameIds, providerIds },
-      notFound: outcome.notFound,
-      actorId,
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-    });
-  }
-  return outcome;
 }

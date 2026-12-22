@@ -1,6 +1,6 @@
 import { and, isNotNull, gt, asc, eq, isNull, sql, type SQLWrapper } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
-import type { DrizzleDb } from '@openora/core/server';
+import { foldAsync, walkPages, type DrizzleDb } from '@openora/core/server';
 import { rgLimitVersion, userLimit } from '../../schema/index.js';
 import { createRgLimitsPublisher } from './create-rg-limits-publisher.js';
 import {
@@ -51,9 +51,11 @@ const endMovedSql = (recorded: SQLWrapper, active: SQLWrapper) => sql`(
     ${active} is null or ${recorded} is null or ${recorded} > ${active}
     or ${recorded} < now() + ${SESSION_END_RENEWAL_WINDOW}))`;
 
+type CandidatePage = typeof sessionLimitHolders | typeof recordedStarts | typeof unstartedSignedIn;
+
 function staleSessionStarts(
   db: DrizzleDb,
-  candidatePage: typeof sessionLimitHolders | typeof recordedStarts | typeof unstartedSignedIn,
+  candidatePage: CandidatePage,
   page: RgLimitsPageRequest,
 ) {
   const candidates = candidatePage(db, page).as('candidates');
@@ -82,23 +84,26 @@ export async function republishStaleSessionStarts(
     signal: AbortSignal | undefined;
   },
 ): Promise<number> {
-  const sources = recentOnly ? [recordedStarts, unstartedSignedIn] : [sessionLimitHolders];
-  let republished = 0;
-  for (const source of sources) {
-    let after: User['id'] | null = null;
-    for (;;) {
-      signal?.throwIfAborted();
-      const rows = await staleSessionStarts(db, source, { after, limit: batchSize });
-      republished += await republishCounted(
-        db,
-        publisher,
-        rows.filter((row) => row.stale).map((row) => row.userId),
-      );
-      if (rows.length < batchSize) {
-        break;
-      }
-      after = rows.at(-1)?.userId ?? null;
-    }
-  }
-  return republished;
+  const sources: CandidatePage[] = recentOnly
+    ? [recordedStarts, unstartedSignedIn]
+    : [sessionLimitHolders];
+  const stalePages = (source: CandidatePage) =>
+    walkPages({
+      read: async (after: User['id'] | null) => {
+        signal?.throwIfAborted();
+        return staleSessionStarts(db, source, { after, limit: batchSize });
+      },
+      next: (rows) => (rows.length < batchSize ? null : rows.at(-1)?.userId),
+    });
+  return foldAsync(sources, {
+    seed: 0,
+    step: (republished, source) =>
+      foldAsync(stalePages(source), {
+        seed: republished,
+        step: async (count, rows) => {
+          const stale = rows.filter((row) => row.stale).map((row) => row.userId);
+          return count + (await republishCounted(db, publisher, stale));
+        },
+      }),
+  });
 }

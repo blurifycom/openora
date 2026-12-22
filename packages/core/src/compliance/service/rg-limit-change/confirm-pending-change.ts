@@ -1,6 +1,6 @@
 import { limitSlotKey } from '@openora/core/contracts';
 import type { User, ClientMeta } from '@openora/core/contracts';
-import { withAdvisoryXactLock, findOneOrThrow } from '@openora/core/server';
+import { withAdvisoryXactLock, findOneOrThrow, type DrizzleTx } from '@openora/core/server';
 import type { LimitView } from '../../contract/index.js';
 import { userLimit } from '../../schema/index.js';
 import { pendingChangeStatus } from './pending-change-status.js';
@@ -22,6 +22,83 @@ import {
   LimitChangeExpiredError,
 } from './rg-limit-change.errors.js';
 
+type PendingConfirmation = {
+  current: ReturnType<typeof requireLimitCurrency>;
+  userId: User['id'];
+  playerId: string | null;
+  meta?: ClientMeta;
+};
+
+async function lapseChange(
+  deps: RgSelfDeps,
+  tx: DrizzleTx,
+  { current, userId, playerId }: PendingConfirmation,
+) {
+  await tx
+    .update(userLimit)
+    .set(NO_PENDING_CHANGE)
+    .where(pinnedToLimit(current))
+    .returning({ id: userLimit.id });
+  await deps.events.emitInTransaction(
+    tx,
+    'rg.limit.change_expired',
+    lapsedPayload(userId, playerId, current),
+  );
+  await publishMyLimits(deps, tx, userId);
+}
+
+async function removeLimit(
+  deps: RgSelfDeps,
+  tx: DrizzleTx,
+  { current, userId }: PendingConfirmation,
+) {
+  findOneOrThrow(
+    await tx.delete(userLimit).where(pinnedToLimit(current)).returning({ id: userLimit.id }),
+    new NoPendingLimitChangeError(current.id),
+  );
+  await publishMyLimits(deps, tx, userId, { loosening: true });
+}
+
+async function raiseLimit(
+  deps: RgSelfDeps,
+  tx: DrizzleTx,
+  { current, userId, playerId, meta }: PendingConfirmation,
+): Promise<UserLimit> {
+  const row = findOneOrThrow(
+    await tx
+      .update(userLimit)
+      .set({
+        amount: current.pendingAmount,
+        minutes: current.pendingMinutes,
+        currency: current.pendingCurrency ?? current.currency,
+        ...NO_PENDING_CHANGE,
+      })
+      .where(pinnedToLimit(current))
+      .returning(),
+    new NoPendingLimitChangeError(current.id),
+  );
+  await deps.events.emitInTransaction(tx, 'rg.limit.set', {
+    userId,
+    playerId,
+    actorId: userId,
+    limitId: row.id,
+    type: row.type,
+    period: row.period,
+    amount: row.amount,
+    minutes: row.minutes,
+    previousAmount: current.amount,
+    previousMinutes: current.minutes,
+    currency: toWireCurrency(row.type, row.currency),
+    previousCurrency: toWireCurrency(current.type, current.currency),
+    initiatedBy: 'player',
+    reason: null,
+    ip: meta?.ip ?? null,
+    userAgent: meta?.userAgent ?? null,
+  });
+  await publishMyLimits(deps, tx, userId, { loosening: true });
+  return row;
+}
+
 export async function confirmPendingChange(
   deps: RgSelfDeps,
   limitId: UserLimit['id'],
@@ -37,10 +114,9 @@ export async function confirmPendingChange(
 
   const outcome = await deps.drizzle.db.transaction((tx) =>
     withAdvisoryXactLock(tx, limitSlotKey(userId, target.type, target.period), async () => {
-      const reread = await rereadLimit(tx, limitId, userId);
-      const current = requireLimitCurrency(reread);
-      const now = new Date();
-      const status = pendingChangeStatus(current, now);
+      const current = requireLimitCurrency(await rereadLimit(tx, limitId, userId));
+      const confirmation = { current, userId, playerId, meta };
+      const status = pendingChangeStatus(current, new Date());
 
       if (status === null) {
         throw new NoPendingLimitChangeError(limitId);
@@ -49,18 +125,8 @@ export async function confirmPendingChange(
         throw new CooldownNotElapsedError();
       }
       if (status === 'expired') {
-        await tx
-          .update(userLimit)
-          .set(NO_PENDING_CHANGE)
-          .where(pinnedToLimit(current))
-          .returning({ id: userLimit.id });
-        await deps.events.emitInTransaction(
-          tx,
-          'rg.limit.change_expired',
-          lapsedPayload(userId, playerId, current),
-        );
-        await publishMyLimits(deps, tx, userId);
-        return { kind: 'expired' as const, existing: current };
+        await lapseChange(deps, tx, confirmation);
+        return { kind: 'expired' as const };
       }
       if (current.pendingKind === 'increase' && !isPriceable) {
         throw new UnpriceableLimitCurrencyError(current.pendingCurrency ?? current.currency);
@@ -71,52 +137,11 @@ export async function confirmPendingChange(
         'rg.limit.change_confirmed',
         actedPayload(userId, playerId, current, meta),
       );
-
       if (current.pendingKind === 'removal') {
-        const deleted = await tx
-          .delete(userLimit)
-          .where(pinnedToLimit(current))
-          .returning({ id: userLimit.id });
-        if (deleted.length === 0) {
-          throw new NoPendingLimitChangeError(limitId);
-        }
-        await publishMyLimits(deps, tx, userId, { loosening: true });
-        return { kind: 'removed' as const, existing: current };
+        await removeLimit(deps, tx, confirmation);
+        return { kind: 'removed' as const };
       }
-
-      const row = findOneOrThrow(
-        await tx
-          .update(userLimit)
-          .set({
-            amount: current.pendingAmount,
-            minutes: current.pendingMinutes,
-            currency: current.pendingCurrency ?? current.currency,
-            ...NO_PENDING_CHANGE,
-          })
-          .where(pinnedToLimit(current))
-          .returning(),
-        new NoPendingLimitChangeError(limitId),
-      );
-      await deps.events.emitInTransaction(tx, 'rg.limit.set', {
-        userId,
-        playerId,
-        actorId: userId,
-        limitId: row.id,
-        type: row.type,
-        period: row.period,
-        amount: row.amount,
-        minutes: row.minutes,
-        previousAmount: current.amount,
-        previousMinutes: current.minutes,
-        currency: toWireCurrency(row.type, row.currency),
-        previousCurrency: toWireCurrency(current.type, current.currency),
-        initiatedBy: 'player',
-        reason: null,
-        ip: meta?.ip ?? null,
-        userAgent: meta?.userAgent ?? null,
-      });
-      await publishMyLimits(deps, tx, userId, { loosening: true });
-      return { kind: 'raised' as const, existing: current, row };
+      return { kind: 'raised' as const, row: await raiseLimit(deps, tx, confirmation) };
     }),
   );
 
