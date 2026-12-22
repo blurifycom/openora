@@ -17,12 +17,12 @@ import {
 } from '@openora/core/contracts';
 import {
   AdminGuard,
-  BullMqJobQueue,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisPubSubRealtimeTransport,
-  RedisRateLimiter,
-  RedisStreamsBroker,
+  createBullMqJobQueue,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisPubSubRealtimeTransport,
+  createRedisRateLimiter,
+  createRedisStreamsBroker,
   auditOutbox,
   createAuth,
   createEventBus,
@@ -109,16 +109,16 @@ export function walletWorld(
   const { drizzle } = db;
   const requestIp = namespace.replaceAll('-', '').replace(/(.{4})(?=.)/g, '$1:');
   const rates = usdPivotRates(drizzle);
-  const broker = new RedisStreamsBroker(redis.client, { serviceName: namespace });
+  const broker = createRedisStreamsBroker(redis.client, { serviceName: namespace });
   const events = createEventBus({
     broker,
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
   const identityReader = new IdentityReaderService(drizzle);
   const audit = { ...auditOutboxWriter(drizzle), auditedTopics: new Set<string>() };
   const playEligibility = createLedgerPlayEligibility(drizzle);
-  const limiter = new RedisRateLimiter(redis.client);
+  const limiter = createRedisRateLimiter({ client: redis.client });
   const withdrawalSecurity = withdrawalPinService({ drizzle, events, limiter, identityReader });
   const payment: PaymentAdapter = {
     processDeposit: async () => ({ status: 'completed', externalId: randomUUID() }),
@@ -190,8 +190,8 @@ export function walletWorld(
     platformConfig,
     turnover: () => turnover,
   });
-  const realtime = new RedisPubSubRealtimeTransport(redis.client, namespace);
-  const jobQueue = new BullMqJobQueue(redisUrlForWorker());
+  const realtime = createRedisPubSubRealtimeTransport(redis.client, namespace);
+  const jobQueue = createBullMqJobQueue(redisUrlForWorker());
   onTestFinished(async () => {
     await Promise.all([
       realtime.close(),

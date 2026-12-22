@@ -68,7 +68,7 @@ export function clientFromForwardedFor(
   trustedProxies: TrustedProxies,
 ): string {
   let client = peerAddress;
-  for (const hop of forwardedFor.split(',').reverse()) {
+  for (const hop of forwardedFor.split(',').toReversed()) {
     const address = forwardedAddress(hop);
     if (!address) {
       break;

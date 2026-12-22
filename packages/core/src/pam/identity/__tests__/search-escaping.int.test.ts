@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisStreamsBroker,
 } from '@openora/core/server';
 import {
   createTestDb,
@@ -33,9 +33,9 @@ afterAll(async () => {
 
 function eventBus() {
   return createEventBus({
-    broker: new RedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(testDb.drizzle.db),
+    broker: createRedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: testDb.drizzle.db }),
   });
 }
 

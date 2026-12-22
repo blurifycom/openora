@@ -7,7 +7,7 @@ import {
   type ScheduledJobSchedule,
 } from '@openora/core/contracts';
 import { createTestRedis, redisUrlForWorker, type TestRedis } from '@openora/core/testing';
-import { BullMqJobQueue } from '../bullmq-job-queue.js';
+import { createBullMqJobQueue } from '../bullmq-job-queue.js';
 
 type Event =
   | { hook: 'onScheduled'; schedule: ScheduledJobSchedule }
@@ -59,7 +59,7 @@ describe('BullMqJobQueue scheduled job observer', () => {
         events.push({ hook: 'onFailure', handle: String(handle), error, durationMs });
       },
     };
-    jobs = new BullMqJobQueue(redisUrlForWorker(), () => observer);
+    jobs = createBullMqJobQueue(redisUrlForWorker(), () => observer);
   });
 
   afterEach(async () => {
@@ -177,8 +177,8 @@ describe('BullMqJobQueue close', () => {
   it('keeps every job whose write was still in flight when the queue closed', async () => {
     const redis = await createTestRedis();
     const name = queue(`close-${randomUUID().slice(0, 8)}`);
-    const closing = new BullMqJobQueue(redisUrlForWorker());
-    const reopened = new BullMqJobQueue(redisUrlForWorker());
+    const closing = createBullMqJobQueue(redisUrlForWorker());
+    const reopened = createBullMqJobQueue(redisUrlForWorker());
     try {
       const sent = Array.from({ length: 20 }, (_, index) => index);
       const writes = Promise.all(sent.map((index) => closing.enqueue(name, index)));

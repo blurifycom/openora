@@ -3,8 +3,8 @@ import { and, eq } from 'drizzle-orm';
 import type { MessageBrokerAdapter } from '@openora/core/contracts';
 import {
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
 } from '@openora/core/server';
 import { DrizzleAccountReader } from '../../../testing/account-reader-fixture.js';
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
@@ -26,8 +26,8 @@ beforeAll(async () => {
   };
   const events = createEventBus({
     broker,
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(db.drizzle.db),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: db.drizzle.db }),
   });
   social = createSocialDeps(db.drizzle, events, new DrizzleAccountReader(db.drizzle));
 }, 120_000);

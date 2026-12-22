@@ -5,11 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as z from 'zod';
 import { queue, UuidSchema, type Uuid } from '@openora/core/contracts';
 import {
-  BullMqJobQueue,
+  createBullMqJobQueue,
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisStreamsBroker,
 } from '@openora/core/server';
 import { migrate as migrateServer } from '@openora/core/server/migrate';
 import { migrate as migrateIdentity } from '@openora/core/pam/migrate/identity';
@@ -46,13 +46,13 @@ it('re-delivers a deposit that met a live submission, and repeats no other handl
   const userId = await kyc.seedPlayer('approved');
   const { vendor, service, outcome } = await kyc.submitHeld(userId);
   const events = createEventBus({
-    broker: new RedisStreamsBroker(redis.client, {
+    broker: createRedisStreamsBroker(redis.client, {
       serviceName: randomUUID(),
       startId: '0',
       reclaim: { intervalMs: 50, minIdleMs: 50 },
     }),
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(db.drizzle.db),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: db.drizzle.db }),
   });
   const reverify = vi.fn(() => reverifyOnDeposit(service, userId));
   const sibling = vi.fn();
@@ -93,7 +93,7 @@ it('re-delivers a deposit that met a live submission, and repeats no other handl
 it('retries an exemption that met a live submission until it is applied', async () => {
   const userId = await kyc.seedPlayer();
   const { vendor, service, outcome } = await kyc.submitHeld(userId);
-  const jobs = new BullMqJobQueue(redisUrlForWorker());
+  const jobs = createBullMqJobQueue(redisUrlForWorker());
   const exemptions = queue(`kyc-exemption-${randomUUID()}`);
   const exempt = vi.fn((payload: { userId: Uuid }) =>
     applyKycExemption(service, payload.userId, { countryCode: 'MT', reason: 'country_exempt' }),

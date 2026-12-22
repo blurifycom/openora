@@ -50,8 +50,11 @@ export {
   processedEvents,
   type EventOutboxRow,
 } from './outbox/schema.js';
-export { DrizzleOutboxWriter } from './outbox/writer.js';
-export { DrizzleProcessedEventLog } from './outbox/processed-events.js';
+export { createDrizzleOutboxWriter, type DrizzleOutboxWriter } from './outbox/writer.js';
+export {
+  createDrizzleProcessedEventLog,
+  type DrizzleProcessedEventLog,
+} from './outbox/processed-events.js';
 export { OutboxRelay, type OutboxRelayOptions, oldestUnrelayedEvent } from './outbox/relay.js';
 
 export * as orm from './orm.js';

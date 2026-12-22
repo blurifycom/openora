@@ -2,7 +2,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { queue } from '@openora/core/contracts';
-import { BullMqJobQueue } from '../bullmq-job-queue.js';
+import { createBullMqJobQueue } from '../bullmq-job-queue.js';
 
 const SERVER_INFO = 'redis_version:7.2.0\r\nloading:0\r\n';
 const CLOSE_LIMIT_MS = 5_000;
@@ -59,7 +59,7 @@ describe('BullMqJobQueue close', () => {
     const listener = (reason: unknown) => unhandled.push(reason);
     process.on('unhandledRejection', listener);
     try {
-      const jobs = new BullMqJobQueue(url);
+      const jobs = createBullMqJobQueue(url);
       jobs.registerWorker({
         queue: UNANSWERED_QUEUE,
         schema: z.object({}),
@@ -83,7 +83,7 @@ describe('BullMqJobQueue close', () => {
     'stops within its limit when redis is unreachable',
     async () => {
       await new Promise((resolve) => server.close(resolve));
-      const jobs = new BullMqJobQueue(url);
+      const jobs = createBullMqJobQueue(url);
       void jobs.enqueue(UNANSWERED_QUEUE, {}).catch(() => undefined);
 
       await expect(jobs.close()).resolves.toBeUndefined();

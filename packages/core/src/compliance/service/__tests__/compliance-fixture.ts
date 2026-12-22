@@ -11,9 +11,9 @@ import {
   ModuleRegistryImpl,
   type CoreTokenCatalog,
   type Plugin,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisStreamsBroker,
 } from '@openora/core/server';
 import type { TestDb, TestRedis } from '../../../testing/real-infra.js';
 
@@ -23,9 +23,9 @@ export function complianceServices(
   plugins: readonly Plugin<CoreTokenCatalog>[],
 ) {
   const events = createEventBus({
-    broker: new RedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
+    broker: createRedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
   const container = new Container<CoreTokenCatalog>();
   container.register(DRIZZLE, () => drizzle);

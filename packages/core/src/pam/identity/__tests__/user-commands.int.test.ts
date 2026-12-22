@@ -3,9 +3,9 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisStreamsBroker,
 } from '@openora/core/server';
 import {
   createTestDb,
@@ -35,9 +35,9 @@ afterAll(async () => {
 function userCommands() {
   const { drizzle } = testDb;
   const events = createEventBus({
-    broker: new RedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
+    broker: createRedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
   return new DrizzleUserCommands(
     drizzle,

@@ -1,4 +1,9 @@
-export { RedisPubSubRealtimeTransport, SseClientAuthorizer } from '@openora/core/server';
+export {
+  createRedisPubSubRealtimeTransport,
+  type RedisPubSubRealtimeTransport,
+  createSseClientAuthorizer,
+  type SseClientAuthorizer,
+} from '@openora/core/server';
 export {
   runRealtimeTransportConformanceSuite,
   type RealtimeTransportHarness,

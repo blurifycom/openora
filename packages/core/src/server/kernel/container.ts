@@ -86,7 +86,7 @@ export class Container<C extends TokenCatalog> {
   }
 
   async dispose(): Promise<void> {
-    for (const fn of [...this.disposers].reverse()) {
+    for (const fn of this.disposers.toReversed()) {
       await fn();
     }
   }

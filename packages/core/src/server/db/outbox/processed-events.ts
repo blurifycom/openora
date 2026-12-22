@@ -3,19 +3,36 @@ import type { ProcessedEventLog } from '../../kernel/event-bus.js';
 import { processedEvents } from './schema.js';
 import type { DrizzleDb } from '../drizzle.js';
 
-export class DrizzleProcessedEventLog implements ProcessedEventLog {
-  constructor(private readonly db: DrizzleDb) {}
+type DrizzleProcessedEventLogDeps = {
+  db: DrizzleDb;
+};
 
-  async has(eventId: string, consumer: string): Promise<boolean> {
-    const [row] = await this.db
-      .select({ eventId: processedEvents.eventId })
-      .from(processedEvents)
-      .where(and(eq(processedEvents.eventId, eventId), eq(processedEvents.consumer, consumer)))
-      .limit(1);
-    return row !== undefined;
-  }
-
-  async record(eventId: string, consumer: string): Promise<void> {
-    await this.db.insert(processedEvents).values({ eventId, consumer }).onConflictDoNothing();
-  }
+async function has(
+  deps: DrizzleProcessedEventLogDeps,
+  eventId: string,
+  consumer: string,
+): Promise<boolean> {
+  const [row] = await deps.db
+    .select({ eventId: processedEvents.eventId })
+    .from(processedEvents)
+    .where(and(eq(processedEvents.eventId, eventId), eq(processedEvents.consumer, consumer)))
+    .limit(1);
+  return row !== undefined;
 }
+
+async function record(
+  deps: DrizzleProcessedEventLogDeps,
+  eventId: string,
+  consumer: string,
+): Promise<void> {
+  await deps.db.insert(processedEvents).values({ eventId, consumer }).onConflictDoNothing();
+}
+
+export function createDrizzleProcessedEventLog(deps: DrizzleProcessedEventLogDeps) {
+  return {
+    has: (eventId: string, consumer: string) => has(deps, eventId, consumer),
+    record: (eventId: string, consumer: string) => record(deps, eventId, consumer),
+  } satisfies ProcessedEventLog;
+}
+
+export type DrizzleProcessedEventLog = ReturnType<typeof createDrizzleProcessedEventLog>;

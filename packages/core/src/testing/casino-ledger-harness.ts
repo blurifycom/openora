@@ -17,8 +17,8 @@ import {
   Container,
   DRIZZLE,
   EVENT_BUS,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
   ModuleRegistryImpl,
   createEventBus,
   findOneOrThrow,
@@ -52,8 +52,8 @@ export function createCasinoLedger(
 ) {
   const events = createEventBus({
     broker,
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(db.drizzle.db),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: db.drizzle.db }),
   });
   const identity = new IdentityReaderService(db.drizzle);
   const audit = auditOutboxWriter(db.drizzle);

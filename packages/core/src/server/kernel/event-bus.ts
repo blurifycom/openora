@@ -1,5 +1,6 @@
 import {
   DAY_MS,
+  createCell,
   createToken,
   type Token,
   type MessageBrokerAdapter,
@@ -109,7 +110,7 @@ export function createEventBus({
     );
   }
 
-  const taps: TransactionalTap[] = [];
+  const taps = createCell<readonly TransactionalTap[]>([]);
 
   return {
     emit(event, payload) {
@@ -125,13 +126,13 @@ export function createEventBus({
       notePublishedTopic(event);
       const envelope = buildEnvelope(event, payload);
       await outbox.write(tx, envelope);
-      for (const tap of taps) {
+      for (const tap of taps.get()) {
         await tap(tx, { ...envelope, payload: parsed });
       }
     },
 
     tapTransactional(tap) {
-      taps.push(tap);
+      taps.update((current) => [...current, tap]);
     },
 
     on(event: string, handler: EventHandler, options?: SubscribeHandlerOptions): () => void {

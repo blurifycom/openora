@@ -18,21 +18,16 @@ export function serializeRow<
   CK extends keyof T = never,
 >(row: T, opts: SerializeRowOptions<T, DK, CK> = {}): SerializedRow<T, DK | CK> {
   const { dateFields = [], decimalFields = [] } = opts;
-  const result: Record<string, unknown> = { ...row };
+  const source: Record<string, unknown> = row;
+  const dates = dateFields.flatMap((key) => {
+    const val = source[key as string];
+    return val instanceof Date ? [[key as string, val.toISOString()] as const] : [];
+  });
+  const dated: Record<string, unknown> = { ...source, ...Object.fromEntries(dates) };
+  const decimals = decimalFields.flatMap((key) => {
+    const val = dated[key as string];
+    return val === null || val === undefined ? [] : [[key as string, String(val)] as const];
+  });
 
-  for (const key of dateFields) {
-    const val = result[key as string];
-    if (val instanceof Date) {
-      result[key as string] = val.toISOString();
-    }
-  }
-
-  for (const key of decimalFields) {
-    const val = result[key as string];
-    if (val !== null && val !== undefined) {
-      result[key as string] = String(val);
-    }
-  }
-
-  return result as SerializedRow<T, DK | CK>;
+  return { ...dated, ...Object.fromEntries(decimals) } as SerializedRow<T, DK | CK>;
 }

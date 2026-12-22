@@ -24,7 +24,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function inputSummary(input: unknown) {
   return {
-    inputKeys: isRecord(input) ? Object.keys(input).sort() : [],
+    inputKeys: isRecord(input) ? Object.keys(input).toSorted() : [],
     inputHash: sha256Hex(input),
   };
 }

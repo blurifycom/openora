@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { createRouterClient } from '@orpc/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AdminGuard, RedisRateLimiter, SseClientAuthorizer } from '@openora/core/server';
+import {
+  AdminGuard,
+  createRedisRateLimiter,
+  createSseClientAuthorizer,
+} from '@openora/core/server';
 import { drainAuditOutbox, listAudit } from '@openora/core/audit/server';
 import { user } from '@openora/core/pam/schema/identity';
 import { engagementFlowHarness } from '../../../testing/engagement-flow-harness.js';
@@ -78,9 +82,9 @@ beforeAll(async () => {
     roomMuteService: { drizzle, audit },
     restrictionService: { drizzle, accounts },
     moderationService: moderation,
-    authorizer: new SseClientAuthorizer(),
+    authorizer: createSseClientAuthorizer({}),
     adminGuard: new AdminGuard(drizzle, undefined),
-    limiter: new RedisRateLimiter(redis.client),
+    limiter: createRedisRateLimiter({ client: redis.client }),
   });
 });
 

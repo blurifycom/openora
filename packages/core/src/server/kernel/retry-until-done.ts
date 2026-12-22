@@ -1,4 +1,4 @@
-import { MINUTE_MS } from '@openora/core/contracts';
+import { createCell, MINUTE_MS } from '@openora/core/contracts';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export async function retryUntilDone<T>(
@@ -11,16 +11,18 @@ export async function retryUntilDone<T>(
   },
 ): Promise<T | undefined> {
   const { signal, onFailure, firstDelayMs = 1_000, maxDelayMs = MINUTE_MS } = options;
-  for (let delay = firstDelayMs; !signal.aborted; delay = Math.min(delay * 2, maxDelayMs)) {
+  const delay = createCell(firstDelayMs);
+  while (!signal.aborted) {
     try {
       return await attempt();
     } catch (err) {
       if (signal.aborted) {
         return undefined;
       }
-      onFailure(err, delay);
+      onFailure(err, delay.get());
     }
-    await sleep(delay, undefined, { signal }).catch(() => undefined);
+    await sleep(delay.get(), undefined, { signal }).catch(() => undefined);
+    delay.update((current) => Math.min(current * 2, maxDelayMs));
   }
   return undefined;
 }

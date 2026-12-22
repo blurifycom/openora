@@ -1,13 +1,13 @@
 import {
   Container,
-  BullMqJobQueue,
+  createBullMqJobQueue,
   noopScheduledJobObserver,
-  RedisCache,
-  RedisRateLimiter,
-  RedisStreamsBroker,
+  createRedisCache,
+  createRedisRateLimiter,
+  createRedisStreamsBroker,
   streamStartIdFromEnv,
-  RedisPubSubRealtimeTransport,
-  SseClientAuthorizer,
+  createRedisPubSubRealtimeTransport,
+  createSseClientAuthorizer,
   createEventBus,
   createLogger,
   createRedisClient,
@@ -33,8 +33,8 @@ import {
 import {
   DrizzleService,
   DRIZZLE,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
 } from '../db/index.js';
 import { AdminGuard, ADMIN_GUARD, AUTH_SESSION, REMOTE_SESSION_RESOLVER } from '../auth/index.js';
 import { type SelectedService } from '../plugin-host/service-placement.js';
@@ -55,12 +55,12 @@ export function registerCoreInfrastructure(container: Container<CoreTokenCatalog
     container.onDispose(() => svc.dispose());
     return svc;
   });
-  container.register(OUTBOX, () => new DrizzleOutboxWriter());
+  container.register(OUTBOX, () => createDrizzleOutboxWriter());
   container.register(EVENT_BUS, (c) =>
     createEventBus({
       broker: c.get(MESSAGE_BROKER),
       outbox: c.get(OUTBOX),
-      processedEvents: new DrizzleProcessedEventLog(c.get(DRIZZLE).db),
+      processedEvents: createDrizzleProcessedEventLog({ db: c.get(DRIZZLE).db }),
       logger: createLogger('event-bus'),
     }),
   );
@@ -87,16 +87,16 @@ function registerRedisSeams(
   { serviceName, realtimeNamespace, service }: DeploymentIdentity,
 ) {
   container.register(JOB_QUEUE, (c) => {
-    const q = new BullMqJobQueue(redisUrl, () => c.get(SCHEDULED_JOB_OBSERVER));
+    const q = createBullMqJobQueue(redisUrl, () => c.get(SCHEDULED_JOB_OBSERVER));
     container.onDispose(() => q.close());
     return q;
   });
   const redis = createRedisClient(redisUrl);
   container.onDispose(() => redis.close());
-  container.register(RATE_LIMITER, () => new RedisRateLimiter(redis));
-  container.register(CACHE, () => new RedisCache(redis));
+  container.register(RATE_LIMITER, () => createRedisRateLimiter({ client: redis }));
+  container.register(CACHE, () => createRedisCache({ client: redis }));
   container.register(MESSAGE_BROKER, () => {
-    const broker = new RedisStreamsBroker(redis, {
+    const broker = createRedisStreamsBroker(redis, {
       serviceName,
       startId: streamStartIdFromEnv(process.env['EVENT_BUS_START_ID'], service !== null),
     });
@@ -104,11 +104,11 @@ function registerRedisSeams(
     return broker;
   });
   container.register(REALTIME_TRANSPORT, () => {
-    const transport = new RedisPubSubRealtimeTransport(redis, realtimeNamespace);
+    const transport = createRedisPubSubRealtimeTransport(redis, realtimeNamespace);
     container.onDispose(() => transport.close());
     return transport;
   });
-  container.register(REALTIME_CLIENT_AUTHORIZER, () => new SseClientAuthorizer());
+  container.register(REALTIME_CLIENT_AUTHORIZER, () => createSseClientAuthorizer());
 }
 
 export function registerHostServices(

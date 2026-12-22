@@ -11,7 +11,7 @@ import {
 import { DRIZZLE } from '../db/index.js';
 import {
   ADMIN_GUARD,
-  SessionResolver,
+  createSessionResolver,
   AUTH_SESSION,
   LOCAL_SESSION_RESOLVER,
   resolveSessionChain,
@@ -100,13 +100,11 @@ function registerSessionResolvers(
   config: CreateAppConfig,
   identityIsRouteless: boolean,
 ) {
-  container.register(
-    AUTH_SESSION,
-    (c) =>
-      new SessionResolver(c.get(DRIZZLE), {
-        ...(config.authSchema ? { schema: config.authSchema } : {}),
-        readOnly: identityIsRouteless,
-      }),
+  container.register(AUTH_SESSION, (c) =>
+    createSessionResolver(c.get(DRIZZLE), {
+      ...(config.authSchema ? { schema: config.authSchema } : {}),
+      readOnly: identityIsRouteless,
+    }),
   );
   container.register(
     LOCAL_SESSION_RESOLVER,

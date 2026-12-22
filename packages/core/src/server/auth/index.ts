@@ -5,7 +5,7 @@ export { AdminGuard, ADMIN_GUARD } from './admin-guard.js';
 export type { AdminCaller } from './admin-guard.js';
 export { actorFields } from './actor-fields.js';
 export { requireAdmin } from './require-admin.js';
-export { SessionResolver, AUTH_SESSION } from './session-resolver.js';
+export { createSessionResolver, type SessionResolver, AUTH_SESSION } from './session-resolver.js';
 export {
   LOCAL_SESSION_RESOLVER,
   REMOTE_SESSION_RESOLVER,

@@ -5,11 +5,11 @@ import {
   createApp,
   createRedisClient,
   defineExtensions,
-  BullMqJobQueue,
-  RedisCache,
-  RedisRateLimiter,
-  RedisStreamsBroker,
-  RedisPubSubRealtimeTransport,
+  createBullMqJobQueue,
+  createRedisCache,
+  createRedisRateLimiter,
+  createRedisStreamsBroker,
+  createRedisPubSubRealtimeTransport,
   type CreateAppConfig,
   type Container,
   type CoreTokenCatalog,
@@ -26,7 +26,7 @@ import {
   REALTIME_CLIENT_AUTHORIZER,
 } from '@openora/core/contracts';
 import { user, session, account, verification, twoFactor } from '@openora/core/pam/schema/identity';
-import { servicesByHome, SseClientAuthorizer } from '@openora/core/testing';
+import { servicesByHome, createSseClientAuthorizer } from '@openora/core/testing';
 import { acquireTestRedisDatabase } from './redis.js';
 import { traceFetch } from './trace-recorder.js';
 import type { Hono } from 'hono';
@@ -101,27 +101,27 @@ export async function bootTestApp(config: BootTestAppConfig): Promise<TestApp> {
         container.onDispose(() => redis.close());
 
         container.register(MESSAGE_BROKER, () => {
-          const broker = new RedisStreamsBroker(redis, { serviceName, startId: '0' });
+          const broker = createRedisStreamsBroker(redis, { serviceName, startId: '0' });
           container.onDispose(() => broker.close());
           return broker;
         });
         container.register(JOB_QUEUE, (c) => {
-          const queue = new BullMqJobQueue(redisUrl, () => c.get(SCHEDULED_JOB_OBSERVER));
+          const queue = createBullMqJobQueue(redisUrl, () => c.get(SCHEDULED_JOB_OBSERVER));
           container.onDispose(() => queue.close());
           return queue;
         });
-        container.register(CACHE, () => new RedisCache(redis));
-        container.register(RATE_LIMITER, () => new RedisRateLimiter(redis));
+        container.register(CACHE, () => createRedisCache({ client: redis }));
+        container.register(RATE_LIMITER, () => createRedisRateLimiter({ client: redis }));
 
         if (!container.has(REALTIME_TRANSPORT)) {
           container.register(REALTIME_TRANSPORT, () => {
-            const transport = new RedisPubSubRealtimeTransport(redis, serviceName);
+            const transport = createRedisPubSubRealtimeTransport(redis, serviceName);
             container.onDispose(() => transport.close());
             return transport;
           });
         }
         if (!container.has(REALTIME_CLIENT_AUTHORIZER)) {
-          container.register(REALTIME_CLIENT_AUTHORIZER, () => new SseClientAuthorizer());
+          container.register(REALTIME_CLIENT_AUTHORIZER, () => createSseClientAuthorizer());
         }
       },
     );

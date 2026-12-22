@@ -197,12 +197,9 @@ function carriesBoundValues(err: Error, seen: Set<Error>): boolean {
   );
 }
 
-function causeChain(err: Error) {
-  const chain: Error[] = [];
-  for (let link: unknown = err; isError(link) && !chain.includes(link); link = link.cause) {
-    chain.push(link);
-  }
-  return chain;
+function causeChain(err: Error, seen: readonly Error[] = []): readonly Error[] {
+  const chain = [...seen, err];
+  return isError(err.cause) && !chain.includes(err.cause) ? causeChain(err.cause, chain) : chain;
 }
 
 function scrubbed(err: Error, ancestors: ReadonlySet<Error>): Record<string, unknown> {

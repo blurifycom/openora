@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisPubSubRealtimeTransport,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisPubSubRealtimeTransport,
+  createRedisStreamsBroker,
 } from '@openora/core/server';
 import { auditOutboxWriter } from '../audit/service/outbox/audit-outbox-writer.js';
 import { DrizzleAccountReader } from '../pam/identity/adapters/account-reader.service.js';
@@ -15,12 +15,12 @@ import type { TestDb, TestRedis } from './real-infra.js';
 
 export function engagementFlowHarness({ drizzle }: TestDb, { client }: TestRedis) {
   const scope = randomUUID();
-  const realtime = new RedisPubSubRealtimeTransport(client, scope);
-  const broker = new RedisStreamsBroker(client, { serviceName: scope });
+  const realtime = createRedisPubSubRealtimeTransport(client, scope);
+  const broker = createRedisStreamsBroker(client, { serviceName: scope });
   const events = createEventBus({
     broker,
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
   const identity = new IdentityReaderService(drizzle);
   return {

@@ -4,7 +4,7 @@ import { and, asc, eq, getTableColumns, gte, isNotNull, sql, type SQL } from 'dr
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { MessageBrokerAdapter } from '@openora/core/contracts';
 import { EVENT_RETENTION_MS } from '../../kernel/event-bus.js';
-import { RedisStreamsBroker } from '../../kernel/redis-streams-broker.js';
+import { createRedisStreamsBroker } from '../../kernel/redis-streams-broker.js';
 import { createPool, type DrizzleDb } from '../drizzle.js';
 import { toEnvelope } from './relay.js';
 import { eventOutbox } from './schema.js';
@@ -137,7 +137,7 @@ export async function main(
       : createClient({ url: required(env, 'REDIS_URL'), socket: { reconnectStrategy: false } });
     try {
       await redis?.connect();
-      const broker = redis && new RedisStreamsBroker(redis, { serviceName: 'outbox-replay' });
+      const broker = redis && createRedisStreamsBroker(redis, { serviceName: 'outbox-replay' });
       const report = await replayOutbox(db, broker, {
         since,
         dryRun,

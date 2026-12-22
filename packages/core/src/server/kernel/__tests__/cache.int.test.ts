@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestRedis, type TestRedis } from '@openora/core/testing';
 import { cached, invalidate } from '../cache.js';
-import { RedisCache } from '../redis-cache.js';
+import { createRedisCache, type RedisCache } from '../redis-cache.js';
 
 const TTL_MS = 60_000;
 
@@ -54,7 +54,7 @@ describe('cached', () => {
 
   beforeAll(async () => {
     redis = await createTestRedis();
-    cache = new RedisCache(redis.client);
+    cache = createRedisCache({ client: redis.client });
   });
 
   afterAll(async () => {

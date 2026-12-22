@@ -9,7 +9,12 @@ import {
   type Player,
   ACCOUNTS_BATCH_MAX,
 } from '@openora/core/contracts';
-import { TtlCache, type InternalClient, mapConcurrent } from '@openora/core/server';
+import {
+  createTtlCache,
+  type TtlCache,
+  type InternalClient,
+  mapConcurrent,
+} from '@openora/core/server';
 
 const ACCOUNT_CACHE_TTL_MS = 30_000;
 
@@ -24,7 +29,7 @@ export class RemoteAccountReader implements AccountReader {
     private readonly client: InternalClient,
     now: () => number = Date.now,
   ) {
-    this.cache = new TtlCache({
+    this.cache = createTtlCache({
       ttlMs: ACCOUNT_CACHE_TTL_MS,
       maxEntries: ACCOUNT_CACHE_MAX_ENTRIES,
       now,

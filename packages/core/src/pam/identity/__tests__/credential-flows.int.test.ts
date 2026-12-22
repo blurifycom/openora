@@ -32,13 +32,13 @@ import {
   ModuleRegistryImpl,
   type CoreTokenCatalog,
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisCache,
-  RedisPubSubRealtimeTransport,
-  RedisRateLimiter,
-  RedisStreamsBroker,
-  SessionResolver,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisCache,
+  createRedisPubSubRealtimeTransport,
+  createRedisRateLimiter,
+  createRedisStreamsBroker,
+  createSessionResolver,
 } from '@openora/core/server';
 import {
   createTestDb,
@@ -106,9 +106,9 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     password: await hashPassword(password),
   });
   const events = createEventBus({
-    broker: new RedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(db),
+    broker: createRedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db }),
   });
   const identityReader = new IdentityReaderService(drizzle);
   const mail: MailTemplate[] = [];
@@ -125,11 +125,11 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     },
   };
   const audit = auditOutboxWriter(drizzle);
-  const limiter = new RedisRateLimiter(redis.client);
-  const cache = new RedisCache(redis.client);
+  const limiter = createRedisRateLimiter({ client: redis.client });
+  const cache = createRedisCache({ client: redis.client });
   const playEligibility = new PlayEligibilityPublisher(drizzle, events, () => undefined);
   const sessions = { drizzle, events, identityReader };
-  const resolver = new SessionResolver(drizzle, {
+  const resolver = createSessionResolver(drizzle, {
     schema: { account, session, twoFactor, user, verification },
   });
   const platformConfig = definePlatformConfig(
@@ -232,7 +232,7 @@ async function credentialWorld(registration = false, loginIpLimit?: number) {
     resolver,
     loginEnforcement: new LoginEnforcementService(sessions, playEligibility),
     makeRouter: () => {
-      const realtime = new RedisPubSubRealtimeTransport(redis.client, randomUUID());
+      const realtime = createRedisPubSubRealtimeTransport(redis.client, randomUUID());
       return createIdentityRouter(
         {
           identity,

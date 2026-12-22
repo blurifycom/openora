@@ -19,10 +19,10 @@ import {
   ModuleRegistryImpl,
   type CoreTokenCatalog,
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
-  RedisRateLimiter,
-  RedisStreamsBroker,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
+  createRedisRateLimiter,
+  createRedisStreamsBroker,
   type OssContext,
 } from '@openora/core/server';
 import identityPlugin from '@openora/core/pam/plugins/identity';
@@ -75,11 +75,11 @@ async function staffWorld(isSuperAdmin: boolean, level?: 'read', database = test
   }
 
   const events = createEventBus({
-    broker: new RedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(db),
+    broker: createRedisStreamsBroker(redis.client, { serviceName: randomUUID() }),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db }),
   });
-  const rateLimiter = new RedisRateLimiter(redis.client);
+  const rateLimiter = createRedisRateLimiter({ client: redis.client });
   const container = new Container<CoreTokenCatalog>();
   container.register(DRIZZLE, () => drizzle);
   container.register(EVENT_BUS, () => events);

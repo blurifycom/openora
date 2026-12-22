@@ -3,7 +3,8 @@ import {
   InternalApiError,
   createLogger,
   type RequestSessionResolver,
-  TtlCache,
+  createTtlCache,
+  type TtlCache,
   type AuthContext,
   type SessionOutcome,
   type InternalClient,
@@ -46,7 +47,7 @@ export class RemoteSessionResolver implements RequestSessionResolver {
     private readonly client: InternalClient,
     private readonly now: () => number = Date.now,
   ) {
-    this.cache = new TtlCache({
+    this.cache = createTtlCache({
       ttlMs: SESSION_CACHE_TTL_MS,
       maxEntries: SESSION_CACHE_MAX_ENTRIES,
       now,

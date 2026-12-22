@@ -12,7 +12,7 @@ import {
   createLogger,
   DrizzleService,
   type EventBus,
-  TtlCache,
+  createTtlCache,
   type DrizzleDb,
 } from '@openora/core/server';
 import { type Session, session, user } from '../../schema/index.js';
@@ -35,7 +35,7 @@ export class SessionIdleService implements SessionIdlePolicy {
   private readonly events: EventBus;
   private readonly identityReader: IdentityReader;
   private readonly sessionLimitClock: SessionLimitClockPort | undefined;
-  private readonly forwarded = new TtlCache<true, void>({
+  private readonly forwarded = createTtlCache<true, void>({
     ttlMs: LAST_SEEN_THROTTLE_MS,
     maxEntries: FORWARDED_PRESENCE_MAX_ENTRIES,
   });

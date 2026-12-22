@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, like } from 'drizzle-orm';
 import {
   createEventBus,
-  DrizzleOutboxWriter,
-  DrizzleProcessedEventLog,
+  createDrizzleOutboxWriter,
+  createDrizzleProcessedEventLog,
   type EventBus,
 } from '@openora/core/server';
 import type {
@@ -43,8 +43,8 @@ export async function bootLedger() {
   const { drizzle } = testDb;
   const events: EventBus = createEventBus({
     broker: inertBroker,
-    outbox: new DrizzleOutboxWriter(),
-    processedEvents: new DrizzleProcessedEventLog(drizzle.db),
+    outbox: createDrizzleOutboxWriter(),
+    processedEvents: createDrizzleProcessedEventLog({ db: drizzle.db }),
   });
   const identity = new IdentityReaderService(drizzle);
   const audit = auditOutboxWriter(drizzle);

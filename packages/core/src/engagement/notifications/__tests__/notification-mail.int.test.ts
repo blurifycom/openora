@@ -12,7 +12,8 @@ import {
   type MailTemplate,
 } from '@openora/core/contracts';
 import {
-  BullMqJobQueue,
+  createBullMqJobQueue,
+  type BullMqJobQueue,
   Container,
   DRIZZLE,
   EVENT_BUS,
@@ -54,7 +55,7 @@ beforeAll(async () => {
   harness = engagementFlowHarness(db, redis);
   const { audit, directory, eligibility, events, identity, realtime } = harness;
   const url = redisUrlForWorker();
-  jobs = new BullMqJobQueue(url);
+  jobs = createBullMqJobQueue(url);
   mailJobs = new Queue(MAIL_SEND_QUEUE, { connection: { url } });
   mail = new MailService({
     sender: { send },

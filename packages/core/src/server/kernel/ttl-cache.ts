@@ -4,77 +4,63 @@ export type TtlCacheOptions = {
   now?: () => number;
 };
 
-export class TtlCache<V, P = V> {
-  private readonly entries = new Map<string, { value: V; expiresAt: number }>();
-  private readonly inFlight = new Map<string, Promise<P>>();
-  private readonly ttlMs: number;
-  private readonly maxEntries: number;
-  private readonly now: () => number;
+export function createTtlCache<V, P = V>({ ttlMs, maxEntries, now = Date.now }: TtlCacheOptions) {
+  const entries = new Map<string, { value: V; expiresAt: number }>();
+  const inFlight = new Map<string, Promise<P>>();
 
-  constructor({ ttlMs, maxEntries, now = Date.now }: TtlCacheOptions) {
-    this.ttlMs = ttlMs;
-    this.maxEntries = maxEntries;
-    this.now = now;
-  }
-
-  get(key: string): V | undefined {
-    const entry = this.entries.get(key);
-    if (!entry) {
-      return undefined;
-    }
-    if (entry.expiresAt <= this.now()) {
-      this.entries.delete(key);
-      return undefined;
-    }
-    return entry.value;
-  }
-
-  set(key: string, value: V): void {
-    this.entries.delete(key);
-    this.entries.set(key, { value, expiresAt: this.now() + this.ttlMs });
-    if (this.entries.size > this.maxEntries) {
-      const oldest = this.entries.keys().next();
-      if (!oldest.done) {
-        this.entries.delete(oldest.value);
+  return {
+    get: (key: string): V | undefined => {
+      const entry = entries.get(key);
+      if (!entry) {
+        return undefined;
       }
-    }
-  }
-
-  delete(key: string): void {
-    this.entries.delete(key);
-  }
-
-  deleteWhere(matches: (value: V) => boolean): void {
-    for (const [key, { value }] of this.entries) {
-      if (matches(value)) {
-        this.entries.delete(key);
+      if (entry.expiresAt <= now()) {
+        entries.delete(key);
+        return undefined;
       }
-    }
-  }
-
-  get size(): number {
-    return this.entries.size;
-  }
-
-  pending(key: string): Promise<P> | undefined {
-    return this.inFlight.get(key);
-  }
-
-  track(keys: readonly string[], call: Promise<P>): void {
-    for (const key of keys) {
-      this.inFlight.set(key, call);
-    }
-    const settle = () => {
-      for (const key of keys) {
-        if (this.inFlight.get(key) === call) {
-          this.inFlight.delete(key);
+      return entry.value;
+    },
+    set: (key: string, value: V): void => {
+      entries.delete(key);
+      entries.set(key, { value, expiresAt: now() + ttlMs });
+      if (entries.size > maxEntries) {
+        const oldest = entries.keys().next();
+        if (!oldest.done) {
+          entries.delete(oldest.value);
         }
       }
-    };
-    call.then(settle, settle);
-  }
-
-  clearPending(): void {
-    this.inFlight.clear();
-  }
+    },
+    delete: (key: string): void => {
+      entries.delete(key);
+    },
+    deleteWhere: (matches: (value: V) => boolean): void => {
+      for (const [key, { value }] of entries) {
+        if (matches(value)) {
+          entries.delete(key);
+        }
+      }
+    },
+    get size(): number {
+      return entries.size;
+    },
+    pending: (key: string): Promise<P> | undefined => inFlight.get(key),
+    track: (keys: readonly string[], call: Promise<P>): void => {
+      for (const key of keys) {
+        inFlight.set(key, call);
+      }
+      const settle = () => {
+        for (const key of keys) {
+          if (inFlight.get(key) === call) {
+            inFlight.delete(key);
+          }
+        }
+      };
+      call.then(settle, settle);
+    },
+    clearPending: (): void => {
+      inFlight.clear();
+    },
+  };
 }
+
+export type TtlCache<V, P = V> = ReturnType<typeof createTtlCache<V, P>>;
