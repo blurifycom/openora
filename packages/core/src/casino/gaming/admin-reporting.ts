@@ -134,6 +134,21 @@ function rankAllGamesByRounds(
   return rankByRounds(deps, filter);
 }
 
+function completedRounds({
+  dateFrom,
+  dateTo,
+  currency,
+  gameType,
+}: Pick<GameCurrencyRankingFilter, 'dateFrom' | 'dateTo' | 'currency' | 'gameType'>) {
+  return and(
+    eq(gameRound.status, 'completed'),
+    gte(gameRound.startedAt, dateFrom),
+    lte(gameRound.startedAt, dateTo),
+    currency ? eq(gameRound.currency, currency) : undefined,
+    gameType ? eq(game.gameType, gameType) : undefined,
+  );
+}
+
 async function rankGamesPerCurrency(
   deps: DrizzleAdminGameReportingDeps,
   {
@@ -147,13 +162,7 @@ async function rankGamesPerCurrency(
     maxCurrencies,
   }: GameCurrencyRankingFilter,
 ): Promise<GameCurrencyRanking> {
-  const rounds = and(
-    eq(gameRound.status, 'completed'),
-    gte(gameRound.startedAt, dateFrom),
-    lte(gameRound.startedAt, dateTo),
-    currency ? eq(gameRound.currency, currency) : undefined,
-    gameType ? eq(game.gameType, gameType) : undefined,
-  );
+  const rounds = completedRounds({ dateFrom, dateTo, currency, gameType });
   const db = deps.drizzle.db;
   const order = sortDir === 'asc' ? sql`asc` : sql`desc`;
   const ranked = db
@@ -233,13 +242,7 @@ async function rankProvidersPerCurrency(
     maxCurrencies,
   }: ProviderCurrencyRankingFilter,
 ): Promise<ProviderCurrencyRanking> {
-  const rounds = and(
-    eq(gameRound.status, 'completed'),
-    gte(gameRound.startedAt, dateFrom),
-    lte(gameRound.startedAt, dateTo),
-    currency ? eq(gameRound.currency, currency) : undefined,
-    gameType ? eq(game.gameType, gameType) : undefined,
-  );
+  const rounds = completedRounds({ dateFrom, dateTo, currency, gameType });
   const db = deps.drizzle.db;
   const order = sortDir === 'asc' ? sql`asc` : sql`desc`;
   const ranked = db
