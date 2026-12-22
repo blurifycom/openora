@@ -1,3 +1,4 @@
+import type { Cell } from '@openora/core/contracts';
 import * as z from 'zod';
 import { MailTemplateSchema, TimestampSchema, UuidSchema } from '@openora/core/contracts';
 import type { CoreTokenCatalog, Plugin } from '@openora/core/server';
@@ -28,18 +29,19 @@ const SecurityAlertDispatchJobSchema = z.object({
   occurredAt: TimestampSchema,
 });
 
-export function wireNotificationJobs(jobs: Jobs, refs: NotificationsRefs): void {
-  workKycResubmissionNotices(jobs, refs);
-  workNotificationDispatch(jobs, refs);
-  workSecurityAlerts(jobs, refs);
-  workRetentionPurge(jobs, refs);
+export function wireNotificationJobs(jobs: Jobs, bindings: Cell<NotificationsRefs>): void {
+  workKycResubmissionNotices(jobs, bindings);
+  workNotificationDispatch(jobs, bindings);
+  workSecurityAlerts(jobs, bindings);
+  workRetentionPurge(jobs, bindings);
 }
 
-function workKycResubmissionNotices(jobs: Jobs, refs: NotificationsRefs): void {
+function workKycResubmissionNotices(jobs: Jobs, bindings: Cell<NotificationsRefs>): void {
   jobs.worker({
     queue: KYC_RESUBMISSION_NOTIFY_QUEUE,
     schema: KycResubmissionNotifyJobSchema,
     handler: async ({ payload }) => {
+      const refs = bindings.get();
       if (!refs.service) {
         return;
       }
@@ -60,6 +62,7 @@ function workKycResubmissionNotices(jobs: Jobs, refs: NotificationsRefs): void {
       });
     },
     onDeadLetter: async (jobCtx, error) => {
+      const refs = bindings.get();
       notificationsLogger.error(
         { err: error, userId: jobCtx.payload.userId, jobId: jobCtx.id },
         'kyc resubmission notice exhausted retries',
@@ -83,11 +86,12 @@ function workKycResubmissionNotices(jobs: Jobs, refs: NotificationsRefs): void {
   });
 }
 
-function workNotificationDispatch(jobs: Jobs, refs: NotificationsRefs): void {
+function workNotificationDispatch(jobs: Jobs, bindings: Cell<NotificationsRefs>): void {
   jobs.worker({
     queue: NOTIFICATIONS_DISPATCH_QUEUE,
     schema: NotificationDispatchJobSchema,
     handler: async ({ payload }) => {
+      const refs = bindings.get();
       if (!refs.service) {
         return;
       }
@@ -119,11 +123,12 @@ function workNotificationDispatch(jobs: Jobs, refs: NotificationsRefs): void {
   });
 }
 
-function workSecurityAlerts(jobs: Jobs, refs: NotificationsRefs): void {
+function workSecurityAlerts(jobs: Jobs, bindings: Cell<NotificationsRefs>): void {
   jobs.worker({
     queue: SECURITY_ALERT_DISPATCH_QUEUE,
     schema: SecurityAlertDispatchJobSchema,
     handler: async ({ payload }) => {
+      const refs = bindings.get();
       await dispatchSecurityAlertMail(
         refs,
         payload.userId,
@@ -140,11 +145,12 @@ function workSecurityAlerts(jobs: Jobs, refs: NotificationsRefs): void {
   });
 }
 
-function workRetentionPurge(jobs: Jobs, refs: NotificationsRefs): void {
+function workRetentionPurge(jobs: Jobs, bindings: Cell<NotificationsRefs>): void {
   jobs.worker({
     queue: NOTIFICATIONS_RETENTION_PURGE_QUEUE,
     schema: z.object({}),
     handler: async () => {
+      const refs = bindings.get();
       if (!refs.service) {
         return;
       }

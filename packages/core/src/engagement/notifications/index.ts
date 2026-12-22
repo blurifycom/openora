@@ -1,5 +1,6 @@
 export {
-  NotificationsService,
+  createNotificationsService,
+  type NotificationsService,
   NotificationNotFoundError,
   NotificationOwnershipError,
 } from './service/notifications.service.js';

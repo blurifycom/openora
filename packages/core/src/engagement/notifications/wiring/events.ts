@@ -1,4 +1,4 @@
-import type { DomainEventPayload } from '@openora/core/contracts';
+import type { Cell, DomainEventPayload } from '@openora/core/contracts';
 import type { CoreTokenCatalog, Plugin } from '@openora/core/server';
 import { buildRgLimitAdminUpdatedNotification } from '../service/event-map/build-rg-limit-admin-updated-notification.js';
 import { buildChatRoomScheduledForDeletionNotification } from '../service/event-map/chat-and-social-notification-events.js';
@@ -23,18 +23,19 @@ const RETRY = { attempts: 5, backoff: { type: 'exponential', delayMs: 1000 } } a
 
 const LEGACY_DISPATCH_TEXT = { title: '', body: '' } as const;
 
-export function wireNotificationEvents(events: Events, refs: NotificationsRefs): void {
-  subscribeToCreated(events, refs);
-  subscribeToMappedEvents(events, refs);
-  subscribeToWelcomeMail(events, refs);
-  subscribeToSecurityLogin(events, refs);
-  subscribeToLimitChange(events, refs);
-  subscribeToRoomDeletion(events, refs);
-  subscribeToKycResubmission(events, refs);
+export function wireNotificationEvents(events: Events, bindings: Cell<NotificationsRefs>): void {
+  subscribeToCreated(events, bindings);
+  subscribeToMappedEvents(events, bindings);
+  subscribeToWelcomeMail(events, bindings);
+  subscribeToSecurityLogin(events, bindings);
+  subscribeToLimitChange(events, bindings);
+  subscribeToRoomDeletion(events, bindings);
+  subscribeToKycResubmission(events, bindings);
 }
 
-function subscribeToCreated(events: Events, refs: NotificationsRefs): void {
+function subscribeToCreated(events: Events, bindings: Cell<NotificationsRefs>): void {
   events.on('notifications.created', async (payload) => {
+    const refs = bindings.get();
     const record = await requireNotificationsService(refs).getById(payload.notificationId);
     if (record) {
       publishNotification(refs, record);
@@ -42,9 +43,10 @@ function subscribeToCreated(events: Events, refs: NotificationsRefs): void {
   });
 }
 
-function subscribeToMappedEvents(events: Events, refs: NotificationsRefs): void {
+function subscribeToMappedEvents(events: Events, bindings: Cell<NotificationsRefs>): void {
   for (const entry of notificationEventMap) {
     events.on(entry.event, async (payload, envelope) => {
+      const refs = bindings.get();
       if (!envelope) {
         return;
       }
@@ -92,8 +94,9 @@ async function isEligibleForPromotions(
   }
 }
 
-function subscribeToWelcomeMail(events: Events, refs: NotificationsRefs): void {
+function subscribeToWelcomeMail(events: Events, bindings: Cell<NotificationsRefs>): void {
   events.on('identity.email.verified', async ({ userId, ip }) => {
+    const refs = bindings.get();
     requireNotificationsService(refs);
     if (!refs.mailDispatch) {
       return;
@@ -107,8 +110,9 @@ function subscribeToWelcomeMail(events: Events, refs: NotificationsRefs): void {
   });
 }
 
-function subscribeToSecurityLogin(events: Events, refs: NotificationsRefs): void {
+function subscribeToSecurityLogin(events: Events, bindings: Cell<NotificationsRefs>): void {
   events.on('identity.authentication.succeeded', async ({ userId }, envelope) => {
+    const refs = bindings.get();
     const jobQueue = requireNotificationsJobQueue(refs);
     if (!refs.identityReader) {
       return;
@@ -134,8 +138,9 @@ function subscribeToSecurityLogin(events: Events, refs: NotificationsRefs): void
   });
 }
 
-function subscribeToLimitChange(events: Events, refs: NotificationsRefs): void {
+function subscribeToLimitChange(events: Events, bindings: Cell<NotificationsRefs>): void {
   events.on('rg.limit.set', async (payload, envelope) => {
+    const refs = bindings.get();
     if (payload.reason === null) {
       return;
     }
@@ -175,8 +180,9 @@ async function enqueueRoomDeletionNotices(
   }
 }
 
-function subscribeToRoomDeletion(events: Events, refs: NotificationsRefs): void {
+function subscribeToRoomDeletion(events: Events, bindings: Cell<NotificationsRefs>): void {
   events.on('chat.room.scheduled_for_deletion', async (payload, envelope) => {
+    const refs = bindings.get();
     if (!envelope?.eventId) {
       notificationsLogger.warn(
         { roomId: payload.roomId },
@@ -188,8 +194,9 @@ function subscribeToRoomDeletion(events: Events, refs: NotificationsRefs): void 
   });
 }
 
-function subscribeToKycResubmission(events: Events, refs: NotificationsRefs): void {
+function subscribeToKycResubmission(events: Events, bindings: Cell<NotificationsRefs>): void {
   events.on('compliance.kyc.updated', async (payload, envelope) => {
+    const refs = bindings.get();
     if (!isStaffKycResubmissionRequest(payload)) {
       return;
     }
