@@ -3,7 +3,6 @@ import {
   RankRewardClaimRestrictedError,
   RankRewardIdempotencyKeyReusedError,
 } from '../service/rank/rank.errors.js';
-import { getAdminRankLadder } from '../service/rank/get-admin-rank-ladder.js';
 import { setRankLadder } from '../service/rank/set-rank-ladder.js';
 import { getRankConfig } from '../service/rank/get-rank-config.js';
 import { setRankConfig } from '../service/rank/set-rank-config.js';
@@ -68,7 +67,7 @@ export function rankAdminRouter(
   return {
     get: os.admin.ranks.get
       .use(requireAdmin(adminGuard, 'bonus', 'view'))
-      .handler(() => getAdminRankLadder(admin)),
+      .handler(() => getRankLadder(admin)),
 
     rewards: os.admin.ranks.rewards
       .use(requireAdmin(adminGuard, 'bonus', 'view'))

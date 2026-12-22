@@ -106,8 +106,7 @@ async function findContestableTiers(
     .from(promoRankChallengeClaim)
     .where(sql`${promoRankChallengeClaim.tierId} in ${crossed.map((t) => t.id)}`);
   const claimedIds = new Set(alreadyClaimed.map((c) => c.tierId));
-  const contestable = crossed.filter((t) => !claimedIds.has(t.id));
-  return contestable;
+  return crossed.filter((t) => !claimedIds.has(t.id));
 }
 
 export async function recordChallengeWager(

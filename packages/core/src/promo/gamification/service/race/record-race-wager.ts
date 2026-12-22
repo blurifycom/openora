@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { WagerTrackingArgs, WagerTrackingWalletCredit } from '@openora/core/contracts';
 import { type DrizzleTx, moneyCompare } from '@openora/core/server';
 import { promoRaceRoundWager } from '../../schema/index.js';
+import { SETTLED_PRODUCT } from '../shared/settled-product.js';
 import type { RaceDeps, OpenRace } from './race.types.js';
 import { addToRaceStanding } from './add-to-race-standing.js';
 import { convertToRaceCurrency } from './convert-to-race-currency.js';
@@ -12,8 +13,6 @@ import { openRaceRows } from './open-race-rows.js';
 async function findOpenRaces(tx: DrizzleTx, at: Date, product: string): Promise<OpenRace[]> {
   return (await openRaceRows(tx, at)).filter(countsProduct(product));
 }
-
-const SETTLED_PRODUCT = 'sportsbook';
 
 export async function recordRaceWager(
   deps: RaceDeps,

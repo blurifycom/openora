@@ -72,7 +72,7 @@ export const RULES = {
       include: [
         `${CORE}/promo/bonus/**`,
         `${CORE}/promo/gamification/**/*{payout,rakeback,reward,claim,cash,liability}*`,
-        `${CORE}/promo/gamification/service/{rakeback,rank,streak,shared}/**`,
+        `${CORE}/promo/gamification/service/**`,
       ],
     },
     {
