@@ -1,5 +1,6 @@
 import {
   DrizzleService,
+  chunk,
   createLogger,
   findOneOrThrow,
   pageToOffset,
@@ -355,15 +356,6 @@ type ReplaceGameGeoRulesBatch = ReturnType<typeof ReplaceGameGeoRulesInputSchema
 
 const GEO_RULE_SYNC_GAMES_PER_TX = 500;
 const GEO_RULE_SYNC_ROWS_PER_STATEMENT = 5000;
-
-export function chunk<T>(items: readonly T[], size: number): T[][] {
-  if (!Number.isInteger(size) || size < 1) {
-    throw new RangeError(`chunk size must be a positive integer, got ${size}`);
-  }
-  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
-    items.slice(i * size, (i + 1) * size),
-  );
-}
 
 type GameCountry = Pick<typeof gameGeoRule.$inferSelect, 'gameId' | 'countryCode'>;
 

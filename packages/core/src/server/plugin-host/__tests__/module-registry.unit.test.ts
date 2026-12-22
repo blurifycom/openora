@@ -1,6 +1,6 @@
 import * as z from 'zod';
-import { describe, expect, it } from 'vitest';
-import { queue } from '@openora/core/contracts';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import { queue, type DomainEventPayload } from '@openora/core/contracts';
 import { Container } from '../../kernel/index.js';
 import { ModuleRegistryImpl } from '../module-registry.js';
 
@@ -34,6 +34,32 @@ describe('a required-only module', () => {
       { owner: 'identity', kind: 'event', name: 'wallet.deposit.completed' },
       { owner: 'identity', kind: 'trigger', name: 'agent triggers' },
       { owner: 'identity', kind: 'job', name: 'identity-job' },
+    ]);
+  });
+});
+
+describe('events.on', () => {
+  it('types the payload of a known topic and leaves an unknown topic as unknown', () => {
+    const reg = new ModuleRegistryImpl(new Container());
+    reg.events.on('wallet.deposit.completed', (payload) => {
+      expectTypeOf(payload).toEqualTypeOf<DomainEventPayload<'wallet.deposit.completed'>>();
+    });
+    reg.events.on('overlay.custom.topic', (payload) => {
+      expectTypeOf(payload).toBeUnknown();
+    });
+    for (const topic of ['rg.self_exclusion.activated', 'player.account.closed'] as const) {
+      reg.events.on(topic, (payload) => {
+        expectTypeOf(payload).toEqualTypeOf<
+          DomainEventPayload<'rg.self_exclusion.activated' | 'player.account.closed'>
+        >();
+      });
+    }
+
+    expect([...reg.events.getAll().keys()]).toEqual([
+      'wallet.deposit.completed',
+      'overlay.custom.topic',
+      'rg.self_exclusion.activated',
+      'player.account.closed',
     ]);
   });
 });

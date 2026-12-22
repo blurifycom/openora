@@ -1,4 +1,3 @@
-import { DatabaseError } from 'pg';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { tagKeys, WITHDRAWAL_SCREENER } from '@openora/core/contracts';
@@ -14,7 +13,6 @@ import {
 import {
   assignedByCountBreachOnly,
   mergeAssignMetadata,
-  pgErrorCode,
   resolveRemovalReason,
   TagRemovalReasonRequiredError,
   tagChangeAuditEntry,
@@ -251,36 +249,6 @@ describe('resolveRemovalReason', () => {
   it('falls back to the default for a non sticky blank reason', () => {
     expect(resolveRemovalReason('   ', false)).toBe('manual tag removal');
     expect(resolveRemovalReason('', false)).toBe('manual tag removal');
-  });
-});
-
-describe('pgErrorCode', () => {
-  const dbError = (code: string) => {
-    const error = new DatabaseError('x', 0, 'error');
-    error.code = code;
-    return error;
-  };
-
-  it('reads the code of the driver error itself', () => {
-    expect(pgErrorCode(dbError('23505'))).toBe('23505');
-  });
-
-  it('reads the code of a driver error wrapped under .cause', () => {
-    expect(pgErrorCode(new Error('Failed query', { cause: dbError('23503') }))).toBe('23503');
-  });
-
-  it.each([
-    ['null', null],
-    ['a string', '23505'],
-    ['a plain object with a code', { code: '23505' }],
-    ['an error without a cause', new Error('x')],
-    ['an error with a plain object cause', new Error('x', { cause: { code: '23505' } })],
-    [
-      'a doubly wrapped driver error',
-      new Error('x', { cause: new Error('y', { cause: dbError('23505') }) }),
-    ],
-  ])('returns undefined for %s', (_name, error) => {
-    expect(pgErrorCode(error)).toBeUndefined();
   });
 });
 

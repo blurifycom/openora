@@ -7,10 +7,10 @@ import {
   makeNotFoundError,
   makeConflictError,
   pageToOffset,
+  pgErrorCode,
   alreadyInUseError,
 } from '@openora/core/server';
 import { and, asc, count, desc, eq, isNull, notInArray, sql } from 'drizzle-orm';
-import { DatabaseError } from 'pg';
 import {
   AssignPlayerTagInput,
   CreateTagInput,
@@ -39,16 +39,6 @@ import type { PlayerTagAssignMetadata } from '../contract/player-tag-assign-meta
 type AssignPlayerTagArgs = AssignPlayerTagInput & {
   assignMetadata?: PlayerTagAssignMetadata | null;
 };
-
-export function pgErrorCode(e: unknown): string | undefined {
-  if (e instanceof DatabaseError) {
-    return e.code;
-  }
-  if (e instanceof Error && e.cause instanceof DatabaseError) {
-    return e.cause.code;
-  }
-  return undefined;
-}
 
 export const TagNotFoundError = makeNotFoundError('Tag');
 export const TagAlreadyInUseError = alreadyInUseError('Tag');

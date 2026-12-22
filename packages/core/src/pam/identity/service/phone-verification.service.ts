@@ -1,6 +1,5 @@
 import { MINUTE_MS } from '@openora/core/contracts';
 import { ORPCError } from '@orpc/server';
-import { DatabaseError } from 'pg';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import {
   type Auth,
@@ -8,6 +7,7 @@ import {
   type DrizzleService,
   type NodeHeaders,
   assertRateLimit,
+  isUniqueConstraintViolation,
 } from '@openora/core/server';
 import type {
   ClientMeta,
@@ -44,15 +44,6 @@ export function phoneVerificationCooldownError(retryAfterMs: number) {
 
 export function phoneVerificationInvalidError() {
   return new ORPCError('UNPROCESSABLE_CONTENT', { message: 'The code is invalid or expired.' });
-}
-
-export function isPhoneNumberCollision(error: unknown): boolean {
-  const cause = error instanceof DatabaseError ? error : (error as Error)?.cause;
-  return (
-    cause instanceof DatabaseError &&
-    cause.code === '23505' &&
-    cause.constraint === 'user_phoneNumber_unique'
-  );
 }
 
 export type PhoneVerificationServiceDeps = {
@@ -276,7 +267,7 @@ export class PhoneVerificationService {
         previousPhoneVerified = before?.phoneVerified ?? false;
       });
     } catch (error) {
-      if (isPhoneNumberCollision(error)) {
+      if (isUniqueConstraintViolation(error, 'user_phoneNumber_unique')) {
         throw new ORPCError('CONFLICT', { message: 'Phone number is unavailable.' });
       }
       throw error;

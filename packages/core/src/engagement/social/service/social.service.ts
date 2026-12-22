@@ -5,6 +5,7 @@ import {
   type EventBus,
   createDomainError,
   createLogger,
+  isUniqueConstraintViolation,
   makeConflictError,
   makeNotFoundError,
   pageToOffset,
@@ -72,23 +73,6 @@ export const FriendRequestRefusedError = makeConflictError(
 export const FriendshipNotFoundError = makeNotFoundError('Friendship');
 
 export const FriendRequestNotFoundError = makeNotFoundError('FriendRequest');
-
-export function pgErrorCode(e: unknown): string | undefined {
-  if (typeof e !== 'object' || e === null) {
-    return undefined;
-  }
-  if ('code' in e && typeof e.code === 'string') {
-    return e.code;
-  }
-  if ('cause' in e) {
-    return pgErrorCode(e.cause);
-  }
-  return undefined;
-}
-
-export function isUniqueConstraintViolation(e: unknown): boolean {
-  return pgErrorCode(e) === '23505';
-}
 
 function toFriendshipDto(row: FriendshipRow) {
   return serializeRow(row, {

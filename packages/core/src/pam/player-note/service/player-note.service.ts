@@ -32,10 +32,10 @@ import type {
 const DATE_FIELDS = ['createdAt', 'editedAt', 'updatedAt'] as const;
 
 export const PlayerNotFoundError = makeNotFoundError('Player');
-export const PlayerNoteNotFoundError = makeNotFoundError('Player note');
-export const PlayerNoteOwnershipError = makeOwnershipError('PlayerNote');
-export const PlayerNoteImmutableError = createDomainError<[]>(
-  'PlayerNoteImmutableError',
+const PlayerNoteNotFoundError = makeNotFoundError('Player note', 'NOT_FOUND');
+export const PlayerNoteOwnershipError = makeOwnershipError('PlayerNote', 'FORBIDDEN');
+const PlayerNoteImmutableError = createDomainError<[]>(
+  { name: 'PlayerNoteImmutableError', code: 'FORBIDDEN' },
   () => 'A note added by an approved agent proposal cannot be edited or deleted',
 );
 

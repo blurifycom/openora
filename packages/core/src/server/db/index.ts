@@ -10,6 +10,8 @@ export {
   findOneOrThrow,
   pageToOffset,
   isUniqueConstraintViolation,
+  pgErrorCode,
+  chunk,
   escapeLike,
   likeContains,
   likePrefix,

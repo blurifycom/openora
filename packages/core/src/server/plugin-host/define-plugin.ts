@@ -2,6 +2,8 @@ import type * as z from 'zod';
 import type {
   ActionTypeContract,
   ActionTypeImplementation,
+  DomainEventName,
+  DomainEventPayload,
   EventEnvelope,
   McpToolContract,
   McpToolHandler,
@@ -13,6 +15,7 @@ import type {
   TriggerDescriptor,
   WorkerRegistration,
 } from '@openora/core/contracts';
+import type { EventHandler } from '../kernel/index.js';
 
 export type McpToolDefinition = {
   name: string;
@@ -31,8 +34,6 @@ export type RouterFactory<C extends TokenCatalog> = (
   c: TypedContainer<C>,
   options?: { mounted: boolean },
 ) => unknown;
-
-export type EventHandler = (payload: unknown, envelope?: EventEnvelope) => void | Promise<void>;
 
 export type TriggerListener = (
   trigger: TriggerDescriptor,
@@ -96,6 +97,11 @@ export type ModuleRegistry<C extends TokenCatalog> = {
     getInternal(): Map<string, RouterFactory<C>>;
   };
   events: {
+    on<K extends DomainEventName>(
+      event: K,
+      handler: EventHandler<DomainEventPayload<K>>,
+      options?: EventSubscriptionOptions,
+    ): void;
     on(event: string, handler: EventHandler, options?: EventSubscriptionOptions): void;
     getAll(): Map<string, RegisteredEventHandler[]>;
   };

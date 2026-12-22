@@ -53,7 +53,7 @@ This is real-money regulated gambling. A defect here moves a player's money or b
 - Headless means no frontend UI belongs here; consumers build over `@openora/core/react`.
 - This repository is public. A client's or vendor's name, and a client's ticket id, must never appear in a file name or in file content - `pnpm check:hygiene` fails the build on either. Describe the behaviour or name the port instead; ticket ids belong in the commit message and the PR description.
 - The `SealedToken` services in `packages/core/src/compliance/sealed.ts` (RG enforcement, KYC writes, AML/SAR, ledger writes, RNG) are the ones an operator may never override. Do not add a rebind path around one.
-- Admin routes resolve the shared `AdminGuard` in `plugin.ts`; the handler's first statement awaits `adminGuard.assert(context, <resource>, <action>)`.
+- Admin routes resolve the shared `AdminGuard` in `plugin.ts`; the handler's first statement awaits `adminGuard.assert(context, <resource>, <action>)`, or the route has `.use(requireAdmin(adminGuard, <resource>, <action>))`.
 - Serialize `pnpm regen` and `pnpm gen:agents` across agents. They rewrite shared generated state; one owner runs each command after parallel edits finish.
 
 ## Code Review Rules
@@ -74,7 +74,7 @@ Report defects a reader can act on: a concrete input or state and the wrong resu
 
 ### Authorization and trust boundaries
 
-- Flag an admin handler whose first statement does not await `adminGuard.assert(context, <resource>, <action>)`, a player route that reads or writes another player's resource, an unverified webhook, and a secret or PII written to a log or an error message.
+- Flag an admin handler whose first statement does not await `adminGuard.assert(context, <resource>, <action>)` and whose route has no `requireAdmin` middleware, a player route that reads or writes another player's resource, an unverified webhook, and a secret or PII written to a log or an error message.
 
 ### Contracts and data
 

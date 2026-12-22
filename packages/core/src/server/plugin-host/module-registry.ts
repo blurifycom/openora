@@ -1,4 +1,4 @@
-import type { Container } from '../kernel/index.js';
+import type { Container, EventHandler } from '../kernel/index.js';
 import type {
   ActionTypeContract,
   McpToolContract,
@@ -19,7 +19,6 @@ import type {
   RouterFactory,
   TriggerListener,
   TypedContainer,
-  EventHandler,
   RegisteredEventHandler,
   EventSubscriptionOptions,
   ServiceView,
@@ -161,7 +160,7 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
     );
   }
 
-  events = {
+  events: ModuleRegistry<C>['events'] = {
     on: (event: string, handler: EventHandler, options?: EventSubscriptionOptions) => {
       if (this.withholds('event', event)) {
         return;

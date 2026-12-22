@@ -2,7 +2,6 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   byGameAndCountry,
-  chunk,
   gameCountryKey,
   mirrorTargetOf,
   missingCountryCodes,
@@ -90,39 +89,6 @@ describe('pairGeoRuleChanges', () => {
     pairGeoRuleChanges(before, after);
     expect(after.map((row) => row.countryCode)).toEqual(['FR', 'AT']);
     expect(before[0]?.createdAt).toBe(at);
-  });
-});
-
-describe('chunk', () => {
-  it.each([
-    [[1, 2, 3, 4, 5], 2, [[1, 2], [3, 4], [5]]],
-    [
-      [1, 2, 3, 4],
-      2,
-      [
-        [1, 2],
-        [3, 4],
-      ],
-    ],
-    [[1, 2], 5, [[1, 2]]],
-    [[], 3, []],
-    [[1, 2, 3], 1, [[1], [2], [3]]],
-  ])('splits %j by %i', (items, size, expected) => {
-    expect(chunk(items, size)).toEqual(expected);
-  });
-
-  it.each([0, -1, -500, Number.NaN])('refuses size %s instead of dropping items', (size) => {
-    expect(() => chunk([1, 2, 3], size)).toThrow();
-  });
-
-  it('concatenating the chunks gives the input back, each at most size long', () => {
-    fc.assert(
-      fc.property(fc.array(fc.integer()), fc.integer({ min: 1, max: 50 }), (items, size) => {
-        const chunks = chunk(items, size);
-        expect(chunks.flat()).toEqual(items);
-        expect(chunks.every((part) => part.length >= 1 && part.length <= size)).toBe(true);
-      }),
-    );
   });
 });
 

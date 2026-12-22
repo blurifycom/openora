@@ -11,7 +11,6 @@ export type {
   RegisteredMcpTool,
   RegisteredActionType,
   RegisteredTriggerListener,
-  EventHandler,
   TriggerListener,
   RegisteredEventHandler,
   TypedContainer,

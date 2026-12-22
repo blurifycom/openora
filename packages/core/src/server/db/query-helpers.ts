@@ -19,28 +19,41 @@ export function pageToOffset(page: number, limit: number) {
   return (page - 1) * limit;
 }
 
-export function isUniqueConstraintViolation(e: unknown): boolean {
-  let current = e;
+function* causeChain(e: unknown) {
   const seen = new Set<unknown>();
+  let current = e;
   while (typeof current === 'object' && current !== null && !seen.has(current)) {
     seen.add(current);
-    if ('code' in current && current.code === '23505') {
+    yield current;
+    current = 'cause' in current ? current.cause : null;
+  }
+}
+
+export function pgErrorCode(e: unknown): string | undefined {
+  for (const link of causeChain(e)) {
+    if ('code' in link && typeof link.code === 'string') {
+      return link.code;
+    }
+  }
+  return undefined;
+}
+
+export function isUniqueConstraintViolation(e: unknown, constraint?: string): boolean {
+  for (const link of causeChain(e)) {
+    const named =
+      constraint === undefined || ('constraint' in link && link.constraint === constraint);
+    if (named && 'code' in link && link.code === '23505') {
       return true;
     }
-    current = 'cause' in current ? current.cause : null;
   }
   return false;
 }
 
 export function uniqueConstraintName(e: unknown): string | null {
-  let current = e;
-  const seen = new Set<unknown>();
-  while (typeof current === 'object' && current !== null && !seen.has(current)) {
-    seen.add(current);
-    if ('constraint' in current && typeof current.constraint === 'string') {
-      return current.constraint;
+  for (const link of causeChain(e)) {
+    if ('constraint' in link && typeof link.constraint === 'string') {
+      return link.constraint;
     }
-    current = 'cause' in current ? current.cause : null;
   }
   return null;
 }
@@ -202,6 +215,15 @@ export function likeContains(value: string): string {
 
 export function likePrefix(value: string): string {
   return `${escapeLike(value)}%`;
+}
+
+export function chunk<T>(items: readonly T[], size: number): T[][] {
+  if (!Number.isInteger(size) || size < 1) {
+    throw new RangeError(`chunk size must be a positive integer, got ${size}`);
+  }
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, i) =>
+    items.slice(i * size, (i + 1) * size),
+  );
 }
 
 export async function mapConcurrent<T, R>(
