@@ -119,6 +119,9 @@ is `SPORTSBOOK_LEDGER` unchanged.
 - **The `reversed_transaction_id` unique index is built without `CONCURRENTLY`**, as the
   `wallet_transaction` indexes of migrations 0029 and 0035 were: the column is new and empty, but
   the build still holds a write lock on `wallet_transaction` for one scan of the table.
+- **`wallet_transaction_withdrawal_reviewed_at_idx` finds the withdrawals decided since a moment**,
+  for a staff queue that counts today's decisions. It holds withdrawals only, so bets and wins do
+  not maintain it, and it is built without `CONCURRENTLY` as well.
 - **`ledger_api_request` is the reverse-once guard for this API's own keys.** A TRUNCATE of it
   removes that guard (the wallet's own guard above stays). The table grows with every key and has
   no retention yet.

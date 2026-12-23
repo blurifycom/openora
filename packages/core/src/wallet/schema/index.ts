@@ -201,6 +201,9 @@ export const walletTransaction = pgTable(
     index('wallet_transaction_destination_address_idx').on(sql`lower(${t.destinationAddress})`),
     index('wallet_transaction_provider_ref_idx').on(t.providerRefId),
     index('wallet_transaction_status_type_created_at_idx').on(t.status, t.type, t.createdAt),
+    index('wallet_transaction_withdrawal_reviewed_at_idx')
+      .on(t.reviewedAt)
+      .where(sql`${t.type} = 'withdrawal'`),
     index('wallet_transaction_wallet_id_type_status_idx').on(t.walletId, t.type, t.status),
     index('wallet_transaction_wallet_id_status_created_at_idx').on(
       t.walletId,
