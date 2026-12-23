@@ -1,6 +1,7 @@
 import { MINUTE_MS } from '@openora/core/contracts';
 import { Pool } from 'pg';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { createLogger } from '../kernel/logger.js';
 
 export type DrizzleDb = NodePgDatabase;
 export type DrizzleTx = Parameters<Parameters<DrizzleDb['transaction']>[0]>[0];
@@ -28,7 +29,7 @@ const MAIN_POOL_SIZE_ENV: PoolSizeEnv = { env: 'DATABASE_POOL_MAX', fallback: DE
 
 export function createPool(connectionString: string, size: PoolSizeEnv = MAIN_POOL_SIZE_ENV): Pool {
   const max = positiveIntegerEnv(size.env, size.fallback);
-  return new Pool({
+  const pool = new Pool({
     connectionString,
     max,
     min: Math.min(WARM_POOL_CONNECTIONS, max),
@@ -41,6 +42,18 @@ export function createPool(connectionString: string, size: PoolSizeEnv = MAIN_PO
       DEFAULT_POOL_ACQUIRE_TIMEOUT_MS,
     ),
   });
+  logDroppedConnections(pool);
+  return pool;
+}
+
+function logDroppedConnections(pool: Pool): void {
+  const onDropInUse = (err: Error) =>
+    createLogger('db').error({ err }, 'database connection dropped while in use');
+  pool.on('error', (err) =>
+    createLogger('db').error({ err }, 'idle database pool connection error'),
+  );
+  pool.on('acquire', (client) => client.on('error', onDropInUse));
+  pool.on('release', (_err, client) => client.off('error', onDropInUse));
 }
 
 export function createDrizzleDb(connectionString?: string): DrizzleDb {

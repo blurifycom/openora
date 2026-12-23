@@ -39,7 +39,7 @@ export class DrizzleService {
     this.primaryUrl = primaryUrl;
     const replicaUrls = url ? [] : parseReplicaUrls(process.env['DATABASE_REPLICA_URLS']);
 
-    this.pools = [primaryUrl, ...replicaUrls].map((pooled) => openPool(pooled, poolSize));
+    this.pools = [primaryUrl, ...replicaUrls].map((pooled) => createPool(pooled, poolSize));
     this.unregisterPoolMetrics = registerDbPoolMetrics(() =>
       this.pools.map((pool, index): [string, Pool] => [
         index === 0 ? poolName : `${poolName}-replica-${index}`,
@@ -67,14 +67,6 @@ export class DrizzleService {
     const pools = this.probePool ? [...this.pools, this.probePool] : this.pools;
     await Promise.all(pools.map((pool) => pool.end()));
   }
-}
-
-function openPool(connectionString: string, poolSize?: PoolSizeEnv): Pool {
-  const pool = createPool(connectionString, poolSize);
-  pool.on('error', (err) => {
-    createLogger('db').error({ err }, 'idle database pool connection error');
-  });
-  return pool;
 }
 
 function openProbePool(connectionString: string, timeoutMs: number): Pool {
