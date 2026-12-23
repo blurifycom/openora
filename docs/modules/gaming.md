@@ -31,6 +31,16 @@ Left unset, the list sends the whole record, so an upgrade never takes a field a
 
 The game page routes, the favorites list and the admin catalogue always send the whole record.
 
+## Public catalogue reads: cache, paging and search limits
+
+Every public catalogue read, the lobby's category games and search included, is cached for 30 seconds under one catalogue epoch. An admin change to the catalogue starts a new epoch, so a game or provider switched off leaves lists and searches at once.
+
+A search term is trimmed, its inner whitespace collapsed and its case ignored, so the same words share one entry. Searches share 256 cache slots: a term that lands on a slot another term holds is answered from the database, so typing random terms cannot fill the cache.
+
+`GET /gaming/games` with `q` and `GET /lobby/search` share one budget of 300 searches a minute per IP and answer 429 beyond it. Browsing without a term is not limited.
+
+`GET /lobby/categories/{slug}` takes `page` and `limit` and returns `total` beside the games. Without them it returns the first 500, which is also the largest page.
+
 ## Per-category game ordering
 
 A category's games are ordered by a configurable sort definition. The operator can choose from built-in sorts (`manual`, `name`) or overlay-supplied custom sorts (RTP, volatility, revenue, plays) without forking core. An active category can also have pinned games that hold fixed slots regardless of sort, and the operator can drag and drop to manually reorder any time.

@@ -9,8 +9,10 @@ import {
   mapConcurrent,
   likeContains,
   makeNotFoundError,
+  pageToOffset,
   serializeRow,
   withAdvisoryXactLock,
+  type DrizzleDb,
   type DrizzleService,
   type DrizzleTx,
   type EventBus,
@@ -32,6 +34,7 @@ import type {
 import type {
   LobbyAdminLayout,
   LobbyAdminSection,
+  LobbyCategoryInput,
   LobbyResolvedSection,
   ReplaceLobbyLayoutInput,
 } from '../contract/index.js';
@@ -56,6 +59,11 @@ import {
   toCategorySummary,
   toGameTagSummary,
 } from '../../shared/game-catalog.js';
+import {
+  cachedCatalog,
+  cachedCatalogSearch,
+  normalizeSearchTerm,
+} from '../../shared/catalog-cache.js';
 
 export const LobbySectionNotFoundError = makeNotFoundError('LobbySection');
 export const LobbyCategoryNotFoundError = createDomainError(
@@ -93,18 +101,22 @@ const logger = createLogger('lobby');
 
 const LOBBY_CACHE_TTL_MS = 30_000;
 const SECTION_OPERATION_CONCURRENCY = 5;
+const SEARCH_RESULTS_MAX = 50;
 const CATEGORIES_CACHE_KEY = 'lobby:categories';
 const FEATURED_CACHE_KEY = 'lobby:featured:v2';
 
 const layoutLockKey = (layoutKey: LobbyLayoutKey) => `lobby:layout-lock:${layoutKey}`;
 const layoutCacheKey = (layoutKey: LobbyLayoutKey) => `lobby:layout:${layoutKey}`;
 
-function toGameSummary(row: {
+const categoryGamesCacheKey = ({ slug, page, limit }: LobbyCategoryInput) =>
+  `lobby-category:${slug}:${page}:${limit}`;
+
+type CatalogRow = {
   game: typeof game.$inferSelect;
   provider: typeof gameProvider.$inferSelect;
-  categories: GameCategory[];
-  tags: GameTag[];
-}) {
+};
+
+function toGameSummary(row: CatalogRow & { categories: GameCategory[]; tags: GameTag[] }) {
   return {
     id: row.game.id,
     name: row.game.name,
@@ -163,59 +175,10 @@ export class LobbyService {
     });
   }
 
-  async getCategoryGames(slug: string) {
-    const db = this.drizzle.replica;
-    const category = findOneOrThrow(
-      await db.select().from(lobbyCategory).where(eq(lobbyCategory.slug, slug)),
-      new LobbyCategoryNotFoundError(slug),
+  async getCategoryGames(input: LobbyCategoryInput) {
+    return cachedCatalog(this.cache, categoryGamesCacheKey(input), () =>
+      this.loadCategoryGames(input),
     );
-    const links = await db
-      .select()
-      .from(lobbyCategoryGame)
-      .where(eq(lobbyCategoryGame.categoryId, category.id))
-      .orderBy(asc(lobbyCategoryGame.sortOrder));
-
-    const gameIds = links.map((l) => l.gameId);
-
-    const rows =
-      gameIds.length > 0
-        ? await db
-            .select({ game, provider: gameProvider })
-            .from(game)
-            .innerJoin(gameProvider, eq(game.providerId, gameProvider.id))
-            .where(and(inArray(game.id, gameIds), playableGameCondition()))
-        : [];
-
-    const playableIds = rows.map((r) => r.game.id);
-    const [categories, tags] = await Promise.all([
-      categoriesByGameIds(db, playableIds, true),
-      tagsByGameIds(db, playableIds),
-    ]);
-
-    const gameMap = new Map(rows.map((r) => [r.game.id, r]));
-
-    return {
-      id: category.id,
-      name: category.name,
-      slug: category.slug,
-      games: gameIds
-        .map((id) => gameMap.get(id))
-        .filter(
-          (
-            g,
-          ): g is {
-            game: typeof game.$inferSelect;
-            provider: typeof gameProvider.$inferSelect;
-          } => g !== undefined,
-        )
-        .map((r) =>
-          toGameSummary({
-            ...r,
-            categories: categories.get(r.game.id) ?? [],
-            tags: tags.get(r.game.id) ?? [],
-          }),
-        ),
-    };
   }
 
   async getFeatured() {
@@ -259,35 +222,8 @@ export class LobbyService {
   }
 
   async search(query: string) {
-    const db = this.drizzle.replica;
-    const whereClause = and(ilike(game.name, likeContains(query)), playableGameCondition());
-
-    const rows = await db
-      .select({ game, provider: gameProvider })
-      .from(game)
-      .innerJoin(gameProvider, eq(game.providerId, gameProvider.id))
-      .where(whereClause)
-      .orderBy(asc(game.name))
-      .limit(50);
-    const [categories, tags] = await Promise.all([
-      categoriesByGameIds(
-        db,
-        rows.map((r) => r.game.id),
-        true,
-      ),
-      tagsByGameIds(
-        db,
-        rows.map((r) => r.game.id),
-      ),
-    ]);
-
-    return rows.map((r) =>
-      toGameSummary({
-        ...r,
-        categories: categories.get(r.game.id) ?? [],
-        tags: tags.get(r.game.id) ?? [],
-      }),
-    );
+    const q = normalizeSearchTerm(query);
+    return cachedCatalogSearch(this.cache, 'lobby', { q }, () => this.loadSearch(q));
   }
 
   async getAdminLayout(
@@ -380,6 +316,68 @@ export class LobbyService {
     await invalidate(this.cache, layoutCacheKey(layoutKey));
 
     return after;
+  }
+
+  private async loadCategoryGames({ slug, page, limit }: LobbyCategoryInput) {
+    const db = this.drizzle.replica;
+    const category = findOneOrThrow(
+      await db.select().from(lobbyCategory).where(eq(lobbyCategory.slug, slug)),
+      new LobbyCategoryNotFoundError(slug),
+    );
+    const listed = and(eq(lobbyCategoryGame.categoryId, category.id), playableGameCondition());
+    const [rows, [{ n }]] = await Promise.all([
+      db
+        .select({ game, provider: gameProvider })
+        .from(lobbyCategoryGame)
+        .innerJoin(game, eq(lobbyCategoryGame.gameId, game.id))
+        .innerJoin(gameProvider, eq(game.providerId, gameProvider.id))
+        .where(listed)
+        .orderBy(asc(lobbyCategoryGame.sortOrder), asc(lobbyCategoryGame.id))
+        .limit(limit)
+        .offset(pageToOffset(page, limit)),
+      db
+        .select({ n: count() })
+        .from(lobbyCategoryGame)
+        .innerJoin(game, eq(lobbyCategoryGame.gameId, game.id))
+        .innerJoin(gameProvider, eq(game.providerId, gameProvider.id))
+        .where(listed),
+    ]);
+    return {
+      id: category.id,
+      name: category.name,
+      slug: category.slug,
+      games: await this.summarize(db, rows),
+      total: n,
+      page,
+      limit,
+    };
+  }
+
+  private async loadSearch(q: string) {
+    const db = this.drizzle.replica;
+    const rows = await db
+      .select({ game, provider: gameProvider })
+      .from(game)
+      .innerJoin(gameProvider, eq(game.providerId, gameProvider.id))
+      .where(and(ilike(game.name, likeContains(q)), playableGameCondition()))
+      .orderBy(asc(game.name))
+      .limit(SEARCH_RESULTS_MAX);
+    return this.summarize(db, rows);
+  }
+
+  private async summarize(db: DrizzleDb, rows: CatalogRow[]) {
+    const gameIds = rows.map((row) => row.game.id);
+    const [categories, tags] = await Promise.all([
+      categoriesByGameIds(db, gameIds, true),
+      tagsByGameIds(db, gameIds),
+    ]);
+    return rows.map((row) =>
+      toGameSummary({
+        ...row,
+        categories: categories.get(row.game.id) ?? [],
+        tags: tags.get(row.game.id) ?? [],
+      }),
+    );
   }
 
   private async loadLayout(layoutKey: LobbyLayoutKey): Promise<LobbyResolvedSection[]> {

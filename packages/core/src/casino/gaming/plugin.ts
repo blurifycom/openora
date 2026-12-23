@@ -23,6 +23,7 @@ import {
   JOB_QUEUE,
   PLATFORM_CONFIG,
   PLAY_ELIGIBILITY,
+  RATE_LIMITER,
   RG_LIMITS,
   RNG_ADAPTER,
   WALLET_COMMANDS,
@@ -41,7 +42,7 @@ import { GamingService } from './service/gaming.service.js';
 import { GameCategoryService } from './service/game-category.service.js';
 import { GameSortRankingService } from './service/game-sort-ranking.service.js';
 import { GameSortService } from './service/game-sort.service.js';
-import { invalidateCatalog } from './service/game-catalog-cache.service.js';
+import { invalidateCatalog } from '../shared/catalog-cache.js';
 import { GameSortTriggerService } from './service/game-sort-trigger.service.js';
 import { GameTagService } from './service/game-tag.service.js';
 import { GameProviderService } from './service/game-provider.service.js';
@@ -75,6 +76,9 @@ import {
 } from './contract/index.js';
 
 const logger = createLogger('gaming');
+
+const thumbnailHosts = (c: TypedContainer<CoreTokenCatalog>) =>
+  c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).gaming.allowedThumbnailHosts : [];
 
 export default {
   id: 'gaming',
@@ -304,11 +308,7 @@ export default {
       }
       return createGamingRouter({
         gaming: gamingService(c),
-        providers: new GameProviderService(
-          c.get(DRIZZLE),
-          c.get(EVENT_BUS),
-          c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).gaming.allowedThumbnailHosts : [],
-        ),
+        providers: new GameProviderService(c.get(DRIZZLE), c.get(EVENT_BUS), thumbnailHosts(c)),
         categories: new GameCategoryService(
           c.get(DRIZZLE),
           c.get(EVENT_BUS),
@@ -323,6 +323,7 @@ export default {
         adminGuard: c.get(ADMIN_GUARD),
         sorts,
         cache: catalogCacheRef,
+        limiter: c.has(RATE_LIMITER) ? c.get(RATE_LIMITER) : undefined,
         rules,
         membership,
       });

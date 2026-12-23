@@ -1,6 +1,11 @@
 import { ORPCError, implement } from '@orpc/server';
-import { DEFAULT_LOBBY_LAYOUT_KEY } from '@openora/core/contracts';
+import {
+  DEFAULT_LOBBY_LAYOUT_KEY,
+  type RateLimiterAdapter,
+  type RateLimitKey,
+} from '@openora/core/contracts';
 import { mapErrors, type AdminGuard, type OssContext } from '@openora/core/server';
+import { limitCatalogSearch } from '../../shared/catalog-cache.js';
 import { lobbyContract } from '../contract/index.js';
 import {
   LobbyService,
@@ -16,10 +21,12 @@ const BAD_REQUEST = [LobbySectionFieldError];
 export function createLobbyRouter({
   lobby,
   adminGuard,
+  limiter,
   keyedLayouts,
 }: {
   lobby: LobbyService;
   adminGuard: AdminGuard;
+  limiter?: RateLimiterAdapter<RateLimitKey>;
   keyedLayouts: boolean;
 }) {
   const os = implement(lobbyContract).$context<OssContext>();
@@ -29,14 +36,15 @@ export function createLobbyRouter({
     listCategories: os.listCategories.handler(() => lobby.listCategories()),
 
     getCategoryBySlug: os.getCategoryBySlug.handler(({ input }) =>
-      mapErrors({ NOT_FOUND: LobbyCategoryNotFoundError }, () =>
-        lobby.getCategoryGames(input.slug),
-      ),
+      mapErrors({ NOT_FOUND: LobbyCategoryNotFoundError }, () => lobby.getCategoryGames(input)),
     ),
 
     getFeatured: os.getFeatured.handler(() => lobby.getFeatured()),
 
-    search: os.search.handler(({ input }) => lobby.search(input.q)),
+    search: os.search.handler(async ({ input, context }) => {
+      await limitCatalogSearch(limiter, context.clientMeta.ip);
+      return lobby.search(input.q);
+    }),
 
     getAdminLayout: os.getAdminLayout.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'game-config', 'view');

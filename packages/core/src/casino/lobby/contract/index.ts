@@ -14,9 +14,11 @@ import {
   GameTagSummarySchema,
   GameProviderSummarySchema,
   UuidSchema,
+  PageQuerySchema,
 } from '@openora/core/contracts';
 
 export const LOBBY_SECTION_COUNT_MAX = 20;
+const LOBBY_CATEGORY_GAMES_MAX = 500;
 
 export const GameSummarySchema = z.object({
   id: UuidSchema,
@@ -42,7 +44,22 @@ export const LobbyCategoryDetailSchema = z.object({
   name: z.string(),
   slug: z.string(),
   games: z.array(GameSummarySchema),
+  total: z.number().int(),
+  page: z.number().int(),
+  limit: z.number().int(),
 });
+
+export const LobbyCategoryInputSchema = z.object({
+  slug: z.string(),
+  page: PageQuerySchema.shape.page,
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(LOBBY_CATEGORY_GAMES_MAX)
+    .default(LOBBY_CATEGORY_GAMES_MAX),
+});
+export type LobbyCategoryInput = z.infer<typeof LobbyCategoryInputSchema>;
 
 export const FeaturedSlotSchema = z.object({
   id: UuidSchema,
@@ -107,7 +124,7 @@ export const lobbyContract = {
 
   getCategoryBySlug: oc
     .route({ method: 'GET', path: '/lobby/categories/{slug}' })
-    .input(z.object({ slug: z.string() }))
+    .input(LobbyCategoryInputSchema)
     .output(LobbyCategoryDetailSchema),
 
   getFeatured: oc

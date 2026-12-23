@@ -5,6 +5,7 @@ import {
   gamingContract,
   gamingAdminContract,
   type ListAdminGamesInput,
+  type ListGamesInput,
 } from '../contract/index.js';
 import {
   GamingService,
@@ -55,11 +56,14 @@ import {
   GameProviderMappingInUseError,
 } from '../service/game-provider.service.js';
 import { GameBulkService, GameNotPendingReviewError } from '../service/game-bulk.service.js';
+import { catalogCacheKeys } from '../service/game-catalog-cache.service.js';
 import {
   cachedCatalog,
-  catalogCacheKeys,
+  cachedCatalogSearch,
   invalidateCatalog,
-} from '../service/game-catalog-cache.service.js';
+  limitCatalogSearch,
+  normalizeSearchTerm,
+} from '../../shared/catalog-cache.js';
 import {
   GameFavoriteService,
   GameFavoriteLimitReachedError,
@@ -71,6 +75,9 @@ import {
   RgLimitExceededError,
   LedgerProjectionStaleError,
   type CacheAdapter,
+  type ClientMeta,
+  type RateLimiterAdapter,
+  type RateLimitKey,
 } from '@openora/core/contracts';
 
 const CATALOG_MUTATIONS: ReadonlySet<string> = new Set(
@@ -78,6 +85,25 @@ const CATALOG_MUTATIONS: ReadonlySet<string> = new Set(
     .filter(([, procedure]) => procedure['~orpc'].route.method !== 'GET')
     .map(([name]) => name),
 );
+
+type PublicGamesDeps = {
+  gaming: GamingService;
+  cache?: CacheAdapter | undefined;
+  limiter?: RateLimiterAdapter<RateLimitKey> | undefined;
+};
+
+async function listPublicGames(
+  { gaming, cache, limiter }: PublicGamesDeps,
+  input: ListGamesInput,
+  ip: ClientMeta['ip'],
+) {
+  if (!input.q) {
+    return cachedCatalog(cache, catalogCacheKeys.games(input), () => gaming.listGamesPublic(input));
+  }
+  await limitCatalogSearch(limiter, ip);
+  const search = { ...input, q: normalizeSearchTerm(input.q) };
+  return cachedCatalogSearch(cache, 'games', search, () => gaming.listGamesPublic(search));
+}
 
 export function createGamingRouter({
   gaming,
@@ -91,6 +117,7 @@ export function createGamingRouter({
   adminGuard,
   sorts,
   cache,
+  limiter,
 }: {
   gaming: GamingService;
   providers: GameProviderService;
@@ -103,6 +130,7 @@ export function createGamingRouter({
   adminGuard: AdminGuard;
   sorts: GameSortService;
   cache?: CacheAdapter;
+  limiter?: RateLimiterAdapter<RateLimitKey>;
 }) {
   const os = implement({ ...gamingContract, ...gamingAdminContract })
     .$context<OssContext>()
@@ -135,10 +163,8 @@ export function createGamingRouter({
   }
 
   return os.router({
-    listGames: os.listGames.handler(({ input }) =>
-      input.q
-        ? gaming.listGamesPublic(input)
-        : catalog(catalogCacheKeys.games(input), () => gaming.listGamesPublic(input)),
+    listGames: os.listGames.handler(({ input, context }) =>
+      listPublicGames({ gaming, cache, limiter }, input, context.clientMeta.ip),
     ),
 
     getGame: os.getGame.handler(({ input }) =>
