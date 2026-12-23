@@ -1,0 +1,12 @@
+{
+  "extends": "@openora/core/tsconfig/node.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "composite": false,
+    "lib": ["ES2024"],
+    "types": ["node", "k6"],
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src", "k6"]
+}
