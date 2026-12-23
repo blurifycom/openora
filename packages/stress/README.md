@@ -31,5 +31,6 @@ Volume comes from the `STRESS_*` variables in `src/config.ts`. Load comes from `
 ## Reading a report
 
 - A run fails with exit code 1 when any request fails, or when any invariant in `src/invariants.ts` finds a row: a wallet balance that differs from the ledger, a negative balance, a round without exactly one bet or paid more than once, a race standing that differs from its rounds, an event left unpublished.
+- The ledger check knows only the transactions these profiles create: deposits, cash bets and wins. A profile with bonus money or withdrawals needs a wider check.
 - Throughput moves with whatever else the machine is doing. Compare CPU and statements per request first, and run the labels in alternating order.
 - Nothing drops the databases it creates. Remove the `oo-stress-pg` container to free the space.

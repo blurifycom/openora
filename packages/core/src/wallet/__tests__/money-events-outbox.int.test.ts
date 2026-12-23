@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { EventEnvelope, MessageBrokerAdapter } from '@openora/core/contracts';
 import {
   eventOutbox,
@@ -154,12 +154,7 @@ it.each(['together', 'in turn'] as const)(
     };
     const broker: MessageBrokerAdapter = {
       publish,
-      ...(mode === 'together'
-        ? {
-            publishMany: (envelopes: readonly EventEnvelope[]) =>
-              Promise.allSettled(envelopes.map(publish)),
-          }
-        : {}),
+      publishesInCallOrder: mode === 'together',
       subscribe: () => () => {},
       close: async () => {},
     };
@@ -186,3 +181,35 @@ it.each(['together', 'in turn'] as const)(
     expect(delivered).toEqual(new Set(eventIds));
   },
 );
+
+it('stops sending and releases the rest of the batch when the stream stalls', async () => {
+  const stalledTopic = `relay.stalled.${randomUUID()}`;
+  const eventIds = await seedEvents(stalledTopic, 40);
+  const delivered = new Set<string>();
+  const stalled = Date.now() + 20_000;
+  const clock = vi.spyOn(Date, 'now');
+  const broker: MessageBrokerAdapter = {
+    publish: async ({ eventId }) => {
+      delivered.add(eventId);
+      clock.mockReturnValue(stalled);
+    },
+    publishesInCallOrder: true,
+    subscribe: () => () => {},
+    close: async () => {},
+  };
+  const relay = createOutboxRelay(db.drizzle.db, broker, { batchSize: 40 });
+  try {
+    expect(await relay.drainOnce()).toBe(25);
+  } finally {
+    clock.mockRestore();
+  }
+  expect(delivered).toEqual(new Set(eventIds.slice(0, 25)));
+  const waiting = await db.drizzle.db
+    .select({ claimedAt: eventOutbox.claimedAt })
+    .from(eventOutbox)
+    .where(and(eq(eventOutbox.topic, stalledTopic), isNull(eventOutbox.publishedAt)));
+  expect(waiting).toEqual(Array.from({ length: 15 }, () => ({ claimedAt: null })));
+
+  expect(await relay.drainOnce()).toBe(15);
+  expect(delivered).toEqual(new Set(eventIds));
+});

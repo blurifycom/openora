@@ -13,11 +13,13 @@ import { foldAsync } from '../../kernel/fold-async.js';
 import { EVENT_RETENTION_MS } from '../../kernel/event-bus.js';
 import { eventOutbox, processedEvents, type EventOutboxRow } from './schema.js';
 import type { DrizzleDb } from '../drizzle.js';
+import { chunk } from '../query-helpers.js';
 
 const CLAIM_LEASE_MS = 30_000;
 const PRUNE_INTERVAL_MS = HOUR_MS;
 const PROCESSED_EVENTS_RETENTION_MS = EVENT_RETENTION_MS + DAY_MS;
 const PUBLISH_BUDGET_MS = CLAIM_LEASE_MS / 2;
+const MAX_PUBLISHES_IN_FLIGHT = 25;
 const LAG_CHECK_INTERVAL_MS = MINUTE_MS;
 const LAG_THRESHOLD_MS = MINUTE_MS;
 
@@ -57,7 +59,6 @@ type RelayDeps = {
 };
 
 type PublishOutcome = Record<'published' | 'unsent', EventOutboxRow['eventId'][]>;
-type BatchBroker = Required<Pick<MessageBrokerAdapter, 'publishMany'>>;
 
 export function toEnvelope(row: EventOutboxRow): EventEnvelope {
   return {
@@ -120,48 +121,37 @@ async function release({ db }: RelayDeps, eventIds: EventOutboxRow['eventId'][])
     .where(inArray(eventOutbox.eventId, eventIds));
 }
 
-async function publishRow(deps: RelayDeps, row: EventOutboxRow): Promise<boolean> {
-  const { broker, opts } = deps;
+async function publishRow({ broker, opts }: RelayDeps, row: EventOutboxRow): Promise<boolean> {
   try {
     await broker.publish(toEnvelope(row));
     return true;
   } catch (err) {
     opts.onError?.(err);
-    await release(deps, [row.eventId]).catch((releaseErr: unknown) => opts.onError?.(releaseErr));
     return false;
   }
 }
 
-const publishesTogether = (
-  broker: MessageBrokerAdapter,
-): broker is MessageBrokerAdapter & BatchBroker => broker.publishMany !== undefined;
-
-async function publishTogether(
-  { opts }: RelayDeps,
-  batch: EventOutboxRow[],
-  broker: BatchBroker,
-): Promise<PublishOutcome> {
-  const results = await broker.publishMany(batch.map(toEnvelope));
-  const failures = results.flatMap((result) => (result.status === 'rejected' ? [result] : []));
-  failures.forEach(({ reason }) => opts.onError?.(reason));
-  const eventIdsWhere = (sent: boolean) =>
-    batch
-      .filter((_row, index) => (results[index]?.status === 'fulfilled') === sent)
-      .map(({ eventId }) => eventId);
+async function publishTogether(deps: RelayDeps, rows: EventOutboxRow[]): Promise<PublishOutcome> {
+  const sent = await Promise.all(rows.map((row) => publishRow(deps, row)));
+  const eventIdsWhere = (wanted: boolean) =>
+    rows.filter((_row, index) => sent[index] === wanted).map(({ eventId }) => eventId);
   return { published: eventIdsWhere(true), unsent: eventIdsWhere(false) };
 }
 
-function publishInTurn(deps: RelayDeps, batch: EventOutboxRow[]): Promise<PublishOutcome> {
+function publishWithinBudget(deps: RelayDeps, batch: EventOutboxRow[]): Promise<PublishOutcome> {
   const deadline = Date.now() + PUBLISH_BUDGET_MS;
-  return foldAsync(batch, {
+  const inFlight = deps.broker.publishesInCallOrder ? MAX_PUBLISHES_IN_FLIGHT : 1;
+  return foldAsync(chunk(batch, inFlight), {
     seed: { published: [], unsent: [] } as PublishOutcome,
-    step: async (outcome, row) => {
-      if (Date.now() > deadline) {
-        return { ...outcome, unsent: [...outcome.unsent, row.eventId] };
-      }
-      return (await publishRow(deps, row))
-        ? { ...outcome, published: [...outcome.published, row.eventId] }
-        : outcome;
+    step: async (outcome, rows) => {
+      const { published, unsent } =
+        Date.now() > deadline
+          ? { published: [], unsent: rows.map(({ eventId }) => eventId) }
+          : await publishTogether(deps, rows);
+      return {
+        published: [...outcome.published, ...published],
+        unsent: [...outcome.unsent, ...unsent],
+      };
     },
   });
 }
@@ -204,9 +194,7 @@ async function pruneIfDue({ db, opts, state }: RelayDeps): Promise<void> {
 
 async function publishBatch(deps: RelayDeps): Promise<number> {
   const batch = await claimBatch(deps);
-  const { published, unsent } = publishesTogether(deps.broker)
-    ? await publishTogether(deps, batch, deps.broker)
-    : await publishInTurn(deps, batch);
+  const { published, unsent } = await publishWithinBudget(deps, batch);
   if (published.length > 0) {
     await deps.db
       .update(eventOutbox)

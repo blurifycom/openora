@@ -19,7 +19,7 @@ export type SubscribeOptions = {
 
 export type MessageBrokerAdapter = {
   publish(envelope: EventEnvelope): void | Promise<void>;
-  publishMany?(envelopes: readonly EventEnvelope[]): Promise<PromiseSettledResult<void>[]>;
+  publishesInCallOrder?: boolean;
   subscribe(topic: string, handler: BrokerHandler, options?: SubscribeOptions): () => void;
   close(): Promise<void>;
   deadLetters?(): Promise<DeadLetters>;
