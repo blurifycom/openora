@@ -1,4 +1,4 @@
-import { asc, count, eq, and, inArray } from 'drizzle-orm';
+import { asc, count, eq, and } from 'drizzle-orm';
 import { game, gameProvider } from '@openora/core/casino/schema/gaming';
 import { cached, findOneOrThrow } from '@openora/core/server';
 import {
@@ -39,28 +39,25 @@ export async function listCategories(deps: LobbyDeps) {
   });
 }
 
-export async function getCategoryGames(deps: LobbyDeps, slug: string) {
+export function getCategoryGames(deps: LobbyDeps, slug: string) {
+  return cached(deps.cache, `lobby:category:${slug}`, LOBBY_CACHE_TTL_MS, () =>
+    loadCategoryGames(deps, slug),
+  );
+}
+
+async function loadCategoryGames(deps: LobbyDeps, slug: string) {
   const db = deps.drizzle.replica;
   const category = findOneOrThrow(
     await db.select().from(lobbyCategory).where(eq(lobbyCategory.slug, slug)),
     new LobbyCategoryNotFoundError(slug),
   );
-  const links = await db
-    .select()
+  const rows = await db
+    .select({ game, provider: gameProvider })
     .from(lobbyCategoryGame)
-    .where(eq(lobbyCategoryGame.categoryId, category.id))
+    .innerJoin(game, eq(lobbyCategoryGame.gameId, game.id))
+    .innerJoin(gameProvider, eq(game.providerId, gameProvider.id))
+    .where(and(eq(lobbyCategoryGame.categoryId, category.id), playableGameCondition()))
     .orderBy(asc(lobbyCategoryGame.sortOrder));
-
-  const gameIds = links.map((l) => l.gameId);
-
-  const rows =
-    gameIds.length > 0
-      ? await db
-          .select({ game, provider: gameProvider })
-          .from(game)
-          .innerJoin(gameProvider, eq(game.providerId, gameProvider.id))
-          .where(and(inArray(game.id, gameIds), playableGameCondition()))
-      : [];
 
   const playableIds = rows.map((r) => r.game.id);
   const [categories, tags] = await Promise.all([
@@ -68,28 +65,16 @@ export async function getCategoryGames(deps: LobbyDeps, slug: string) {
     tagsByGameIds(db, playableIds),
   ]);
 
-  const gameMap = new Map(rows.map((r) => [r.game.id, r]));
-
   return {
     id: category.id,
     name: category.name,
     slug: category.slug,
-    games: gameIds
-      .map((id) => gameMap.get(id))
-      .filter(
-        (
-          g,
-        ): g is {
-          game: typeof game.$inferSelect;
-          provider: typeof gameProvider.$inferSelect;
-        } => g !== undefined,
-      )
-      .map((r) =>
-        toGameSummary({
-          ...r,
-          categories: categories.get(r.game.id) ?? [],
-          tags: tags.get(r.game.id) ?? [],
-        }),
-      ),
+    games: rows.map((r) =>
+      toGameSummary({
+        ...r,
+        categories: categories.get(r.game.id) ?? [],
+        tags: tags.get(r.game.id) ?? [],
+      }),
+    ),
   };
 }
