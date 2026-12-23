@@ -424,9 +424,13 @@ is `SPORTSBOOK_LEDGER` unchanged.
   wrong ones in a row lock withdrawals for 30 minutes, and a right PIN does not lift the lock. The
   destination must be in the player's address book and saved at least
   `wallet.withdrawalAddressWaitHours` ago (24 by default; 0 makes a saved address usable at once), so
-  an address named only at withdrawal time cannot walk around the wait. Auto-approval holds a payout
-  to an address still inside the wait for a human as well. Saving an address asks for the password
-  (and the 2FA code when enrolled) and mails the player.
+  an address named only at withdrawal time cannot walk around the wait. Saving an address asks for the
+  password (and the 2FA code when enrolled) and mails the player.
+- **Auto-approval has its own minimum address age.** A payout to an address saved less than
+  `autoWithdrawal.minAddressAgeHours` ago (24 by default) is not refused: it stays pending for staff.
+  The setting is independent of `wallet.withdrawalAddressWaitHours`, so letting players use a new
+  address at once does not let a stolen session pay itself out with no review. Setting it to 0 turns
+  the gate off.
 - **Cross-module money moves through the wallet's command port, inside the caller's transaction.**
   Another module never reads or writes wallet tables directly, and a transfer is never settled over
   an event.

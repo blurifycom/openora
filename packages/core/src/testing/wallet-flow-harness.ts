@@ -65,20 +65,20 @@ import { WalletService, type WalletServiceDeps } from '../wallet/service/wallet.
 const clientMeta = { ip: null, userAgent: null };
 const pinSecret = 'wallet-integration-withdrawal-pin';
 
-export function walletWorld(
-  db: TestDb,
-  redis: TestRedis,
-  options: {
-    autoWithdrawal?: boolean;
-    payment?: Partial<PaymentAdapter>;
-    webhook?: PaymentWebhookEvent;
-    turnover?: boolean;
-    turnoverConfig?: Partial<WalletTurnoverConfig>;
-    blockBonusWithdrawals?: boolean;
-    depositHold?: WalletServiceDeps['depositHold'];
-    significantAmountThresholds?: Record<string, string>;
-  } = {},
-) {
+type WalletWorldOptions = {
+  autoWithdrawal?: boolean;
+  autoWithdrawalMinAddressAgeHours?: number;
+  withdrawalAddressWaitHours?: number;
+  payment?: Partial<PaymentAdapter>;
+  webhook?: PaymentWebhookEvent;
+  turnover?: boolean;
+  turnoverConfig?: Partial<WalletTurnoverConfig>;
+  blockBonusWithdrawals?: boolean;
+  depositHold?: WalletServiceDeps['depositHold'];
+  significantAmountThresholds?: Record<string, string>;
+};
+
+export function walletWorld(db: TestDb, redis: TestRedis, options: WalletWorldOptions = {}) {
   const namespace = randomUUID();
   const { drizzle } = db;
   const requestIp = namespace.replaceAll('-', '').replace(/(.{4})(?=.)/g, '$1:');
@@ -122,8 +122,12 @@ export function walletWorld(
     ...options.turnoverConfig,
   });
   const platformConfig = definePlatformConfig({
-    autoWithdrawal: { enabled: options.autoWithdrawal ?? false },
+    autoWithdrawal: {
+      enabled: options.autoWithdrawal ?? false,
+      minAddressAgeHours: options.autoWithdrawalMinAddressAgeHours,
+    },
     wallet: {
+      withdrawalAddressWaitHours: options.withdrawalAddressWaitHours,
       turnover: turnoverConfig,
       reconciliation: {},
       significantAmountThresholds: options.significantAmountThresholds,

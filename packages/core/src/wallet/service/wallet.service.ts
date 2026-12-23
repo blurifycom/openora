@@ -46,6 +46,7 @@ import {
   railFor as sharedRailFor,
   resolveExchangeRatePivot,
   resolveWalletReferenceCurrency,
+  resolveAutoWithdrawalMinAddressAgeMs,
   resolveWithdrawalAddressWaitMs,
   resolveDisplayCurrencies,
   type Player,
@@ -3752,7 +3753,7 @@ export class WalletService {
     if (riskTags.includes(WITHDRAWAL_LOCK_TAG)) {
       return skip('withdrawal_lock');
     }
-    if (await this.destinationIsUnmatured(transactionId, userId, currency)) {
+    if (await this.destinationIsTooNewToAutoApprove(transactionId, userId, currency)) {
       return skip('new_address');
     }
     if (riskTags.some((t) => effectiveExcludeTags.includes(t))) {
@@ -4058,30 +4059,27 @@ export class WalletService {
     });
   }
 
-  private async destinationIsUnmatured(
+  private async destinationIsTooNewToAutoApprove(
     transactionId: WalletTransaction['id'],
     userId: User['id'],
     currency: string,
   ): Promise<boolean> {
     const [tx] = await this.drizzle.db
-      .select({
-        address: walletTransaction.destinationAddress,
-        tag: walletTransaction.destinationTag,
-        network: walletTransaction.network,
-      })
+      .select()
       .from(walletTransaction)
       .where(eq(walletTransaction.id, transactionId));
-    if (!tx?.address) {
+    if (!tx?.destinationAddress) {
       return false;
     }
     const saved = await this.findSavedWithdrawalAddress(
       userId,
       currency,
       tx.network,
-      tx.address,
-      tx.tag,
+      tx.destinationAddress,
+      tx.destinationTag,
     );
-    return !saved || saved.createdAt.getTime() + this.withdrawalAddressWaitMs() > Date.now();
+    const minAgeMs = resolveAutoWithdrawalMinAddressAgeMs(this.platformConfig?.autoWithdrawal);
+    return !saved || saved.createdAt.getTime() + minAgeMs > Date.now();
   }
 
   private async autoApprovalKycStatus(userId: User['id']): Promise<KycStatus | null> {

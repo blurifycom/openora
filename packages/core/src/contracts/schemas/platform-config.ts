@@ -43,10 +43,19 @@ export const AutoWithdrawalConfigSchema = z
     enabled: z.boolean().default(false),
     dailyCapAmount: MoneyAmountSchema.optional(),
     dailyCapCount: z.number().int().positive().optional(),
+    minAddressAgeHours: z.number().int().nonnegative().optional(),
   })
   .strict();
 
 export type AutoWithdrawalConfig = z.infer<typeof AutoWithdrawalConfigSchema>;
+
+const DEFAULT_AUTO_WITHDRAWAL_MIN_ADDRESS_AGE_HOURS = 24;
+
+export function resolveAutoWithdrawalMinAddressAgeMs(
+  config: AutoWithdrawalConfig | undefined,
+): number {
+  return (config?.minAddressAgeHours ?? DEFAULT_AUTO_WITHDRAWAL_MIN_ADDRESS_AGE_HOURS) * HOUR_MS;
+}
 
 export const CronExpressionSchema = z
   .string()
