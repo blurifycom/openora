@@ -81,6 +81,7 @@ import {
   isRecordableDeposit,
 } from './wallet.service.js';
 import type { ProjectionComparison } from './ledger-play-eligibility.service.js';
+import { finishOrReportStuckSwaps, type RecoverSwap } from './stuck-swap.service.js';
 import {
   DEPOSIT_FINDING_KINDS,
   OUT_OF_CYCLE_RUN_ID,
@@ -113,7 +114,6 @@ import {
   parseBalanceAtFiling,
   parseLedgerPairKey,
   rebaselinePair,
-  SWAP_DESK_PROVIDER_LABEL,
 } from './ledger-invariant.service.js';
 
 const logger = createLogger('wallet-reconciliation');
@@ -502,6 +502,7 @@ export type ReconciliationServiceDeps = {
   projectionChecks?: readonly ProjectionDriftCheck[];
   broker?: Pick<MessageBrokerAdapter, 'deadLetters'>;
   ledgerBaselineGraceSeconds?: number;
+  recoverSwap?: RecoverSwap;
 };
 
 export class ReconciliationService {
@@ -516,6 +517,7 @@ export class ReconciliationService {
   private readonly projectionChecks: readonly ProjectionDriftCheck[];
   private readonly broker?: Pick<MessageBrokerAdapter, 'deadLetters'>;
   private readonly ledgerBaselineGraceSeconds: number;
+  private readonly recoverSwap?: RecoverSwap;
 
   constructor({
     drizzle,
@@ -529,6 +531,7 @@ export class ReconciliationService {
     projectionChecks = [],
     broker,
     ledgerBaselineGraceSeconds = DEFAULT_LEDGER_BASELINE_GRACE_SECONDS,
+    recoverSwap,
   }: ReconciliationServiceDeps) {
     this.drizzle = drizzle;
     this.events = events;
@@ -540,6 +543,7 @@ export class ReconciliationService {
     this.rgLimits = rgLimits;
     this.projectionChecks = projectionChecks;
     this.broker = broker;
+    this.recoverSwap = recoverSwap;
     if (!Number.isFinite(ledgerBaselineGraceSeconds) || ledgerBaselineGraceSeconds < 0) {
       throw new RangeError(
         `ledgerBaselineGraceSeconds must be a finite number of seconds, zero or more: got ${ledgerBaselineGraceSeconds}`,
@@ -1171,6 +1175,7 @@ export class ReconciliationService {
       unknownAtProvider: 0,
       stuckSweeps: 0,
       stuckSwaps: 0,
+      swapsRecovered: 0,
       stuckWithdrawals: 0,
       swapFindingsClosed: 0,
       withdrawalFindingsClosed: 0,
@@ -1213,17 +1218,12 @@ export class ReconciliationService {
         await this.reconcileStuckWithdrawals(runId, cfg.stuckAfterMinutes, cfg.batchSize, counts);
         await this.reportStuckRequestedWithdrawals(runId, cfg.batchSize, counts);
 
+        await this.reconcileStuckSwaps(runId, cfg, counts);
         counts.swapFindingsClosed += await this.resolveFindingsLeftBehind(
           'stuck_swap',
           sql`${walletTransaction.status} = 'processing'`,
           'settled_at_desk',
           'the desk settled this swap after it was reported',
-        );
-        await this.reconcileStuckSwaps(
-          runId,
-          cfg.stuckSwapAfterMinutes ?? cfg.stuckAfterMinutes,
-          cfg.batchSize,
-          counts,
         );
 
         await this.reconcileStuckSweeps(
@@ -2465,49 +2465,20 @@ export class ReconciliationService {
 
   private async reconcileStuckSwaps(
     runId: WalletJobRun['runId'],
-    stuckSwapAfterMinutes: number,
-    batchSize: number,
-    counts: { stuckSwaps: number },
+    cfg: { stuckSwapAfterMinutes?: number; stuckAfterMinutes: number; batchSize: number },
+    counts: { stuckSwaps: number; swapsRecovered: number; failedChecks: string[] },
   ): Promise<void> {
-    const cutoff = new Date(Date.now() - stuckSwapAfterMinutes * MINUTE_MS);
-    const alreadyReported = sql<boolean>`EXISTS (
-      SELECT 1 FROM ${walletReconciliationFinding}
-      WHERE ${walletReconciliationFinding.kind} = 'stuck_swap'
-        AND ${walletReconciliationFinding.providerName}
-            = coalesce(${walletTransaction.providerName}, ${SWAP_DESK_PROVIDER_LABEL})
-        AND ${walletReconciliationFinding.externalId}
-            = coalesce(${walletTransaction.providerRefId}, ${walletTransaction.id}::text)
-    )`;
-    const stuck = await this.drizzle.db
-      .select()
-      .from(walletTransaction)
-      .where(
-        and(
-          eq(walletTransaction.status, 'processing'),
-          eq(walletTransaction.type, 'swap_out'),
-          lt(walletTransaction.createdAt, cutoff),
-        ),
-      )
-      .orderBy(asc(alreadyReported), asc(walletTransaction.createdAt))
-      .limit(batchSize);
-
-    for (const tx of stuck) {
-      counts.stuckSwaps += 1;
-      await recordReconciliationFinding(
-        this.drizzle.db,
-        {
-          runId,
-          providerName: tx.providerName ?? SWAP_DESK_PROVIDER_LABEL,
-          kind: 'stuck_swap',
-          currency: tx.currency,
-          amount: tx.amount,
-          transactionId: tx.id,
-          externalId: tx.providerRefId ?? tx.id,
-          detail: `swap_out ${tx.id} has been processing since ${tx.createdAt.toISOString()}`,
-        },
-        this.audit,
-      );
-    }
+    const { recovered, reported } = await finishOrReportStuckSwaps({
+      db: this.drizzle.db,
+      audit: this.audit,
+      runId,
+      stuckAfterMinutes: cfg.stuckSwapAfterMinutes ?? cfg.stuckAfterMinutes,
+      batchSize: cfg.batchSize,
+      recoverSwap: this.recoverSwap,
+      onRecoveryFailed: (context) => noteFailure(counts, 'swap_recovery', context),
+    });
+    counts.swapsRecovered += recovered;
+    counts.stuckSwaps += reported;
   }
 
   private async reportStuckRequestedWithdrawals(

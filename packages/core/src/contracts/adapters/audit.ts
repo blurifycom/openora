@@ -63,6 +63,7 @@ export type DirectAuditAction =
   | 'wallet.reconciliation_finding.resolved'
   | 'wallet.swap.refunded'
   | 'wallet.swap.fill_rejected'
+  | 'wallet.swap.fill_after_refund'
   | 'wallet.on_ramp.checkout_requested'
   | 'wallet.on_ramp.checkout_created'
   | 'wallet.on_ramp.checkout_failed'

@@ -301,6 +301,16 @@ is `SPORTSBOOK_LEDGER` unchanged.
   withdrawal with no provider also goes back to the queue as `pending` with reason
   `never_dispatched`, so a person approves it again; a dispatch still running for it never
   reaches the vendor.
+- **An interrupted swap is finished from what the desk says, never from a guess.** A swap debits as
+  `processing`, the desk fills, and the credit commits apart, so a crash between them leaves the
+  player without either coin. Each cycle asks `SwapAdapter.findExecution` about a `swap_out` still
+  `processing` past `reconciliation.stuckSwapAfterMinutes`: a fill is credited with the desk's
+  amount, a definite no-fill refunds the debit, both through the same settle and refund a live
+  request or a webhook uses (wallet row locked, status re-checked, audit row in that transaction,
+  `source` set to `reconciliation`). Everything else keeps its `stuck_swap` finding for staff: an
+  `unresolved` answer, a fill with no positive amount, a lookup that throws (named `swap_recovery`
+  in `failedChecks`), or a desk with no lookup. A fill the desk reports after the refund credits
+  nothing and is audited as `wallet.swap.fill_after_refund`. See `docs/adapters/swap.md`.
 - **The staff list of reconciliation findings names the player each one is about.** Each item of
   `reconciliation.list` carries `playerId`: the player who owns the wallet of the finding's
   transaction; otherwise the single owner of the issued deposit address matching the finding's
