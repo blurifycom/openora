@@ -3,7 +3,7 @@ import type { SettledWagerArgs, WagerTrackingWalletCredit } from '@openora/core/
 import { type DrizzleTx, moneyCompare } from '@openora/core/server';
 import { promoRaceRoundWager } from '../../schema/index.js';
 import type { RaceDeps } from './race.types.js';
-import { addToRaceStanding } from './add-to-race-standing.js';
+import { addToRaceStandings } from './add-to-race-standings.js';
 import { convertToRaceCurrency } from './convert-to-race-currency.js';
 import { countsProduct } from './counts-product.js';
 import { openRaceRows } from './open-race-rows.js';
@@ -39,7 +39,7 @@ export async function recordRaceSettledWager(
     if (amount === null) {
       continue;
     }
-    await addToRaceStanding(tx, race, args.userId, amount);
+    await addToRaceStandings(tx, args.userId, [{ race, amount }]);
     await tx
       .insert(promoRaceRoundWager)
       .values({

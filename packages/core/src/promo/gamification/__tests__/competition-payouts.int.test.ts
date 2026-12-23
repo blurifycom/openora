@@ -10,6 +10,7 @@ import { seedPlayerWithUser } from '../../../testing/seed-player.js';
 import {
   promoRace,
   promoRacePayout,
+  promoRaceRoundWager,
   promoRaceWager,
   promoRankChallengeClaim,
   promoRankChallengeTier,
@@ -94,6 +95,56 @@ describe('competition payout', () => {
       .from(promoRaceWager)
       .where(eq(promoRaceWager.raceId, race.id));
     expect(moneyEquals(standing?.wagered ?? '0', '20')).toBe(true);
+  });
+
+  it('adds every bet of a round to each open race in its own currency', async () => {
+    const { base } = await seedCasinoRound(db, '50');
+    const { drizzle } = db;
+    const now = Date.now();
+    const races = await drizzle.db
+      .insert(promoRace)
+      .values(
+        ['USD', 'EUR'].map((currency) => ({
+          name: randomUUID(),
+          currency,
+          startAt: new Date(now - 3_600_000),
+          endAt: new Date(now + 30 * 86_400_000),
+          prizePool: '10',
+          positions: [{ position: 1, prize: '10' }],
+          eligibleProducts: ['casino' as const],
+        })),
+      )
+      .returning();
+    const standings = {
+      drizzle,
+      rates: { ...dependencies.rates, convert: async (amount: string) => `${Number(amount) / 2}` },
+      logger,
+      identity: dependencies.identity,
+    };
+    const round = { providerName: 'test', externalRoundId: randomUUID() };
+    for (const amount of ['20', '15']) {
+      await drizzle.db.transaction((tx) =>
+        recordRaceWager(standings, tx, { ...wager(base.userId, amount), round }),
+      );
+    }
+
+    const totals = async (currency: string) => {
+      const race = findOneOrThrow(
+        races.filter((row) => row.currency === currency),
+        new Error('Missing race'),
+      );
+      const [standing] = await drizzle.db
+        .select()
+        .from(promoRaceWager)
+        .where(and(eq(promoRaceWager.raceId, race.id), eq(promoRaceWager.userId, base.userId)));
+      const [counted] = await drizzle.db
+        .select()
+        .from(promoRaceRoundWager)
+        .where(eq(promoRaceRoundWager.raceId, race.id));
+      return [standing?.wagered, counted?.wagered, counted?.stake].map(Number);
+    };
+    expect(await totals('USD')).toEqual([35, 35, 35]);
+    expect(await totals('EUR')).toEqual([17.5, 17.5, 35]);
   });
 
   it('pays the top two race places by wagered amount and nothing to the rest', async () => {
