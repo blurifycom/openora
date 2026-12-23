@@ -179,6 +179,18 @@ for the full direction; the shape:
   stays for informational ones. A failing handler is redelivered and dead-lettered
   after 5 attempts; handlers are deduped per consumer via `processed_events`
   (ADR-0045).
+- **Publish order is the driver's promise.** By default a relay waits for each publish
+  before the next one. A driver whose concurrent `publish` calls reach a topic in the
+  order they were made sets `publishesInCallOrder: true` on its `MessageBrokerAdapter`;
+  the relay then has up to 25 publishes in flight. The shipped Redis Streams broker sets
+  it: every publish goes over one client connection, with no await before the send. Leave
+  the flag unset when the driver publishes over a connection pool, or awaits anything
+  before it sends. A wrapper that spreads the shipped broker copies the flag: if the
+  wrapper awaits before the inner `publish`, it must set the flag to `false`, or events of
+  one topic can swap places. The flag changes throughput only. With or without it,
+  delivery is at-least-once and a consumer must not rely on strict topic order: each
+  replica that runs workers has its own relay, and an event whose publish failed goes back
+  to the outbox and can land after newer ones.
 - **Client push is separate.** WebSockets/SSE are client-facing only (chat,
   balance/bonus toasts), never the transport between modules.
 - **Modular monolith now, microservices later.** The no-cross-module-imports rule,
