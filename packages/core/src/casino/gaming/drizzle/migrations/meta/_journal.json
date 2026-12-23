@@ -162,6 +162,13 @@
       "when": 1795041750631,
       "tag": "0022_wager_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798052567375,
+      "tag": "0023_condemned_scarecrow",
+      "breakpoints": true
     }
   ]
 }

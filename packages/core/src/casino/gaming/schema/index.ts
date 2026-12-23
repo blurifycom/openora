@@ -260,6 +260,9 @@ export const gameRound = pgTable(
     index('game_round_user_id_started_at_idx').on(t.userId, t.startedAt),
     index('game_round_game_id_started_at_idx').on(t.gameId, t.startedAt),
     index('game_round_started_at_idx').on(t.startedAt),
+    index('game_round_settled_at_id_idx')
+      .on(sql`(coalesce(${t.endedAt}, ${t.startedAt})) desc`, t.id.desc().nullsFirst())
+      .where(sql`${t.status} = 'completed' and ${t.betAmount} > 0`),
     uniqueIndex('game_round_external_round_id_idx')
       .on(t.externalRoundId)
       .where(sql`${t.externalRoundId} IS NOT NULL`),
