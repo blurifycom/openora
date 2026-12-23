@@ -89,6 +89,7 @@ async function listTransactions(
     search ? searchCondition(search) : undefined,
   ].filter(Boolean);
   const where = conditions.length > 0 ? and(...conditions) : undefined;
+  const counted = db.select({ n: count() }).from(walletTransaction).$dynamic();
   const [rows, [{ n }]] = await Promise.all([
     db
       .select({ tx: walletTransaction, walletUserId: wallet.userId })
@@ -111,11 +112,10 @@ async function listTransactions(
       )
       .limit(limit)
       .offset(pageToOffset(page, limit)),
-    db
-      .select({ n: count() })
-      .from(walletTransaction)
-      .innerJoin(wallet, eq(walletTransaction.walletId, wallet.id))
-      .where(where),
+    (userIds && userIds.length > 0
+      ? counted.innerJoin(wallet, eq(walletTransaction.walletId, wallet.id))
+      : counted
+    ).where(where),
   ]);
   return {
     rows: rows.map(({ tx, walletUserId }) => ({
