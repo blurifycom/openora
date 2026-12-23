@@ -17,6 +17,7 @@ import {
   resolveSessionChain,
   type RequestSessionResolver,
 } from '../auth/index.js';
+import { throttledPresence } from '../auth/throttled-presence.js';
 import { loadPlugins, type PluginEntry } from '../plugin-host/index.js';
 import { ADMIN_GUARD_CONTROLS } from '../plugin-host/admin-guard-controls.js';
 import { importPlugin } from '../plugin-host/load-plugins.js';
@@ -106,9 +107,11 @@ function registerSessionResolvers(
       readOnly: identityIsRouteless,
     }),
   );
-  container.register(
-    LOCAL_SESSION_RESOLVER,
-    (c): RequestSessionResolver => ({
+  container.register(LOCAL_SESSION_RESOLVER, (c): RequestSessionResolver => {
+    const touchLastSeen = throttledPresence((userId) =>
+      c.get(PLAYER_ACTIVITY_TRACKER).touchLastSeen(userId),
+    );
+    return {
       resolve: (headers) =>
         resolveSessionChain(
           () => ({
@@ -117,13 +120,13 @@ function registerSessionResolvers(
             twoFactorPolicy: c.has(TWO_FACTOR_SETUP_POLICY)
               ? c.get(TWO_FACTOR_SETUP_POLICY)
               : undefined,
-            activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
+            activity: c.has(PLAYER_ACTIVITY_TRACKER) ? { touchLastSeen } : undefined,
             recordsActivity: !identityIsRouteless,
           }),
           headers,
         ),
-    }),
-  );
+    };
+  });
 }
 
 function reportWithheld(registry: PluginRegistry, bootLogger: Logger) {
