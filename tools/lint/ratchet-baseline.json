@@ -264,8 +264,7 @@
   },
   "packages/core/src/wallet/router/index.ts": {
     "max-lines": 875,
-    "max-lines-per-function:createWalletRouter": 680,
-    "max-params:dispatchWebhook": 5
+    "max-lines-per-function:createWalletRouter": 680
   },
   "packages/core/src/wallet/service/custody-sweep.service.ts": {
     "max-params:CustodySweepService.finishRun": 5

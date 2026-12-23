@@ -67,6 +67,12 @@ inbound deposit.
 ## Vendor hygiene
 
 - Verify every webhook and fail closed on a missing header, an unknown key, or a fetch failure.
+- Limit failed signatures, never signed deliveries. A vendor sends from a few addresses, so a limit
+  counted before the check delays real deposits. The wallet webhooks allow 120 failures a minute per
+  client address, then answer 429 before verifying until the window ends. A signed delivery from
+  that address is refused too, so the vendor has to redeliver it. Requests already in flight when
+  the limit is reached are still verified, so keep `verify` cheap. A custom `RATE_LIMITER` without
+  the optional `peek` method counts every delivery, as before.
 - Send an idempotency key on every state-changing vendor call and back off on rate limiting.
 - Credentials are least-privilege and rotated, and never live in code or a committed env file.
   The credential that initiates a transfer is not the credential that signs it.

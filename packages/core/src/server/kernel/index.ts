@@ -20,7 +20,7 @@ export { EVENT_BUS, EVENT_RETENTION_MS, createEventBus } from './event-bus.js';
 
 export { BullMqJobQueue } from './bullmq-job-queue.js';
 export { noopScheduledJobObserver } from './scheduled-job-observation.js';
-export { makeRateLimitError, assertRateLimit } from './rate-limiter.js';
+export { makeRateLimitError, assertRateLimit, verifyWithinFailureLimit } from './rate-limiter.js';
 export { moderateContent, type ModerationResult } from './moderate-content.js';
 export { hasProfanity } from './profanity.js';
 export { sanitizeUrls } from './sanitize-urls.js';

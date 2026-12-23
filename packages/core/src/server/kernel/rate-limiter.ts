@@ -23,3 +23,28 @@ export async function assertRateLimit<K extends string = string>(
     throw makeRateLimitError(retryAfterMs);
   }
 }
+
+export async function verifyWithinFailureLimit<K extends string = string>(
+  limiter: RateLimiterAdapter<K> | undefined,
+  key: K,
+  opts: RateLimitOptions,
+  verify: () => boolean | Promise<boolean>,
+): Promise<boolean> {
+  if (!limiter?.peek) {
+    await assertRateLimit(limiter, key, opts);
+    return verify();
+  }
+  const { allowed, retryAfterMs } = await limiter.peek(key, opts);
+  if (!allowed) {
+    throw makeRateLimitError(retryAfterMs);
+  }
+  let verified = false;
+  try {
+    verified = await verify();
+  } finally {
+    if (!verified) {
+      await limiter.consume(key, opts);
+    }
+  }
+  return verified;
+}

@@ -65,6 +65,7 @@ export type RateLimitResult = {
 
 export type RateLimiterAdapter<Key extends string = string> = {
   consume(key: Key, opts: RateLimitOptions): Promise<RateLimitResult>;
+  peek?(key: Key, opts: RateLimitOptions): Promise<RateLimitResult>;
   reset(key: Key): Promise<void>;
 };
 

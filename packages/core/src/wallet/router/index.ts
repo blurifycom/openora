@@ -5,7 +5,7 @@ import {
   createLogger,
   getUserId,
   mapErrors,
-  assertRateLimit,
+  verifyWithinFailureLimit,
   type AdminGuard,
   type OssContext,
 } from '@openora/core/server';
@@ -112,26 +112,62 @@ import {
 } from '../service/reconciliation.service.js';
 import type { TurnoverService } from '../service/turnover.service.js';
 
-const WALLET_WEBHOOK_RATE_LIMIT = { limit: 120, windowMs: MINUTE_MS };
+const FAILED_WEBHOOK_RATE_LIMIT = { limit: 120, windowMs: MINUTE_MS };
+
+type WebhookHeaders = Record<string, string | string[] | undefined>;
+
+type WebhookVerifier = {
+  verify(rawBody: string, headers: WebhookHeaders): boolean | Promise<boolean>;
+};
+
+type WebhookPort<Event> = WebhookVerifier & {
+  parse(rawBody: string, headers: WebhookHeaders): Event | null;
+};
+
+const rejectOnThrow = (verifier: WebhookVerifier): WebhookVerifier => ({
+  verify: async (rawBody, headers) => {
+    try {
+      return await verifier.verify(rawBody, headers);
+    } catch (err) {
+      logger.warn({ err }, 'on-ramp webhook verifier threw - rejected');
+      return false;
+    }
+  },
+});
+
+async function verifiedWebhookBody(
+  limiter: RateLimiterAdapter<RateLimitKey> | undefined,
+  context: OssContext,
+  verifier: WebhookVerifier | null | undefined,
+  source: string,
+): Promise<string> {
+  const { rawBody, clientMeta, request } = context;
+  const verified = await verifyWithinFailureLimit(
+    limiter,
+    makeRateLimitKey(RATE_LIMIT_KEYS.WALLET_WEBHOOK, clientMeta.ip ?? 'unknown'),
+    FAILED_WEBHOOK_RATE_LIMIT,
+    () => rawBody !== undefined && !!verifier && verifier.verify(rawBody, request.headers),
+  );
+  if (!verified || rawBody === undefined) {
+    throw new ORPCError('UNAUTHORIZED', { message: `Invalid ${source} webhook signature` });
+  }
+  return rawBody;
+}
 
 async function dispatchWebhook(
-  wallet: WalletService,
-  paymentProviders: PaymentProviderRegistry,
+  {
+    wallet,
+    paymentProviders,
+    limiter,
+  }: Pick<WalletRouterDeps, 'wallet' | 'paymentProviders' | 'limiter'>,
   providerName: string,
-  rawBody: string | undefined,
-  headers: Record<string, string | string[] | undefined>,
+  context: OssContext,
 ): Promise<{ ok: true }> {
   const provider = paymentProviders.get(providerName);
-  if (
-    rawBody === undefined ||
-    !provider ||
-    !(await provider.webhookVerifier.verify(rawBody, headers))
-  ) {
-    throw new ORPCError('UNAUTHORIZED', { message: 'Invalid payment webhook signature' });
-  }
-  const event: PaymentWebhookEvent | null | undefined = provider.adapter.parseWebhook?.(
+  const rawBody = await verifiedWebhookBody(limiter, context, provider?.webhookVerifier, 'payment');
+  const event: PaymentWebhookEvent | null | undefined = provider?.adapter.parseWebhook?.(
     rawBody,
-    headers,
+    context.request.headers,
   );
   if (event) {
     if (event.kind === 'deposit') {
@@ -175,31 +211,9 @@ export type WalletRouterDeps = {
   turnover: TurnoverService;
   limiter?: RateLimiterAdapter<RateLimitKey>;
   swap?: SwapService;
-  swapWebhook?: SwapWebhookPort;
+  swapWebhook?: WebhookPort<SwapWebhookEvent>;
   onRamp?: OnRampService;
-  onRampWebhook?: OnRampWebhookPort;
-};
-
-type OnRampWebhookPort = {
-  verify(
-    rawBody: string,
-    headers: Record<string, string | string[] | undefined>,
-  ): boolean | Promise<boolean>;
-  parse(
-    rawBody: string,
-    headers: Record<string, string | string[] | undefined>,
-  ): OnRampWebhookEvent | null;
-};
-
-type SwapWebhookPort = {
-  verify(
-    rawBody: string,
-    headers: Record<string, string | string[] | undefined>,
-  ): boolean | Promise<boolean>;
-  parse(
-    rawBody: string,
-    headers: Record<string, string | string[] | undefined>,
-  ): SwapWebhookEvent | null;
+  onRampWebhook?: WebhookPort<OnRampWebhookEvent>;
 };
 
 export function createWalletRouter({
@@ -220,13 +234,6 @@ export function createWalletRouter({
   onRampWebhook,
 }: WalletRouterDeps) {
   const os = implement(walletContract).$context<OssContext>();
-
-  const throttleWebhook = (context: OssContext) =>
-    assertRateLimit(
-      limiter,
-      makeRateLimitKey(RATE_LIMIT_KEYS.WALLET_WEBHOOK, context.clientMeta.ip ?? 'unknown'),
-      WALLET_WEBHOOK_RATE_LIMIT,
-    );
 
   const requireSwap = (): SwapService => {
     if (!swap) {
@@ -749,19 +756,11 @@ export function createWalletRouter({
       ),
 
       webhook: os.swap.webhook.handler(async ({ context }) => {
-        await throttleWebhook(context);
-        const rawBody = context.rawBody;
-        if (
-          !swap ||
-          !swapWebhook ||
-          rawBody === undefined ||
-          !(await swapWebhook.verify(rawBody, context.request.headers))
-        ) {
-          throw new ORPCError('UNAUTHORIZED', { message: 'Invalid swap webhook signature' });
-        }
-        const event = swapWebhook.parse(rawBody, context.request.headers);
+        const verifier = swap && swapWebhook;
+        const rawBody = await verifiedWebhookBody(limiter, context, verifier, 'swap');
+        const event = swapWebhook?.parse(rawBody, context.request.headers);
         if (event) {
-          await swap.reconcileSwapStatus(event);
+          await swap?.reconcileSwapStatus(event);
         }
         return { ok: true as const };
       }),
@@ -801,49 +800,23 @@ export function createWalletRouter({
       ),
 
       webhook: os.onRamp.webhook.handler(async ({ context }) => {
-        await throttleWebhook(context);
-        const rawBody = context.rawBody;
-        const verified =
-          onRampWebhook !== undefined &&
-          rawBody !== undefined &&
-          (await Promise.resolve()
-            .then(() => onRampWebhook.verify(rawBody, context.request.headers))
-            .catch((err: unknown) => {
-              logger.warn({ err }, 'on-ramp webhook verifier threw - rejected');
-              return false;
-            }));
-        if (!onRamp || !onRampWebhook || !verified) {
-          throw new ORPCError('UNAUTHORIZED', { message: 'Invalid on-ramp webhook signature' });
-        }
-        const event = onRampWebhook.parse(rawBody, context.request.headers);
+        const verifier = onRamp && onRampWebhook && rejectOnThrow(onRampWebhook);
+        const rawBody = await verifiedWebhookBody(limiter, context, verifier, 'on-ramp');
+        const event = onRampWebhook?.parse(rawBody, context.request.headers);
         if (event) {
-          await onRamp.recordWebhook(event);
+          await onRamp?.recordWebhook(event);
         }
         return { ok: true as const };
       }),
     },
 
-    webhook: os.webhook.handler(async ({ context }) => {
-      await throttleWebhook(context);
-      return dispatchWebhook(
-        wallet,
-        paymentProviders,
-        DEFAULT_PAYMENT_PROVIDER,
-        context.rawBody,
-        context.request.headers,
-      );
-    }),
+    webhook: os.webhook.handler(({ context }) =>
+      dispatchWebhook({ wallet, paymentProviders, limiter }, DEFAULT_PAYMENT_PROVIDER, context),
+    ),
 
-    webhookForProvider: os.webhookForProvider.handler(async ({ input, context }) => {
-      await throttleWebhook(context);
-      return dispatchWebhook(
-        wallet,
-        paymentProviders,
-        input.provider,
-        context.rawBody,
-        context.request.headers,
-      );
-    }),
+    webhookForProvider: os.webhookForProvider.handler(({ input, context }) =>
+      dispatchWebhook({ wallet, paymentProviders, limiter }, input.provider, context),
+    ),
 
     custody: {
       sweep: {
