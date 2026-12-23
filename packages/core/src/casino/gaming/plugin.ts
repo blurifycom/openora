@@ -124,7 +124,7 @@ export default {
         c.get(IDENTITY_READER),
         c.get(RG_LIMITS),
         c.has(GAME_GEO_CHECK) ? c.get(GAME_GEO_CHECK) : undefined,
-        c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).gaming.allowedThumbnailHosts : [],
+        c.has(PLATFORM_CONFIG) ? c.get(PLATFORM_CONFIG).gaming : undefined,
       ));
 
     ctx.provide(GAME_CATEGORY_RULE_CATALOG, (c) =>

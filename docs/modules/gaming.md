@@ -23,6 +23,14 @@ Both fields are exposed on every game output (admin and public game lists and de
 
 The consumer resolves precedence: `customThumbnailUrl ?? thumbnailUrl`. Core exposes both and leaves the choice to the consumer so a fallback path always exists.
 
+## Game metadata in the public list
+
+`metadata` holds whatever the catalogue feed sent for a game and can run to many kilobytes. `PlatformConfig.gaming.listMetadataKeys` names the top-level keys `GET /gaming/games` sends, with or without a search term; every other key stays out of the list, and metadata that is not a record is sent as `null`. An empty array sends no key at all.
+
+Left unset, the list sends the whole record, so an upgrade never takes a field away from a client that reads it. Set it to the keys the client's game cards read. A client that treats a missing key as a permission (a game is playable in demo unless its metadata says otherwise) must have that key on the list.
+
+The game page routes, the favorites list and the admin catalogue always send the whole record.
+
 ## Per-category game ordering
 
 A category's games are ordered by a configurable sort definition. The operator can choose from built-in sorts (`manual`, `name`) or overlay-supplied custom sorts (RTP, volatility, revenue, plays) without forking core. An active category can also have pinned games that hold fixed slots regardless of sort, and the operator can drag and drop to manually reorder any time.

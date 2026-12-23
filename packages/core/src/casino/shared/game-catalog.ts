@@ -221,6 +221,23 @@ export function toGame(row: {
   };
 }
 
+function pickMetadata(metadata: unknown, keys: readonly string[]) {
+  if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) {
+    return null;
+  }
+  return Object.fromEntries(Object.entries(metadata).filter(([key]) => keys.includes(key)));
+}
+
+export function toListedGame(
+  row: Parameters<typeof toGame>[0],
+  metadataKeys: readonly string[] | undefined,
+) {
+  const listed = toGame(row);
+  return metadataKeys
+    ? { ...listed, metadata: pickMetadata(listed.metadata, metadataKeys) }
+    : listed;
+}
+
 export function toAdminGame(row: Parameters<typeof toGame>[0]) {
   return {
     ...toGame(row),

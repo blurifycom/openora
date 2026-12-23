@@ -326,6 +326,7 @@ export type CmsConfig = z.infer<typeof CmsConfigSchema>;
 export const GamingConfigSchema = z
   .object({
     allowedThumbnailHosts: z.array(HostAllowlistEntrySchema).default([]),
+    listMetadataKeys: z.array(z.string().min(1).max(64)).max(32).optional(),
   })
   .strict();
 export type GamingConfig = z.infer<typeof GamingConfigSchema>;

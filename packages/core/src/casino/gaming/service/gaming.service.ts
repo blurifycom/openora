@@ -44,6 +44,7 @@ import {
   type GameGeoCheckPort,
   type GameGeoDecision,
   type GameGeoRules,
+  type GamingConfig,
   type GamingAccumulateExternalRoundArgs,
   type GamingAccumulateExternalRoundOutcome,
   GamingInvalidRtpError,
@@ -94,6 +95,7 @@ import {
   tagsByGameIds,
   toAdminGame,
   toGame,
+  toListedGame,
   type CatalogActor,
 } from '../../shared/game-catalog.js';
 import {
@@ -225,7 +227,7 @@ export class GamingService {
     private readonly identityReader: IdentityReader,
     private readonly rgLimits?: RgLimitsPort,
     private readonly gameGeoCheck?: GameGeoCheckPort,
-    private readonly allowedThumbnailHosts: readonly string[] = [],
+    private readonly config?: GamingConfig,
   ) {}
 
   async listGamesPublic(input: ListGamesInput) {
@@ -234,7 +236,7 @@ export class GamingService {
       playableOnly: true,
       sort: 'public',
       includeInvisibleTags: false,
-      toItem: toGame,
+      toItem: (row) => toListedGame(row, this.config?.listMetadataKeys),
     });
   }
 
@@ -1030,7 +1032,7 @@ export class GamingService {
     const id = requestedId.toLowerCase();
     if (patchInput.customThumbnailUrl !== undefined && patchInput.customThumbnailUrl !== null) {
       const host = new URL(patchInput.customThumbnailUrl).hostname;
-      if (!isAllowedHost(host, this.allowedThumbnailHosts)) {
+      if (!isAllowedHost(host, this.config?.allowedThumbnailHosts ?? [])) {
         throw new GameThumbnailHostNotAllowedError(host);
       }
     }
