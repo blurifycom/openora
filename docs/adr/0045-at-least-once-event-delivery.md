@@ -2,6 +2,7 @@
 
 **Date**: 2026-10-13
 **Status**: Accepted
+**Amended by**: [ADR-0073](./0073-handler-lanes-inside-one-consumer-group.md) (handlers of a topic no longer wait for each other).
 **Amends**: [ADR-0017](./0017-extraction-readiness-manifest-outbox-command-ports.md) (outbox no longer opt-in), [ADR-0030](./0030-distributed-only-production-seams.md) (the Redis Streams broker's ACK and retention semantics).
 
 ## Context

@@ -313,18 +313,18 @@ export default {
       }
       await rgLimitsRef.reconcile([parsed.data]);
     });
-    ctx.events.on('wallet.balance.changed', (payload, envelope) => {
-      const parsed = domainEventSchemas['wallet.balance.changed'].safeParse(payload);
-      if (!parsed.success || !envelope) {
-        return;
-      }
-      return publishBalanceChanged(
-        parsed.data.userId,
-        parsed.data.currency,
-        'gameplay',
-        envelope.eventId,
-      );
-    });
+    ctx.events.on(
+      'wallet.balance.changed',
+      (payload, envelope) => {
+        const parsed = domainEventSchemas['wallet.balance.changed'].safeParse(payload);
+        if (!parsed.success || !envelope) {
+          return;
+        }
+        const { userId, currency } = parsed.data;
+        return publishBalanceChanged(userId, currency, 'gameplay', envelope.eventId);
+      },
+      { orderBy: 'userId' },
+    );
 
     let sweepSvc: CustodySweepService | null = null;
     const custodySweepService = (c: TypedContainer<CoreTokenCatalog>) =>

@@ -42,14 +42,14 @@ export type TriggerListener = (
 
 export type RegisteredTriggerListener = {
   owner: string;
+  consumer: string;
   listener: TriggerListener;
 };
 
-export type EventSubscriptionOptions = Pick<SubscribeOptions, 'consumerGroup'>;
-export type RegisteredEventHandler = {
+export type EventSubscriptionOptions = Pick<SubscribeOptions, 'consumerGroup' | 'orderBy'>;
+export type RegisteredEventHandler = EventSubscriptionOptions & {
   handler: EventHandler;
   consumer: string;
-  consumerGroup?: string;
 };
 
 export type McpToolFactory<
