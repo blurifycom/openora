@@ -427,6 +427,8 @@ export function createRedisStreamsBroker(client: RedisClient, opts: RedisStreams
   };
   return {
     publish: (envelope: EventEnvelope) => publish(deps, envelope),
+    publishMany: (envelopes: readonly EventEnvelope[]) =>
+      Promise.allSettled(envelopes.map((envelope) => publish(deps, envelope))),
     subscribe: (topic: string, handler: BrokerHandler, options?: SubscribeOptions) =>
       subscribe(deps, topic, handler, options),
     deadLetters: () => deadLetters(deps),

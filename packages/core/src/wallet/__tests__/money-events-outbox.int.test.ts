@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import type { EventEnvelope, MessageBrokerAdapter } from '@openora/core/contracts';
 import {
   eventOutbox,
   moneyEquals,
@@ -113,3 +114,75 @@ it('streams only the signed-in player’s balance changes', async () => {
     await Promise.all(streams.map((updates) => updates.return?.()));
   }
 });
+
+async function seedEvents(eventTopic: string, total: number): Promise<string[]> {
+  const rows = Array.from({ length: total }, (_, index) => ({
+    eventId: randomUUID(),
+    topic: eventTopic,
+    payload: { index },
+    occurredAt: new Date(Date.UTC(2026, 0, 1) + index),
+  }));
+  await db.drizzle.db.insert(eventOutbox).values(rows.toReversed());
+  return rows.map(({ eventId }) => eventId);
+}
+
+it('keeps the order events occurred in when a batch goes to the stream together', async () => {
+  const orderTopic = `relay.order.${randomUUID()}`;
+  const eventIds = await seedEvents(orderTopic, 60);
+  const broker = createRedisStreamsBroker(redis.client, { serviceName: 'test-relay-order' });
+  try {
+    expect(await createOutboxRelay(db.drizzle.db, broker).drainOnce()).toBeGreaterThanOrEqual(60);
+  } finally {
+    await broker.close();
+  }
+  const messages = await redis.client.xRange(`oss:evt:${orderTopic}`, '-', '+');
+  expect(messages.map(({ message }) => JSON.parse(message.data ?? '{}').eventId)).toEqual(eventIds);
+});
+
+it.each(['together', 'in turn'] as const)(
+  'releases only the refused event and sends it next time when a batch is published %s',
+  async (mode) => {
+    const refusedTopic = `relay.refused.${randomUUID()}`;
+    const eventIds = await seedEvents(refusedTopic, 3);
+    const refusals = new Set([eventIds[1]]);
+    const delivered = new Set<string>();
+    const publish = async ({ eventId }: EventEnvelope) => {
+      if (refusals.delete(eventId)) {
+        throw new Error('stream refused the event');
+      }
+      delivered.add(eventId);
+    };
+    const broker: MessageBrokerAdapter = {
+      publish,
+      ...(mode === 'together'
+        ? {
+            publishMany: (envelopes: readonly EventEnvelope[]) =>
+              Promise.allSettled(envelopes.map(publish)),
+          }
+        : {}),
+      subscribe: () => () => {},
+      close: async () => {},
+    };
+    const errors = new Set<unknown>();
+    const relay = createOutboxRelay(db.drizzle.db, broker, { onError: (err) => errors.add(err) });
+    const states = async () =>
+      (
+        await db.drizzle.db
+          .select()
+          .from(eventOutbox)
+          .where(eq(eventOutbox.topic, refusedTopic))
+          .orderBy(asc(eventOutbox.occurredAt))
+      ).map(({ publishedAt, claimedAt }) => [publishedAt !== null, claimedAt !== null]);
+
+    await relay.drainOnce();
+    expect(errors.size).toBe(1);
+    expect(await states()).toEqual([
+      [true, true],
+      [false, false],
+      [true, true],
+    ]);
+
+    expect(await relay.drainOnce()).toBe(1);
+    expect(delivered).toEqual(new Set(eventIds));
+  },
+);
