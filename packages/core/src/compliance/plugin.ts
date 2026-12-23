@@ -607,6 +607,7 @@ export default {
         rgSelfService,
         requireApprovalForDirectKycOverride:
           platformConfig?.kyc?.requireApprovalForDirectOverride ?? false,
+        refuseDirectKycApproval: platformConfig?.kyc?.refuseDirectApproval ?? false,
       });
     });
   },

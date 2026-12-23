@@ -34,6 +34,7 @@ export const KycConfigSchema = z
     webhookSecretEnv: z.string().optional(),
     gateWithdrawals: z.boolean().default(false),
     requireApprovalForDirectOverride: z.boolean().default(false),
+    refuseDirectApproval: z.boolean().default(false),
     reverifyThresholds: z.record(z.string(), MoneyAmountSchema).optional(),
   })
   .strict();

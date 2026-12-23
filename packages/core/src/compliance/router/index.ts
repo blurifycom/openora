@@ -23,7 +23,14 @@ import {
   type RealtimeTransport,
   type User,
 } from '@openora/core/contracts';
-import { complianceContract, type KycStatusUpdate } from '../contract/index.js';
+import {
+  KycApprovalRefusalReasonSchema,
+  complianceContract,
+  type BulkApproveKycInput,
+  type BulkApproveKycOutput,
+  type KycOverrideStatus,
+  type KycStatusUpdate,
+} from '../contract/index.js';
 import {
   ComplianceService,
   GameGeoRuleNotFoundError,
@@ -84,6 +91,34 @@ function createKycStatusStream(
   );
 }
 
+function assertDirectKycDecision(status: KycOverrideStatus, refuseApproval: boolean): void {
+  if (refuseApproval && status === 'approved') {
+    throw new ORPCError('FORBIDDEN', {
+      message:
+        'One admin cannot approve KYC. Use the request and approve flow, where a second person decides',
+      data: { reason: KycApprovalRefusalReasonSchema.enum.second_approver_required },
+    });
+  }
+}
+
+async function bulkApproveWithAudit(
+  kyc: KycVerificationService,
+  audit: AuditWritePort,
+  { userIds, tier, reason }: BulkApproveKycInput,
+  actorId: User['id'],
+): Promise<BulkApproveKycOutput> {
+  const results = await kyc.bulkApprove(userIds, tier, reason, actorId);
+  await audit.record({
+    actorId,
+    actorType: 'admin',
+    action: 'compliance.kyc.bulk_approve',
+    resourceType: 'compliance',
+    resourceId: null,
+    after: { tier, reason, results },
+  });
+  return { results };
+}
+
 export function createComplianceRouter({
   compliance,
   adminGuard,
@@ -99,8 +134,10 @@ export function createComplianceRouter({
   rgMonitoring,
   rgSelfService,
   requireApprovalForDirectKycOverride = false,
+  refuseDirectKycApproval = false,
 }: {
   requireApprovalForDirectKycOverride?: boolean;
+  refuseDirectKycApproval?: boolean;
   rg: RgService;
   rgMonitoring: RgMonitoringService;
   rgSelfService: RgSelfServiceService;
@@ -358,6 +395,7 @@ export function createComplianceRouter({
 
     overrideKycStatus: os.overrideKycStatus.handler(async ({ input, context }) => {
       const caller = await adminGuard.assert(context, 'compliance', 'override-limit');
+      assertDirectKycDecision(input.status, refuseDirectKycApproval);
       if (requireApprovalForDirectKycOverride) {
         await adminGuard.assert(context, 'kyc-override-approval', 'approve');
       }
@@ -368,19 +406,11 @@ export function createComplianceRouter({
 
     bulkApproveKyc: os.bulkApproveKyc.handler(async ({ input, context }) => {
       const caller = await adminGuard.assert(context, 'compliance', 'override-limit');
+      assertDirectKycDecision('approved', refuseDirectKycApproval);
       if (requireApprovalForDirectKycOverride) {
         await adminGuard.assert(context, 'kyc-override-approval', 'approve');
       }
-      const results = await kyc.bulkApprove(input.userIds, input.tier, input.reason, caller.userId);
-      await audit.record({
-        actorId: caller.userId,
-        actorType: 'admin',
-        action: 'compliance.kyc.bulk_approve',
-        resourceType: 'compliance',
-        resourceId: null,
-        after: { tier: input.tier, reason: input.reason, results },
-      });
-      return { results };
+      return bulkApproveWithAudit(kyc, audit, input, caller.userId);
     }),
 
     setPlayerLimit: os.setPlayerLimit.handler(async ({ input, context }) => {
