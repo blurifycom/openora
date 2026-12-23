@@ -36,7 +36,7 @@ export type SessionChainPorts = {
   sessions: Pick<SessionResolver, 'resolveSession'>;
   idlePolicy: SessionIdlePolicy | undefined;
   twoFactorPolicy: TwoFactorSetupPolicy | undefined;
-  activity: PlayerActivityTracker | undefined;
+  activity: Pick<PlayerActivityTracker, 'touchLastSeen'> | undefined;
   recordsActivity?: boolean;
 };
 

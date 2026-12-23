@@ -74,23 +74,15 @@ const playersWithTags = (db: DrizzleDb) =>
         name: accountManager.name,
         isActive: accountManager.isActive,
       },
-      tags: sql<
-        string[]
-      >`coalesce(array_agg(${tag.key}::text) filter (where ${tag.key} is not null), '{}'::text[])`,
+      tags: sql<string[]>`array(${db
+        .select({ key: sql`${tag.key}::text` })
+        .from(playerTag)
+        .innerJoin(tag, eq(tag.id, playerTag.tagId))
+        .where(and(eq(playerTag.playerId, player.id), isNull(playerTag.removedAt)))})`,
     })
     .from(player)
     .leftJoin(user, eq(user.id, player.userId))
-    .leftJoin(playerTag, and(eq(playerTag.playerId, player.id), isNull(playerTag.removedAt)))
-    .leftJoin(tag, eq(tag.id, playerTag.tagId))
-    .leftJoin(accountManager, eq(accountManager.id, player.accountManagerId))
-    .groupBy(
-      player.id,
-      user.email,
-      user.username,
-      accountManager.id,
-      accountManager.name,
-      accountManager.isActive,
-    );
+    .leftJoin(accountManager, eq(accountManager.id, player.accountManagerId));
 
 const toTaggedPlayer = (row: Awaited<ReturnType<typeof playersWithTags>>[number]) => ({
   ...toPlayer(row.player, row.email ?? '', row.username ?? ''),

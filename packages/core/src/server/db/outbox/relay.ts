@@ -7,17 +7,19 @@ import {
   type MessageBrokerAdapter,
   type EventEnvelope,
 } from '@openora/core/contracts';
-import { and, asc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { createLogger } from '../../kernel/logger.js';
 import { foldAsync } from '../../kernel/fold-async.js';
 import { EVENT_RETENTION_MS } from '../../kernel/event-bus.js';
 import { eventOutbox, processedEvents, type EventOutboxRow } from './schema.js';
 import type { DrizzleDb } from '../drizzle.js';
+import { chunk } from '../query-helpers.js';
 
 const CLAIM_LEASE_MS = 30_000;
 const PRUNE_INTERVAL_MS = HOUR_MS;
 const PROCESSED_EVENTS_RETENTION_MS = EVENT_RETENTION_MS + DAY_MS;
 const PUBLISH_BUDGET_MS = CLAIM_LEASE_MS / 2;
+const MAX_PUBLISHES_IN_FLIGHT = 25;
 const LAG_CHECK_INTERVAL_MS = MINUTE_MS;
 const LAG_THRESHOLD_MS = MINUTE_MS;
 
@@ -109,19 +111,49 @@ async function claimBatch({ db, opts }: RelayDeps): Promise<EventOutboxRow[]> {
   );
 }
 
-async function publishRow({ db, broker, opts }: RelayDeps, row: EventOutboxRow): Promise<boolean> {
+async function release({ db }: RelayDeps, eventIds: EventOutboxRow['eventId'][]): Promise<void> {
+  if (eventIds.length === 0) {
+    return;
+  }
+  await db
+    .update(eventOutbox)
+    .set({ claimedAt: null })
+    .where(inArray(eventOutbox.eventId, eventIds));
+}
+
+async function publishRow({ broker, opts }: RelayDeps, row: EventOutboxRow): Promise<boolean> {
   try {
     await broker.publish(toEnvelope(row));
     return true;
   } catch (err) {
     opts.onError?.(err);
-    await db
-      .update(eventOutbox)
-      .set({ claimedAt: null })
-      .where(eq(eventOutbox.eventId, row.eventId))
-      .catch((releaseErr: unknown) => opts.onError?.(releaseErr));
     return false;
   }
+}
+
+async function publishTogether(deps: RelayDeps, rows: EventOutboxRow[]): Promise<PublishOutcome> {
+  const sent = await Promise.all(rows.map((row) => publishRow(deps, row)));
+  const eventIdsWhere = (wanted: boolean) =>
+    rows.filter((_row, index) => sent[index] === wanted).map(({ eventId }) => eventId);
+  return { published: eventIdsWhere(true), unsent: eventIdsWhere(false) };
+}
+
+function publishWithinBudget(deps: RelayDeps, batch: EventOutboxRow[]): Promise<PublishOutcome> {
+  const deadline = Date.now() + PUBLISH_BUDGET_MS;
+  const inFlight = deps.broker.publishesInCallOrder ? MAX_PUBLISHES_IN_FLIGHT : 1;
+  return foldAsync(chunk(batch, inFlight), {
+    seed: { published: [], unsent: [] } as PublishOutcome,
+    step: async (outcome, rows) => {
+      const { published, unsent } =
+        Date.now() > deadline
+          ? { published: [], unsent: rows.map(({ eventId }) => eventId) }
+          : await publishTogether(deps, rows);
+      return {
+        published: [...outcome.published, ...published],
+        unsent: [...outcome.unsent, ...unsent],
+      };
+    },
+  });
 }
 
 async function reportLagIfDue({ db, opts, state }: RelayDeps): Promise<void> {
@@ -162,30 +194,14 @@ async function pruneIfDue({ db, opts, state }: RelayDeps): Promise<void> {
 
 async function publishBatch(deps: RelayDeps): Promise<number> {
   const batch = await claimBatch(deps);
-  const deadline = Date.now() + PUBLISH_BUDGET_MS;
-  const { published, unsent } = await foldAsync(batch, {
-    seed: { published: [], unsent: [] } as PublishOutcome,
-    step: async (outcome, row) => {
-      if (Date.now() > deadline) {
-        return { ...outcome, unsent: [...outcome.unsent, row.eventId] };
-      }
-      return (await publishRow(deps, row))
-        ? { ...outcome, published: [...outcome.published, row.eventId] }
-        : outcome;
-    },
-  });
+  const { published, unsent } = await publishWithinBudget(deps, batch);
   if (published.length > 0) {
     await deps.db
       .update(eventOutbox)
       .set({ publishedAt: sql`now()` })
       .where(inArray(eventOutbox.eventId, published));
   }
-  if (unsent.length > 0) {
-    await deps.db
-      .update(eventOutbox)
-      .set({ claimedAt: null })
-      .where(inArray(eventOutbox.eventId, unsent));
-  }
+  await release(deps, unsent);
   return published.length;
 }
 

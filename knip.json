@@ -25,6 +25,11 @@
     },
     "packages/testing": {
       "entry": ["scripts/*.ts"]
+    },
+    "packages/stress": {
+      "entry": ["src/*.ts", "src/plugins/*.ts", "k6/*.ts"],
+      "ignoreDependencies": ["k6"],
+      "ignoreBinaries": ["k6"]
     }
   }
 }

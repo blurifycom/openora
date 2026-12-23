@@ -1,0 +1,26 @@
+{
+  "name": "@openora/stress",
+  "version": "1.0.0-rc.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "check:types": "tsc --noEmit",
+    "stress:up": "node src/infra.ts",
+    "stress:prepare": "node src/prepare.ts",
+    "stress:run": "node src/run.ts",
+    "stress:compare": "node src/compare.ts"
+  },
+  "dependencies": {
+    "@openora/core": "workspace:*",
+    "@openora/testing": "workspace:*",
+    "better-auth": "1.7.18",
+    "pg": "8.22.0"
+  },
+  "devDependencies": {
+    "@types/k6": "2.4.1",
+    "@types/node": "26.6.5",
+    "@types/pg": "8.23.1",
+    "typescript": "6.0.3"
+  }
+}
