@@ -40,6 +40,11 @@ import {
   readWalletBalance,
   stampBalanceAfter,
 } from './wallet.service.js';
+import { SWAP_DESK_PROVIDER_LABEL } from './ledger-invariant.service.js';
+import {
+  OUT_OF_CYCLE_RUN_ID,
+  recordReconciliationFindingInTransaction,
+} from './reconciliation-finding.service.js';
 import type { TurnoverService } from './turnover.service.js';
 
 const logger = createLogger('wallet-swap');
@@ -62,6 +67,12 @@ const SwapFillAmountMissingError = createDomainError<[externalId: string]>(
 );
 
 type SwapSettlementSource = 'desk' | 'reconciliation';
+
+type LateSwapFill = {
+  externalId: SwapExecution['externalId'];
+  toAmount: string | undefined;
+  source: SwapSettlementSource;
+};
 
 const SwapLegMetadataSchema = z.object({
   toCurrency: z.string(),
@@ -243,8 +254,17 @@ export class SwapService {
       );
       return;
     }
-    const refundedBeforeFill = row.status === 'failed' && event.status === 'completed';
-    if (row.status !== 'processing' && !refundedBeforeFill) {
+    if (row.status === 'failed' && event.status === 'completed') {
+      await this.drizzle.db.transaction((txn) =>
+        this.reportFillAfterRefund(txn, row, {
+          externalId: event.externalId,
+          toAmount: event.toAmount,
+          source: 'desk',
+        }),
+      );
+      return;
+    }
+    if (row.status !== 'processing') {
       return;
     }
     if (event.status === 'completed') {
@@ -314,17 +334,7 @@ export class SwapService {
         if (status !== 'failed') {
           return { transactionId: out.id, status, toAmount };
         }
-        logger.error(
-          { transactionId: out.id, externalId, toAmount },
-          'swap filled at the desk after its debit was refunded',
-        );
-        await this.audit.recordInTransaction(txn, {
-          actorType: 'system',
-          action: 'wallet.swap.fill_after_refund',
-          resourceType: 'wallet_transaction',
-          resourceId: out.id,
-          after: { userId, externalId, toCurrency: balanceKey(toCurrency), toAmount, source },
-        });
+        await this.reportFillAfterRefund(txn, out, { externalId, toAmount, source });
         return { transactionId: out.id, status, toAmount: null };
       }
 
@@ -377,6 +387,50 @@ export class SwapService {
         toAmount,
       });
       return { transactionId: out.id, status: 'completed', toAmount };
+    });
+  }
+
+  private async reportFillAfterRefund(
+    txn: DrizzleTx,
+    out: WalletTransaction,
+    { externalId, toAmount, source }: LateSwapFill,
+  ): Promise<void> {
+    const userId = await this.userIdForWallet(txn, out.walletId);
+    const toCurrency = balanceKey(this.legMetadataOf(out).toCurrency);
+    const amount = toAmount !== undefined && isPositiveMoney(toAmount) ? toAmount : null;
+    logger.error(
+      { transactionId: out.id, externalId, toAmount },
+      'swap filled at the desk after its debit was refunded',
+    );
+    const isFirstReport = await recordReconciliationFindingInTransaction(
+      txn,
+      {
+        runId: OUT_OF_CYCLE_RUN_ID,
+        providerName: out.providerName ?? SWAP_DESK_PROVIDER_LABEL,
+        kind: 'status_mismatch',
+        currency: toCurrency,
+        amount,
+        transactionId: out.id,
+        externalId: out.id,
+        detail: `the desk filled swap_out ${out.id} as ${externalId} after its debit of ${out.amount} ${out.currency} was refunded; the player was not credited`,
+      },
+      this.audit,
+    );
+    if (!isFirstReport) {
+      return;
+    }
+    await this.audit.recordInTransaction(txn, {
+      actorType: 'system',
+      action: 'wallet.swap.fill_after_refund',
+      resourceType: 'wallet_transaction',
+      resourceId: out.id,
+      after: {
+        userId,
+        externalId,
+        toCurrency,
+        toAmount: toAmount ?? null,
+        source,
+      },
     });
   }
 

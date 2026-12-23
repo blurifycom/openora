@@ -313,7 +313,9 @@ is `SPORTSBOOK_LEDGER` unchanged.
   `source` set to `reconciliation`). Everything else keeps its `stuck_swap` finding for staff: an
   `unresolved` answer, a fill with no positive amount, a lookup that throws (named `swap_recovery`
   in `failedChecks`), or a desk with no lookup. A fill the desk reports after the refund credits
-  nothing and is audited as `wallet.swap.fill_after_refund`. See `docs/adapters/swap.md`.
+  nothing. It is audited once as `wallet.swap.fill_after_refund` and files one `status_mismatch`
+  finding, because the desk holds what the player already has back. Take that amount back before
+  crediting the fill, or dismiss it once the desk returns the money. See `docs/adapters/swap.md`.
 - **The staff list of reconciliation findings names the player each one is about.** Each item of
   `reconciliation.list` carries `playerId`: the player who owns the wallet of the finding's
   transaction; otherwise the single owner of the issued deposit address matching the finding's

@@ -167,7 +167,7 @@ async function audits(resourceId: WalletTransaction['id']) {
     .where(eq(auditLog.resourceId, resourceId));
 }
 
-function stuckFindings(transactionId: WalletTransaction['id']) {
+function findingsOf(transactionId: WalletTransaction['id']) {
   return db.drizzle.db
     .select({ kind: walletReconciliationFinding.kind, status: walletReconciliationFinding.status })
     .from(walletReconciliationFinding)
@@ -207,7 +207,7 @@ describe('a swap interrupted between its debit and its credit', () => {
         after: expect.objectContaining({ externalId: EXTERNAL_ID, source: 'reconciliation' }),
       }),
     ]);
-    expect(await stuckFindings(out.id)).toEqual([]);
+    expect(await findingsOf(out.id)).toEqual([]);
   });
 
   it('is refunded by the next cycle when the desk says it never will fill', async () => {
@@ -225,7 +225,7 @@ describe('a swap interrupted between its debit and its credit', () => {
         after: expect.objectContaining({ source: 'reconciliation' }),
       }),
     ]);
-    expect(await stuckFindings(out.id)).toEqual([]);
+    expect(await findingsOf(out.id)).toEqual([]);
   });
 
   it.each<[string, Partial<SwapAdapter>]>([
@@ -257,17 +257,17 @@ describe('a swap interrupted between its debit and its credit', () => {
 
     expect(await balances(owner.id)).toEqual({ BTC: 4 });
     expect(await legs(owner.id)).toEqual(['swap_out:processing']);
-    expect(await stuckFindings(out.id)).toEqual([{ kind: 'stuck_swap', status: 'open' }]);
+    expect(await findingsOf(out.id)).toEqual([{ kind: 'stuck_swap', status: 'open' }]);
   });
 
   it('closes the finding staff already had once the desk can answer', async () => {
     const { out } = await seedProcessingSwap();
     await makeServices().reconciliation.runCycle();
-    expect(await stuckFindings(out.id)).toEqual([{ kind: 'stuck_swap', status: 'open' }]);
+    expect(await findingsOf(out.id)).toEqual([{ kind: 'stuck_swap', status: 'open' }]);
 
     await makeServices({ findExecution: filled }).reconciliation.runCycle();
 
-    expect(await stuckFindings(out.id)).toEqual([{ kind: 'stuck_swap', status: 'resolved' }]);
+    expect(await findingsOf(out.id)).toEqual([{ kind: 'stuck_swap', status: 'resolved' }]);
   });
 
   it('is not asked about while it is younger than the stuck cutoff', async () => {
@@ -331,5 +331,39 @@ describe('a swap interrupted between its debit and its credit', () => {
       'wallet.swap.fill_after_refund',
       'wallet.swap.refunded',
     ]);
+    expect(await findingsOf(live.transactionId)).toEqual([
+      { kind: 'status_mismatch', status: 'open' },
+    ]);
   });
+
+  it.each([
+    ['with the filled amount', '50000'],
+    ['without a filled amount', undefined],
+  ])(
+    'goes to staff once when the desk repeats a fill %s after the refund',
+    async (_case, toAmount) => {
+      const { owner, out } = await seedProcessingSwap();
+      const { reconciliation, swap } = makeServices({
+        findExecution: async () => ({ status: 'failed', externalId: EXTERNAL_ID }),
+      });
+      await reconciliation.runCycle();
+      const fill = {
+        kind: 'swap',
+        externalId: EXTERNAL_ID,
+        status: 'completed',
+        toAmount,
+      } as const;
+
+      await swap.reconcileSwapStatus(fill);
+      await Promise.all([swap.reconcileSwapStatus(fill), swap.reconcileSwapStatus(fill)]);
+      await reconciliation.runCycle();
+
+      expect(await balances(owner.id)).toEqual({ BTC: 5 });
+      expect(await findingsOf(out.id)).toEqual([{ kind: 'status_mismatch', status: 'open' }]);
+      expect((await audits(out.id)).map((row) => row.action).sort()).toEqual([
+        'wallet.swap.fill_after_refund',
+        'wallet.swap.refunded',
+      ]);
+    },
+  );
 });
