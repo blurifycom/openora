@@ -64,7 +64,7 @@ export function kycRouter(
           {
             idempotencyKey: `kyc-decision-sync:${createHash('sha256').update(rawBody).digest('hex')}`,
             orderingKey: referenceId,
-            attempts: 5,
+            attempts: 10,
             backoff: { type: 'exponential', delayMs: 1_000 },
           },
         );

@@ -149,6 +149,7 @@ export async function startRound(
           status: 'active',
           wagerProduct: INTERNAL_ROUND_PRODUCT,
           rtp,
+          stakeTransactionId: outcome.transactionId,
         })
         .returning(),
       new GameRoundNotFoundError(gameId),

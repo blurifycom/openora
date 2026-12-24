@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import { type WalletTransaction, walletTransaction } from '../../schema/index.js';
@@ -12,16 +12,18 @@ import { depositHoldReason } from './deposit-hold-reason.js';
 import { DepositStillHeldError, DepositAlreadyOnLedgerError } from './deposit.errors.js';
 import type { HandDeposit } from './deposit.types.js';
 
-export async function creditDepositByHand(
-  deps: WalletDeps,
-  txn: DrizzleTx,
-  deposit: HandDeposit,
-): Promise<{
+type HandCredit = {
   transactionId: WalletTransaction['id'];
   userId: User['id'];
   amount: string;
   currency: string;
-}> {
+};
+
+async function assertCreditable(
+  deps: WalletDeps,
+  txn: DrizzleTx,
+  deposit: Pick<HandDeposit, 'userId' | 'amount' | 'currency' | 'network'>,
+): Promise<void> {
   if (!(await deps.identityReader.getPlayerIdByUserId(deposit.userId))) {
     throw new PlayerNotFoundError(deposit.userId);
   }
@@ -29,6 +31,48 @@ export async function creditDepositByHand(
   if (reason !== null) {
     throw new DepositStillHeldError(reason);
   }
+}
+
+export async function confirmDepositByHand(
+  deps: WalletDeps,
+  txn: DrizzleTx,
+  {
+    row,
+    adminId,
+    txHash,
+  }: {
+    row: Pick<WalletTransaction, 'id' | 'walletId' | 'amount' | 'currency' | 'network'> & {
+      userId: User['id'];
+    };
+    adminId: User['id'];
+    txHash: WalletTransaction['txHash'];
+  },
+): Promise<HandCredit> {
+  const { userId, amount, currency } = row;
+  await assertCreditable(deps, txn, row);
+  const [confirmed] = await txn
+    .update(walletTransaction)
+    .set({
+      status: 'completed',
+      reviewedBy: adminId,
+      reviewedAt: sql`now()`,
+      txHash: sql`coalesce(${walletTransaction.txHash}, ${txHash})`,
+    })
+    .where(and(eq(walletTransaction.id, row.id), eq(walletTransaction.status, 'pending')))
+    .returning({ id: walletTransaction.id });
+  if (!confirmed) {
+    throw new DepositAlreadyOnLedgerError();
+  }
+  await creditAndStampBalance(txn, row.id, row.walletId, currency, amount);
+  return { transactionId: row.id, userId, amount, currency };
+}
+
+export async function creditDepositByHand(
+  deps: WalletDeps,
+  txn: DrizzleTx,
+  deposit: HandDeposit,
+): Promise<HandCredit> {
+  await assertCreditable(deps, txn, deposit);
   const reference = await referenceSnapshot(deps, txn, {
     userId: deposit.userId,
     amount: deposit.amount,

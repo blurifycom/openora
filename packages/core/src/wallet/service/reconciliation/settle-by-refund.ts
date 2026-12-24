@@ -6,11 +6,7 @@ import {
   ReconciliationOutcomeNotAllowedError,
   ReconciliationRefundAmountError,
 } from './reconciliation.errors.js';
-import {
-  recordRefund,
-  markHeldDepositRefunded,
-  recordMissingDepositRefunded,
-} from './record-refund.js';
+import { recordRefund, markHeldDepositRefunded, refundUncreditedDeposit } from './record-refund.js';
 import type { OpenFinding, ResolutionOf, Settlement } from './settlement.js';
 
 export async function settleByRefund(
@@ -61,8 +57,5 @@ async function refundedDeposit(
   if (finding.kind === 'held_deposit') {
     return markHeldDepositRefunded(txn, finding.transactionId, adminId);
   }
-  if (finding.kind === 'missing_deposit' || finding.kind === 'below_minimum_deposit') {
-    return recordMissingDepositRefunded(deps, txn, finding, adminId);
-  }
-  return null;
+  return refundUncreditedDeposit(deps, txn, finding, adminId);
 }

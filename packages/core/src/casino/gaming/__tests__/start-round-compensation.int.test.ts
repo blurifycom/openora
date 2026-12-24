@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
-import type { GameAdapter } from '@openora/core/contracts';
+import { createCell, type GameAdapter } from '@openora/core/contracts';
 import { eventOutbox, findOneOrThrow, moneyEquals } from '@openora/core/server';
 import { walletReconciliationFinding, walletTransaction } from '@openora/core/wallet/schema';
 import { promoGrant, promoWeight, promoWeightProfile } from '@openora/core/promo/schema/bonus';
@@ -9,6 +9,7 @@ import { createCasinoLedger, seedCasinoRound } from '../../../testing/casino-led
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
 import { gameRound } from '../schema/index.js';
 import { cancelRefusedRound } from '../service/round/cancel-refused-round.js';
+import { reportUnansweredLaunches } from '../service/round/report-unanswered-launches.js';
 import { GameLaunchRefusedError } from '../service/round/round.errors.js';
 import { startRound } from '../service/round/start-round.js';
 import type { GamingDeps } from '../service/shared/deps.js';
@@ -87,6 +88,15 @@ async function expectBalance(balance: () => Promise<string | undefined>, amount:
   expect(moneyEquals(actual, amount), `balance ${actual}, expected ${amount}`).toBe(true);
 }
 
+async function unansweredLaunch() {
+  const launchGame = vi.fn(() => new Promise<never>(() => undefined));
+  const deps = gamingWith(launchGame);
+  const seeded = await stakeOn(deps);
+  void seeded.start();
+  await vi.waitFor(() => expect(launchGame).toHaveBeenCalled());
+  return { ...seeded, deps, round: await roundOf(seeded.userId) };
+}
+
 describe('a launch the provider refuses', () => {
   it('refunds the stake once, cancels the round and answers with the refusal', async () => {
     const { userId, balance, start } = await stakeOn(gamingWith(refuses));
@@ -112,10 +122,7 @@ describe('a launch the provider refuses', () => {
   });
 
   it('moves money once when compensations of the same round race and repeat', async () => {
-    const deps = gamingWith(async () => ({ launchUrl: 'https://game.test', token: 'token' }));
-    const { userId, balance, start } = await stakeOn(deps);
-    await start();
-    const round = await roundOf(userId);
+    const { deps, balance, round } = await unansweredLaunch();
     const [stake] = await roundMoves(round.id);
     const compensate = () =>
       cancelRefusedRound(deps, { ...round, stakeTransactionId: stake?.id ?? '' });
@@ -229,4 +236,118 @@ it('a launch the provider accepts leaves the stake on an active round', async ()
   expect(await roundMoves(round.id)).toHaveLength(1);
   await expectBalance(balance, '90');
   expect(await findingsOf(round.id)).toEqual([]);
+});
+
+describe('a launch the process never heard back from', () => {
+  const inTheFuture = () => new Date(Date.now() + 60_000);
+
+  it('is filed for staff once, with the stake kept and the round left active', async () => {
+    const { deps, userId, balance, round } = await unansweredLaunch();
+    expect(await findingsOf(round.id)).toEqual([]);
+
+    await Promise.all([
+      reportUnansweredLaunches(deps, { startedBefore: inTheFuture() }),
+      reportUnansweredLaunches(deps, { startedBefore: inTheFuture() }),
+    ]);
+    const repeated = await reportUnansweredLaunches(deps, { startedBefore: inTheFuture() });
+
+    expect(repeated).toEqual({ reported: 0 });
+    const moves = await roundMoves(round.id);
+    expect(moves.map(({ type }) => type)).toEqual(['bet']);
+    const findings = await findingsOf(round.id);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      kind: 'round_launch_unconfirmed',
+      status: 'open',
+      providerName: 'internal',
+      currency: 'USD',
+      transactionId: moves[0]?.id,
+    });
+    expect(moneyEquals(String(findings[0]?.amount), '10')).toBe(true);
+    expect((await roundOf(userId)).status).toBe('active');
+    await expectBalance(balance, '90');
+  });
+
+  it('is left alone while the provider may still answer', async () => {
+    const { deps, round } = await unansweredLaunch();
+
+    await reportUnansweredLaunches(deps, { startedBefore: round.startedAt });
+
+    expect(await findingsOf(round.id)).toEqual([]);
+    expect(await roundOf(round.userId)).toMatchObject({ launchHandledAt: null });
+  });
+
+  it('is filed on the next check when the first filing fails', async () => {
+    const { deps, round } = await unansweredLaunch();
+    const failing: GamingDeps = {
+      ...deps,
+      walletCommands: Object.assign(Object.create(deps.walletCommands), {
+        reportUnconfirmedLaunch: async () => {
+          throw new Error('database away');
+        },
+      }),
+    };
+
+    await reportUnansweredLaunches(failing, { startedBefore: inTheFuture() });
+    expect(await findingsOf(round.id)).toEqual([]);
+    await reportUnansweredLaunches(deps, { startedBefore: inTheFuture() });
+
+    expect(await findingsOf(round.id)).toHaveLength(1);
+  });
+
+  it('keeps the stake when the provider refuses after the round was filed', async () => {
+    const answer = createCell<(err: Error) => void>(() => undefined);
+    const launchGame = vi.fn(() => new Promise<never>((_, reject) => answer.set(reject)));
+    const deps = gamingWith(launchGame);
+    const { userId, balance, start } = await stakeOn(deps);
+    const started = start().catch((err: unknown) => err);
+    await vi.waitFor(() => expect(launchGame).toHaveBeenCalled());
+    const round = await roundOf(userId);
+    await reportUnansweredLaunches(deps, { startedBefore: inTheFuture() });
+
+    answer.get()(new GameLaunchRefusedError());
+
+    expect(await started).toMatchObject({ name: 'StakeRefundFailedError' });
+    expect((await roundMoves(round.id)).map(({ type }) => type)).toEqual(['bet']);
+    await expectBalance(balance, '90');
+    expect(await findingsOf(round.id)).toMatchObject([{ status: 'open' }]);
+    expect((await roundOf(userId)).status).toBe('active');
+  });
+
+  it('is not filed when the provider accepted, refused or already failed the launch', async () => {
+    const accepted = await stakeOn(
+      gamingWith(async () => ({ launchUrl: 'https://game.test', token: 'token' })),
+    );
+    await accepted.start();
+    const refused = await stakeOn(gamingWith(refuses));
+    await expect(refused.start()).rejects.toBeInstanceOf(GameLaunchRefusedError);
+    const timedOut = await stakeOn(
+      gamingWith(async () => {
+        throw new Error('socket hang up');
+      }),
+    );
+    await expect(timedOut.start()).rejects.toThrow('socket hang up');
+
+    const { reported } = await reportUnansweredLaunches(gamingWith(refuses), {
+      startedBefore: inTheFuture(),
+    });
+
+    expect(reported).toBe(0);
+    expect(await findingsOf((await roundOf(accepted.userId)).id)).toEqual([]);
+    expect(await findingsOf((await roundOf(refused.userId)).id)).toEqual([]);
+    expect(await findingsOf((await roundOf(timedOut.userId)).id)).toHaveLength(1);
+  });
+
+  it('ignores a round that was open before launches were tracked', async () => {
+    const { base } = await seedCasinoRound(testDb, '100');
+    const { userId, gameId, currency } = base;
+    const [untracked] = await db()
+      .insert(gameRound)
+      .values({ userId, gameId, currency, betAmount: '10' })
+      .returning();
+
+    await reportUnansweredLaunches(gamingWith(refuses), { startedBefore: inTheFuture() });
+
+    expect(await findingsOf(String(untracked?.id))).toEqual([]);
+  });
 });

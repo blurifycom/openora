@@ -3,7 +3,7 @@ import { appendOnlyTableSql, runMigrations } from '@openora/core/server/migrate'
 
 const GAME_ROUND_RECORD_SQL = appendOnlyTableSql('game_round', {
   mutableColumns: ['status', 'bet_amount', 'win_amount', 'reversed_amount', 'ended_at'],
-  setOnceColumns: ['wager_product', 'rtp'],
+  setOnceColumns: ['wager_product', 'rtp', 'launch_handled_at'],
   terminal: {
     column: 'status',
     values: ['completed', 'cancelled'],

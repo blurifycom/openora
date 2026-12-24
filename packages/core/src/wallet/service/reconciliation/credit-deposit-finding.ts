@@ -1,6 +1,12 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
-import { type DrizzleTx, isPositiveMoney, moneySubtract, moneyCompare } from '@openora/core/server';
+import {
+  type DrizzleTx,
+  isPositiveMoney,
+  moneyCompare,
+  moneyEquals,
+  moneySubtract,
+} from '@openora/core/server';
 import {
   type WalletTransaction,
   type WalletReconciliationFindingRow,
@@ -8,7 +14,8 @@ import {
   wallet,
 } from '../../schema/index.js';
 import { depositAddressOwner } from '../deposit-address/deposit-address-owner.js';
-import { creditDepositByHand } from '../deposit/credit-deposit-by-hand.js';
+import { confirmDepositByHand, creditDepositByHand } from '../deposit/credit-deposit-by-hand.js';
+import { isUncredited } from '../deposit/is-uncredited.js';
 import { isRefundedDeposit } from '../reconciliation-finding/insert-finding.js';
 import {
   recordReconciliationFinding,
@@ -52,7 +59,7 @@ export async function creditDepositFinding(
   ) {
     throw new DepositAlreadyRefundedError();
   }
-  const { owner, amount, providerRefId } = finding.transactionId
+  const { owner, amount, providerRefId, uncredited }: DepositTarget = finding.transactionId
     ? await ledgerDepositTarget(txn, {
         finding,
         transactionId: finding.transactionId,
@@ -70,6 +77,16 @@ export async function creditDepositFinding(
   const userId = owner ?? attributedUserId;
   if (!userId) {
     throw new ReconciliationAttributionError('name the player it belongs to');
+  }
+  if (uncredited?.confirmable) {
+    return confirmDepositByHand(deps.wallet, txn, {
+      row: uncredited.row,
+      adminId,
+      txHash: finding.txHash,
+    });
+  }
+  if (uncredited) {
+    await freeReference(txn, uncredited.row, adminId);
   }
   return creditDepositByHand(deps.wallet, txn, {
     userId,
@@ -97,6 +114,25 @@ function addressOwner(
   });
 }
 
+type LedgerDeposit = Pick<
+  WalletTransaction,
+  'id' | 'walletId' | 'type' | 'status' | 'amount' | 'currency' | 'network'
+> & { userId: User['id'] };
+
+type DepositTarget = {
+  owner: User['id'] | undefined;
+  amount: string;
+  providerRefId: string | null;
+  uncredited?: { row: LedgerDeposit; confirmable: boolean };
+};
+
+const UNCREDITED_DEPOSIT_KINDS: ReadonlySet<WalletReconciliationFindingRow['kind']> = new Set([
+  'missing_deposit',
+  'unattributed_deposit',
+  'amount_mismatch',
+  'currency_mismatch',
+]);
+
 async function ledgerDepositTarget(
   txn: DrizzleTx,
   {
@@ -110,39 +146,83 @@ async function ledgerDepositTarget(
     currency: string;
     reported: string;
   },
-) {
-  const [ledger] = await txn
-    .select({
-      type: walletTransaction.type,
-      status: walletTransaction.status,
-      amount: walletTransaction.amount,
-      currency: walletTransaction.currency,
-      userId: wallet.userId,
-    })
-    .from(walletTransaction)
-    .innerJoin(wallet, eq(wallet.id, walletTransaction.walletId))
-    .where(eq(walletTransaction.id, transactionId));
-  const uncredited = finding.kind === 'missing_deposit';
+): Promise<DepositTarget> {
+  const ledger = await lockLedgerDeposit(txn, transactionId);
+  const sameCurrency = ledger?.currency.toUpperCase() === currency.toUpperCase();
   if (
-    (!uncredited && finding.kind !== 'amount_mismatch') ||
+    ledger?.type === 'deposit' &&
+    isUncredited(ledger) &&
+    UNCREDITED_DEPOSIT_KINDS.has(finding.kind) &&
+    (sameCurrency || finding.kind === 'currency_mismatch')
+  ) {
+    return {
+      owner: ledger.userId,
+      amount: reported,
+      providerRefId: finding.externalId,
+      uncredited: {
+        row: ledger,
+        confirmable:
+          ledger.status === 'pending' && sameCurrency && moneyEquals(ledger.amount, reported),
+      },
+    };
+  }
+  if (
+    finding.kind !== 'amount_mismatch' ||
     ledger?.type !== 'deposit' ||
-    ledger.status !== (uncredited ? 'failed' : 'completed') ||
-    ledger.currency.toUpperCase() !== currency.toUpperCase()
+    ledger.status !== 'completed' ||
+    !sameCurrency
   ) {
     throw new ReconciliationOutcomeNotAllowedError(
       finding.kind,
       'credited',
-      uncredited ? 'ledger_deposit_not_failed' : 'ledger_deposit_not_completed',
+      finding.kind === 'missing_deposit'
+        ? 'ledger_deposit_not_failed'
+        : 'ledger_deposit_not_completed',
     );
-  }
-  if (uncredited) {
-    return { owner: ledger.userId, amount: reported, providerRefId: finding.externalId };
   }
   const amount = moneySubtract(reported, ledger.amount);
   if (moneyCompare(amount, '0') <= 0) {
     throw new ReconciliationCreditMismatchError();
   }
   return { owner: ledger.userId, amount, providerRefId: null };
+}
+
+async function lockLedgerDeposit(
+  txn: DrizzleTx,
+  transactionId: WalletTransaction['id'],
+): Promise<LedgerDeposit | undefined> {
+  const [row] = await txn
+    .select({
+      id: walletTransaction.id,
+      walletId: walletTransaction.walletId,
+      type: walletTransaction.type,
+      status: walletTransaction.status,
+      amount: walletTransaction.amount,
+      currency: walletTransaction.currency,
+      network: walletTransaction.network,
+      userId: wallet.userId,
+    })
+    .from(walletTransaction)
+    .innerJoin(wallet, eq(wallet.id, walletTransaction.walletId))
+    .where(eq(walletTransaction.id, transactionId))
+    .for('update', { of: walletTransaction });
+  return row;
+}
+
+async function freeReference(
+  txn: DrizzleTx,
+  { id, status }: LedgerDeposit,
+  adminId: User['id'],
+): Promise<void> {
+  await txn
+    .update(walletTransaction)
+    .set({
+      providerRefId: null,
+      ...(status === 'pending'
+        ? { status: 'failed', reviewedBy: adminId, reviewedAt: sql`now()` }
+        : {}),
+    })
+    .where(eq(walletTransaction.id, id));
 }
 
 export async function recordRgBreachForHandCredit(

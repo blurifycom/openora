@@ -1,32 +1,25 @@
 import { eq } from 'drizzle-orm';
 import { type Player, DEFAULT_PAYMENT_PROVIDER } from '@openora/core/contracts';
-import { MONEY_ZERO, type DrizzleTx } from '@openora/core/server';
-import {
-  type Wallet,
-  type WalletDepositAddress,
-  type WalletTransaction,
-  wallet,
-  walletTransaction,
-} from '../../schema/index.js';
-import { depositCompleted } from '../deposit/announce-deposit-completed.js';
+import type { DrizzleTx } from '@openora/core/server';
+import { type WalletDepositAddress, wallet, walletTransaction } from '../../schema/index.js';
 import type { DepositEvent } from '../deposit/deposit.types.js';
-import { heldReason, depositHoldReason } from '../deposit/deposit-hold-reason.js';
+import { depositHoldReason } from '../deposit/deposit-hold-reason.js';
+import { fillUnreadableFinding } from '../reconciliation-finding/fill-unreadable-finding.js';
 import {
   recordReconciliationFinding,
   OUT_OF_CYCLE_RUN_ID,
   recordReconciliationFindingInTransaction,
 } from '../reconciliation-finding/record-reconciliation-finding.js';
 import { lockVendorDeposit, isRefundedDeposit } from '../reconciliation-finding/insert-finding.js';
-import { rgDecisionForLandedCredit } from '../reconciliation-finding/rg-decision-for-landed-credit.js';
-import { creditAndStampBalance } from '../shared/credit-wallet-balance.js';
 import { type WalletDeps, walletLogger } from '../shared/deps.js';
 import { openWallet } from '../shared/open-wallet.js';
 import { resolveRail } from '../shared/payment-adapter-for.js';
 import { referenceSnapshot } from '../shared/reference-snapshot.js';
+import { applyLandedDeposit, recordRgBreachOnCredit } from './apply-landed-deposit.js';
 import { assertRecordableDeposit } from './assert-recordable-deposit.js';
 import { findDepositAddressByAddress } from './deposit-address-owner.js';
-import { findDepositByProviderRef } from './find-deposit-by-provider-ref.js';
 import { isAddressCurrencyMismatch } from './is-address-currency-mismatch.js';
+import { type DepositLanding, findLedgerDeposit, landOnLedgerRow } from './land-on-ledger-row.js';
 import { refuseIfBelowMinimum } from './refuse-if-below-minimum.js';
 
 type AddressDeposit = {
@@ -42,52 +35,54 @@ export async function creditDepositByAddress(
 ): Promise<void> {
   assertRecordableDeposit(event);
   const depositAddress = await findDepositAddressByAddress(deps, event);
-  if (!depositAddress) {
-    await recordUnattributedDeposit(deps, event, providerName);
-    return;
-  }
-  if (isAddressCurrencyMismatch(event, depositAddress)) {
+  if (depositAddress && isAddressCurrencyMismatch(event, depositAddress)) {
     await recordCurrencyMismatch(deps, event, depositAddress);
     return;
   }
-
-  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(depositAddress.userId);
-  const credit = await deps.drizzle.db.transaction((txn) =>
-    commitAddressDeposit(deps, txn, { event, depositAddress, playerId }),
+  const playerId = depositAddress
+    ? await deps.identityReader.getPlayerIdByUserIdSafe(depositAddress.userId)
+    : null;
+  const landing = await deps.drizzle.db.transaction((txn) =>
+    depositAddress
+      ? commitAddressDeposit(deps, txn, { event, depositAddress, playerId })
+      : commitDepositWithoutAddress(deps, txn, event, providerName),
   );
-  if (credit === 'below_minimum') {
-    return;
-  }
-  if (credit === null) {
+  if (landing.refusal !== null) {
     walletLogger.warn(
-      { userId: depositAddress.userId, externalId: event.externalId },
-      'payment webhook: deposit was already refunded on chain, not credited',
+      {
+        userId: landing.owner?.userId,
+        transactionId: landing.transactionId,
+        externalId: event.externalId,
+      },
+      `payment webhook: deposit not credited, ${landing.refusal}`,
     );
     return;
   }
-  const { transactionId, holdReason, refunded } = credit;
+  await recordRgBreachOnCredit(deps, {
+    event,
+    owner: landing.owner,
+    transactionId: landing.transactionId,
+  });
+}
 
-  if (refunded) {
-    walletLogger.warn(
-      { userId: depositAddress.userId, transactionId, externalId: event.externalId },
-      'payment webhook: redelivered deposit was already refunded, not credited',
-    );
-    return;
+async function commitDepositWithoutAddress(
+  deps: WalletDeps,
+  txn: DrizzleTx,
+  event: DepositEvent,
+  providerName: string,
+): Promise<DepositLanding> {
+  await lockVendorDeposit(txn, providerName, event.externalId);
+  const recorded = await findLedgerDeposit(txn, providerName, event.externalId);
+  if (recorded) {
+    return landOnLedgerRow(deps, txn, event, recorded);
   }
-
-  if (holdReason !== null) {
-    walletLogger.warn(
-      { userId: depositAddress.userId, transactionId, externalId: event.externalId },
-      'payment webhook: on-chain deposit held for review, not credited',
-    );
-    return;
-  }
-
-  await recordRgBreachOnCredit(deps, { event, depositAddress, transactionId });
+  await recordUnattributedDeposit(deps, txn, event, providerName);
+  return { refusal: 'no wallet_deposit_address matched' };
 }
 
 async function recordUnattributedDeposit(
-  deps: Pick<WalletDeps, 'drizzle' | 'audit'>,
+  deps: Pick<WalletDeps, 'audit'>,
+  txn: DrizzleTx,
   event: DepositEvent,
   providerName: string,
 ) {
@@ -95,24 +90,23 @@ async function recordUnattributedDeposit(
     { address: event.address, network: event.network, tag: event.tag },
     'payment webhook: no wallet_deposit_address for inbound deposit',
   );
-  await recordReconciliationFinding(
-    deps.drizzle.db,
-    {
-      runId: OUT_OF_CYCLE_RUN_ID,
-      providerName,
-      kind: 'unattributed_deposit',
-      currency: event.currency,
-      network: event.network ?? null,
-      amount: event.amount,
-      address: event.address,
-      tag: event.tag ?? null,
-      txHash: event.txHash,
-      sourceAddress: event.sourceAddress ?? null,
-      externalId: event.externalId,
-      detail: 'no wallet_deposit_address matched this address/network/tag',
-    },
-    deps.audit,
-  );
+  const finding = {
+    runId: OUT_OF_CYCLE_RUN_ID,
+    providerName,
+    kind: 'unattributed_deposit' as const,
+    currency: event.currency,
+    network: event.network ?? null,
+    amount: event.amount,
+    address: event.address,
+    tag: event.tag ?? null,
+    txHash: event.txHash,
+    sourceAddress: event.sourceAddress ?? null,
+    externalId: event.externalId,
+    detail: 'no wallet_deposit_address matched this address/network/tag',
+  };
+  if (!(await recordReconciliationFindingInTransaction(txn, finding, deps.audit))) {
+    await fillUnreadableFinding(txn, finding, deps.audit);
+  }
 }
 
 async function recordCurrencyMismatch(
@@ -148,49 +142,41 @@ async function recordCurrencyMismatch(
   );
 }
 
-async function commitAddressDeposit(deps: WalletDeps, txn: DrizzleTx, deposit: AddressDeposit) {
+async function commitAddressDeposit(
+  deps: WalletDeps,
+  txn: DrizzleTx,
+  deposit: AddressDeposit,
+): Promise<DepositLanding> {
   const { event, depositAddress, playerId } = deposit;
-  await lockVendorDeposit(txn, depositAddress.providerName, event.externalId);
-  if (await isRefundedDeposit(txn, depositAddress.providerName, event.externalId)) {
-    return null;
+  const { providerName } = depositAddress;
+  await lockVendorDeposit(txn, providerName, event.externalId);
+  if (await isRefundedDeposit(txn, providerName, event.externalId)) {
+    return { refusal: 'it was already refunded on chain', owner: depositAddress };
   }
-  const [credited] = await findDepositByProviderRef(
-    txn,
-    depositAddress.providerName,
-    event.externalId,
-  );
-  if (credited) {
-    return toCreditOutcome(credited);
+  const recorded = await findLedgerDeposit(txn, providerName, event.externalId);
+  if (recorded) {
+    return landOnLedgerRow(deps, txn, event, recorded);
   }
-  if (await refuseIfBelowMinimum(deps, txn, { event, depositAddress, playerId })) {
-    return 'below_minimum' as const;
+  if (await refuseIfBelowMinimum(deps, txn, { event, owner: depositAddress, playerId })) {
+    return { refusal: 'it is below the asset minimum', owner: depositAddress };
   }
   const { inserted, holdReason, walletId } = await insertAddressDeposit(deps, txn, deposit);
-
-  if (inserted) {
-    const applied = { transactionId: inserted.id, walletId, holdReason };
-    await applyInsertedDeposit(deps, txn, deposit, applied);
-    return { transactionId: inserted.id, holdReason, refunded: false };
-  }
-
-  const [winner] = await findDepositByProviderRef(
-    txn,
-    depositAddress.providerName,
-    event.externalId,
-  );
-  if (!winner) {
+  if (!inserted) {
     throw new Error(
-      `payment webhook: idempotency conflict but no row found (externalId=${event.externalId})`,
+      `payment webhook: idempotency conflict but no deposit row found (externalId=${event.externalId})`,
     );
   }
-  return toCreditOutcome(winner);
-}
-
-function toCreditOutcome(row: Awaited<ReturnType<typeof findDepositByProviderRef>>[number]) {
+  const transactionId = inserted.id;
+  await applyLandedDeposit(
+    deps,
+    txn,
+    { event, owner: depositAddress, playerId },
+    { transactionId, walletId, holdReason },
+  );
   return {
-    transactionId: row.id,
-    holdReason: heldReason(row),
-    refunded: row.status === 'refunded',
+    refusal: holdReason === null ? null : 'it is held for review',
+    owner: depositAddress,
+    transactionId,
   };
 }
 
@@ -232,90 +218,4 @@ async function insertAddressDeposit(
     .onConflictDoNothing()
     .returning();
   return { inserted, holdReason, walletId: walletRecord.id };
-}
-
-async function applyInsertedDeposit(
-  deps: WalletDeps,
-  txn: DrizzleTx,
-  { event, depositAddress, playerId }: AddressDeposit,
-  {
-    transactionId,
-    walletId,
-    holdReason,
-  }: {
-    transactionId: WalletTransaction['id'];
-    walletId: Wallet['id'];
-    holdReason: Awaited<ReturnType<typeof depositHoldReason>>;
-  },
-) {
-  const payload = {
-    userId: depositAddress.userId,
-    playerId,
-    amount: event.amount,
-    currency: event.currency,
-    transactionId,
-  };
-  if (holdReason === null) {
-    await creditAndStampBalance(txn, transactionId, walletId, event.currency, event.amount);
-    await depositCompleted(deps, txn, payload);
-    return;
-  }
-  await recordReconciliationFindingInTransaction(
-    txn,
-    {
-      runId: OUT_OF_CYCLE_RUN_ID,
-      providerName: depositAddress.providerName,
-      kind: 'held_deposit',
-      currency: event.currency,
-      network: event.network ?? depositAddress.network,
-      amount: event.amount,
-      address: event.address,
-      tag: event.tag ?? null,
-      txHash: event.txHash,
-      sourceAddress: event.sourceAddress ?? null,
-      externalId: event.externalId,
-      transactionId,
-      detail: `held, not credited: ${holdReason}`,
-    },
-    deps.audit,
-  );
-  await deps.events.emitInTransaction(txn, 'wallet.deposit.held', payload);
-}
-
-async function recordRgBreachOnCredit(
-  deps: Pick<WalletDeps, 'drizzle' | 'rgLimits' | 'audit'>,
-  {
-    event,
-    depositAddress,
-    transactionId,
-  }: Pick<AddressDeposit, 'event' | 'depositAddress'> & {
-    transactionId: WalletTransaction['id'];
-  },
-) {
-  const rgDecision = await rgDecisionForLandedCredit(
-    deps.drizzle.db,
-    deps.rgLimits,
-    { userId: depositAddress.userId, attempted: MONEY_ZERO, currency: event.currency },
-    { externalId: event.externalId, txHash: event.txHash },
-  );
-  if (rgDecision) {
-    await recordReconciliationFinding(
-      deps.drizzle.db,
-      {
-        runId: OUT_OF_CYCLE_RUN_ID,
-        providerName: depositAddress.providerName,
-        kind: 'rg_limit_breach',
-        currency: event.currency,
-        network: event.network ?? depositAddress.network,
-        amount: event.amount,
-        address: event.address,
-        tag: event.tag ?? null,
-        txHash: event.txHash,
-        externalId: event.externalId,
-        transactionId,
-        detail: `credited past the player's ${rgDecision.period} ${rgDecision.limitType} limit of ${rgDecision.limit} (${rgDecision.used} in the window, this deposit included) - the funds were already on chain`,
-      },
-      deps.audit,
-    );
-  }
 }

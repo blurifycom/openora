@@ -35,6 +35,7 @@ import { KycRiskSignalsSchema } from '../contract/kyc.js';
 import type { RgFlagDetail } from '../contract/rg-monitoring.js';
 
 export * from './kyc-submission-claim.js';
+export * from './kyc-unapplied-decision.js';
 
 export const kycVerificationStatus = pgEnum('kyc_verification_status', KYC_STATUSES);
 export const kycVerificationTier = pgEnum('kyc_verification_tier', KYC_TIERS);
@@ -201,6 +202,7 @@ export const kycVerification = pgTable(
       t.tier,
     ),
     index('kyc_verification_status_idx').on(t.status),
+    index('kyc_verification_reference_id_idx').on(t.referenceId),
   ],
 );
 

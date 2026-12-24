@@ -25,6 +25,8 @@
 
 > **Update (2026-11-09)**: Five more read tools answer operator questions no tool covered, each per currency where it reports money and never summing across currencies: `gaming.top_providers` (gaming, `report:view`: providers ranked by their games' completed rounds, through `ADMIN_GAME_REPORTING`'s new optional `rankProvidersPerCurrency`, refusing with `report_unavailable` on a rebound report without it, as `gaming.top_games` does), `sportsbook.promotion_report` (betting, `sportsbook:view`: what promotions paid and reopens took back per type and funder, from the admin promotions report's own query, now shared), `sportsbook.debts` (betting, `sportsbook:view`: what players owe now, and the largest open debts by player id), `bonus.rakeback_liability` (gamification, `bonus:view`: unclaimed rakeback now, and what accrued and was claimed over a range, with a partial index on the claimed accruals' `settled_at`) and `players.segment_counts` (tag, `player:view`: the population, each tag's and each account level's players and how many were seen over a window, over `PlayerSegmentReader`'s population, counts only). Each but the first builds its reader from `DRIZZLE` alone.
 
+> **Update (2026-12-24)**: `kyc.queue` also lists `unappliedDecisions`, the vendor decisions every retry failed to apply. An `unknown_reference` one belongs to no recorded player, so it is named by the vendor's `referenceId` and carries no `playerId` or `verificationId`.
+
 ## Context
 
 An agent hub (a premium package outside this repo) runs models that read platform data and

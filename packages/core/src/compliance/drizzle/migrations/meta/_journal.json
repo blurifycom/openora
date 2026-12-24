@@ -155,6 +155,13 @@
       "when": 1797914643741,
       "tag": "0021_kyc_submission_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798070716274,
+      "tag": "0022_past_alex_power",
+      "breakpoints": true
     }
   ]
 }

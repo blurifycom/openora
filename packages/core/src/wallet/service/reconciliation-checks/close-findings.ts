@@ -1,7 +1,12 @@
-import { type SQL, sql, and, eq } from 'drizzle-orm';
+import { type SQL, sql, and, eq, isNull } from 'drizzle-orm';
 import type { WalletReconciliationFindingKind } from '@openora/core/contracts';
 import { foldAsync, type DrizzleTx } from '@openora/core/server';
-import { walletTransaction, walletReconciliationFinding } from '../../schema/index.js';
+import {
+  type WalletReconciliationFindingRow,
+  type WalletTransaction,
+  walletTransaction,
+  walletReconciliationFinding,
+} from '../../schema/index.js';
 import { type ReconciliationDeps, reconciliationLogger } from '../reconciliation/deps.js';
 
 export async function resolveFindingsLeftBehind(
@@ -34,7 +39,7 @@ export async function resolveFindingsLeftBehind(
 }
 
 export async function closeFindings(
-  deps: ReconciliationDeps,
+  deps: Pick<ReconciliationDeps, 'audit'>,
   txn: DrizzleTx,
   {
     kind,
@@ -71,6 +76,48 @@ export async function closeFindings(
     });
   }
   return closed.length;
+}
+
+export const UNCREDITED_DEPOSIT_KINDS = ['missing_deposit', 'unattributed_deposit'] as const;
+
+export async function closeDepositFindings(
+  deps: Pick<ReconciliationDeps, 'audit'>,
+  txn: DrizzleTx,
+  {
+    providerName,
+    externalId,
+  }: {
+    providerName: WalletReconciliationFindingRow['providerName'];
+    externalId: NonNullable<WalletReconciliationFindingRow['externalId']>;
+  },
+): Promise<void> {
+  for (const kind of UNCREDITED_DEPOSIT_KINDS) {
+    await closeFindings(deps, txn, {
+      kind,
+      where: and(
+        eq(walletReconciliationFinding.providerName, providerName),
+        eq(walletReconciliationFinding.externalId, externalId),
+      ),
+      outcome: 'deposit_confirmed',
+      resolutionNote: 'the provider confirmed this deposit after it was reported',
+    });
+  }
+}
+
+export async function closeRefusedDepositFindings(
+  deps: Pick<ReconciliationDeps, 'audit'>,
+  txn: DrizzleTx,
+  transactionId: WalletTransaction['id'],
+): Promise<void> {
+  await closeFindings(deps, txn, {
+    kind: 'missing_deposit',
+    where: and(
+      eq(walletReconciliationFinding.transactionId, transactionId),
+      isNull(walletReconciliationFinding.txHash),
+    ),
+    outcome: 'deposit_failed',
+    resolutionNote: 'the provider reported this deposit as failed after it was reported',
+  });
 }
 
 export async function resolveMovedOnWithdrawalFindings(deps: ReconciliationDeps): Promise<number> {

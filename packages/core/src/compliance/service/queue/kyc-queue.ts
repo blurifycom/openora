@@ -12,6 +12,7 @@ import { kycVerification } from '../../schema/index.js';
 import { isStandingKycVerification } from '../kyc-submission/is-standing-kyc-verification.js';
 import type { ComplianceQueueDeps } from './deps.js';
 import { hoursBetween } from './hours-between.js';
+import { unappliedKycDecisions } from './unapplied-kyc-decisions.js';
 
 function latestKycVerifications(deps: ComplianceQueueDeps) {
   return deps.drizzle.db
@@ -42,7 +43,7 @@ export async function kycQueue(
   >`avg(extract(epoch from (${now.toISOString()}::timestamptz - ${latest.submittedAt})) / 3600)`.mapWith(
     (value: string | null) => (value === null ? null : Number(value)),
   );
-  const [counts, oldest] = await Promise.all([
+  const [counts, oldest, unapplied] = await Promise.all([
     db
       .select({ tier: latest.tier, status: latest.status, count: count(), waitHours })
       .from(latest)
@@ -68,6 +69,7 @@ export async function kycQueue(
       )
       .orderBy(asc(latest.submittedAt), asc(latest.id))
       .limit(limit),
+    unappliedKycDecisions(deps, { tier, limit }, now),
   ]);
   const countOf = (rowTier: KycTier, rowStatus: KycStatus) =>
     counts.find((row) => row.tier === rowTier && row.status === rowStatus)?.count ?? 0;
@@ -100,5 +102,6 @@ export async function kycQueue(
       submittedAt: row.submittedAt.toISOString(),
       waitHours: hoursBetween(row.submittedAt, now),
     })),
+    ...unapplied,
   };
 }

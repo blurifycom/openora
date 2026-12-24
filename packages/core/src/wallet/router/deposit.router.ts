@@ -54,7 +54,7 @@ async function dispatchWebhook({
     if (event.kind === 'deposit') {
       await creditDepositByAddress(wallet, event, providerName);
     } else if (event.kind === 'deposit_status') {
-      await recordDepositStatus(wallet, event);
+      await recordDepositStatus(wallet, event, providerName);
     } else {
       await reconcileWithdrawalStatus(wallet, event, providerName);
     }

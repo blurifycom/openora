@@ -2,6 +2,11 @@ import { makeNotFoundError, createDomainError } from '@openora/core/server';
 
 export const KycVerificationNotFoundError = makeNotFoundError('KycVerification');
 
+export const KycReferenceUnknownError = createDomainError<[referenceId: string]>(
+  'KycReferenceUnknownError',
+  (referenceId) => `no kyc_verification is recorded for referenceId ${referenceId}`,
+);
+
 export const KycReferenceOwnerMismatchError = createDomainError<[referenceId: string]>(
   'KycReferenceOwnerMismatchError',
   (referenceId) =>
