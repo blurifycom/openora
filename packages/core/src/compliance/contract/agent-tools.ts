@@ -6,6 +6,7 @@ import {
   LimitChangeKindSchema,
   LimitPeriodSchema,
   LimitTypeSchema,
+  KYC_VENDOR_STATUSES,
   MAX_RG_STANDING_WINDOW_DAYS,
   MAX_RG_STANDING_WINDOWS,
   MoneyAmountSchema,
@@ -18,7 +19,13 @@ import {
   defineMcpTool,
   type KycStatus,
 } from '@openora/core/contracts';
-import { KYC_DOCUMENT_TYPES, KycDocumentTypeSchema, KycTriggeredBySchema } from './shared.js';
+import {
+  KYC_DOCUMENT_TYPES,
+  KYC_UNAPPLIED_VISIBLE_DAYS,
+  KycDocumentTypeSchema,
+  KycTriggeredBySchema,
+  KycUnappliedReasonSchema,
+} from './shared.js';
 
 export const KycStandingVerificationSchema = z.object({
   status: KycStatusSchema,
@@ -287,6 +294,19 @@ export const KycQueueOutputSchema = z.object({
       }),
     )
     .max(COMPLIANCE_QUEUE_MAX_ITEMS),
+  unappliedDecisionCount: z.number().int().nonnegative(),
+  unappliedDecisions: z
+    .array(
+      z.object({
+        referenceId: z.string(),
+        tier: KycTierSchema.nullable(),
+        status: z.enum(KYC_VENDOR_STATUSES),
+        reason: KycUnappliedReasonSchema,
+        receivedAt: TimestampSchema,
+        waitHours: z.number().nonnegative(),
+      }),
+    )
+    .max(COMPLIANCE_QUEUE_MAX_ITEMS),
 });
 
 export type KycQueue = z.infer<typeof KycQueueOutputSchema>;
@@ -296,15 +316,17 @@ export const kycQueueTool = defineMcpTool({
   title: 'KYC queue',
   description:
     "The KYC verifications waiting across all players, each player's latest per tier: how many " +
-    'are pending (awaiting a decision) and how many are resubmission_requested (waiting for the ' +
-    'player to resubmit), per tier (basic, or advanced - enhanced KYC), the average hours the ' +
-    'pending ones have waited, and the waiting ones submitted longest ago, oldest first (limit 1 ' +
-    'to 20, default 10; both statuses unless status names one, tier narrows them too). Each ' +
-    'listed one carries its verificationId and playerId, tier, status, what triggered it, the ' +
-    "document types submitted and hours since submission. Use kyc.status for one player's " +
-    'standing. No decision reason, document or personal data is returned.',
+    'are pending (awaiting a decision) and how many resubmission_requested (waiting for the ' +
+    'player), per tier (basic, or advanced - enhanced KYC), the average hours the pending ones ' +
+    'have waited, and the longest-waiting ones, oldest first (limit 1 to 20, default 10; status ' +
+    'and tier narrow them), each with its verificationId, playerId, trigger and document types. ' +
+    `unappliedDecisions lists vendor decisions of the last ${KYC_UNAPPLIED_VISIBLE_DAYS} days ` +
+    'that every retry failed to apply (same limit and tier, not status): the vendor reference, ' +
+    'vendor status and reason - unknown_reference (no submission carries it) or ' +
+    'processing_failed. One leaves when a later decision for the player lands. Use kyc.status ' +
+    "for one player's standing. No decision reason, document or personal data is returned.",
   class: 'read',
-  schemaVersion: 2,
+  schemaVersion: 3,
   iam: { resource: 'compliance', action: 'view' },
   inputSchema: KycQueueInputSchema,
   outputSchema: KycQueueOutputSchema,
@@ -315,6 +337,8 @@ export const kycQueueTool = defineMcpTool({
       'byTier',
       'avgPendingWaitHours',
       'oldest',
+      'unappliedDecisionCount',
+      'unappliedDecisions',
     ],
   },
   errors: [],

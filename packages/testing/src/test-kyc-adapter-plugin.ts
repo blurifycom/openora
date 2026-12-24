@@ -11,9 +11,13 @@ export const signTestKycWebhook = (rawBody: string) =>
 
 export const kycAdapterState = {
   result: {} as Omit<KycResult, 'referenceId'>,
+  submitResult: undefined as Omit<KycResult, 'referenceId'> | undefined,
+  resolvedReferences: [] as readonly string[],
   beforeAnswer: async () => {},
   reset() {
     kycAdapterState.result = { status: 'approved' };
+    kycAdapterState.submitResult = undefined;
+    kycAdapterState.resolvedReferences = [];
     kycAdapterState.beforeAnswer = async () => {};
   },
 };
@@ -27,11 +31,14 @@ export default {
     ctx.provide(KYC_ADAPTER, () => ({
       submit: async (userId, _documents, tier) => {
         await state.beforeAnswer();
-        return { referenceId: `e2e-${userId}-${tier}`, ...state.result };
+        return { referenceId: `e2e-${userId}-${tier}`, ...(state.submitResult ?? state.result) };
       },
       getStatus: async () => state.result.status,
       parseWebhook: (rawBody) => JSON.parse(rawBody) as KycResult,
-      resolveDecision: async (referenceId) => ({ referenceId, ...state.result }),
+      resolveDecision: async (referenceId) => {
+        state.resolvedReferences = [...state.resolvedReferences, referenceId];
+        return { referenceId, ...state.result };
+      },
     }));
     ctx.provide(KYC_WEBHOOK_VERIFIER, () => ({
       verify(rawBody, headers) {

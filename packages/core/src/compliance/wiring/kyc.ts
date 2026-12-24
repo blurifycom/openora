@@ -17,10 +17,12 @@ import { DRIZZLE, EVENT_BUS, onValidEvent, optionalPort } from '@openora/core/se
 import { createHmacKycWebhookVerifier } from '../adapters/create-hmac-kyc-webhook-verifier.js';
 import { createKycWithdrawalGate } from '../adapters/create-kyc-withdrawal-gate.js';
 import { resolveKycRequirement } from '../service/kyc-config/resolve-kyc-requirement.js';
+import { recordUnappliedKycDecision } from '../service/kyc-decision/record-unapplied-kyc-decision.js';
 import { syncKycDecision } from '../service/kyc-decision/sync-kyc-decision.js';
 import { applyKycExemption } from '../service/kyc-staff/apply-kyc-exemption.js';
 import { reverifyOnDeposit } from '../service/kyc-staff/reverify-on-deposit.js';
 import { createKycDeps } from '../service/kyc/deps.js';
+import { KycReferenceUnknownError } from '../service/kyc/kyc.errors.js';
 import { kycStatusChannel } from '../service/kyc/kyc-status-channel.js';
 import {
   complianceLogger,
@@ -129,13 +131,22 @@ export function wireKycJobs(
     queue: KYC_DECISION_SYNC_QUEUE,
     schema: KycDecisionSyncJobSchema,
     handler: async ({ payload: { referenceId, status, tier, receivedAt } }) => {
-      await syncKycDecision(startedRuntime(runtime).kyc, {
+      const applied = await syncKycDecision(startedRuntime(runtime).kyc, {
         referenceId,
         status,
         receivedAt: new Date(receivedAt),
         webhookTier: tier,
       });
+      if (!applied) {
+        throw new KycReferenceUnknownError(referenceId);
+      }
     },
+    onDeadLetter: ({ payload: { referenceId, status, tier, receivedAt } }, error) =>
+      recordUnappliedKycDecision(
+        startedRuntime(runtime).kyc,
+        { referenceId, status, tier: tier ?? null, receivedAt: new Date(receivedAt) },
+        error,
+      ),
   });
 
   jobs.worker({

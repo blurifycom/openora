@@ -125,3 +125,12 @@ entirely on `KYC_WEBHOOK_VERIFIER` to reject forged calls. It always verifies ag
 verbatim captured request bytes (`context.rawBody`) - never a re-serialized body. On a
 valid signature it enqueues a `kyc-decision-sync` job and returns 2xx immediately; it
 never calls `resolveDecision` or any other vendor API inline.
+
+A decision can arrive before the submission it answers is recorded, so a job whose
+reference is unknown fails and is tried again, 10 times over about 8 minutes. A job that runs out of tries, for that or any
+other error, keeps the decision in `kyc_unapplied_decision` with a
+`compliance.kyc.decision_not_applied` audit row, and the `kyc.queue` tool lists it for staff under
+`unappliedDecisions`. It leaves the list when a later decision for the same player and tier lands,
+or after 30 days; the audit row stays. A decision with an unknown reference names no player, so
+staff look the reference up at the vendor. Return the same `referenceId` from `submit` and
+`parseWebhook`.

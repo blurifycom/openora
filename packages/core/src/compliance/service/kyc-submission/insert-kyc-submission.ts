@@ -14,12 +14,12 @@ export async function insertKycSubmission(
   { referenceId, ...outcome }: KycSubmissionOutcome,
   { asLatest }: { asLatest: boolean },
 ): Promise<KycVerificationRow> {
+  const startedAt = sql`${claimedAt}::timestamptz`;
   const decision = {
     ...outcome,
     triggeredBy: 'submission' as const,
-    decisionReceivedAt: new Date(),
+    decisionReceivedAt: outcome.decidedAt ?? startedAt,
   };
-  const startedAt = sql`${claimedAt}::timestamptz`;
   const createdAt = asLatest ? sql`clock_timestamp()` : startedAt;
   const rows = await trx
     .insert(kycVerification)
