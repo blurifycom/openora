@@ -34,6 +34,8 @@ export const gameRound = pgTable(
     externalRoundId: text(),
     wagerProduct: gameWagerProductEnum(),
     rtp: rtpColumn(),
+    stakeTransactionId: uuid(),
+    launchHandledAt: timestamp({ withTimezone: true }),
   },
   (t) => [
     index('game_round_user_id_started_at_idx').on(t.userId, t.startedAt),
@@ -42,6 +44,11 @@ export const gameRound = pgTable(
     uniqueIndex('game_round_external_round_id_idx')
       .on(t.externalRoundId)
       .where(sql`${t.externalRoundId} IS NOT NULL`),
+    index('game_round_launch_unhandled_idx')
+      .on(t.startedAt)
+      .where(
+        sql`${t.status} = 'active' AND ${t.stakeTransactionId} IS NOT NULL AND ${t.launchHandledAt} IS NULL`,
+      ),
   ],
 );
 

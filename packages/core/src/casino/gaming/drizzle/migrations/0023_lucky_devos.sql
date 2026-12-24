@@ -1,0 +1,3 @@
+ALTER TABLE "game_round" ADD COLUMN "stake_transaction_id" uuid;--> statement-breakpoint
+ALTER TABLE "game_round" ADD COLUMN "launch_handled_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "game_round_launch_unhandled_idx" ON "game_round" USING btree ("started_at") WHERE "game_round"."status" = 'active' AND "game_round"."stake_transaction_id" IS NOT NULL AND "game_round"."launch_handled_at" IS NULL;

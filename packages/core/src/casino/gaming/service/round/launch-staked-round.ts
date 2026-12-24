@@ -2,7 +2,8 @@ import { createLogger } from '@openora/core/server';
 import type { GameRoundRow } from '../../schema/index.js';
 import type { GamingDeps } from '../shared/deps.js';
 import { cancelRefusedRound, type StakedRound } from './cancel-refused-round.js';
-import { INTERNAL_ROUND_PROVIDER } from './internal-round-provider.js';
+import { fileLaunchForStaff } from './file-launch-for-staff.js';
+import { markLaunchHandled } from './mark-launch-handled.js';
 import { GameLaunchRefusedError, StakeRefundFailedError } from './round.errors.js';
 
 const logger = createLogger('gaming');
@@ -11,18 +12,20 @@ async function reportUnconfirmedLaunch(deps: GamingDeps, round: StakedRound, err
   const context = { roundId: round.id, transactionId: round.stakeTransactionId };
   logger.error({ err, ...context }, 'game launch unconfirmed, stake kept and round left as it is');
   try {
-    await deps.drizzle.db.transaction(async (tx) =>
-      deps.walletCommands.reportUnconfirmedLaunch(tx, {
-        amount: round.betAmount,
-        currency: round.currency,
-        providerName: INTERNAL_ROUND_PROVIDER,
-        externalRoundId: round.id,
-        transactionId: round.stakeTransactionId,
-        cause: err instanceof Error ? err.name : 'unknown',
-      }),
-    );
+    await deps.drizzle.db.transaction(async (tx) => {
+      await markLaunchHandled(tx, round.id);
+      await fileLaunchForStaff(deps, tx, round, err instanceof Error ? err.name : 'unknown');
+    });
   } catch (reportErr) {
     logger.error({ err: reportErr, ...context }, 'unconfirmed game launch could not be filed');
+  }
+}
+
+async function confirmLaunch(deps: GamingDeps, roundId: GameRoundRow['id']) {
+  try {
+    await markLaunchHandled(deps.drizzle.db, roundId);
+  } catch (err) {
+    logger.error({ err, roundId }, 'confirmed game launch could not be marked');
   }
 }
 
@@ -38,7 +41,7 @@ async function refundRefusedLaunch(deps: GamingDeps, round: StakedRound) {
   }
 }
 
-export async function launchStakedRound(
+async function launchOrCompensate(
   deps: GamingDeps,
   round: StakedRound & Pick<GameRoundRow, 'gameId'>,
 ) {
@@ -52,4 +55,13 @@ export async function launchStakedRound(
     }
     throw err;
   }
+}
+
+export async function launchStakedRound(
+  deps: GamingDeps,
+  round: StakedRound & Pick<GameRoundRow, 'gameId'>,
+) {
+  const launch = await launchOrCompensate(deps, round);
+  await confirmLaunch(deps, round.id);
+  return launch;
 }

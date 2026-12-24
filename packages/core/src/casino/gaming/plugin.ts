@@ -11,6 +11,7 @@ import { lazyGamingDeps, provideCatalogPorts, provideGamingCommands } from './wi
 import { wireCategory } from './wiring/category.js';
 import { wireLedgerGames } from './wiring/round.js';
 import { allowedThumbnailHosts } from './wiring/shared.js';
+import { wireUnansweredLaunches } from './wiring/unanswered-launches.js';
 
 export default {
   id: 'gaming',
@@ -28,10 +29,12 @@ export default {
     const gaming = lazyGamingDeps();
     const category = wireCategory(ctx);
     const mountLedgerGames = wireLedgerGames(ctx);
+    const mountUnansweredLaunches = wireUnansweredLaunches(ctx, gaming);
 
     ctx.routers.add('gaming', (c, options) => {
       const schedules = options?.mounted !== false;
       mountLedgerGames(c, schedules);
+      mountUnansweredLaunches(c, schedules);
       const cache = c.get(CACHE);
       const categoryDeps = category.mount(c, { schedules, cache });
       const stores = { drizzle: c.get(DRIZZLE), events: c.get(EVENT_BUS) };

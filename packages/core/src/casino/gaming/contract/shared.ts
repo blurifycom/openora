@@ -35,6 +35,16 @@ export const LedgerGameReconcileJobSchema = z.object({});
 
 export const LEDGER_GAME_RECONCILE_INTERVAL_MS = MINUTE_MS;
 
+export const UNANSWERED_LAUNCH_QUEUE = queue('gaming.unanswered-launch.report');
+
+export const UnansweredLaunchJobSchema = z.object({});
+
+export const UNANSWERED_LAUNCH_INTERVAL_MS = MINUTE_MS;
+
+export const LAUNCH_ANSWER_WAIT_MS = 10 * MINUTE_MS;
+
+export const UNANSWERED_LAUNCH_BATCH = 100;
+
 export const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
 
 export const GAMES_CREATED_EVENT_BATCH = 1000;
