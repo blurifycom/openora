@@ -153,6 +153,7 @@ export type ReconciliationRefusalReason =
   | 'credit_names_no_transaction'
   | 'withdrawal_not_processing'
   | 'swap_not_processing'
+  | 'swap_already_refunded'
   | 'refund_destination_without_note'
   | 'refund_without_vendor_id'
   | 'ledger_deposit_not_completed'
@@ -209,7 +210,14 @@ const DISMISS_ONLY_FINDING_KINDS: ReadonlySet<WalletReconciliationFindingKind> =
   'rg_limits_drift',
   'outbox_relay_lag',
   'event_dead_letters',
+  'status_mismatch',
 ]);
+
+const CREDIT_REFUSAL: Partial<
+  Record<WalletReconciliationFindingKind, ReconciliationRefusalReason>
+> = {
+  status_mismatch: 'swap_already_refunded',
+};
 
 type HeldRowType = 'withdrawal' | 'swap_out';
 
@@ -238,7 +246,8 @@ export function assertOutcomeAllowed(
             outcome === 'dismissed' ||
             (outcome === 'refunded' && REFUNDABLE_FINDING_KINDS.has(kind));
   if (!allowed) {
-    throw new ReconciliationOutcomeNotAllowedError(kind, outcome);
+    const reason = outcome === 'credited' ? CREDIT_REFUSAL[kind] : undefined;
+    throw new ReconciliationOutcomeNotAllowedError(kind, outcome, reason);
   }
 }
 

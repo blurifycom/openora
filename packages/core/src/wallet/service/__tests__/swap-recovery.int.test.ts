@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import type { PlatformConfig, SwapAdapter } from '@openora/core/contracts';
+import type { IdentityReader, PlatformConfig, SwapAdapter } from '@openora/core/contracts';
 import { migrate as migrateAudit } from '@openora/core/audit/migrate';
 import { auditLog } from '@openora/core/audit/schema';
 import { AuditService, drainAuditOutbox } from '@openora/core/audit/server';
@@ -23,6 +23,7 @@ import {
   type Wallet,
   type WalletTransaction,
 } from '../../schema/index.js';
+import { lockAndCheckLedgerPair } from '../ledger-invariant.service.js';
 import { ReconciliationService } from '../reconciliation.service.js';
 import { SwapService } from '../swap.service.js';
 import { WalletService } from '../wallet.service.js';
@@ -73,26 +74,31 @@ function makeServices(adapter: Partial<SwapAdapter> = {}) {
     audit,
     platformConfig,
   });
+  const walletService = new WalletService({
+    ...makeWithdrawalPorts(),
+    drizzle: db.drizzle,
+    events: makeEventBus(),
+    payment: mock(),
+    paymentProviders,
+    audit,
+    identityReader: mock<IdentityReader>({
+      ...makeIdentityReader(),
+      getPlayerIdByUserId: async (userId: Wallet['userId']) => userId,
+    }),
+    rates: mock({ getRate: async () => ({ rate: '1', asOf: new Date().toISOString() }) }),
+    platformConfig,
+  });
   const reconciliation = new ReconciliationService({
     drizzle: db.drizzle,
     events: makeEventBus(),
-    wallet: new WalletService({
-      ...makeWithdrawalPorts(),
-      drizzle: db.drizzle,
-      events: makeEventBus(),
-      payment: mock(),
-      paymentProviders,
-      audit,
-      identityReader: makeIdentityReader(),
-      platformConfig,
-    }),
+    wallet: walletService,
     paymentProviders,
     audit,
     identityReader: makeIdentityReader(),
     platformConfig,
     recoverSwap: (out) => swap.recoverStaleSwap(out),
   });
-  return { reconciliation, swap };
+  return { reconciliation, swap, walletService };
 }
 
 async function seedWallet(btc: string) {
@@ -366,4 +372,233 @@ describe('a swap interrupted between its debit and its credit', () => {
       ]);
     },
   );
+});
+
+describe('closing a swap the desk filled after its refund', () => {
+  const ADMIN_ID = randomUUID();
+  const FILL = {
+    kind: 'swap',
+    externalId: EXTERNAL_ID,
+    status: 'completed',
+    toAmount: '50000',
+  } as const;
+  const REFUND = { kind: 'swap', externalId: EXTERNAL_ID, status: 'failed' } as const;
+  const DISMISSAL = { outcome: 'dismissed', note: 'the desk returned the coins' } as const;
+  const ALREADY_REFUNDED = {
+    name: 'ReconciliationOutcomeNotAllowedError',
+    data: { reason: 'swap_already_refunded' },
+  };
+
+  type Services = ReturnType<typeof makeServices>;
+
+  async function seedSwapAtTheDesk() {
+    const seeded = await seedProcessingSwap();
+    await db.drizzle.db.insert(walletTransaction).values({
+      walletId: seeded.owner.id,
+      type: 'deposit',
+      amount: '5',
+      currency: 'BTC',
+      status: 'completed',
+      direction: 'credit',
+      balanceAfter: '5',
+      createdAt: HOURS_AGO(3),
+    });
+    await db.drizzle.db
+      .update(walletTransaction)
+      .set({ providerRefId: EXTERNAL_ID })
+      .where(eq(walletTransaction.id, seeded.out.id));
+    return seeded;
+  }
+
+  async function findingOf(kind: 'status_mismatch' | 'stuck_swap') {
+    const [finding] = await db.drizzle.db
+      .select()
+      .from(walletReconciliationFinding)
+      .where(eq(walletReconciliationFinding.kind, kind));
+    if (!finding) {
+      throw new Error(`findingOf: no ${kind} finding`);
+    }
+    return finding;
+  }
+
+  async function closures(finding: { id: string }) {
+    const rows = await audits(finding.id);
+    return rows.filter((row) => row.action === 'wallet.reconciliation_finding.resolved');
+  }
+
+  async function filledAfterRefund({ swap }: Services) {
+    const seeded = await seedSwapAtTheDesk();
+    await swap.reconcileSwapStatus(REFUND);
+    await swap.reconcileSwapStatus(FILL);
+    return { ...seeded, finding: await findingOf('status_mismatch') };
+  }
+
+  function adjust(
+    { walletService }: Services,
+    owner: Wallet,
+    direction: 'credit' | 'debit',
+    amount: string,
+    currency: string,
+  ) {
+    return walletService.manualAdjust({
+      adminId: ADMIN_ID,
+      userId: owner.userId,
+      direction,
+      amount,
+      currency,
+      reason: 'swap correction',
+      idempotencyKey: randomUUID(),
+      ip: null,
+      userAgent: null,
+    });
+  }
+
+  async function ledgerDrift(walletId: Wallet['id']) {
+    const drift: Record<string, number> = {};
+    for (const currency of Object.keys(await balances(walletId))) {
+      const pair = await db.drizzle.db.transaction((txn) =>
+        lockAndCheckLedgerPair(txn, walletId, currency),
+      );
+      drift[currency] = Number(pair?.drift);
+    }
+    return drift;
+  }
+
+  it('refuses a credit that names no transaction and moves nothing', async () => {
+    const services = makeServices();
+    const { owner, finding } = await filledAfterRefund(services);
+
+    await expect(
+      services.reconciliation.resolveFinding(ADMIN_ID, finding.id, { outcome: 'credited' }),
+    ).rejects.toMatchObject(ALREADY_REFUNDED);
+
+    expect(await balances(owner.id)).toEqual({ BTC: 5 });
+    expect(await ledgerDrift(owner.id)).toEqual({ BTC: 0 });
+    expect(await findingOf('status_mismatch')).toMatchObject({ status: 'open' });
+    expect(await closures(finding)).toEqual([]);
+  });
+
+  it('refuses to accept a manual credit of the fill, however often and however many at once', async () => {
+    const services = makeServices();
+    const { owner, out, finding } = await filledAfterRefund(services);
+    const { transactionId } = await adjust(services, owner, 'credit', '50000', 'USDT');
+    const credit = () =>
+      services.reconciliation.resolveFinding(ADMIN_ID, finding.id, {
+        outcome: 'credited',
+        transactionId,
+      });
+
+    await expect(credit()).rejects.toMatchObject(ALREADY_REFUNDED);
+    const together = await Promise.allSettled([credit(), credit()]);
+
+    expect(together).toEqual([
+      { status: 'rejected', reason: expect.objectContaining(ALREADY_REFUNDED) },
+      { status: 'rejected', reason: expect.objectContaining(ALREADY_REFUNDED) },
+    ]);
+    expect(await findingOf('status_mismatch')).toMatchObject({
+      status: 'open',
+      transactionId: out.id,
+    });
+    expect(await closures(finding)).toEqual([]);
+
+    await adjust(services, owner, 'debit', '50000', 'USDT');
+    await services.reconciliation.resolveFinding(ADMIN_ID, finding.id, DISMISSAL);
+
+    expect(await balances(owner.id)).toEqual({ BTC: 5, USDT: 0 });
+    expect(await ledgerDrift(owner.id)).toEqual({ BTC: 0, USDT: 0 });
+  });
+
+  it('is closed once without a credit, with the reason in the audit log', async () => {
+    const services = makeServices();
+    const { owner, out, finding } = await filledAfterRefund(services);
+    const { reconciliation, swap } = services;
+
+    await reconciliation.resolveFinding(ADMIN_ID, finding.id, DISMISSAL);
+    await reconciliation.resolveFinding(ADMIN_ID, finding.id, DISMISSAL);
+    await reconciliation.resolveFinding(ADMIN_ID, finding.id, { outcome: 'credited' });
+    await swap.reconcileSwapStatus(FILL);
+    await reconciliation.runCycle();
+
+    expect(await findingsOf(out.id)).toEqual([{ kind: 'status_mismatch', status: 'resolved' }]);
+    expect(await closures(finding)).toEqual([
+      expect.objectContaining({
+        actorType: 'admin',
+        after: expect.objectContaining({ outcome: 'dismissed', resolutionNote: DISMISSAL.note }),
+      }),
+    ]);
+    expect(await balances(owner.id)).toEqual({ BTC: 5 });
+    expect(await ledgerDrift(owner.id)).toEqual({ BTC: 0 });
+  });
+
+  it('is only ever dismissed when a credit and a dismissal arrive together', async () => {
+    const services = makeServices();
+    const { owner, finding } = await filledAfterRefund(services);
+    const { reconciliation } = services;
+
+    await Promise.allSettled([
+      reconciliation.resolveFinding(ADMIN_ID, finding.id, { outcome: 'credited' }),
+      reconciliation.resolveFinding(ADMIN_ID, finding.id, DISMISSAL),
+      reconciliation.resolveFinding(ADMIN_ID, finding.id, { outcome: 'credited' }),
+    ]);
+
+    expect(await closures(finding)).toEqual([
+      expect.objectContaining({ after: expect.objectContaining({ outcome: 'dismissed' }) }),
+    ]);
+    expect(await balances(owner.id)).toEqual({ BTC: 5 });
+    expect(await ledgerDrift(owner.id)).toEqual({ BTC: 0 });
+  });
+
+  it('never arises when the refund arrives after the fill', async () => {
+    const { swap } = makeServices();
+    const { owner, out } = await seedSwapAtTheDesk();
+
+    await swap.reconcileSwapStatus(FILL);
+    await swap.reconcileSwapStatus(REFUND);
+    await Promise.all([swap.reconcileSwapStatus(REFUND), swap.reconcileSwapStatus(FILL)]);
+
+    expect(await balances(owner.id)).toEqual({ BTC: 4, USDT: 50000 });
+    expect(await ledgerDrift(owner.id)).toEqual({ BTC: 0, USDT: 0 });
+    expect(await findingsOf(out.id)).toEqual([]);
+  });
+
+  it('pays once when the refund and the fill arrive together', async () => {
+    const { swap } = makeServices();
+    const { owner, out } = await seedSwapAtTheDesk();
+
+    await Promise.all([swap.reconcileSwapStatus(REFUND), swap.reconcileSwapStatus(FILL)]);
+
+    const refunded = (await swapOut(out.id)).status === 'failed';
+    expect(await balances(owner.id)).toEqual(refunded ? { BTC: 5 } : { BTC: 4, USDT: 50000 });
+    expect(await findingsOf(out.id)).toEqual(
+      refunded ? [{ kind: 'status_mismatch', status: 'open' }] : [],
+    );
+    expect(Object.values(await ledgerDrift(owner.id)).every((drift) => drift === 0)).toBe(true);
+  });
+
+  it('still lets staff credit a stuck swap that was never refunded, then refuses the late fill', async () => {
+    const services = makeServices();
+    const { reconciliation, swap } = services;
+    const { owner, out } = await seedSwapAtTheDesk();
+    await reconciliation.runCycle();
+    const stuck = await findingOf('stuck_swap');
+    const { transactionId } = await adjust(services, owner, 'credit', '1', 'BTC');
+
+    await reconciliation.resolveFinding(ADMIN_ID, stuck.id, { outcome: 'credited', transactionId });
+
+    expect(await findingOf('stuck_swap')).toMatchObject({
+      status: 'resolved',
+      transactionId,
+    });
+    expect(await swapOut(transactionId)).toMatchObject({ reversedTransactionId: out.id });
+    expect(await swapOut(out.id)).toMatchObject({ status: 'failed' });
+
+    await swap.reconcileSwapStatus(FILL);
+    const late = await findingOf('status_mismatch');
+    await expect(
+      reconciliation.resolveFinding(ADMIN_ID, late.id, { outcome: 'credited' }),
+    ).rejects.toMatchObject(ALREADY_REFUNDED);
+
+    expect(await balances(owner.id)).toEqual({ BTC: 5 });
+    expect(await ledgerDrift(owner.id)).toEqual({ BTC: 0 });
+  });
 });

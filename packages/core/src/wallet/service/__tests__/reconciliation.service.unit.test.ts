@@ -111,6 +111,7 @@ const DISMISS_ONLY: readonly WalletReconciliationFindingKind[] = [
   'rg_limits_drift',
   'outbox_relay_lag',
   'event_dead_letters',
+  'status_mismatch',
 ];
 const LEDGER: readonly WalletReconciliationFindingKind[] = [
   'ledger_invariant_breach',
@@ -142,6 +143,12 @@ describe('assertOutcomeAllowed', () => {
     for (const kind of [...DISMISS_ONLY, ...LEDGER, ...REFUNDABLE, 'held_deposit' as const]) {
       expect(WALLET_RECONCILIATION_FINDING_KINDS).toContain(kind);
     }
+  });
+
+  it('names the refund when a swap filled after it is credited', () => {
+    expect(() => assertOutcomeAllowed('status_mismatch', 'credited')).toThrow(
+      expect.objectContaining({ data: { reason: 'swap_already_refunded' } }),
+    );
   });
 
   it('derives the five outcomes from the contract', () => {
