@@ -60,10 +60,14 @@ export async function reconcileProvider(
 
   for (const event of statuses) {
     const statusesSeen = seen.get(event.externalId) ?? new Set();
-    if (ledger.has(event.externalId) || depositStatusIsNoOp(statusesSeen, event.status)) {
+    const recorded = ledger.get(event.externalId);
+    if (
+      (recorded && recorded.status !== 'pending') ||
+      depositStatusIsNoOp(statusesSeen, event.status)
+    ) {
       continue;
     }
-    await recordDepositStatus(deps.wallet, event);
+    await recordDepositStatus(deps.wallet, event, providerName);
   }
 
   await reconcileDeposits(deps, { runId, providerName, deposits, ledger, seen, tally });

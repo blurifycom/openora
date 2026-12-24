@@ -14,10 +14,18 @@ export type DepositStatusEvent = Extract<PaymentWebhookEvent, { kind: 'deposit_s
 export type DepositAddressTarget = Pick<DepositEvent, 'address' | 'network' | 'tag'> &
   Partial<Pick<DepositEvent, 'currency'>>;
 
+export type DepositOwner = Pick<WalletDepositAddress, 'userId' | 'providerName' | 'network'>;
+
+export type LandedDeposit = {
+  event: DepositEvent;
+  owner: DepositOwner;
+  playerId: Player['id'] | null;
+};
+
 export type DepositOutcome = {
   event: Pick<DepositEvent, 'externalId' | 'amount' | 'currency'>;
   network: string | null;
-  depositAddress: WalletDepositAddress;
+  owner: Pick<DepositOwner, 'userId' | 'providerName'>;
   playerId: Player['id'] | null;
   detail: Record<string, string | null>;
 };

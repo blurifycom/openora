@@ -50,14 +50,12 @@ async function resolveLockedFinding(
   txn: DrizzleTx,
   { adminId, id, resolution, meta }: ResolveFindingInput,
 ) {
+  await lockReportedDeposit(txn, id);
   const finding = await lockFinding(txn, id);
   if (finding.status !== 'open') {
     return { dto: toFindingDto(finding), credited: undefined };
   }
   assertOutcomeAllowed(finding.kind, resolution.outcome);
-  if (DEPOSIT_FINDING_KINDS.has(finding.kind) && finding.externalId) {
-    await lockVendorDeposit(txn, finding.providerName, finding.externalId);
-  }
   const settlement = await settleFinding(deps, txn, { finding, adminId }, resolution);
   const row = await markResolved(txn, { finding, adminId }, settlement);
   await failSettledHeldRow(txn, settlement);
@@ -82,6 +80,23 @@ async function resolveLockedFinding(
         ? { finding: undefined, deposit: releasedDeposit }
         : undefined,
   };
+}
+
+async function lockReportedDeposit(
+  txn: DrizzleTx,
+  id: WalletReconciliationFindingRow['id'],
+): Promise<void> {
+  const [reported] = await txn
+    .select({
+      kind: walletReconciliationFinding.kind,
+      providerName: walletReconciliationFinding.providerName,
+      externalId: walletReconciliationFinding.externalId,
+    })
+    .from(walletReconciliationFinding)
+    .where(eq(walletReconciliationFinding.id, id));
+  if (reported?.externalId && DEPOSIT_FINDING_KINDS.has(reported.kind)) {
+    await lockVendorDeposit(txn, reported.providerName, reported.externalId);
+  }
 }
 
 async function lockFinding(

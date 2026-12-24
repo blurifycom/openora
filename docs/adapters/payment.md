@@ -13,8 +13,9 @@ reads [`custody.md`](./custody.md).
 
 **A synchronous processor** - card, bank transfer, e-wallet. It takes a charge or a payout and
 answers in the same call with a final outcome. The ledger finalises the transaction immediately.
-It issues no addresses and sends no webhooks, so it implements only the two money-moving
-capabilities.
+It issues no addresses and needs no webhooks, so it implements only the two money-moving
+capabilities. One that can answer before the money is certain (a bank transfer, a 3-D Secure step)
+also confirms by webhook, see the deposit statuses below.
 
 **An asynchronous, address-issuing vendor** - a crypto custody rail. Deposits are inbound: the
 player is handed an address once and sends funds whenever, with no further call to this API. A
@@ -44,6 +45,12 @@ rather than failing.
   an error on the webhook, so the event is retried. From `listTransactions`, a `deposit` with such
   an amount becomes a finding an operator can only dismiss until a readable report of the same
   id completes it, and an empty id or a malformed `deposit_status` is logged and skipped.
+- **Answer `completed` from `processDeposit` only when the money is certain.** It is the one status
+  that credits the player. `failed` closes the deposit with no credit. Any other status, a vendor's
+  own word such as `succeeded` included, leaves it waiting, so map the vendor's final success to
+  `completed`. A waiting deposit is credited by a `deposit` webhook event with the same
+  `externalId`, or by staff. Return an `externalId` that is unique per charge: one already credited
+  or refunded closes the new deposit as `failed` and reports it to staff.
 - **Carry an idempotency key on every state-changing call.** A thrown call and a lost response
   look identical from here, and the retry must not move funds twice.
 - **Throw `PaymentRejectedError` only when the vendor definitely did not accept a payout.** It is

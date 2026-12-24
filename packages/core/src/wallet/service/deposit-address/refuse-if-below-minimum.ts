@@ -8,7 +8,7 @@ import {
 } from '../reconciliation-finding/record-reconciliation-finding.js';
 import type { WalletDeps } from '../shared/deps.js';
 import { findAttributableDepositAddress } from './deposit-address-owner.js';
-import { isDepositSettled } from './find-deposit-by-provider-ref.js';
+import { isDepositSettled } from './is-deposit-settled.js';
 import { isAddressCurrencyMismatch } from './is-address-currency-mismatch.js';
 import { depositStatusesSeen, recordDepositOutcome } from './record-deposit-status.js';
 import { reportedNetwork } from './reported-network.js';
@@ -28,7 +28,7 @@ export async function recordDepositIfBelowMinimum(
     if (await isDepositSettled(txn, providerName, event.externalId)) {
       return false;
     }
-    return refuseIfBelowMinimum(deps, txn, { event, depositAddress, playerId });
+    return refuseIfBelowMinimum(deps, txn, { event, owner: depositAddress, playerId });
   });
 }
 
@@ -37,8 +37,8 @@ export async function refuseIfBelowMinimum(
   txn: DrizzleTx,
   deposit: Omit<DepositOutcome, 'event' | 'network' | 'detail'> & { event: DepositEvent },
 ): Promise<boolean> {
-  const { event, depositAddress } = deposit;
-  const { providerName } = depositAddress;
+  const { event, owner } = deposit;
+  const { providerName } = owner;
   const seen = await depositStatusesSeen(txn, providerName, event.externalId);
   if (seen.has('below_minimum')) {
     return true;

@@ -1,5 +1,5 @@
 import { eq, and } from 'drizzle-orm';
-import type { User } from '@openora/core/contracts';
+import { DEFAULT_PAYMENT_PROVIDER, type User } from '@openora/core/contracts';
 import { type DrizzleService, type DrizzleTx, withAdvisoryXactLock } from '@openora/core/server';
 import type { TransactionResult } from '../../contract/index.js';
 import {
@@ -8,7 +8,6 @@ import {
   walletTransaction,
   type WalletTransaction,
 } from '../../schema/index.js';
-import { creditAndStampBalance } from '../shared/credit-wallet-balance.js';
 import { type WalletDeps, rateLimit, walletLogger } from '../shared/deps.js';
 import {
   namespacedIdempotencyKey,
@@ -18,12 +17,11 @@ import {
 } from '../shared/insert-idempotent-transaction.js';
 import { openWallet } from '../shared/open-wallet.js';
 import { resolveRail } from '../shared/payment-adapter-for.js';
-import { depositCompleted } from './announce-deposit-completed.js';
 import { assertDepositAdmitted, assertDepositPlayable } from './assert-deposit-admitted.js';
 import { assertDepositable } from './assert-depositable.js';
 import { assertWithinRgDepositLimit } from './assert-within-rg-deposit-limit.js';
 import { depositSlotKey } from './deposit-hold-reason.js';
-import { fileUncreditedCharge } from './file-uncredited-charge.js';
+import { settleCharge } from './settle-charge.js';
 
 const DEPOSIT_IDEMPOTENCY_NAMESPACE = 'deposit';
 
@@ -56,7 +54,48 @@ export async function deposit(
   }
   await assertDepositAdmitted(deps, userId);
 
-  const reservation = await deps.drizzle.db.transaction(async (txn) => {
+  const reservation = await reserveDeposit(deps, known, {
+    userId,
+    amount,
+    currency,
+    idempotencyKey,
+  });
+  if (reservation.replay) {
+    return { transactionId: reservation.row.id, status: reservation.row.status };
+  }
+
+  const psp = await chargeOrRelease(deps, reservation.row.id, {
+    amount,
+    currency,
+    userId,
+    provider,
+  });
+
+  return settleCharge(deps, reservation.row, {
+    userId,
+    amount,
+    currency,
+    externalId: psp.externalId,
+    providerStatus: psp.status,
+  });
+}
+
+async function reserveDeposit(
+  deps: WalletDeps,
+  known: Wallet | undefined,
+  {
+    userId,
+    amount,
+    currency,
+    idempotencyKey,
+  }: {
+    userId: User['id'];
+    amount: string;
+    currency: string;
+    idempotencyKey: string | undefined;
+  },
+): Promise<{ row: WalletTransaction; replay: boolean }> {
+  return deps.drizzle.db.transaction(async (txn) => {
     const holder =
       known ?? (await walletOf(txn, userId)) ?? (await openWallet(txn, userId, currency));
     return withAdvisoryXactLock(txn, depositSlotKey(userId), async () => {
@@ -89,60 +128,11 @@ export async function deposit(
           status: 'pending',
           direction: 'credit',
           rail: resolveRail(deps, currency),
-          providerName: provider,
+          providerName: DEFAULT_PAYMENT_PROVIDER,
         },
       });
       return { row, replay: false };
     });
-  });
-
-  if (reservation.replay) {
-    return { transactionId: reservation.row.id, status: reservation.row.status };
-  }
-
-  const psp = await chargeOrRelease(deps, reservation.row.id, {
-    amount,
-    currency,
-    userId,
-    provider,
-  });
-
-  return settleCharge(deps, reservation.row, {
-    userId,
-    amount,
-    currency,
-    externalId: psp.externalId,
-  });
-}
-
-async function settleCharge(
-  deps: WalletDeps,
-  { id, walletId }: Pick<WalletTransaction, 'id' | 'walletId'>,
-  {
-    userId,
-    amount,
-    currency,
-    externalId,
-  }: {
-    userId: User['id'];
-    amount: string;
-    currency: string;
-    externalId: NonNullable<WalletTransaction['providerRefId']>;
-  },
-): Promise<TransactionResult> {
-  const playerId = await deps.identityReader.getPlayerIdByUserIdSafe(userId);
-  return deps.drizzle.db.transaction(async (txn) => {
-    const [settled] = await txn
-      .update(walletTransaction)
-      .set({ status: 'completed', providerRefId: externalId })
-      .where(and(eq(walletTransaction.id, id), eq(walletTransaction.status, 'pending')))
-      .returning({ status: walletTransaction.status });
-    if (!settled) {
-      return fileUncreditedCharge(deps, txn, { id, amount, currency, externalId });
-    }
-    await creditAndStampBalance(txn, id, walletId, currency, amount);
-    await depositCompleted(deps, txn, { userId, playerId, amount, currency, transactionId: id });
-    return { transactionId: id, status: settled.status };
   });
 }
 

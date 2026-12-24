@@ -8,7 +8,8 @@ import {
   findingRecordedAudit,
   findingValues,
 } from './finding-values.js';
-import { insertFinding } from './insert-finding.js';
+import { SAME_DEPOSIT_KIND, insertFinding } from './insert-finding.js';
+import { linkFindingToLedger } from './link-finding-to-ledger.js';
 
 export const OUT_OF_CYCLE_RUN_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -25,6 +26,7 @@ export async function recordReconciliationFinding(
     await audit.record(findingRecordedAudit(row.id, input));
   } else if (!row && audit) {
     await fillUnreadableFinding(db, input, audit);
+    await db.transaction((txn) => linkOpenDepositFinding(txn, input, audit));
   }
   return row !== undefined;
 }
@@ -37,8 +39,20 @@ export async function recordReconciliationFindingInTransaction(
   const row = await insertFinding(txn, input);
   if (row) {
     await audit.recordInTransaction(txn, findingRecordedAudit(row.id, input));
+  } else {
+    await linkOpenDepositFinding(txn, input, audit);
   }
   return row !== undefined;
+}
+
+async function linkOpenDepositFinding(
+  txn: DrizzleTx,
+  { kind, providerName, externalId, transactionId }: ReconciliationFindingInput,
+  audit: AuditWritePort,
+): Promise<void> {
+  if (SAME_DEPOSIT_KIND[kind] && externalId && transactionId) {
+    await linkFindingToLedger(txn, { providerName, externalId, transactionId }, audit);
+  }
 }
 
 export async function recordReconciliationFindingsInTransaction(

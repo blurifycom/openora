@@ -21,6 +21,7 @@ import {
   reconcileStuckWithdrawals,
   reportStuckRequestedWithdrawals,
 } from '../reconciliation-checks/reconcile-stuck-withdrawals.js';
+import { reportWaitingDeposits } from '../reconciliation-checks/report-waiting-deposits.js';
 import type { CycleTally } from './cycle-tally.js';
 import type { ReconciliationDeps } from './deps.js';
 
@@ -87,6 +88,17 @@ function stuckChecks(deps: ReconciliationDeps, { runId, cfg, tally }: CycleWindo
       name: 'stuck_requested_withdrawals',
       onFailure: 'abort',
       run: () => reportStuckRequestedWithdrawals(deps, { runId, batchSize, tally }),
+    },
+    {
+      name: 'waiting_deposits',
+      onFailure: 'continue',
+      run: () =>
+        reportWaitingDeposits(deps, {
+          runId,
+          waitingAfterMinutes: cfg.stuckAfterMinutes,
+          batchSize,
+          tally,
+        }),
     },
     {
       name: 'settled_swap_findings',

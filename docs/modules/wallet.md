@@ -301,14 +301,27 @@ is `SPORTSBOOK_LEDGER` unchanged.
   withdrawal with no provider also goes back to the queue as `pending` with reason
   `never_dispatched`, so a person approves it again; a dispatch still running for it never
   reaches the vendor.
+- **A deposit is credited only when the provider says `completed`.** A `failed` answer closes the row
+  as `failed` and credits nothing. Any other answer leaves the row `pending` under the provider's id,
+  and the confirmed `deposit` webhook with the same id completes that row and credits its owner,
+  once. A row still waiting after `reconciliation.stuckAfterMinutes` gets a `missing_deposit`
+  finding, so staff can credit or refund it by hand; a webhook that credits it first closes the
+  finding. A dismissed finding leaves the row `pending`, so a late webhook still credits it. A row
+  with no provider id, left by a crash during the charge, is not reported.
+- **A finding filed before the ledger row knew the provider's id gets the row added to it.** The
+  webhook can arrive before the charge call returns. When the call then returns without a credit,
+  the open finding for that id is pointed at the row, audited as
+  `wallet.reconciliation_finding.filled`, so staff can only credit the player who paid.
 - **A deposit charged after its ledger row stopped waiting is reported, not credited.** When the
   provider confirms a `deposit` whose row is no longer `pending`, the answer carries the row's real
   status and a `missing_deposit` finding, filed in the same transaction, holds the provider's id and
   the amount and points at the ledger row. Staff resolve it as `credited`, which pays the owner of
-  that row and refuses any other named player, or as `refunded`.
+  that row and refuses any other named player, or as `refunded`. A provider id that was already
+  credited or refunded never pays a second row: that row is closed as `failed` and reported.
 - **A game launch nobody confirmed is reported, never refunded.** Gaming files
   `round_launch_unconfirmed` through `WALLET_COMMANDS.reportUnconfirmedLaunch` when a provider
-  neither launches a staked round nor refuses it, or when the refund of a refused launch fails. It
+  neither launches a staked round nor refuses it, when the process stopped before the answer came
+  (found by a scheduled check), or when the refund of a refused launch fails. It
   carries the stake's transaction, amount and currency, with the round id as `externalId`, and is
   filed once per round. Nothing closes it: a person asks the provider, then resolves it as
   `credited` against a manual credit, or dismisses it. The round stays `active`, so it can still be

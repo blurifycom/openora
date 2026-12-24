@@ -26,8 +26,13 @@ type Ledger = Parameters<typeof diffDeposit>[1];
 const depositEvent = (amount: string, currency: string): DepositEvent =>
   ({ kind: 'deposit', amount, currency }) as unknown as DepositEvent;
 
-const ledgerRow = (amount: string, currency: string): Ledger => ({
+const ledgerRow = (
+  amount: string,
+  currency: string,
+  status: NonNullable<Ledger>['status'] = 'completed',
+): Ledger => ({
   id: 'tx-1' as never,
+  status,
   amount,
   currency,
   network: null,
@@ -36,6 +41,12 @@ const ledgerRow = (amount: string, currency: string): Ledger => ({
 const SMALLEST_UNIT = '0.000000000000000001';
 
 describe('diffDeposit', () => {
+  it.each(['pending', 'failed'] as const)('reports a %s ledger row as uncredited', (status) => {
+    expect(diffDeposit(depositEvent('10', 'USDT'), ledgerRow('10', 'USDT', status))).toBe(
+      'missing_deposit',
+    );
+  });
+
   it('reports a missing ledger row', () => {
     expect(diffDeposit(depositEvent('10', 'USDT'), undefined)).toBe('missing_deposit');
   });

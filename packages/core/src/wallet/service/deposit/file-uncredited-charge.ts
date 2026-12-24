@@ -17,8 +17,12 @@ export async function fileUncreditedCharge(
     amount,
     currency,
     externalId,
+    providerStatus,
+    findingRef,
   }: Pick<WalletTransaction, 'id' | 'amount' | 'currency'> & {
     externalId: NonNullable<WalletTransaction['providerRefId']>;
+    providerStatus: string;
+    findingRef: string;
   },
 ): Promise<TransactionResult> {
   const [row] = await txn
@@ -26,9 +30,12 @@ export async function fileUncreditedCharge(
     .from(walletTransaction)
     .where(eq(walletTransaction.id, id));
   const status = row?.status ?? 'failed';
+  if (providerStatus === 'failed') {
+    return { transactionId: id, status };
+  }
   walletLogger.error(
-    { transactionId: id, externalId, status },
-    'deposit charged by the provider but not credited, its ledger row was no longer pending',
+    { transactionId: id, externalId, status, providerStatus },
+    'deposit answered by the provider but not credited to its ledger row',
   );
   await recordReconciliationFindingInTransaction(
     txn,
@@ -38,9 +45,12 @@ export async function fileUncreditedCharge(
       providerName: DEFAULT_PAYMENT_PROVIDER,
       amount,
       currency,
-      externalId,
+      externalId: findingRef,
       transactionId: id,
-      detail: `the provider charged this deposit while its ledger row ${id} was already ${status}`,
+      detail:
+        findingRef === externalId
+          ? `the provider answered ${providerStatus} for this deposit while its ledger row ${id} was already ${status}`
+          : `the provider answered ${providerStatus} for ledger row ${id} with the id ${externalId}, which was already credited or refunded: check that this one was charged too`,
     },
     deps.audit,
   );

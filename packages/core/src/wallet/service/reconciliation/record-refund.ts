@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import type { User } from '@openora/core/contracts';
 import type { DrizzleTx } from '@openora/core/server';
 import {
@@ -13,6 +13,7 @@ import {
   DepositAlreadyOnLedgerError,
   HeldDepositNotFoundError,
 } from '../deposit/deposit.errors.js';
+import { isUncredited } from '../deposit/is-uncredited.js';
 import type { ReconciliationDeps } from './deps.js';
 import {
   ReconciliationOutcomeNotAllowedError,
@@ -31,17 +32,8 @@ export async function recordRefund(
     );
   }
   if (finding.kind !== 'held_deposit') {
-    const [onLedger] = await txn
-      .select({ id: walletTransaction.id })
-      .from(walletTransaction)
-      .where(
-        and(
-          eq(walletTransaction.providerName, finding.providerName),
-          eq(walletTransaction.providerRefId, finding.externalId),
-          eq(walletTransaction.type, 'deposit'),
-        ),
-      );
-    if (onLedger) {
+    const onLedger = await ledgerDepositOf(txn, finding);
+    if (onLedger && !isUncredited(onLedger)) {
       throw new DepositAlreadyOnLedgerError();
     }
   }
@@ -59,7 +51,49 @@ export async function recordRefund(
   }
 }
 
-export async function recordMissingDepositRefunded(
+async function ledgerDepositOf(
+  txn: DrizzleTx,
+  { providerName, externalId, transactionId }: WalletReconciliationFindingRow,
+): Promise<Pick<WalletTransaction, 'id' | 'status'> | undefined> {
+  const byReference = externalId
+    ? and(
+        eq(walletTransaction.providerName, providerName),
+        eq(walletTransaction.providerRefId, externalId),
+      )
+    : undefined;
+  const byId = transactionId ? eq(walletTransaction.id, transactionId) : undefined;
+  const [row] = await txn
+    .select({ id: walletTransaction.id, status: walletTransaction.status })
+    .from(walletTransaction)
+    .where(and(eq(walletTransaction.type, 'deposit'), or(byReference, byId)))
+    .orderBy(sql`${walletTransaction.providerRefId} is null`)
+    .limit(1)
+    .for('update');
+  return row;
+}
+
+export async function refundUncreditedDeposit(
+  deps: ReconciliationDeps,
+  txn: DrizzleTx,
+  finding: WalletReconciliationFindingRow,
+  adminId: User['id'],
+): Promise<WalletTransaction['id'] | null> {
+  const row = await ledgerDepositOf(txn, finding);
+  if (!row) {
+    return finding.kind === 'unattributed_deposit'
+      ? null
+      : recordMissingDepositRefunded(deps, txn, finding, adminId);
+  }
+  if (row.status === 'pending') {
+    await txn
+      .update(walletTransaction)
+      .set({ status: 'refunded', reviewedBy: adminId, reviewedAt: sql`now()` })
+      .where(eq(walletTransaction.id, row.id));
+  }
+  return row.id;
+}
+
+async function recordMissingDepositRefunded(
   deps: ReconciliationDeps,
   txn: DrizzleTx,
   finding: WalletReconciliationFindingRow,

@@ -5,12 +5,13 @@ import { isRecordableDeposit } from '../deposit-address/assert-recordable-deposi
 import { recordDepositIfBelowMinimum } from '../deposit-address/refuse-if-below-minimum.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
 import type { CycleTally } from '../reconciliation/cycle-tally.js';
+import { isUncredited } from '../deposit/is-uncredited.js';
 import { reconciliationLogger, type ReconciliationDeps } from '../reconciliation/deps.js';
 
 export const sameAddress = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase();
 
-type LedgerMatch = Pick<WalletTransaction, 'id' | 'currency' | 'amount' | 'network'>;
+type LedgerMatch = Pick<WalletTransaction, 'id' | 'status' | 'currency' | 'amount' | 'network'>;
 
 export function diffDeposit(
   event: Extract<PaymentWebhookEvent, { kind: 'deposit' }>,
@@ -25,7 +26,7 @@ export function diffDeposit(
   if (!moneyEquals(tx.amount, event.amount)) {
     return 'amount_mismatch';
   }
-  return null;
+  return isUncredited(tx) ? 'missing_deposit' : null;
 }
 
 export function keepRecordable(
@@ -133,7 +134,7 @@ async function reportDepositMismatch(
   if (result === null) {
     return;
   }
-  if (result === 'missing_deposit') {
+  if (!tx) {
     if (seen.get(event.externalId)?.has('below_minimum')) {
       return;
     }
@@ -172,7 +173,8 @@ function mismatchDetail(
   if (result === 'currency_mismatch') {
     return `ledger currency ${tx?.currency}, vendor reported ${event.currency}`;
   }
-  return result === 'amount_mismatch'
-    ? `ledger amount ${tx?.amount}, vendor reported ${event.amount}`
-    : null;
+  if (result === 'amount_mismatch') {
+    return `ledger amount ${tx?.amount}, vendor reported ${event.amount}`;
+  }
+  return tx ? `the vendor reported this deposit while ledger row ${tx.id} is ${tx.status}` : null;
 }

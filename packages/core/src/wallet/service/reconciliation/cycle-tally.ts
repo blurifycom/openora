@@ -10,6 +10,7 @@ const NO_COUNTS = {
   stuckSweeps: 0,
   stuckSwaps: 0,
   stuckWithdrawals: 0,
+  waitingDeposits: 0,
   swapFindingsClosed: 0,
   withdrawalFindingsClosed: 0,
   ledgerRequestMismatches: 0,
