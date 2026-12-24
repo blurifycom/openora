@@ -322,7 +322,7 @@ export const kycQueueTool = defineMcpTool({
     'and tier narrow them), each with its verificationId, playerId, trigger and document types. ' +
     `unappliedDecisions lists vendor decisions of the last ${KYC_UNAPPLIED_VISIBLE_DAYS} days ` +
     'that every retry failed to apply (same limit and tier, not status): the vendor reference, ' +
-    'vendor status and reason - unknown_reference (no submission carries it) or ' +
+    'vendor status and reason - unknown_reference (no submission of the tier carries it) or ' +
     'processing_failed. One leaves when a later decision for the player lands. Use kyc.status ' +
     "for one player's standing. No decision reason, document or personal data is returned.",
   class: 'read',

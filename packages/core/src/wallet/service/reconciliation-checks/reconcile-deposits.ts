@@ -3,6 +3,7 @@ import { moneyEquals } from '@openora/core/server';
 import type { WalletTransaction, WalletJobRun } from '../../schema/index.js';
 import { isRecordableDeposit } from '../deposit-address/assert-recordable-deposit.js';
 import { recordDepositIfBelowMinimum } from '../deposit-address/refuse-if-below-minimum.js';
+import { recordFindingIfRow } from '../reconciliation-finding/record-finding-if-row.js';
 import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
 import type { CycleTally } from '../reconciliation/cycle-tally.js';
 import { isUncredited } from '../deposit/is-uncredited.js';
@@ -144,25 +145,26 @@ async function reportDepositMismatch(
     }
   }
   tally.add({ [MISMATCH_COUNT[result]]: 1 });
-  await recordReconciliationFinding(
-    deps.drizzle.db,
-    {
-      runId,
-      providerName,
-      kind: result,
-      currency: event.currency,
-      network: event.network ?? tx?.network ?? null,
-      amount: event.amount,
-      address: event.address,
-      tag: event.tag ?? null,
-      txHash: event.txHash,
-      sourceAddress: event.sourceAddress ?? null,
-      externalId: event.externalId,
-      transactionId: tx?.id ?? null,
-      detail: mismatchDetail(result, event, tx),
-    },
-    deps.audit,
-  );
+  const finding = {
+    runId,
+    providerName,
+    kind: result,
+    currency: event.currency,
+    network: event.network ?? tx?.network ?? null,
+    amount: event.amount,
+    address: event.address,
+    tag: event.tag ?? null,
+    txHash: event.txHash,
+    sourceAddress: event.sourceAddress ?? null,
+    externalId: event.externalId,
+    transactionId: tx?.id ?? null,
+    detail: mismatchDetail(result, event, tx),
+  };
+  if (tx && result === 'missing_deposit') {
+    await recordFindingIfRow(deps, { ...finding, transactionId: tx.id }, isUncredited);
+    return;
+  }
+  await recordReconciliationFinding(deps.drizzle.db, finding, deps.audit);
 }
 
 function mismatchDetail(
@@ -176,5 +178,5 @@ function mismatchDetail(
   if (result === 'amount_mismatch') {
     return `ledger amount ${tx?.amount}, vendor reported ${event.amount}`;
   }
-  return tx ? `the vendor reported this deposit while ledger row ${tx.id} is ${tx.status}` : null;
+  return tx ? `the vendor reported this deposit while ledger row ${tx.id} was ${tx.status}` : null;
 }

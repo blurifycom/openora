@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { type GameRoundRow, gameRound } from '../../schema/index.js';
 import type { GamingDeps } from '../shared/deps.js';
 import { emitRoundBonusCompletions } from './emit-round-bonus-completions.js';
@@ -24,7 +24,13 @@ export async function cancelRefusedRound(
         betAmount: '0',
         reversedAmount: sql`${gameRound.reversedAmount} + ${gameRound.betAmount}`,
       })
-      .where(and(eq(gameRound.id, roundId), eq(gameRound.status, 'active')))
+      .where(
+        and(
+          eq(gameRound.id, roundId),
+          eq(gameRound.status, 'active'),
+          isNull(gameRound.launchHandledAt),
+        ),
+      )
       .returning({ id: gameRound.id });
     if (!cancelled) {
       return { cancelled: false };

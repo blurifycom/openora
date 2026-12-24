@@ -306,7 +306,8 @@ is `SPORTSBOOK_LEDGER` unchanged.
   and the confirmed `deposit` webhook with the same id completes that row and credits its owner,
   once. A row still waiting after `reconciliation.stuckAfterMinutes` gets a `missing_deposit`
   finding, so staff can credit or refund it by hand; a webhook that credits it first closes the
-  finding. A dismissed finding leaves the row `pending`, so a late webhook still credits it. A row
+  finding. When that finding holds another amount or currency than the credited row, the difference
+  stays open as an `amount_mismatch` or `currency_mismatch` finding on the row. A dismissed finding leaves the row `pending`, so a late webhook still credits it. A row
   with no provider id, left by a crash during the charge, is not reported.
 - **A finding filed before the ledger row knew the provider's id gets the row added to it.** The
   webhook can arrive before the charge call returns. When the call then returns without a credit,

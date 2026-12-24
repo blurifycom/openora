@@ -5,7 +5,7 @@ import {
   walletReconciliationFinding,
   walletTransaction,
 } from '../../schema/index.js';
-import { recordReconciliationFinding } from '../reconciliation-finding/record-reconciliation-finding.js';
+import { recordFindingIfRow } from '../reconciliation-finding/record-finding-if-row.js';
 import type { CycleTally } from '../reconciliation/cycle-tally.js';
 import type { ReconciliationDeps } from '../reconciliation/deps.js';
 
@@ -46,9 +46,12 @@ export async function reportWaitingDeposits(
     .orderBy(asc(walletTransaction.createdAt))
     .limit(batchSize);
 
-  for (const tx of waiting) {
-    const filed = await recordReconciliationFinding(
-      deps.drizzle.db,
+  for (const { providerRefId, ...tx } of waiting) {
+    if (providerRefId === null) {
+      continue;
+    }
+    const filed = await recordFindingIfRow(
+      deps,
       {
         runId,
         providerName: tx.providerName ?? DEFAULT_PAYMENT_PROVIDER,
@@ -56,11 +59,11 @@ export async function reportWaitingDeposits(
         currency: tx.currency,
         network: tx.network,
         amount: tx.amount,
-        externalId: tx.providerRefId,
+        externalId: providerRefId,
         transactionId: tx.id,
         detail: `the provider has not confirmed this deposit since ${tx.createdAt.toISOString()}, nothing was credited`,
       },
-      deps.audit,
+      ({ status }) => status === 'pending',
     );
     if (filed) {
       tally.add({ waitingDeposits: 1 });

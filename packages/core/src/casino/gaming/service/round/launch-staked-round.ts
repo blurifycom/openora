@@ -33,7 +33,10 @@ async function refundRefusedLaunch(deps: GamingDeps, round: StakedRound) {
   try {
     const { cancelled } = await cancelRefusedRound(deps, round);
     if (!cancelled) {
-      throw new StakeRefundFailedError(round.id, 'the round is no longer active');
+      throw new StakeRefundFailedError(
+        round.id,
+        'the round has ended or is already filed for staff',
+      );
     }
   } catch (err) {
     await reportUnconfirmedLaunch(deps, round, err);

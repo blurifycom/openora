@@ -78,7 +78,7 @@ export async function closeFindings(
   return closed.length;
 }
 
-const UNCREDITED_DEPOSIT_KINDS = ['missing_deposit', 'unattributed_deposit'] as const;
+export const UNCREDITED_DEPOSIT_KINDS = ['missing_deposit', 'unattributed_deposit'] as const;
 
 export async function closeDepositFindings(
   deps: Pick<ReconciliationDeps, 'audit'>,

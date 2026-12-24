@@ -4,7 +4,7 @@ import { type DrizzleTx, moneyEquals } from '@openora/core/server';
 import { type WalletTransaction, wallet, walletTransaction } from '../../schema/index.js';
 import { depositHoldReason } from '../deposit/deposit-hold-reason.js';
 import type { DepositEvent, DepositOwner } from '../deposit/deposit.types.js';
-import { closeDepositFindings } from '../reconciliation-checks/close-findings.js';
+import { settleDepositFindings } from '../deposit/settle-deposit-findings.js';
 import {
   OUT_OF_CYCLE_RUN_ID,
   recordReconciliationFindingInTransaction,
@@ -146,9 +146,12 @@ async function confirmWaitingDeposit(
     },
     { transactionId: row.id, walletId: row.walletId, holdReason },
   );
-  await closeDepositFindings(deps, txn, {
+  await settleDepositFindings(deps, txn, {
     providerName: owner.providerName,
     externalId: event.externalId,
+    transactionId: row.id,
+    amount: row.amount,
+    currency: row.currency,
   });
   return holdReason;
 }

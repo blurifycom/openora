@@ -49,7 +49,7 @@ rather than failing.
   that credits the player. `failed` closes the deposit with no credit. Any other status, a vendor's
   own word such as `succeeded` included, leaves it waiting, so map the vendor's final success to
   `completed`. A waiting deposit is credited by a `deposit` webhook event with the same
-  `externalId`, or by staff. Return an `externalId` that is unique per charge: one already credited
+  `externalId`, sent to the webhook path of the `default` provider, or by staff. Return an `externalId` that is unique per charge: one already credited
   or refunded closes the new deposit as `failed` and reports it to staff.
 - **Carry an idempotency key on every state-changing call.** A thrown call and a lost response
   look identical from here, and the retry must not move funds twice.

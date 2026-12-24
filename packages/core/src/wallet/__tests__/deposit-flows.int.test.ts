@@ -16,6 +16,7 @@ import {
   walletTransaction,
 } from '../schema/index.js';
 import { recordReconciliationFinding } from '../service/reconciliation-finding/record-reconciliation-finding.js';
+import { reconcileDeposits } from '../service/reconciliation-checks/reconcile-deposits.js';
 import { reportWaitingDeposits } from '../service/reconciliation-checks/report-waiting-deposits.js';
 import { createCycleTally } from '../service/reconciliation/cycle-tally.js';
 import { resolveFinding } from '../service/reconciliation/resolve-finding.js';
@@ -268,13 +269,16 @@ it('credits a deposit the provider left pending only when its webhook confirms i
 });
 
 it('does not credit a deposit the provider refused, and reports it when the money lands', async () => {
-  const { userId, walletId } = await seedWallet(db);
+  const { userId, playerId, walletId } = await seedWallet(db);
   const externalId = randomUUID();
   const world = walletWorld(db, redis, answering('failed', externalId));
   const answered = await world.client(userId).deposit(request());
   expect(answered.status).toBe('failed');
   expect(moneyCompare(await balanceOf(db, walletId), '10')).toBe(0);
   expect(await findings(externalId)).toEqual([]);
+  expect(await auditFor(db, 'wallet.deposit.failed', playerId)).toMatchObject([
+    { entry: { after: { externalId, transactionId: answered.transactionId } } },
+  ]);
 
   await send(landing(externalId));
   expect(moneyCompare(await balanceOf(db, walletId), '10')).toBe(0);
@@ -438,4 +442,100 @@ it('closes the finding a cycle filed for a deposit that then completed', async (
   await world.client(userId).deposit(request());
   expect(moneyCompare(await balanceOf(db, walletId), '15')).toBe(0);
   expect(await findings(externalId)).toMatchObject([{ status: 'resolved' }]);
+});
+
+it('keeps the difference for staff when the charge settles less than was reported first', async () => {
+  const [{ userId, walletId }, adminId] = await Promise.all([
+    seedWallet(db),
+    seedWalletAdmin(db, true),
+  ]);
+  const externalId = randomUUID();
+  const world = walletWorld(db, redis, {
+    payment: {
+      processDeposit: async () => {
+        await send(landing(externalId, '8'));
+        return { status: 'completed', externalId };
+      },
+    },
+  });
+  const { transactionId } = await world.client(userId).deposit(request());
+  expect(moneyCompare(await balanceOf(db, walletId), '15')).toBe(0);
+  const open = (await findings(externalId)).filter(({ status }) => status === 'open');
+  expect(open).toMatchObject([{ kind: 'amount_mismatch', transactionId }]);
+  expect(moneyCompare(open[0]!.amount!, '8')).toBe(0);
+
+  await resolveFinding(world.reconciliation, {
+    adminId,
+    id: open[0]!.id,
+    resolution: { outcome: 'credited' },
+  });
+  expect(moneyCompare(await balanceOf(db, walletId), '18')).toBe(0);
+});
+
+it('does not report a deposit that was credited while the check was running', async () => {
+  const first = await waitingDeposit();
+  const second = await waitingDeposit();
+  const { audit } = first.world.reconciliation;
+  const creditSecondAfterFirst = async (entry: { after?: unknown }) => {
+    if (JSON.stringify(entry.after).includes(first.externalId)) {
+      await send(landing(second.externalId));
+    }
+  };
+  await reportWaitingDeposits(
+    {
+      ...first.world.reconciliation,
+      audit: {
+        ...audit,
+        record: async (entry) => {
+          await creditSecondAfterFirst(entry);
+          return audit.record(entry);
+        },
+        recordInTransaction: async (txn, entry) => {
+          await creditSecondAfterFirst(entry);
+          return audit.recordInTransaction(txn, entry);
+        },
+      },
+    },
+    { runId: randomUUID(), waitingAfterMinutes: 0, batchSize: 1_000, tally: createCycleTally() },
+  );
+  expect(moneyCompare(await balanceOf(db, second.walletId), '15')).toBe(0);
+  expect(await findings(first.externalId)).toMatchObject([{ status: 'open' }]);
+  expect(await findings(second.externalId)).toEqual([]);
+});
+
+it('does not report a polled deposit that was credited after the ledger was read', async () => {
+  const { walletId, externalId, world, transactionId } = await waitingDeposit();
+  const stale = await rowOf(walletId, transactionId);
+  await send(landing(externalId));
+
+  await reconcileDeposits(world.reconciliation, {
+    runId: randomUUID(),
+    providerName: DEFAULT_PAYMENT_PROVIDER,
+    deposits: [landing(externalId)],
+    ledger: new Map([[externalId, stale!]]),
+    seen: new Map(),
+    tally: createCycleTally(),
+  });
+
+  expect(await findings(externalId)).toEqual([]);
+});
+
+it('reports a polled deposit whose ledger row failed after the ledger was read', async () => {
+  const { walletId, externalId, world, transactionId } = await waitingDeposit();
+  const stale = await rowOf(walletId, transactionId);
+  await send({ ...landing(externalId), kind: 'deposit_status', status: 'failed' });
+  expect(await rowOf(walletId, transactionId)).toMatchObject({ status: 'failed' });
+
+  await reconcileDeposits(world.reconciliation, {
+    runId: randomUUID(),
+    providerName: DEFAULT_PAYMENT_PROVIDER,
+    deposits: [landing(externalId)],
+    ledger: new Map([[externalId, stale!]]),
+    seen: new Map(),
+    tally: createCycleTally(),
+  });
+
+  expect(await findings(externalId)).toMatchObject([
+    { kind: 'missing_deposit', status: 'open', transactionId },
+  ]);
 });
