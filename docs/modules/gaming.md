@@ -23,6 +23,24 @@ Both fields are exposed on every game output (admin and public game lists and de
 
 The consumer resolves precedence: `customThumbnailUrl ?? thumbnailUrl`. Core exposes both and leaves the choice to the consumer so a fallback path always exists.
 
+## Game metadata in the public list
+
+`metadata` holds whatever the catalogue feed sent for a game and can run to many kilobytes. `PlatformConfig.gaming.listMetadataKeys` names the top-level keys `GET /gaming/games` sends, with or without a search term; every other key stays out of the list, and metadata that is not a record is sent as `null`. An empty array sends no key at all.
+
+Left unset, the list sends the whole record, so an upgrade never takes a field away from a client that reads it. Set it to the keys the client's game cards read. A client that treats a missing key as a permission (a game is playable in demo unless its metadata says otherwise) must have that key on the list.
+
+The game page routes, the favorites list and the admin catalogue always send the whole record.
+
+## Public catalogue reads: cache, paging and search limits
+
+Every public catalogue read, the lobby's category games and search included, is cached for 30 seconds under one catalogue epoch. An admin change to the catalogue starts a new epoch, so a game or provider switched off leaves lists and searches at once.
+
+A search term is trimmed, its inner whitespace collapsed and its case ignored, so the same words share one entry. Searches share 256 cache slots: a term that lands on a slot another term holds is answered from the database, so typing random terms cannot fill the cache.
+
+`GET /gaming/games` with `q` and `GET /lobby/search` share one budget of 300 searches a minute per IP and answer 429 beyond it. Browsing without a term is not limited.
+
+`GET /lobby/categories/{slug}` takes `page` and `limit` and returns `total` beside the games. Without them it returns the first 500, which is also the largest page.
+
 ## Per-category game ordering
 
 A category's games are ordered by a configurable sort definition. The operator can choose from built-in sorts (`manual`, `name`) or overlay-supplied custom sorts (RTP, volatility, revenue, plays) without forking core. An active category can also have pinned games that hold fixed slots regardless of sort, and the operator can drag and drop to manually reorder any time.
@@ -290,6 +308,8 @@ Round code (`startRound`, `GAMING_COMMANDS.accumulateExternalRound`) resolves a 
 `ledger_game` holds `provider_id`, `game_type`, the wager inputs `wager_product` and `rtp` (a fraction in [0, 1]; both nullable, written by whatever imports the catalogue), and a `version`. It is fed only by `gaming.ledger_game.projected`, a batch of game snapshots written to the outbox in the transaction that read them: `updateGame` emits one when the provider or game type moved, and `notifyGamesCreated` / `notifyGamesChanged` emit one for every game they report. `game.ledger_version` is drawn from the `game_ledger_version_seq` sequence by a trigger on every insert and whenever `provider_id`, `game_type`, `wager_product` or `rtp` changes, from any writer, and cannot be set by hand, so a game deleted and re-inserted under the same id still gets a newer version. The projection keeps the highest version it has seen, so a redelivered or reordered event is a no-op. Rows are never deleted, so reporting keeps the rounds of a game the catalogue dropped.
 
 A round on a game neither table knows (a no-stake first call is never refused) still counts: the admin game performance report lists it under its id with game type `unclassified`, and the products report types a round by `ledger_game`, then the catalogue, then `unclassified`.
+
+The latest completed rounds with a stake are read through `game_round_settled_at_id_idx`: filter on `status = 'completed'` and `bet_amount > 0`, order by `coalesce(ended_at, started_at)` and then `id`, both descending with the default null order, and limit. Another null order, or a filter that leaves out either condition, falls back to a sort of every match. The index is built without `CONCURRENTLY`, so the migration blocks round writes for one scan of `game_round`.
 
 A round snapshots its wager inputs when it is created: `game_round.wager_product` and `rtp` are set once, from `ledger_game`, else from the caller's `wager` where the catalogue has none, and a trigger refuses any later change. A caller value that differs from the catalogue's is logged and dropped. The round row has no rtp CHECK: `accumulateExternalRound` refuses a caller rtp outside [0, 1] with `GamingInvalidRtpError` before writing anything, whichever value would have won, and the `game` CHECK holds the catalogue's. An `externalRoundId` belongs to one user, game and currency: a call naming it with any other is refused `GamingRoundOwnerMismatchError` and writes nothing. A catalogue edit therefore reaches new rounds only, never an open one. `startRound` always records `casino` and the game's rtp. A round created by a call with no stake still gets the snapshot, so a later stake on it never re-reads the catalogue.
 

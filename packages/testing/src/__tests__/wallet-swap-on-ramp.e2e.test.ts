@@ -16,7 +16,12 @@ import {
   TurnoverEntriesPageSchema,
 } from '@openora/core/wallet/contract';
 import { TurnoverSummarySchema } from '@openora/core/contracts';
-import { wallet, walletOnRampOrder, walletTransaction } from '@openora/core/wallet/schema';
+import {
+  wallet,
+  walletOnRampOrder,
+  walletReconciliationFinding,
+  walletTransaction,
+} from '@openora/core/wallet/schema';
 import { ledgerPlayEligibilityProjection } from '@openora/core/wallet/seed';
 import { readJson, registerAndMaterializePlayer } from '../index.js';
 import { blockTestAddressAfterAsks, unblockTestAddress } from '../test-address-blocklist-plugin.js';
@@ -27,7 +32,9 @@ import {
   closeWalletE2e,
   deliverWebhook,
   newDepositScenario,
+  parseFinding,
   requestDepositAddress,
+  resolveFinding,
   startWalletJobRun,
   waitForWalletJobRun,
   walletFindingsOfRun,
@@ -323,6 +330,65 @@ describe('player swap', () => {
         .map((row) => row.id)
         .sort(),
     );
+  });
+
+  it('staff cannot credit a swap the desk filled after its refund, only dismiss it', async () => {
+    const from = await fundedScenario('5');
+    const to = await targetCurrency();
+    const started = await from.client.post(
+      '/wallet/swap',
+      swapBody(from, to, SWAP_VENDOR_ASYNC_AMOUNT),
+    );
+    const pending = SwapResultSchema.parse(await started.json());
+    expect(pending.status).toBe('processing');
+    for (const update of [{ status: 'failed' }, { status: 'completed', toAmount: '6' }]) {
+      const body = JSON.stringify({
+        kind: 'swap',
+        externalId: pending.transactionId,
+        ...update,
+      });
+      const res = await e2e.app.app.request('/wallet/swap/webhook', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [SWAP_VENDOR_SIGNATURE_HEADER]: signSwapWebhook(body),
+        },
+        body,
+      });
+      expect(res.status).toBe(200);
+    }
+    const [finding] = await db()
+      .select()
+      .from(walletReconciliationFinding)
+      .where(
+        and(
+          eq(walletReconciliationFinding.externalId, pending.transactionId),
+          eq(walletReconciliationFinding.kind, 'status_mismatch'),
+        ),
+      );
+    if (!finding) {
+      throw new Error('the late fill filed no finding');
+    }
+
+    const refused = await resolveFinding(e2e.admin, finding.id, { outcome: 'credited' });
+    expect(refused).toMatchObject({
+      status: 409,
+      body: { data: { reason: 'swap_already_refunded' } },
+    });
+    const byPlayer = await resolveFinding(from.client, finding.id, {
+      outcome: 'dismissed',
+      note: 'mine',
+    });
+    expect(byPlayer.status).toBe(403);
+
+    const dismissed = await resolveFinding(e2e.admin, finding.id, {
+      outcome: 'dismissed',
+      note: 'the desk returned the coins',
+    });
+    expect(dismissed.status).toBe(200);
+    expect(parseFinding(dismissed.body)).toMatchObject({ status: 'resolved' });
+    expect(await balanceOf(e2e, from.userId, from.currency)).toBe(money('5'));
+    expect(await balanceOf(e2e, from.userId, to)).toBe('0');
   });
 
   it('a failed swap webhook returns the original currency in one linked credit even when retried', async () => {

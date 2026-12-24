@@ -16,24 +16,41 @@ end
 return { count, redis.call('PTTL', KEYS[1]) }
 `;
 
+const PEEK_SCRIPT = `
+return { tonumber(redis.call('GET', KEYS[1]) or '0'), redis.call('PTTL', KEYS[1]) }
+`;
+
 export class RedisRateLimiter implements RateLimiterAdapter {
   private readonly logger = createLogger('redis-rate-limiter');
 
   constructor(private readonly client: RedisClient) {}
 
-  async consume(key: string, opts: RateLimitOptions): Promise<RateLimitResult> {
+  consume(key: string, opts: RateLimitOptions): Promise<RateLimitResult> {
+    return this.count(CONSUME_SCRIPT, key, opts, opts.limit);
+  }
+
+  peek(key: string, opts: RateLimitOptions): Promise<RateLimitResult> {
+    return this.count(PEEK_SCRIPT, key, opts, opts.limit - 1);
+  }
+
+  private async count(
+    script: string,
+    key: string,
+    opts: RateLimitOptions,
+    highestAllowed: number,
+  ): Promise<RateLimitResult> {
     if (!this.client.isReady) {
       return this.unavailable(opts, { keyPrefix: key.split(':')[0] });
     }
     try {
-      const reply = await this.client.eval(CONSUME_SCRIPT, {
+      const reply = await this.client.eval(script, {
         keys: [PREFIX + key],
         arguments: [String(opts.windowMs)],
       });
       const [countRaw, pttlRaw] = Array.isArray(reply) ? reply : [];
       const count = Number(countRaw);
       const pttl = Number(pttlRaw);
-      const allowed = count <= opts.limit;
+      const allowed = count <= highestAllowed;
       return { allowed, retryAfterMs: allowed ? 0 : Math.max(0, pttl) };
     } catch (err) {
       return this.unavailable(opts, { keyPrefix: key.split(':')[0], err });

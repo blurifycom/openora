@@ -31,6 +31,21 @@ export type SwapWebhookEvent = {
   failureReason?: string;
 };
 
+type SwapExecutionQuery = {
+  userId: string;
+  idempotencyKey: string;
+  externalId?: string;
+  quoteId?: string;
+  fromCurrency: string;
+  toCurrency: string;
+  fromAmount: string;
+};
+
+type SwapExecutionLookup =
+  | { status: 'completed'; externalId: string; toAmount: string }
+  | { status: 'failed'; externalId?: string }
+  | { status: 'unresolved' };
+
 export type SwapAdapter = {
   getQuote(input: {
     userId: string;
@@ -60,6 +75,8 @@ export type SwapAdapter = {
     toAmount?: string;
     rate?: string;
   } | null>;
+
+  findExecution?(input: SwapExecutionQuery): Promise<SwapExecutionLookup>;
 };
 
 export const SWAP_ADAPTER: Token<SwapAdapter> = createToken('SWAP_ADAPTER');

@@ -45,7 +45,7 @@ A service that loads identity routeless resolves the session in its own database
 
 ## SERVICE_NAME: the consumer group
 
-The broker (`RedisStreamsBroker`) creates one consumer group per (topic, `SERVICE_NAME`). Replicas of one service share the group and compete, so each event reaches one replica. Two different services each get their own copy of every event. Two services on the same name split the stream and each sees half.
+The broker (`RedisStreamsBroker`) creates one consumer group per (topic, `SERVICE_NAME`). Replicas of one service share the group and compete, so each event reaches one replica. Two different services each get their own copy of every event. Two services on the same name split the stream and each sees half. Within a replica each handler works through its events separately, ten unacknowledged events at most per group (ADR-0073).
 
 So: one distinct `SERVICE_NAME` per service, and the same value on all replicas of that service.
 

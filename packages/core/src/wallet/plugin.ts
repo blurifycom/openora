@@ -313,18 +313,18 @@ export default {
       }
       await rgLimitsRef.reconcile([parsed.data]);
     });
-    ctx.events.on('wallet.balance.changed', (payload, envelope) => {
-      const parsed = domainEventSchemas['wallet.balance.changed'].safeParse(payload);
-      if (!parsed.success || !envelope) {
-        return;
-      }
-      return publishBalanceChanged(
-        parsed.data.userId,
-        parsed.data.currency,
-        'gameplay',
-        envelope.eventId,
-      );
-    });
+    ctx.events.on(
+      'wallet.balance.changed',
+      (payload, envelope) => {
+        const parsed = domainEventSchemas['wallet.balance.changed'].safeParse(payload);
+        if (!parsed.success || !envelope) {
+          return;
+        }
+        const { userId, currency } = parsed.data;
+        return publishBalanceChanged(userId, currency, 'gameplay', envelope.eventId);
+      },
+      { orderBy: 'userId' },
+    );
 
     let sweepSvc: CustodySweepService | null = null;
     const custodySweepService = (c: TypedContainer<CoreTokenCatalog>) =>
@@ -619,6 +619,20 @@ export default {
           'the bound IDENTITY_READER has no getPlayerIdsByUserIds - wallet.reconciliation.list will answer internal_error',
         );
       }
+      const swapAdapter = c.has(SWAP_ADAPTER) ? c.get(SWAP_ADAPTER) : undefined;
+      const swapVerifier = c.has(SWAP_WEBHOOK_VERIFIER) ? c.get(SWAP_WEBHOOK_VERIFIER) : undefined;
+      const swap = swapAdapter
+        ? new SwapService({
+            drizzle: c.get(DRIZZLE),
+            events: c.get(EVENT_BUS),
+            adapter: swapAdapter,
+            audit: c.get(AUDIT_WRITER),
+            platformConfig,
+            limiter: c.get(RATE_LIMITER),
+            bonusFundLocks: bonusFundLocks(c),
+            turnover: turnoverService(c),
+          })
+        : undefined;
       const reconciliation = new ReconciliationService({
         drizzle: c.get(DRIZZLE),
         events: c.get(EVENT_BUS),
@@ -643,6 +657,7 @@ export default {
             : []),
         ],
         broker: c.has(MESSAGE_BROKER) ? c.get(MESSAGE_BROKER) : undefined,
+        recoverSwap: swap ? (out) => swap.recoverStaleSwap(out) : undefined,
       });
       reconciliationRef = reconciliation;
 
@@ -655,19 +670,18 @@ export default {
           .schedule(CUSTODY_SWEEP_QUEUE, 'wallet-custody-sweep.cron', {}, { cron: sweepCron })
           .catch((err) => logger.error({ err }, 'wallet-custody-sweep schedule failed'));
 
-        if (platformConfig?.wallet?.reconciliation) {
+        const schedules = platformConfig?.wallet?.reconciliation;
+        if (schedules) {
           void jobQueue
             .schedule(
               WALLET_RECONCILIATION_QUEUE,
               'wallet-reconciliation.cron',
               {},
-              { cron: platformConfig.wallet.reconciliation.cron },
+              { cron: schedules.cron },
             )
             .catch((err) => logger.error({ err }, 'wallet-reconciliation schedule failed'));
         }
-        const ledgerInvariantCron =
-          platformConfig?.wallet?.reconciliation?.ledgerInvariantCron ??
-          DEFAULT_LEDGER_INVARIANT_CRON;
+        const ledgerInvariantCron = schedules?.ledgerInvariantCron ?? DEFAULT_LEDGER_INVARIANT_CRON;
         void jobQueue
           .schedule(
             LEDGER_INVARIANT_QUEUE,
@@ -689,20 +703,6 @@ export default {
           .catch((err) => logger.error({ err }, 'wallet-turnover-pricing schedule failed'));
       }
 
-      const swapAdapter = c.has(SWAP_ADAPTER) ? c.get(SWAP_ADAPTER) : undefined;
-      const swapVerifier = c.has(SWAP_WEBHOOK_VERIFIER) ? c.get(SWAP_WEBHOOK_VERIFIER) : undefined;
-      const swap = swapAdapter
-        ? new SwapService({
-            drizzle: c.get(DRIZZLE),
-            events: c.get(EVENT_BUS),
-            adapter: swapAdapter,
-            audit: c.get(AUDIT_WRITER),
-            platformConfig,
-            limiter: c.get(RATE_LIMITER),
-            bonusFundLocks: bonusFundLocks(c),
-            turnover: turnoverService(c),
-          })
-        : undefined;
       const swapWebhook =
         swapAdapter?.parseWebhook && swapVerifier
           ? {

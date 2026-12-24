@@ -4,6 +4,7 @@ import {
   CACHE,
   LOBBY_SECTION_CATALOG,
   PLATFORM_CONFIG,
+  RATE_LIMITER,
   createLobbySectionCatalog,
 } from '@openora/core/contracts';
 import { LobbyService } from './service/lobby.service.js';
@@ -22,6 +23,7 @@ export default {
           c.get(CACHE),
         ),
         adminGuard: c.get(ADMIN_GUARD),
+        limiter: c.has(RATE_LIMITER) ? c.get(RATE_LIMITER) : undefined,
         keyedLayouts: c.has(PLATFORM_CONFIG) && c.get(PLATFORM_CONFIG).lobby.keyedLayouts,
       }),
     );

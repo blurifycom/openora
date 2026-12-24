@@ -33,6 +33,7 @@ export const RATE_LIMIT_KEYS = {
   REPORT_ACCESS_DENIED: 'report-access-denied',
   GEO_CHECK_IP: 'geo-check-ip',
   PROMO_PUBLIC_OFFERS_IP: 'promo-public-offers-ip',
+  CATALOG_SEARCH_IP: 'catalog-search-ip',
   RAKEBACK_CLAIM: 'rakeback-claim',
   RANK_REWARD_CLAIM: 'rank-reward-claim',
   MCP_TOKEN_MINUTE: 'mcp-token-min',
@@ -64,6 +65,7 @@ export type RateLimitResult = {
 
 export type RateLimiterAdapter<Key extends string = string> = {
   consume(key: Key, opts: RateLimitOptions): Promise<RateLimitResult>;
+  peek?(key: Key, opts: RateLimitOptions): Promise<RateLimitResult>;
   reset(key: Key): Promise<void>;
 };
 

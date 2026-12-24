@@ -40,6 +40,11 @@ import {
   readWalletBalance,
   stampBalanceAfter,
 } from './wallet.service.js';
+import { SWAP_DESK_PROVIDER_LABEL } from './ledger-invariant.service.js';
+import {
+  OUT_OF_CYCLE_RUN_ID,
+  recordReconciliationFindingInTransaction,
+} from './reconciliation-finding.service.js';
 import type { TurnoverService } from './turnover.service.js';
 
 const logger = createLogger('wallet-swap');
@@ -60,6 +65,14 @@ const SwapFillAmountMissingError = createDomainError<[externalId: string]>(
   'SwapFillAmountMissingError',
   (externalId) => `swap ${externalId} completed without a fill amount`,
 );
+
+type SwapSettlementSource = 'desk' | 'reconciliation';
+
+type LateSwapFill = {
+  externalId: SwapExecution['externalId'];
+  toAmount: string | undefined;
+  source: SwapSettlementSource;
+};
 
 const SwapLegMetadataSchema = z.object({
   toCurrency: z.string(),
@@ -214,8 +227,8 @@ export class SwapService {
     }
 
     if (execution.status === 'failed') {
-      await this.refund(row, execution.externalId);
-      return { transactionId: row.id, status: 'failed', toAmount: null };
+      const status = await this.refund(row, execution.externalId);
+      return { transactionId: row.id, status, toAmount: null };
     }
 
     if (execution.status === 'processing') {
@@ -241,6 +254,16 @@ export class SwapService {
       );
       return;
     }
+    if (row.status === 'failed' && event.status === 'completed') {
+      await this.drizzle.db.transaction((txn) =>
+        this.reportFillAfterRefund(txn, row, {
+          externalId: event.externalId,
+          toAmount: event.toAmount,
+          source: 'desk',
+        }),
+      );
+      return;
+    }
     if (row.status !== 'processing') {
       return;
     }
@@ -253,10 +276,39 @@ export class SwapService {
     }
   }
 
+  async recoverStaleSwap(out: WalletTransaction): Promise<WalletTransaction['status']> {
+    if (!this.adapter.findExecution) {
+      return out.status;
+    }
+    const { toCurrency, quoteId } = this.legMetadataOf(out);
+    const lookup = await this.adapter.findExecution({
+      userId: await this.ownerOf(out.walletId),
+      idempotencyKey: out.id,
+      externalId: out.providerRefId ?? undefined,
+      quoteId,
+      fromCurrency: out.currency,
+      toCurrency,
+      fromAmount: out.amount,
+    });
+    if (lookup.status === 'failed') {
+      return this.refund(out, lookup.externalId, 'reconciliation');
+    }
+    if (lookup.status === 'completed' && isPositiveMoney(lookup.toAmount)) {
+      const settled = await this.settle(out, lookup.externalId, lookup.toAmount, 'reconciliation');
+      return settled.status;
+    }
+    logger.warn(
+      { transactionId: out.id, lookup },
+      'swap recovery: the desk gave no usable outcome, the swap stays with staff',
+    );
+    return out.status;
+  }
+
   private async settle(
     out: WalletTransaction,
     externalId: SwapExecution['externalId'],
     toAmount: string | undefined,
+    source: SwapSettlementSource = 'desk',
   ): Promise<SwapResult> {
     if (toAmount === undefined || !isPositiveMoney(toAmount)) {
       await this.audit.record({
@@ -268,9 +320,9 @@ export class SwapService {
       });
       throw new SwapFillAmountMissingError(externalId);
     }
-    const toCurrency = this.toCurrencyOf(out);
+    const { toCurrency } = this.legMetadataOf(out);
 
-    await this.drizzle.db.transaction(async (txn) => {
+    return this.drizzle.db.transaction(async (txn): Promise<SwapResult> => {
       const userId = await this.userIdForWallet(txn, out.walletId);
       const flipped = await txn
         .update(walletTransaction)
@@ -278,7 +330,12 @@ export class SwapService {
         .where(and(eq(walletTransaction.id, out.id), eq(walletTransaction.status, 'processing')))
         .returning({ id: walletTransaction.id });
       if (flipped.length === 0) {
-        return;
+        const status = await this.statusOf(txn, out.id);
+        if (status !== 'failed') {
+          return { transactionId: out.id, status, toAmount };
+        }
+        await this.reportFillAfterRefund(txn, out, { externalId, toAmount, source });
+        return { transactionId: out.id, status, toAmount: null };
       }
 
       const [credited] = await creditWalletBalance(txn, out.walletId, toCurrency, toAmount);
@@ -318,6 +375,7 @@ export class SwapService {
           toCurrency: balanceKey(toCurrency),
           toAmount,
           externalId,
+          source,
         },
       });
       await this.events.emitInTransaction(txn, 'wallet.swap.completed', {
@@ -328,16 +386,60 @@ export class SwapService {
         toCurrency: balanceKey(toCurrency),
         toAmount,
       });
+      return { transactionId: out.id, status: 'completed', toAmount };
     });
+  }
 
-    return { transactionId: out.id, status: 'completed', toAmount };
+  private async reportFillAfterRefund(
+    txn: DrizzleTx,
+    out: WalletTransaction,
+    { externalId, toAmount, source }: LateSwapFill,
+  ): Promise<void> {
+    const userId = await this.userIdForWallet(txn, out.walletId);
+    const toCurrency = balanceKey(this.legMetadataOf(out).toCurrency);
+    const amount = toAmount !== undefined && isPositiveMoney(toAmount) ? toAmount : null;
+    logger.error(
+      { transactionId: out.id, externalId, toAmount },
+      'swap filled at the desk after its debit was refunded',
+    );
+    const isFirstReport = await recordReconciliationFindingInTransaction(
+      txn,
+      {
+        runId: OUT_OF_CYCLE_RUN_ID,
+        providerName: out.providerName ?? SWAP_DESK_PROVIDER_LABEL,
+        kind: 'status_mismatch',
+        currency: toCurrency,
+        amount,
+        transactionId: out.id,
+        externalId: out.id,
+        detail: `the desk filled swap_out ${out.id} as ${externalId} after its debit of ${out.amount} ${out.currency} was refunded; the player was not credited`,
+      },
+      this.audit,
+    );
+    if (!isFirstReport) {
+      return;
+    }
+    await this.audit.recordInTransaction(txn, {
+      actorType: 'system',
+      action: 'wallet.swap.fill_after_refund',
+      resourceType: 'wallet_transaction',
+      resourceId: out.id,
+      after: {
+        userId,
+        externalId,
+        toCurrency,
+        toAmount: toAmount ?? null,
+        source,
+      },
+    });
   }
 
   private async refund(
     out: WalletTransaction,
     externalId?: SwapExecution['externalId'],
-  ): Promise<void> {
-    await this.drizzle.db.transaction(async (txn) => {
+    source: SwapSettlementSource = 'desk',
+  ): Promise<WalletTransaction['status']> {
+    return this.drizzle.db.transaction(async (txn) => {
       const userId = await this.userIdForWallet(txn, out.walletId);
       const flipped = await txn
         .update(walletTransaction)
@@ -345,7 +447,7 @@ export class SwapService {
         .where(and(eq(walletTransaction.id, out.id), eq(walletTransaction.status, 'processing')))
         .returning({ id: walletTransaction.id });
       if (flipped.length === 0) {
-        return;
+        return this.statusOf(txn, out.id);
       }
       await recordHoldRefund(txn, out);
       await this.audit.recordInTransaction(txn, {
@@ -358,8 +460,10 @@ export class SwapService {
           currency: out.currency,
           amount: out.amount,
           externalId: externalId ?? null,
+          source,
         },
       });
+      return 'failed';
     });
   }
 
@@ -372,14 +476,14 @@ export class SwapService {
     }
   }
 
-  private toCurrencyOf(out: WalletTransaction): string {
+  private legMetadataOf(out: WalletTransaction) {
     const parsed = SwapLegMetadataSchema.safeParse(
       out.metadata ? (JSON.parse(out.metadata) as unknown) : null,
     );
     if (!parsed.success) {
       throw new Error(`wallet swap: transaction ${out.id} has no target currency recorded`);
     }
-    return parsed.data.toCurrency;
+    return parsed.data;
   }
 
   private toResult(row: WalletTransaction): SwapResult {
@@ -423,6 +527,31 @@ export class SwapService {
           eq(walletTransaction.idempotencyKey, idempotencyKey),
         ),
       );
+  }
+
+  private async statusOf(
+    txn: DrizzleTx,
+    id: WalletTransaction['id'],
+  ): Promise<WalletTransaction['status']> {
+    const [row] = await txn
+      .select({ status: walletTransaction.status })
+      .from(walletTransaction)
+      .where(eq(walletTransaction.id, id));
+    if (!row) {
+      throw new Error(`wallet swap: transaction ${id} is gone`);
+    }
+    return row.status;
+  }
+
+  private async ownerOf(walletId: Wallet['id']): Promise<User['id']> {
+    const row = findOneOrThrow(
+      await this.drizzle.db
+        .select({ userId: wallet.userId })
+        .from(wallet)
+        .where(eq(wallet.id, walletId)),
+      new WalletNotFoundError(walletId),
+    );
+    return row.userId;
   }
 
   private async userIdForWallet(txn: DrizzleTx, walletId: Wallet['id']): Promise<User['id']> {

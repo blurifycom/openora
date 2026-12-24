@@ -4,6 +4,7 @@ import {
   type Token,
   type MessageBrokerAdapter,
   type OutboxWriter,
+  type SubscribeOptions,
   type EventEnvelope,
   domainEventSchemas,
   getEventVersion,
@@ -26,10 +27,7 @@ export type EventHandler<T = unknown> = (
   envelope?: EventEnvelope,
 ) => void | Promise<void>;
 
-export type SubscribeHandlerOptions = {
-  consumer?: string;
-  consumerGroup?: string;
-};
+export type SubscribeHandlerOptions = SubscribeOptions & { consumer?: string };
 
 export type ProcessedEventLog = {
   has(eventId: string, consumer: string): Promise<boolean>;
@@ -135,8 +133,7 @@ export function createEventBus({
     },
 
     on(event: string, handler: EventHandler, options?: SubscribeHandlerOptions): () => void {
-      const consumer = options?.consumer;
-      const consumerGroup = options?.consumerGroup;
+      const { consumer, ...subscription } = options ?? {};
       const onEnvelope = async (envelope: EventEnvelope) => {
         if (consumer && (await processedEvents.has(envelope.eventId, consumer))) {
           return;
@@ -156,9 +153,7 @@ export function createEventBus({
           await processedEvents.record(envelope.eventId, consumer);
         }
       };
-      return consumerGroup
-        ? broker.subscribe(event, onEnvelope, { consumerGroup })
-        : broker.subscribe(event, onEnvelope);
+      return broker.subscribe(event, onEnvelope, subscription);
     },
   };
 }

@@ -86,6 +86,13 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
     return true;
   }
 
+  private nextConsumer(name: string): string {
+    const consumer = `${this._owner}/${name}`;
+    const ordinal = this._consumerOrdinals.get(consumer) ?? 0;
+    this._consumerOrdinals.set(consumer, ordinal + 1);
+    return ordinal === 0 ? consumer : `${consumer}#${ordinal}`;
+  }
+
   setOwner(pluginId: string | null): void {
     this._owner = pluginId ?? UNKNOWN_OWNER;
   }
@@ -167,14 +174,7 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
         return;
       }
       const handlers = this._events.get(event) ?? [];
-      const consumer = `${this._owner}/${event}`;
-      const ordinal = this._consumerOrdinals.get(consumer) ?? 0;
-      this._consumerOrdinals.set(consumer, ordinal + 1);
-      handlers.push({
-        handler,
-        consumer: ordinal === 0 ? consumer : `${consumer}#${ordinal}`,
-        ...(options?.consumerGroup ? { consumerGroup: options.consumerGroup } : {}),
-      });
+      handlers.push({ ...options, handler, consumer: this.nextConsumer(event) });
       this._events.set(event, handlers);
     },
     getAll: () => this._events,
@@ -185,7 +185,11 @@ export class ModuleRegistryImpl<C extends TokenCatalog> implements ModuleRegistr
       if (this.withholds('trigger', 'agent triggers')) {
         return;
       }
-      this._triggerListeners.push({ owner: this._owner, listener });
+      this._triggerListeners.push({
+        owner: this._owner,
+        consumer: this.nextConsumer('agent-trigger'),
+        listener,
+      });
     },
     getAll: () => this._triggerListeners,
   };

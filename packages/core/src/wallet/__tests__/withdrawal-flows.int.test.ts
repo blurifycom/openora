@@ -312,3 +312,87 @@ it('routes screened withdrawals by their USD value and leaves review-required re
   expect(await auditFor(db, 'wallet.withdrawal.auto_approved', over!.playerId)).toHaveLength(0);
   expect(await auditFor(db, 'wallet.withdrawal.auto_approved', review!.playerId)).toHaveLength(0);
 });
+
+describe('auto-approval of a payout to a recently saved address', () => {
+  const HOUR_MS = 60 * 60 * 1000;
+
+  async function payoutToAddressSaved(
+    hoursAgo: number,
+    options: { withdrawalAddressWaitHours: number; autoWithdrawalMinAddressAgeHours?: number },
+  ) {
+    const account = await seedWallet(db, { BTC: '10' });
+    await db.drizzle.db
+      .insert(walletAutoWithdrawalConfig)
+      .values({ fiatThreshold: '20', cryptoThreshold: '20' })
+      .onConflictDoUpdate({
+        target: walletAutoWithdrawalConfig.singletonKey,
+        set: { fiatThreshold: '20', cryptoThreshold: '20' },
+      });
+    await db.drizzle.db
+      .insert(exchangeRateQuote)
+      .values({
+        baseCurrency: 'BTC',
+        quoteCurrency: 'USD',
+        rate: '1',
+        providerAsOf: new Date(),
+      })
+      .onConflictDoNothing();
+    const address = randomUUID();
+    await db.drizzle.db.insert(walletWithdrawalAddress).values({
+      userId: account.userId,
+      currency: 'BTC',
+      address,
+      label: 'Payout',
+      network: 'ANY',
+      createdAt: new Date(Date.now() - hoursAgo * HOUR_MS),
+    });
+    const world = walletWorld(db, redis, { autoWithdrawal: true, ...options });
+    const queued = await world
+      .client(account.userId)
+      .withdraw({ ...request(), currency: 'BTC', destinationAddress: address });
+    await world.service.autoApproveScreenedWithdrawal({
+      userId: account.userId,
+      transactionId: queued.transactionId,
+      reviewRequired: false,
+      screenerReviewRequired: false,
+    });
+    const row = (await ledgerOf(db, account.walletId)).find(
+      ({ id }) => id === queued.transactionId,
+    );
+    return {
+      row,
+      autoApprovals: await auditFor(db, 'wallet.withdrawal.auto_approved', account.playerId),
+    };
+  }
+
+  it('leaves it to staff for 24 hours by default, even when the player may use it at once', async () => {
+    const { row, autoApprovals } = await payoutToAddressSaved(23, {
+      withdrawalAddressWaitHours: 0,
+    });
+    expect(row).toMatchObject({ status: 'pending', providerRefId: null });
+    expect(autoApprovals).toHaveLength(0);
+  });
+
+  it('approves it once the address is older than the minimum age', async () => {
+    const { row, autoApprovals } = await payoutToAddressSaved(25, {
+      withdrawalAddressWaitHours: 0,
+    });
+    expect(row).toMatchObject({ status: 'completed' });
+    expect(autoApprovals).toHaveLength(1);
+  });
+
+  it('takes the minimum age the operator sets, whatever the player wait is', async () => {
+    const [young, old] = await Promise.all([
+      payoutToAddressSaved(47, {
+        withdrawalAddressWaitHours: 1,
+        autoWithdrawalMinAddressAgeHours: 48,
+      }),
+      payoutToAddressSaved(2, {
+        withdrawalAddressWaitHours: 1,
+        autoWithdrawalMinAddressAgeHours: 1,
+      }),
+    ]);
+    expect(young.row).toMatchObject({ status: 'pending', providerRefId: null });
+    expect(old.row).toMatchObject({ status: 'completed' });
+  });
+});

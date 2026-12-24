@@ -119,6 +119,9 @@ is `SPORTSBOOK_LEDGER` unchanged.
 - **The `reversed_transaction_id` unique index is built without `CONCURRENTLY`**, as the
   `wallet_transaction` indexes of migrations 0029 and 0035 were: the column is new and empty, but
   the build still holds a write lock on `wallet_transaction` for one scan of the table.
+- **`wallet_transaction_withdrawal_reviewed_at_idx` finds the withdrawals decided since a moment**,
+  for a staff queue that counts today's decisions. It holds withdrawals only, so bets and wins do
+  not maintain it, and it is built without `CONCURRENTLY` as well.
 - **`ledger_api_request` is the reverse-once guard for this API's own keys.** A TRUNCATE of it
   removes that guard (the wallet's own guard above stays). The table grows with every key and has
   no retention yet.
@@ -301,6 +304,19 @@ is `SPORTSBOOK_LEDGER` unchanged.
   withdrawal with no provider also goes back to the queue as `pending` with reason
   `never_dispatched`, so a person approves it again; a dispatch still running for it never
   reaches the vendor.
+- **An interrupted swap is finished from what the desk says, never from a guess.** A swap debits as
+  `processing`, the desk fills, and the credit commits apart, so a crash between them leaves the
+  player without either coin. Each cycle asks `SwapAdapter.findExecution` about a `swap_out` still
+  `processing` past `reconciliation.stuckSwapAfterMinutes`: a fill is credited with the desk's
+  amount, a definite no-fill refunds the debit, both through the same settle and refund a live
+  request or a webhook uses (wallet row locked, status re-checked, audit row in that transaction,
+  `source` set to `reconciliation`). Everything else keeps its `stuck_swap` finding for staff: an
+  `unresolved` answer, a fill with no positive amount, a lookup that throws (named `swap_recovery`
+  in `failedChecks`), or a desk with no lookup. A fill the desk reports after the refund credits
+  nothing. It is audited once as `wallet.swap.fill_after_refund` and files one `status_mismatch`
+  finding, because the desk holds what the player already has back. Staff can only dismiss that
+  finding, with a note, once the desk returns the money: `credited` is refused with the reason
+  `swap_already_refunded`, because the player would be paid twice. See `docs/adapters/swap.md`.
 - **The staff list of reconciliation findings names the player each one is about.** Each item of
   `reconciliation.list` carries `playerId`: the player who owns the wallet of the finding's
   transaction; otherwise the single owner of the issued deposit address matching the finding's
@@ -424,9 +440,13 @@ is `SPORTSBOOK_LEDGER` unchanged.
   wrong ones in a row lock withdrawals for 30 minutes, and a right PIN does not lift the lock. The
   destination must be in the player's address book and saved at least
   `wallet.withdrawalAddressWaitHours` ago (24 by default; 0 makes a saved address usable at once), so
-  an address named only at withdrawal time cannot walk around the wait. Auto-approval holds a payout
-  to an address still inside the wait for a human as well. Saving an address asks for the password
-  (and the 2FA code when enrolled) and mails the player.
+  an address named only at withdrawal time cannot walk around the wait. Saving an address asks for the
+  password (and the 2FA code when enrolled) and mails the player.
+- **Auto-approval has its own minimum address age.** A payout to an address saved less than
+  `autoWithdrawal.minAddressAgeHours` ago (24 by default) is not refused: it stays pending for staff.
+  The setting is independent of `wallet.withdrawalAddressWaitHours`, so letting players use a new
+  address at once does not let a stolen session pay itself out with no review. Setting it to 0 turns
+  the gate off.
 - **Cross-module money moves through the wallet's command port, inside the caller's transaction.**
   Another module never reads or writes wallet tables directly, and a transfer is never settled over
   an event.

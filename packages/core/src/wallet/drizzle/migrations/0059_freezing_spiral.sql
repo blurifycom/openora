@@ -1,0 +1,1 @@
+CREATE INDEX "wallet_transaction_withdrawal_reviewed_at_idx" ON "wallet_transaction" USING btree ("reviewed_at") WHERE "wallet_transaction"."type" = 'withdrawal';

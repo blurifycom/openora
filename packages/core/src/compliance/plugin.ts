@@ -429,30 +429,23 @@ export default {
         { orderingKey: userId, ...(idempotencyKey ? { idempotencyKey } : {}) },
       );
 
-    ctx.events.on('wallet.deposit.completed', async (payload) => {
-      const parsed = domainEventSchemas['wallet.deposit.completed'].safeParse(payload);
-      if (parsed.success) {
-        await enqueueEval(parsed.data.userId, 'wallet.deposit.completed');
-      }
-    });
-    ctx.events.on('gaming.round.ended', async (payload) => {
-      const parsed = domainEventSchemas['gaming.round.ended'].safeParse(payload);
-      if (parsed.success) {
-        await enqueueEval(parsed.data.userId, 'gaming.round.ended');
-      }
-    });
-    ctx.events.on('rg.exclusion.login_blocked', async (payload) => {
-      const parsed = domainEventSchemas['rg.exclusion.login_blocked'].safeParse(payload);
-      if (parsed.success) {
-        await enqueueEval(parsed.data.userId, 'rg.exclusion.login_blocked');
-      }
-    });
-    ctx.events.on('rg.limit.set', async (payload) => {
-      const parsed = domainEventSchemas['rg.limit.set'].safeParse(payload);
-      if (parsed.success) {
-        await enqueueEval(parsed.data.userId, 'rg.limit.set');
-      }
-    });
+    for (const topic of [
+      'wallet.deposit.completed',
+      'gaming.round.ended',
+      'rg.exclusion.login_blocked',
+      'rg.limit.set',
+    ] as const) {
+      ctx.events.on(
+        topic,
+        async (payload) => {
+          const parsed = domainEventSchemas[topic].safeParse(payload);
+          if (parsed.success) {
+            await enqueueEval(parsed.data.userId, topic);
+          }
+        },
+        { orderBy: 'userId' },
+      );
+    }
     for (const topic of SPORTSBOOK_RG_EVAL_TOPICS) {
       ctx.events.on(topic, async (payload, envelope) => {
         const parsed = domainEventSchemas[topic].safeParse(payload);
@@ -614,6 +607,7 @@ export default {
         rgSelfService,
         requireApprovalForDirectKycOverride:
           platformConfig?.kyc?.requireApprovalForDirectOverride ?? false,
+        refuseDirectKycApproval: platformConfig?.kyc?.refuseDirectApproval ?? false,
       });
     });
   },

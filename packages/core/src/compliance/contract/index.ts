@@ -134,6 +134,8 @@ export const OverrideKycStatusInputSchema = z.object({
 });
 export type OverrideKycStatusInput = z.infer<typeof OverrideKycStatusInputSchema>;
 
+export const KycApprovalRefusalReasonSchema = z.enum(['second_approver_required']);
+
 const MAX_BULK_KYC_APPROVE_USERS = 100;
 
 export const BulkApproveKycInputSchema = z.object({

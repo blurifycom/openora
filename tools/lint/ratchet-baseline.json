@@ -223,10 +223,7 @@
   },
   "packages/core/src/server/kernel/redis-streams-broker.ts": {
     "max-depth:RedisStreamsBroker.reclaimPending": 4,
-    "max-depth:RedisStreamsBroker.startLoop.<anonymous>": 5,
-    "max-params:RedisStreamsBroker.deadLetter": 6,
-    "max-params:RedisStreamsBroker.dispatch": 6,
-    "max-params:RedisStreamsBroker.reclaimPending": 5
+    "max-depth:RedisStreamsBroker.startLoop.<anonymous>": 5
   },
   "packages/core/src/server/plugin-host/service-placement.ts": {
     "max-depth:closure": 4,
@@ -267,8 +264,7 @@
   },
   "packages/core/src/wallet/router/index.ts": {
     "max-lines": 875,
-    "max-lines-per-function:createWalletRouter": 680,
-    "max-params:dispatchWebhook": 5
+    "max-lines-per-function:createWalletRouter": 680
   },
   "packages/core/src/wallet/service/custody-sweep.service.ts": {
     "max-params:CustodySweepService.finishRun": 5

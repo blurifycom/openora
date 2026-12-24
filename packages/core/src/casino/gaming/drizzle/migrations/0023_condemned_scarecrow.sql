@@ -1,0 +1,1 @@
+CREATE INDEX "game_round_settled_at_id_idx" ON "game_round" USING btree ((coalesce("ended_at", "started_at")) desc,"id" DESC NULLS FIRST) WHERE "game_round"."status" = 'completed' and "game_round"."bet_amount" > 0;

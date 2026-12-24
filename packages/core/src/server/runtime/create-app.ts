@@ -25,6 +25,7 @@ import {
   withRequestContext,
   setErrorReporter,
   EVENT_BUS,
+  type EventHandler,
   extractClientMeta,
   type InternalContext,
   type OssContext,
@@ -694,21 +695,20 @@ async function bootApp(
 
   const bus = container.get(EVENT_BUS);
   for (const [event, handlers] of registry.events.getAll()) {
-    for (const { handler, consumer, consumerGroup } of handlers) {
-      bus.on(
-        event,
-        handler,
-        consumerGroup
+    for (const { handler, consumer, consumerGroup, ...subscription } of handlers) {
+      bus.on(event, handler, {
+        ...subscription,
+        ...(consumerGroup
           ? { consumer, consumerGroup: `${realtimeNamespace}/${consumerGroup}` }
-          : { consumer: `${serviceName}/${consumer}` },
-      );
+          : { consumer: `${serviceName}/${consumer}` }),
+      });
     }
   }
   const triggerListeners = registry.triggers.getAll();
   if (triggerListeners.length > 0) {
     for (const trigger of allowedTriggers(container.get(PLATFORM_CONFIG).agents.triggers.topics)) {
-      for (const { owner, listener } of triggerListeners) {
-        bus.on(trigger.topic, (payload, envelope) => {
+      for (const { owner, consumer, listener } of triggerListeners) {
+        const deliver: EventHandler = (payload, envelope) => {
           if (!envelope) {
             createLogger('agent-triggers').error(
               { topic: trigger.topic, owner },
@@ -717,7 +717,8 @@ async function bootApp(
             return;
           }
           return listener(trigger, payload, envelope);
-        });
+        };
+        bus.on(trigger.topic, deliver, { consumer: `${serviceName}/${consumer}` });
       }
     }
   }

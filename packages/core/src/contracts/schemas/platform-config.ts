@@ -34,6 +34,7 @@ export const KycConfigSchema = z
     webhookSecretEnv: z.string().optional(),
     gateWithdrawals: z.boolean().default(false),
     requireApprovalForDirectOverride: z.boolean().default(false),
+    refuseDirectApproval: z.boolean().default(false),
     reverifyThresholds: z.record(z.string(), MoneyAmountSchema).optional(),
   })
   .strict();
@@ -43,10 +44,19 @@ export const AutoWithdrawalConfigSchema = z
     enabled: z.boolean().default(false),
     dailyCapAmount: MoneyAmountSchema.optional(),
     dailyCapCount: z.number().int().positive().optional(),
+    minAddressAgeHours: z.number().int().nonnegative().optional(),
   })
   .strict();
 
 export type AutoWithdrawalConfig = z.infer<typeof AutoWithdrawalConfigSchema>;
+
+const DEFAULT_AUTO_WITHDRAWAL_MIN_ADDRESS_AGE_HOURS = 24;
+
+export function resolveAutoWithdrawalMinAddressAgeMs(
+  config: AutoWithdrawalConfig | undefined,
+): number {
+  return (config?.minAddressAgeHours ?? DEFAULT_AUTO_WITHDRAWAL_MIN_ADDRESS_AGE_HOURS) * HOUR_MS;
+}
 
 export const CronExpressionSchema = z
   .string()
@@ -317,6 +327,7 @@ export type CmsConfig = z.infer<typeof CmsConfigSchema>;
 export const GamingConfigSchema = z
   .object({
     allowedThumbnailHosts: z.array(HostAllowlistEntrySchema).default([]),
+    listMetadataKeys: z.array(z.string().min(1).max(64)).max(32).optional(),
   })
   .strict();
 export type GamingConfig = z.infer<typeof GamingConfigSchema>;
