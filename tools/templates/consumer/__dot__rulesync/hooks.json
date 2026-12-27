@@ -1,6 +1,18 @@
 {
   "version": 1,
   "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "command": "hook=\"$(git rev-parse --show-toplevel 2>/dev/null)/.rulesync/hooks/memory-context.mjs\"; [ ! -f \"$hook\" ] || node \"$hook\" || exit 1"
+      }
+    ],
+    "subagentStart": [
+      {
+        "type": "command",
+        "command": "hook=\"$(git rev-parse --show-toplevel 2>/dev/null)/.rulesync/hooks/memory-context.mjs\"; [ ! -f \"$hook\" ] || node \"$hook\" || exit 1"
+      }
+    ],
     "preToolUse": [
       {
         "type": "command",
@@ -46,6 +58,11 @@
         "type": "command",
         "matcher": "Task|Agent|spawn_agent|task",
         "command": "node \"$(git rev-parse --show-toplevel)/.rulesync/hooks/guard-subagent.mjs\""
+      },
+      {
+        "type": "command",
+        "matcher": "Bash|apply_patch|Edit|Write",
+        "command": "hook=\"$(git rev-parse --show-toplevel 2>/dev/null)/.rulesync/hooks/memory-context.mjs\"; [ ! -f \"$hook\" ] || node \"$hook\" || exit 1"
       }
     ],
     "postToolUse": [
