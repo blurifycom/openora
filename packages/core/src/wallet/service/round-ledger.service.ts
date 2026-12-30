@@ -23,7 +23,7 @@ export class ReversalRefused extends Error {
 }
 
 export type RoundRef = WalletProviderRef & { externalRoundId: string };
-type RoundTotals = Pick<BonusRoundLedger, 'staked' | 'reversedBefore'>;
+type RoundTotals = Pick<BonusRoundLedger, 'staked' | 'reversedBefore' | 'reversedAt'>;
 
 function roundRows(row: Pick<WalletTransaction, 'walletId' | 'currency'>, round: RoundRef) {
   const t = walletTransaction;
@@ -55,10 +55,16 @@ export async function roundTotalsBefore(
     .select({
       staked: sql<string>`coalesce(sum(${t.amount}) filter (where ${t.type} = 'bet' and ${t.direction} = 'debit'), 0)`,
       reversedBefore: sql<string>`coalesce(sum(${t.amount}) filter (where ${t.type} = 'bet_reversal' and ${t.direction} = 'credit'), 0)`,
+      reversedAt: sql<
+        string[]
+      >`coalesce(json_agg(${t.createdAt}) filter (where ${t.type} = 'bet_reversal' and ${t.direction} = 'credit'), '[]')`,
     })
     .from(t)
     .where(and(roundRows(row, round), ne(t.id, row.id)));
-  return totals ?? { staked: '0', reversedBefore: '0' };
+  if (!totals) {
+    return { staked: '0', reversedBefore: '0' };
+  }
+  return { ...totals, reversedAt: totals.reversedAt.map((at) => new Date(at)) };
 }
 
 export async function reversedBets(

@@ -287,7 +287,7 @@ export class WageringService implements BonusWageringCommands {
 
   private async settleLocked(tx: DrizzleTx, args: BonusSettleArgs): Promise<BonusSettleOutcome> {
     const lockedGrantIds = await this.lockRoundGrants(tx, args);
-    const stakes = await this.roundStakes(tx, args);
+    const stakes = await this.roundStakes(tx, args, args.round?.reversedAt);
     const reversal = args.kind === 'bet_reversal';
 
     if (stakes.length === 0) {
@@ -817,7 +817,11 @@ export class WageringService implements BonusWageringCommands {
     });
   }
 
-  private async roundStakes(tx: DrizzleTx, args: RoundKey): Promise<RoundStake[]> {
+  private async roundStakes(
+    tx: DrizzleTx,
+    args: RoundKey,
+    reversedAt: readonly Date[] = [],
+  ): Promise<RoundStake[]> {
     const onStake = sql`${promoGrantEntry.type} = 'stake'`;
     const onReversal = sql`${promoGrantEntry.type} = 'reversal'`;
     const always = sql`true`;
@@ -831,7 +835,17 @@ export class WageringService implements BonusWageringCommands {
           isNotNull(promoGrantEntry.walletTransactionId),
         ),
       );
-    const onClosedReturn = sql`${promoGrantEntry.type} in ('forfeit', 'convert') and ${inArray(promoGrantEntry.walletTransactionId, reversals)}`;
+    const onUnlinkedReturn = and(
+      isNull(promoGrantEntry.walletTransactionId),
+      inArray(
+        sql`date_trunc('milliseconds', ${promoGrantEntry.createdAt})`,
+        reversedAt.map((at) => sql`${at.toISOString()}::timestamptz`),
+      ),
+    );
+    const onClosedReturn = and(
+      inArray(promoGrantEntry.type, ['forfeit', 'convert']),
+      or(inArray(promoGrantEntry.walletTransactionId, reversals), onUnlinkedReturn),
+    );
     const total = (
       when: typeof onStake,
       column: (typeof promoGrantEntry)[

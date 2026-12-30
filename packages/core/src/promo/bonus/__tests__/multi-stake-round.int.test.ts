@@ -1,14 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { WagerTrackingCommands } from '@openora/core/contracts';
 import { MONEY_ZERO, moneyAdd, moneyFloorToScale, moneySubtract } from '@openora/core/server';
+import { walletTransaction } from '@openora/core/wallet/schema';
 import {
   createCasinoLedger,
   seedCasinoGrant,
   seedCasinoRound,
 } from '../../../testing/casino-ledger-harness.js';
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
+import { promoGrant } from '../schema/index.js';
 import { GrantLifecycleService } from '../service/grant-lifecycle.service.js';
 
 let db: TestDb;
@@ -37,6 +39,23 @@ beforeAll(async () => {
 afterAll(async () => db?.drop());
 
 const cents = (amount: string) => moneyFloorToScale(moneyAdd(amount, '0.005'), 2);
+
+async function dropLedgerReferences(
+  grantId: string,
+  { keepReversals }: { keepReversals: boolean },
+) {
+  await db.drizzle.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    if (!keepReversals) {
+      await tx.execute(
+        sql`delete from promo_grant_entry where grant_id = ${grantId} and type = 'reversal'`,
+      );
+    }
+    await tx.execute(
+      sql`update promo_grant_entry set wallet_transaction_id = null where grant_id = ${grantId}`,
+    );
+  });
+}
 
 async function openRound(cash: string) {
   const { base, balance, moves } = await seedCasinoRound(db, cash);
@@ -117,6 +136,22 @@ async function openRound(cash: string) {
           reversesTransactionId,
         }),
       ),
+    takeBackRefund: (amount: string) =>
+      db.drizzle.db.transaction(async (tx) => {
+        const providerRefId = randomUUID();
+        await harness.commands.correctionDebit(tx, {
+          userId,
+          amount,
+          currency,
+          type: 'bet',
+          providerRef: { providerName, externalRoundId, providerRefId },
+        });
+        const [row] = await tx
+          .select({ id: walletTransaction.id })
+          .from(walletTransaction)
+          .where(eq(walletTransaction.providerRefId, providerRefId));
+        return row?.id;
+      }),
     win: (amount: string, { isFinal = false, providerRefId = randomUUID() } = {}) =>
       harness.api.win({ ...base, amount, isFinal, providerRefId }),
   };
@@ -334,17 +369,94 @@ describe('a round holding several stakes', () => {
     expect(cents((await grant.row()).bonusBalance)).toBe('0.00');
   });
 
+  it('returns own cash in full after a refund on a forfeited grant that left only a forfeit entry', async () => {
+    const round = await openRound('100');
+    const own = await round.bet('100');
+    const grant = await round.grant();
+    const bonus = await round.bet('10');
+    await lifecycle.forfeit({ grantId: grant.grantId, reason: 'admin', note: 'Staff forfeit' });
+    await round.rollback(bonus.ref, '10');
+    await dropLedgerReferences(grant.grantId, { keepReversals: false });
+
+    await round.rollback(own.ref, '100');
+
+    expect(await round.funds()).toEqual({ cash: '100.00', bonus: '0.00' });
+    expect(await round.forfeited()).toBe('10.00');
+  });
+
+  it('keeps a bonus stake outstanding when an earlier forfeit entry came from a win', async () => {
+    const round = await openRound('100');
+    await round.bet('100');
+    const grant = await round.grant();
+    const bonus = await round.bet('10');
+    await lifecycle.forfeit({ grantId: grant.grantId, reason: 'admin', note: 'Staff forfeit' });
+    await round.paying('110', () => round.win('110'));
+    await dropLedgerReferences(grant.grantId, { keepReversals: false });
+
+    await round.rollback(bonus.ref, '10');
+
+    expect(await round.funds()).toEqual({ cash: '100.00', bonus: '0.00' });
+    expect(await round.forfeited()).toBe('20.00');
+  });
+
+  it('forfeits only the bonus part once the grant is expired', async () => {
+    const round = await openRound('100');
+    const own = await round.bet('100');
+    const grant = await round.grant();
+    const bonus = await round.bet('10');
+    await db.drizzle.db
+      .update(promoGrant)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(promoGrant.id, grant.grantId));
+    await lifecycle.expireDue();
+    expect((await grant.row()).status).toBe('expired');
+
+    await round.paying('110', () => round.win('110'));
+    await round.rollback(bonus.ref, '10');
+    await round.rollback(own.ref, '100');
+
+    expect(await round.funds()).toEqual({ cash: '200.00', bonus: '0.00' });
+    expect(await round.forfeited()).toBe('20.00');
+  });
+
+  it('settles own cash and two grants in one round', async () => {
+    const round = await openRound('100');
+    const own = await round.bet('100');
+    const first = await round.grant();
+    const firstBonus = await round.bet('10');
+    const second = await round.grant();
+    await round.bet('10');
+
+    await round.paying('120', () => round.win('120'));
+    expect(await round.funds()).toEqual({ cash: '100.00', bonus: '20.00' });
+    await round.rollback(firstBonus.ref, '10');
+    expect(cents((await first.row()).bonusBalance)).toBe('20.00');
+    expect(cents((await second.row()).bonusBalance)).toBe('10.00');
+    await round.rollback(own.ref, '100');
+    expect(await round.funds()).toEqual({ cash: '200.00', bonus: '30.00' });
+  });
+
+  it('counts a refund taken back by a correction as own cash staked again', async () => {
+    const round = await openRound('100');
+    const own = await round.bet('100');
+    await round.grant();
+    await round.bet('10');
+    await round.rollback(own.ref, '100');
+    const restake = await round.takeBackRefund('100');
+    expect(await round.funds()).toEqual({ cash: '0.00', bonus: '0.00' });
+
+    await round.paying('110', () => round.win('110'));
+    expect(await round.funds()).toEqual({ cash: '100.00', bonus: '10.00' });
+    await round.paying('100', () => round.refund('100', restake));
+    expect(await round.funds()).toEqual({ cash: '200.00', bonus: '10.00' });
+  });
+
   it('settles a round whose stakes were recorded before entries named their ledger row', async () => {
     const round = await openRound('100');
     const own = await round.bet('100');
     const grant = await round.grant();
     const bonus = await round.bet('10');
-    await db.drizzle.db.transaction(async (tx) => {
-      await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.execute(
-        sql`update promo_grant_entry set wallet_transaction_id = null where grant_id = ${grant.grantId}`,
-      );
-    });
+    await dropLedgerReferences(grant.grantId, { keepReversals: true });
 
     await round.rollback(bonus.ref, '10');
     expect(await round.funds()).toEqual({ cash: '0.00', bonus: '10.00' });

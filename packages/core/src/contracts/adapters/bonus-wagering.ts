@@ -48,6 +48,7 @@ export type BonusRoundBet = { transactionId: string; amount: string; placedAt: D
 export type BonusRoundLedger = {
   staked: string;
   reversedBefore: string;
+  reversedAt?: readonly Date[];
   namedBet?: BonusRoundBet;
   sameAmountBets?: readonly BonusRoundBet[];
 };

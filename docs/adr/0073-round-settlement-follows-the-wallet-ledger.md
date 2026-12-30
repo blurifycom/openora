@@ -20,9 +20,9 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 - With no such bet, it is split pro rata over everything outstanding.
 - What the chosen bet's funds no longer cover comes from the rest of the round. The amount is always paid in full; over what is outstanding, the wallet refuses it and nothing moves.
 
-**A closed bonus keeps its own rule.** The bonus part of a win or refund is forfeited when the bonus was forfeited or expired, and paid as cash when it was completed. A refund now also records what it returned on the closed bonus, so a second refund in that round does not count it again.
+**A closed bonus keeps its own rule.** The bonus part of a win or refund is paid as cash when the bonus was completed, and forfeited when it closed any other way. A refund now also records what it returned on the closed bonus, so a second refund in that round does not count it again.
 
-**Entries name their ledger row.** Each stake, win and reversal entry stores the wallet row it belongs to, in a column that existed unused. An older stake entry without it is matched by the time both rows share, since one transaction writes them.
+**Entries name their ledger row.** Each stake, win and reversal entry stores the wallet row it belongs to, in a column that existed unused. An older entry without it is matched by the time both rows share, since one transaction writes them. That covers an older stake, and the forfeit an older refund left on a closed bonus.
 
 ## Consequences
 
@@ -35,7 +35,9 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 
 - Each win and reversal with bonus wagering on reads the round's rows in the wallet ledger once more, through the round index.
 - Refunds and wins paid short before this change are not repaired. An operator finds them as credits whose real part is below the amount with no bonus entry to explain the rest.
-- In a round open at deploy, a refund made earlier on an already closed bonus left no entry, so the split of a later credit in that round can lean to the bonus. The total stays right.
+- In a round open at deploy, an earlier refund on a completed bonus left no entry, so that stake still counts as outstanding. Its share is paid as cash. If another bonus also has a stake in that round, a later credit there leans to cash.
+- Older entries are matched by time alone. If one transaction placed two bets, or paid a win and a refund, in the same round before deploy, a later credit there can be split between cash and bonus differently.
+- The max-bet check reads the same entries. A stake refunded on a closed bonus no longer counts toward the next bet in that round, where before it did.
 
 **Neutral:**
 
