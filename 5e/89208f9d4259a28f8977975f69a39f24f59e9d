@@ -1,0 +1,37 @@
+packages/testing/src/__tests__/gaming-category-delete.e2e.test.ts
+  s_75c03fc5e22939::t_ab4bc4ba69597d 1-273
+tools/lint/ratchet-baseline.json
+  s_75c03fc5e22939::t_04f7e6fe3a9ed3 6-7,13,73
+packages/core/src/casino/gaming/router/index.ts
+  s_75c03fc5e22939::t_1c9f6e65f07265 325-331
+packages/core/src/audit/contract/subscribed-topics.ts
+  s_75c03fc5e22939::t_1c9f6e65f07265 61
+packages/core/src/contracts/schemas/events.ts
+  s_75c03fc5e22939::t_1c9f6e65f07265 636-644
+packages/core/src/casino/gaming/contract/index.ts
+  s_75c03fc5e22939::t_1c9f6e65f07265 722-726
+docs/modules/gaming.md
+  s_75c03fc5e22939::t_1c9f6e65f07265 260,271-272
+  s_75c03fc5e22939::t_ab4bc4ba69597d 308
+packages/core/src/audit/plugin.ts
+  s_75c03fc5e22939::t_1c9f6e65f07265 978-989
+packages/core/src/casino/gaming/service/game-category.service.ts
+  s_75c03fc5e22939::t_1c9f6e65f07265 19-25,484-502
+  s_75c03fc5e22939::t_69c2c507dcaef2 503-504
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5e89208f9d4259a28f8977975f69a39f24f59e9d",
+  "prompts": {},
+  "sessions": {
+    "s_75c03fc5e22939": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0c7b30c7-b0db-4ba9-b091-40696de33dae",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Oleksandr Kapituła <oleksandr@dev-effectivity.pl>"
+    }
+  }
+}
