@@ -75,7 +75,7 @@ import type { ManualAdjustmentDirection } from '../contract/index.js';
 import {
   ReversalRefused,
   assertRoundCovers,
-  movesToReverse,
+  betsToReverse,
   roundCorrectable,
   roundTotalsBefore,
 } from './round-ledger.service.js';
@@ -1306,7 +1306,7 @@ export class WalletCommandsService implements WalletCommands {
       providerName: round.providerName,
       externalRoundId: round.externalRoundId,
       walletTransactionId: ledgerRow.id,
-      round: { ...totals, ...(reversal ? await movesToReverse(txn, ledgerRow, round) : {}) },
+      round: { ...totals, ...(reversal ? await betsToReverse(txn, ledgerRow, round) : {}) },
       ...(final ? { final: true } : {}),
     });
   }

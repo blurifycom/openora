@@ -614,6 +614,49 @@ describe('a round holding several stakes', () => {
     expect(await round.funds()).toEqual({ cash: '6.00', bonus });
   });
 
+  it.each([
+    ['win', '12', '6.00', '9.00'],
+    ['refund', '6', '3.00', '6.00'],
+  ] as const)(
+    'splits a %s by the funds left when an older partial refund recorded only its bonus part',
+    async (kind, amount, cash, forfeited) => {
+      const round = await openRound('6');
+      const grant = await round.grant();
+      await round.bet('12');
+      await lifecycle.forfeit({ grantId: grant.grantId, reason: 'admin', note: 'Staff forfeit' });
+      await round.refund('6');
+      expect(await round.forfeited()).toBe('3.00');
+      await dropLedgerReferences(grant.grantId, { keepReversals: false });
+      await round.drainCash('3');
+
+      await round.paying<unknown>(amount, () =>
+        kind === 'win' ? round.win(amount) : round.refund(amount),
+      );
+
+      expect(await round.funds()).toEqual({ cash, bonus: '0.00' });
+      expect(await round.forfeited()).toBe(forfeited);
+    },
+  );
+
+  it('keeps a partly refunded cash stake used up after the grant beside it closes', async () => {
+    const round = await openRound('10');
+    await round.bet('10');
+    const older = await round.grant();
+    await round.bet('10');
+    await dropLedgerReferences(older.grantId, { keepReversals: true });
+    await round.refund('4');
+    expect(await round.funds()).toEqual({ cash: '2.00', bonus: '2.00' });
+    await lifecycle.forfeit({ grantId: older.grantId, reason: 'admin', note: 'Staff forfeit' });
+    await round.drainCash('2');
+    await round.grant();
+    await round.bet('10');
+    expect(await round.funds()).toEqual({ cash: '0.00', bonus: '0.00' });
+
+    await round.paying('10', () => round.refund('10'));
+
+    expect(await round.funds()).toEqual({ cash: '0.00', bonus: '10.00' });
+  });
+
   it('splits a refund that matches no stake over everything outstanding in the round', async () => {
     const round = await openRound('90');
     await round.bet('90');

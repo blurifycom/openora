@@ -1,5 +1,17 @@
-import type { BonusRoundBet, BonusRoundMove, BonusSettleArgs } from '@openora/core/contracts';
-import { MONEY_ZERO, moneyAdd, moneyCompare, moneyMax, moneySubtract } from '@openora/core/server';
+import type {
+  BonusRoundBet,
+  BonusRoundLedger,
+  BonusRoundRefund,
+  BonusSettleArgs,
+} from '@openora/core/contracts';
+import {
+  MONEY_ZERO,
+  moneyAdd,
+  moneyCompare,
+  moneyMax,
+  moneyMin,
+  moneySubtract,
+} from '@openora/core/server';
 import type { PromoGrant, PromoGrantEntry } from '../schema/index.js';
 import { splitAcross, splitWithin, sumSplit, type FundSplit } from './fund-buckets.js';
 
@@ -19,7 +31,6 @@ export type RoundStake = {
   returnedWhileLive: string;
   hasOlderStake: boolean;
   mayHideReturn: boolean;
-  completed: boolean;
 };
 
 export type Outstanding = ReturnType<typeof outstandingOf>;
@@ -39,9 +50,11 @@ export function outstandingOf(stake: RoundStake) {
   };
 }
 
+const totalOf = (shares: readonly string[]) => shares.reduce(moneyAdd, MONEY_ZERO);
+
 const notNegative = (amount: string) => moneyMax(amount, MONEY_ZERO);
 
-export function potsOf(rows: readonly FundSplit[], unattributed: string): string[] {
+function potsOf(rows: readonly FundSplit[], unattributed: string): string[] {
   return [
     ...rows.map((row) => row.bonus),
     ...rows.map((row) => row.linked),
@@ -51,6 +64,16 @@ export function potsOf(rows: readonly FundSplit[], unattributed: string): string
   ].map(notNegative);
 }
 
+export function roundPots(rows: readonly FundSplit[], unattributed: string): string[] {
+  const pots = potsOf(rows, unattributed);
+  const cash = pots.map((pot, slot) => (slot < rows.length ? MONEY_ZERO : pot));
+  const overReturned = notNegative(moneySubtract(MONEY_ZERO, unattributed));
+  const taken = splitWithin(moneyMin(overReturned, totalOf(cash)), cash, cash);
+  return taken === null
+    ? pots
+    : pots.map((pot, slot) => moneySubtract(pot, taken[slot] ?? MONEY_ZERO));
+}
+
 export function sliceOf(shares: readonly string[], i: number, count: number): FundSplit {
   return {
     bonus: shares[i] ?? MONEY_ZERO,
@@ -58,72 +81,6 @@ export function sliceOf(shares: readonly string[], i: number, count: number): Fu
     unlinked: shares[2 * count + i] ?? MONEY_ZERO,
     free: shares[3 * count + i] ?? MONEY_ZERO,
   };
-}
-
-const isUncertain = (stakes: readonly RoundStake[], slot: number) =>
-  slot === 4 * stakes.length || stakes[slot % stakes.length]?.mayHideReturn === true;
-
-function uncertainOf(shares: readonly string[], stakes: readonly RoundStake[]): string[] {
-  return shares.map((share, slot) => (isUncertain(stakes, slot) ? share : MONEY_ZERO));
-}
-
-const totalOf = (shares: readonly string[]) => shares.reduce(moneyAdd, MONEY_ZERO);
-
-export function withHiddenReturns(
-  stakes: readonly RoundStake[],
-  pots: readonly string[],
-  unattributed: string,
-): string[] {
-  const closed = pots.slice(0, -1);
-  const hidden = totalOf(uncertainOf(closed, stakes));
-  return [...closed, notNegative(moneyAdd(unattributed, hidden))];
-}
-
-function fitsRound(
-  funding: readonly string[],
-  payable: readonly string[],
-  stakes: readonly RoundStake[],
-): boolean {
-  const most = payable.at(-1) ?? MONEY_ZERO;
-  return (
-    funding.every((amount, slot) => moneyCompare(amount, payable[slot] ?? MONEY_ZERO) <= 0) &&
-    moneyCompare(totalOf(uncertainOf(funding, stakes)), most) <= 0
-  );
-}
-
-export function capUncertain(
-  shares: readonly string[],
-  payable: readonly string[],
-  stakes: readonly RoundStake[],
-): string[] {
-  const uncertain = uncertainOf(shares, stakes);
-  const most = payable.at(-1) ?? MONEY_ZERO;
-  if (moneyCompare(totalOf(uncertain), most) <= 0) {
-    return [...shares];
-  }
-  const capped = splitWithin(most, uncertain, uncertain) ?? uncertain;
-  return shares.map((share, slot) => (isUncertain(stakes, slot) ? (capped[slot] ?? share) : share));
-}
-
-export function reversalSplit(
-  amount: string,
-  { weights, payable }: { weights: readonly string[]; payable: readonly string[] },
-  stakes: readonly RoundStake[],
-): string[] | null {
-  const wanted = splitWithin(amount, weights, payable);
-  if (wanted === null) {
-    return null;
-  }
-  const shares = capUncertain(wanted, payable, stakes);
-  const left = moneySubtract(amount, totalOf(shares));
-  if (!isPositive(left)) {
-    return shares;
-  }
-  const rest = payable.map((pot, slot) =>
-    isUncertain(stakes, slot) ? MONEY_ZERO : moneySubtract(pot, shares[slot] ?? MONEY_ZERO),
-  );
-  const spread = splitWithin(left, rest, rest);
-  return spread && shares.map((share, slot) => moneyAdd(share, spread[slot] ?? MONEY_ZERO));
 }
 
 export function unattributedOutstanding(args: BonusSettleArgs, attributed: string): string {
@@ -160,40 +117,20 @@ export function winShares(
 }
 
 type FundedBet = { placedAt: Date; funding: string[] };
-type FundedRefund = FundedBet & { reversedGrants: readonly PromoGrant['id'][] };
 
-function withoutRefunded(
-  bets: readonly FundedBet[],
-  refund: FundedRefund,
-  stakes: readonly RoundStake[],
-): readonly FundedBet[] {
-  const hideable = hideableSlots(stakes, refund);
-  const earlier = bets.filter((bet) => bet.placedAt.getTime() <= refund.placedAt.getTime());
-  const isReturned = (amount: string, slot: number) =>
-    moneyCompare(amount, refund.funding[slot] ?? MONEY_ZERO) === 0;
-  const isHidden = (slot: number) =>
-    slot === hideable.length
-      ? hideable.includes(true)
-      : hideable[slot] && !isPositive(refund.funding[slot] ?? MONEY_ZERO);
-  const refunded =
-    earlier.find(({ funding }) => funding.every(isReturned)) ??
-    earlier.find(({ funding }) =>
-      funding.every((amount, slot) => isReturned(amount, slot) || isHidden(slot)),
-    );
+function withoutRefunded(bets: readonly FundedBet[], refund: FundedBet): readonly FundedBet[] {
+  const refunded = bets.find(
+    ({ placedAt, funding }) =>
+      placedAt.getTime() <= refund.placedAt.getTime() &&
+      funding.every(
+        (amount, slot) => moneyCompare(amount, refund.funding[slot] ?? MONEY_ZERO) === 0,
+      ),
+  );
   return bets.filter((bet) => bet !== refunded);
 }
 
-function hideableSlots(stakes: readonly RoundStake[], refund: FundedRefund): boolean[] {
-  const cash = stakes.map(
-    ({ grantId, mayHideReturn }) => mayHideReturn && !refund.reversedGrants.includes(grantId),
-  );
-  return [
-    ...stakes.map((stake, i) => cash[i] === true && stake.completed),
-    ...cash,
-    ...cash,
-    ...cash,
-  ];
-}
+const fitsPots = (funding: readonly string[], pots: readonly string[]) =>
+  funding.every((amount, slot) => moneyCompare(amount, pots[slot] ?? MONEY_ZERO) <= 0);
 
 const isClosedReturn = ({ type }: Pick<PromoGrantEntry, 'type'>) =>
   type === 'forfeit' || type === 'convert';
@@ -225,7 +162,7 @@ const NO_FUNDS: FundSplit = {
   free: MONEY_ZERO,
 };
 
-type MoveEntry = Pick<
+export type MoveEntry = Pick<
   PromoGrantEntry,
   | 'type'
   | 'grantId'
@@ -269,55 +206,128 @@ export function moveFunding(
   return moneyCompare(unattributed, MONEY_ZERO) < 0 ? null : potsOf(rows, unattributed);
 }
 
-function payableAfter(
-  { placedAt }: BonusRoundMove,
-  moves: readonly BonusRoundMove[],
-  { staked, returned }: { staked: readonly MoveEntry[]; returned: readonly MoveEntry[] },
+function lessSplit(from: FundSplit, taken: FundSplit): FundSplit {
+  return {
+    bonus: moneySubtract(from.bonus, taken.bonus),
+    linked: moneySubtract(from.linked, taken.linked),
+    unlinked: moneySubtract(from.unlinked, taken.unlinked),
+    free: moneySubtract(from.free, taken.free),
+  };
+}
+
+function outstandingAt(
+  at: Date,
+  entries: readonly MoveEntry[],
+  stakes: readonly RoundStake[],
+): FundSplit[] {
+  const earlier = entries.filter((entry) => entry.createdAt.getTime() <= at.getTime());
+  const returned = splitsOf(
+    earlier.filter(({ type }) => type !== 'stake'),
+    stakes,
+  );
+  return splitsOf(
+    earlier.filter(({ type }) => type === 'stake'),
+    stakes,
+  ).map((row, i) => lessSplit(row, returned[i] ?? NO_FUNDS));
+}
+
+function unrecordedShares(
+  refund: BonusRoundRefund,
+  entries: readonly MoveEntry[],
   stakes: readonly RoundStake[],
 ): string[] {
-  const until = (entries: readonly MoveEntry[]) =>
-    splitsOf(
-      entries.filter((entry) => entry.createdAt.getTime() <= placedAt.getTime()),
-      stakes,
-    );
-  const back = until(returned);
-  const rows = until(staked).map((row, i) => {
-    const given = back[i] ?? NO_FUNDS;
+  const seen = entries.filter(
+    (entry) => entry.type === 'stake' || (entry.type === 'reversal' && !belongsTo(refund, entry)),
+  );
+  const pots = potsOf(outstandingAt(refund.placedAt, seen, stakes), MONEY_ZERO);
+  return splitAcross(moneyMin(refund.amount, totalOf(pots)), pots) ?? pots;
+}
+
+export function unrecordedReturns(
+  refunds: readonly BonusRoundRefund[],
+  entries: readonly MoveEntry[],
+  stakes: readonly RoundStake[],
+): MoveEntry[] {
+  const recorded = new Set(entries.map(({ walletTransactionId }) => walletTransactionId));
+  return refunds
+    .filter(({ transactionId }) => !recorded.has(transactionId))
+    .reduce<MoveEntry[]>((found, refund) => {
+      const own = entries.filter((entry) => entry.type !== 'stake' && belongsTo(refund, entry));
+      const shares = unrecordedShares(refund, entries, stakes);
+      const left = potsOf(
+        outstandingAt(refund.placedAt, [...entries, ...found], stakes),
+        MONEY_ZERO,
+      );
+      const missing = shares.map((share, slot) => moneyMin(share, left[slot] ?? MONEY_ZERO));
+      return [
+        ...found,
+        ...stakes.flatMap(({ grantId, mayHideReturn }, i) => {
+          const written = own.filter((entry) => entry.grantId === grantId);
+          if (!mayHideReturn || written.some(({ type }) => type === 'reversal')) {
+            return [];
+          }
+          const slice = sliceOf(missing, i, stakes.length);
+          return [
+            {
+              type: 'reversal' as const,
+              grantId,
+              bonusAmount: written.length > 0 ? MONEY_ZERO : slice.bonus,
+              realAmount: moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked)),
+              unlinkedAmount: slice.unlinked,
+              linkedAmount: slice.linked,
+              walletTransactionId: refund.transactionId,
+              createdAt: refund.placedAt,
+            },
+          ];
+        }),
+      ];
+    }, []);
+}
+
+export function withReturns(
+  stakes: readonly RoundStake[],
+  returns: readonly MoveEntry[],
+): RoundStake[] {
+  const rows = splitsOf(returns, stakes);
+  return stakes.map((stake, i) => {
+    const { bonus, linked, unlinked, free } = rows[i] ?? NO_FUNDS;
     return {
-      bonus: moneySubtract(row.bonus, given.bonus),
-      linked: moneySubtract(row.linked, given.linked),
-      unlinked: moneySubtract(row.unlinked, given.unlinked),
-      free: moneySubtract(row.free, given.free),
+      ...stake,
+      bonusReturned: moneyAdd(stake.bonusReturned, bonus),
+      realReturned: moneyAdd(stake.realReturned, moneyAdd(free, moneyAdd(unlinked, linked))),
+      unlinkedReturned: moneyAdd(stake.unlinkedReturned, unlinked),
+      linkedReturned: moneyAdd(stake.linkedReturned, linked),
     };
   });
-  const outstanding = moves
-    .filter((move) => move.placedAt.getTime() <= placedAt.getTime())
-    .reduce(
-      (sum, { kind, amount }) =>
-        kind === 'bet' ? moneyAdd(sum, amount) : moneySubtract(sum, amount),
-      MONEY_ZERO,
-    );
-  const unattributed = moneySubtract(outstanding, totalOf(rows.map(sumSplit)));
-  return withHiddenReturns(stakes, potsOf(rows, unattributed), unattributed);
 }
 
 export function openBetFunding(
   amount: string,
-  moves: readonly BonusRoundMove[],
+  { bets = [], refunds = [] }: Pick<BonusRoundLedger, 'bets' | 'refunds'>,
   entries: readonly MoveEntry[],
-  { stakes, payable }: { stakes: readonly RoundStake[]; payable: readonly string[] },
+  { stakes, pots }: { stakes: readonly RoundStake[]; pots: readonly string[] },
 ): string[] | null {
-  const isSameAmount = (move: BonusRoundMove) => moneyCompare(move.amount, amount) === 0;
-  const refunds = moves.filter(({ kind }) => kind === 'bet_reversal');
-  const named = new Set(moves.map(({ reversedTransactionId }) => reversedTransactionId));
+  const isSameAmount = (move: BonusRoundBet) => moneyCompare(move.amount, amount) === 0;
+  const named = new Set(refunds.map(({ reversedTransactionId }) => reversedTransactionId));
   const staked = entries.filter(({ type }) => type === 'stake');
   const returned = entries.filter(
     (entry) =>
-      entry.type !== 'stake' &&
-      (entry.type === 'reversal' || refunds.some((refund) => belongsTo(refund, entry))),
+      entry.type === 'reversal' ||
+      (isClosedReturn(entry) && refunds.some((refund) => belongsTo(refund, entry))),
   );
-  const bets = moves
-    .filter((move) => move.kind === 'bet' && isSameAmount(move) && !named.has(move.transactionId))
+  const potsAfter = ({ placedAt }: BonusRoundRefund) => {
+    const until = (moves: readonly BonusRoundBet[]) =>
+      totalOf(
+        moves
+          .filter((move) => move.placedAt.getTime() <= placedAt.getTime())
+          .map((move) => move.amount),
+      );
+    const rows = outstandingAt(placedAt, [...staked, ...returned], stakes);
+    const outstanding = moneySubtract(until(bets), until(refunds));
+    return roundPots(rows, moneySubtract(outstanding, totalOf(rows.map(sumSplit))));
+  };
+  const candidates = bets
+    .filter((bet) => isSameAmount(bet) && !named.has(bet.transactionId))
     .flatMap((bet) => {
       const funding = moveFunding(bet, staked, stakes);
       return funding === null ? [] : [{ placedAt: bet.placedAt, funding }];
@@ -331,16 +341,11 @@ export function openBetFunding(
       isSameAmount(refund) && refund.reversedTransactionId === null
         ? moveFunding(refund, returned, stakes)
         : null;
-    const reversedGrants = returned
-      .filter((entry) => entry.type === 'reversal' && belongsTo(refund, entry))
-      .map(({ grantId }) => grantId);
-    const kept = funding
-      ? withoutRefunded(left, { placedAt, funding, reversedGrants }, stakes)
-      : left;
-    const after = payableAfter(refund, moves, { staked, returned }, stakes);
+    const kept = funding ? withoutRefunded(left, { placedAt, funding }) : left;
+    const after = potsAfter(refund);
     return kept.filter(
-      (bet) => bet.placedAt.getTime() > placedAt.getTime() || fitsRound(bet.funding, after, stakes),
+      (bet) => bet.placedAt.getTime() > placedAt.getTime() || fitsPots(bet.funding, after),
     );
-  }, bets);
-  return open.find(({ funding }) => fitsRound(funding, payable, stakes))?.funding ?? null;
+  }, candidates);
+  return open.find(({ funding }) => fitsPots(funding, pots))?.funding ?? null;
 }

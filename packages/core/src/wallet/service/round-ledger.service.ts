@@ -12,7 +12,7 @@ import {
   moneySubtract,
   type DrizzleDb,
 } from '@openora/core/server';
-import { and, asc, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, ne, sql } from 'drizzle-orm';
 import { walletTransaction, type WalletTransaction } from '../schema/index.js';
 
 export class ReversalRefused extends Error {
@@ -22,7 +22,7 @@ export class ReversalRefused extends Error {
 }
 
 export type RoundRef = WalletProviderRef & { externalRoundId: string };
-type RoundTotals = Pick<BonusRoundLedger, 'staked' | 'reversedBefore' | 'reversedAt'>;
+type RoundTotals = Pick<BonusRoundLedger, 'staked' | 'reversedBefore' | 'refunds'>;
 
 function roundRows(row: Pick<WalletTransaction, 'walletId' | 'currency'>, round: RoundRef) {
   const t = walletTransaction;
@@ -54,50 +54,46 @@ export async function roundTotalsBefore(
     .select({
       staked: sql<string>`coalesce(sum(${t.amount}) filter (where ${t.type} = 'bet' and ${t.direction} = 'debit'), 0)`,
       reversedBefore: sql<string>`coalesce(sum(${t.amount}) filter (where ${t.type} = 'bet_reversal' and ${t.direction} = 'credit'), 0)`,
-      reversedAt: sql<
-        string[]
-      >`coalesce(json_agg(${t.createdAt}) filter (where ${t.type} = 'bet_reversal' and ${t.direction} = 'credit'), '[]')`,
+      refunds: sql<
+        { transactionId: string; amount: string; at: string; named: string | null }[]
+      >`coalesce(json_agg(json_build_object('transactionId', ${t.id}, 'amount', ${t.amount}::text, 'at', ${t.createdAt}, 'named', ${t.reversedTransactionId}) order by ${t.createdAt}, ${t.id}) filter (where ${t.type} = 'bet_reversal' and ${t.direction} = 'credit'), '[]')`,
     })
     .from(t)
     .where(and(roundRows(row, round), ne(t.id, row.id)));
   if (!totals) {
     return { staked: '0', reversedBefore: '0' };
   }
-  return { ...totals, reversedAt: totals.reversedAt.map((at) => new Date(at)) };
+  return {
+    ...totals,
+    refunds: totals.refunds.map(({ transactionId, amount, at, named }) => ({
+      transactionId,
+      amount,
+      placedAt: new Date(at),
+      reversedTransactionId: named,
+    })),
+  };
 }
 
-export async function movesToReverse(
+export async function betsToReverse(
   txn: DrizzleDb,
   reversal: WalletTransaction,
   round: RoundRef,
-): Promise<Pick<BonusRoundLedger, 'namedBet' | 'moves'>> {
+): Promise<Pick<BonusRoundLedger, 'namedBet' | 'bets'>> {
   const t = walletTransaction;
-  const move = { transactionId: t.id, amount: t.amount, placedAt: t.createdAt };
-  const isBet = and(eq(t.type, 'bet'), eq(t.direction, 'debit'));
   const named = reversal.reversedTransactionId;
-  if (named) {
-    const [namedBet] = await txn
-      .select(move)
-      .from(t)
-      .where(and(roundRows(reversal, round), isBet, eq(t.id, named)));
-    return { namedBet };
-  }
-  const moves = await txn
-    .select({
-      ...move,
-      kind: sql<'bet' | 'bet_reversal'>`${t.type}`,
-      reversedTransactionId: t.reversedTransactionId,
-    })
+  const bets = await txn
+    .select({ transactionId: t.id, amount: t.amount, placedAt: t.createdAt })
     .from(t)
     .where(
       and(
         roundRows(reversal, round),
-        or(isBet, and(eq(t.type, 'bet_reversal'), eq(t.direction, 'credit'))),
-        ne(t.id, reversal.id),
+        eq(t.type, 'bet'),
+        eq(t.direction, 'debit'),
+        named ? eq(t.id, named) : undefined,
       ),
     )
     .orderBy(asc(t.createdAt), asc(t.id));
-  return { moves };
+  return named ? { namedBet: bets[0] } : { bets };
 }
 
 export async function roundCorrectable(

@@ -32,13 +32,13 @@ import {
   type RoundStake,
   type Outstanding,
   outstandingOf,
-  potsOf,
+  roundPots,
   sliceOf,
-  withHiddenReturns,
   unattributedOutstanding,
   winShares,
-  capUncertain,
-  reversalSplit,
+  unrecordedReturns,
+  withReturns,
+  type MoveEntry,
   openBetFunding,
   moveFunding,
 } from '../shared/round-funding.js';
@@ -49,6 +49,7 @@ import {
   betClass,
   clampCounters,
   isDepleted,
+  splitWithin,
   sumSplit,
   type FundBucket,
   type FundSplit,
@@ -279,27 +280,34 @@ export class WageringService implements BonusWageringCommands {
 
   private async settleLocked(tx: DrizzleTx, args: BonusSettleArgs): Promise<BonusSettleOutcome> {
     const lockedGrantIds = await this.lockRoundGrants(tx, args);
-    const stakes = await this.roundStakes(tx, args, args.round?.reversedAt);
+    const refunds = args.round?.refunds ?? [];
+    const recorded = await this.roundStakes(
+      tx,
+      args,
+      refunds.map(({ placedAt }) => placedAt),
+    );
     const reversal = args.kind === 'bet_reversal';
 
-    if (stakes.length === 0) {
+    if (recorded.length === 0) {
       await (reversal
         ? this.reverseTracking(tx, args, args.amount)
         : this.winTracking(tx, args, args.amount));
       return { bonusShare: MONEY_ZERO, realShare: args.amount, completed: [] };
     }
 
+    const mayMissReturns = refunds.length > 0 && recorded.some((stake) => stake.mayHideReturn);
+    const entries = reversal || mayMissReturns ? await this.moveEntries(tx, args) : [];
+    const unrecorded = unrecordedReturns(refunds, entries, recorded);
+    const stakes = withReturns(recorded, unrecorded);
     const outstanding = stakes.map((stake) => outstandingOf(stake));
     const attributed = outstanding.reduce(
       (sum, row) => moneyAdd(sum, moneyAdd(row.bonus, row.realTotal)),
       MONEY_ZERO,
     );
     const unattributed = unattributedOutstanding(args, attributed);
-    const uncapped = potsOf(outstanding, unattributed);
-    const payable = withHiddenReturns(stakes, uncapped, unattributed);
-    const pots = capUncertain(uncapped, payable, stakes);
+    const pots = roundPots(outstanding, unattributed);
     const shares = reversal
-      ? await this.reversalShares(tx, args, stakes, { pots, payable })
+      ? this.reversalShares(args, [...entries, ...unrecorded], { stakes, pots })
       : winShares(args, stakes, pots);
     const slices = outstanding.map((row, i) => ({
       row,
@@ -363,41 +371,26 @@ export class WageringService implements BonusWageringCommands {
     return { bonusShare: settled, realShare, completed };
   }
 
-  private async reversalShares(
-    tx: DrizzleTx,
+  private reversalShares(
     args: BonusSettleArgs,
-    stakes: readonly RoundStake[],
-    { pots, payable }: { pots: readonly string[]; payable: readonly string[] },
-  ): Promise<string[]> {
-    const funding = await this.reversedBetFunding(tx, args, stakes, payable);
-    const shares = reversalSplit(args.amount, { weights: funding ?? pots, payable }, stakes);
+    entries: readonly MoveEntry[],
+    { stakes, pots }: { stakes: readonly RoundStake[]; pots: readonly string[] },
+  ): string[] {
+    const { namedBet, ...round } = args.round ?? {};
+    const funding = namedBet
+      ? moveFunding(
+          namedBet,
+          entries.filter(({ type }) => type === 'stake'),
+          stakes,
+        )
+      : openBetFunding(args.amount, round, entries, { stakes, pots });
+    const shares = splitWithin(args.amount, funding ?? pots, pots);
     if (shares === null) {
       throw new Error(
         `a reversal of ${args.amount} is over what round ${args.externalRoundId} has outstanding`,
       );
     }
     return shares;
-  }
-
-  private async reversedBetFunding(
-    tx: DrizzleTx,
-    args: BonusSettleArgs,
-    stakes: readonly RoundStake[],
-    payable: readonly string[],
-  ): Promise<string[] | null> {
-    const named = args.round?.namedBet;
-    const moves = args.round?.moves ?? [];
-    if (!named && moves.length === 0) {
-      return null;
-    }
-    const entries = await this.moveEntries(tx, args);
-    return named
-      ? moveFunding(
-          named,
-          entries.filter((entry) => entry.type === 'stake'),
-          stakes,
-        )
-      : openBetFunding(args.amount, moves, entries, { stakes, payable });
   }
 
   private async moveEntries(tx: DrizzleTx, args: RoundKey) {
@@ -422,7 +415,7 @@ export class WageringService implements BonusWageringCommands {
   }
 
   private async recordUntouched(tx: DrizzleTx, args: BonusSettleArgs, stake: RoundStake) {
-    if (args.kind !== 'bet_reversal' || args.round?.namedBet || !stake.hasOlderStake) {
+    if (args.kind !== 'bet_reversal' || !stake.hasOlderStake) {
       return;
     }
     await tx.insert(promoGrantEntry).values({
@@ -906,7 +899,6 @@ export class WageringService implements BonusWageringCommands {
         returnedWhileLive: sql<string>`sum(case when ${whileLive} then ${promoGrantEntry.bonusAmount} + ${promoGrantEntry.realAmount} else 0 end)::text`,
         hasOlderStake,
         mayHideReturn: sql<boolean>`${promoGrant.closedAt} is not null and ${hasOlderStake}`,
-        completed: sql<boolean>`${promoGrant.status} = 'completed'`,
       })
       .from(promoGrantEntry)
       .innerJoin(promoGrant, eq(promoGrant.id, promoGrantEntry.grantId))
@@ -916,7 +908,7 @@ export class WageringService implements BonusWageringCommands {
           inArray(promoGrantEntry.type, ['stake', 'reversal', 'progress', 'forfeit', 'convert']),
         ),
       )
-      .groupBy(promoGrantEntry.grantId, promoGrant.closedAt, promoGrant.status)
+      .groupBy(promoGrantEntry.grantId, promoGrant.closedAt)
       .orderBy(asc(promoGrantEntry.grantId));
   }
 
