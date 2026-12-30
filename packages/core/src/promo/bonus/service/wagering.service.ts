@@ -18,6 +18,7 @@ import {
   MONEY_ZERO,
   moneyAdd,
   moneyCompare,
+  moneyMin,
   moneyMultiplyDivide,
   moneySubtract,
   withAdvisoryXactLock,
@@ -31,6 +32,7 @@ import { isLiveGrantIn } from '../shared/live-grant.js';
 import {
   type RoundStake,
   type Outstanding,
+  earnedAtMost,
   outstandingOf,
   roundPots,
   sliceOf,
@@ -315,12 +317,22 @@ export class WageringService implements BonusWageringCommands {
       ? this.reverseTracking(tx, args, realReturned)
       : this.winTracking(tx, args, realReturned));
 
+    const corrected = new Set(
+      unrecorded
+        .filter(({ bonusAmount, realAmount }) => isPositive(bonusAmount) || isPositive(realAmount))
+        .map(({ grantId }) => grantId),
+    );
     let settled = MONEY_ZERO;
     let forfeited = MONEY_ZERO;
     for (const { row, slice } of slices) {
       const realSlice = moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked));
+      const earned =
+        corrected.has(row.stake.grantId) && row.stake.hasOlderStake
+          ? earnedAtMost(row, reversal ? sumSplit(slice) : MONEY_ZERO)
+          : null;
       if (!isPositive(slice.bonus) && !isPositive(realSlice)) {
         await this.recordUntouched(tx, args, row.stake);
+        await this.limitProgress(tx, args, { stake: row.stake, earned });
         continue;
       }
 
@@ -350,6 +362,13 @@ export class WageringService implements BonusWageringCommands {
         providerName: args.providerName,
         externalRoundId: args.externalRoundId,
         walletTransactionId: args.walletTransactionId,
+      });
+      await this.limitProgress(tx, args, {
+        stake: {
+          ...row.stake,
+          credited: moneySubtract(row.stake.credited, applied.progressReversed),
+        },
+        earned,
       });
     }
 
@@ -421,6 +440,55 @@ export class WageringService implements BonusWageringCommands {
       type: 'reversal',
       bonusAmount: MONEY_ZERO,
       balanceAfter: await this.grantBalance(tx, stake.grantId),
+      providerName: args.providerName,
+      externalRoundId: args.externalRoundId,
+      walletTransactionId: args.walletTransactionId,
+    });
+  }
+
+  private async limitProgress(
+    tx: DrizzleTx,
+    args: BonusSettleArgs,
+    { stake: { grantId, credited }, earned }: { stake: RoundStake; earned: string | null },
+  ) {
+    if (earned === null || (await this.grantStatus(tx, grantId)) !== 'active') {
+      return;
+    }
+    const [round] = await tx
+      .select({ id: promoGrantRound.id, progressPending: promoGrantRound.progressPending })
+      .from(promoGrantRound)
+      .where(and(roundWhere(args), eq(promoGrantRound.grantId, grantId)))
+      .for('update');
+    const pending = round?.progressPending ?? MONEY_ZERO;
+    const excess = moneySubtract(moneyAdd(pending, credited), earned);
+    if (!isPositive(excess)) {
+      return;
+    }
+    const fromPending = moneyMin(excess, pending);
+    if (round && isPositive(fromPending)) {
+      await tx
+        .update(promoGrantRound)
+        .set({ progressPending: moneySubtract(pending, fromPending) })
+        .where(eq(promoGrantRound.id, round.id));
+    }
+    const fromCredited = moneySubtract(excess, fromPending);
+    if (!isPositive(fromCredited)) {
+      return;
+    }
+    await tx
+      .update(promoGrant)
+      .set({
+        wageringProgress: sql`GREATEST(0, ${promoGrant.wageringProgress} - ${fromCredited}::numeric)`,
+      })
+      .where(eq(promoGrant.id, grantId));
+    await tx.insert(promoGrantEntry).values({
+      grantId,
+      userId: args.userId,
+      currency: args.currency,
+      type: 'progress',
+      bonusAmount: MONEY_ZERO,
+      wageringDelta: `-${fromCredited}`,
+      balanceAfter: await this.grantBalance(tx, grantId),
       providerName: args.providerName,
       externalRoundId: args.externalRoundId,
       walletTransactionId: args.walletTransactionId,
@@ -888,6 +956,7 @@ export class WageringService implements BonusWageringCommands {
         unlinkedStake: total(onStake, promoGrantEntry.unlinkedAmount),
         linkedStake: total(onStake, promoGrantEntry.linkedAmount),
         credited: total(always, promoGrantEntry.wageringDelta),
+        highestPercent: sql<string>`coalesce(max(case when ${onStake} then coalesce((${promoGrantEntry.wagerInputs}->>'effectivePercent')::numeric, 100) end), 0)::text`,
         bonusReturned: sql<string>`sum(${bonusReturned})::text`,
         realReturned: sql<string>`sum(${realReturned})::text`,
         unlinkedReturned: total(onReversal, promoGrantEntry.unlinkedAmount),

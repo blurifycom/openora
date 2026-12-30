@@ -10,7 +10,7 @@ import {
   seedCasinoRound,
 } from '../../../testing/casino-ledger-harness.js';
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
-import { promoGrant, promoGrantEntry } from '../schema/index.js';
+import { promoGrant, promoGrantEntry, promoGrantRound } from '../schema/index.js';
 import { GrantLifecycleService } from '../service/grant-lifecycle.service.js';
 
 let db: TestDb;
@@ -119,6 +119,39 @@ async function addOlderReversal(grantId: string, betId: string, bonusAmount: str
   });
 }
 
+async function setProgress(grantId: string, kind: 'pending' | 'credited', amount: string) {
+  await db.drizzle.db.transaction(async (tx) => {
+    const isPending = kind === 'pending';
+    const [round] = await tx
+      .update(promoGrantRound)
+      .set(isPending ? { progressPending: amount, settledAt: null } : { settledAt: new Date() })
+      .where(eq(promoGrantRound.grantId, grantId))
+      .returning();
+    if (!round) {
+      throw new Error('Missing round');
+    }
+    if (isPending) {
+      return;
+    }
+    const [grant] = await tx
+      .update(promoGrant)
+      .set({ wageringProgress: amount })
+      .where(eq(promoGrant.id, grantId))
+      .returning();
+    await tx.insert(promoGrantEntry).values({
+      grantId,
+      userId: round.userId,
+      currency: round.currency,
+      type: 'progress',
+      bonusAmount: '0',
+      wageringDelta: amount,
+      balanceAfter: grant?.bonusBalance ?? '0',
+      providerName: round.providerName,
+      externalRoundId: round.externalRoundId,
+    });
+  });
+}
+
 async function dropNamedBet(betId: string) {
   await db.drizzle.db.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
@@ -214,6 +247,19 @@ async function openRound(cash: string) {
           providerRef: { providerName, externalRoundId, providerRefId: randomUUID() },
           reversesTransactionId,
         });
+      }),
+    refundTogether: (amount: string, betIds: readonly string[]) =>
+      db.drizzle.db.transaction(async (tx) => {
+        for (const reversesTransactionId of betIds) {
+          await harness.commands.credit(tx, {
+            userId,
+            amount,
+            currency,
+            type: 'bet_reversal',
+            providerRef: { providerName, externalRoundId, providerRefId: randomUUID() },
+            reversesTransactionId,
+          });
+        }
       }),
     drainCash: (amount: string) =>
       db.drizzle.db.transaction((tx) =>
@@ -704,7 +750,7 @@ describe('a round holding several stakes', () => {
       await setReturned(live.grantId, 'reversal', '2');
       await addOlderReversal(live.grantId, first.id, '3');
       await round.drainCash('6');
-      return { round, own };
+      return { round, own, live };
     };
 
     it.each(['win', 'refund'] as const)(
@@ -743,6 +789,57 @@ describe('a round holding several stakes', () => {
 
       expect(await round.funds()).toEqual({ cash: '10.00', bonus });
     });
+
+    it.each([
+      ['pending', 'refund'],
+      ['pending', 'win'],
+      ['credited', 'refund'],
+      ['credited', 'win'],
+    ] as const)(
+      'takes back the %s progress of a refunded stake on the next %s',
+      async (kind, next) => {
+        const { round, own, live } = await olderRound('10');
+        await setProgress(live.grantId, kind, '1');
+
+        await round.paying<unknown>('10', () =>
+          next === 'win' ? round.win('10', { isFinal: true }) : round.refund('10', own?.id),
+        );
+
+        const { wageringProgress } = await live.row();
+        expect(cents(wageringProgress)).toBe('0.00');
+        const deltas = (await live.entries()).map(({ wageringDelta }) => wageringDelta);
+        expect(cents(deltas.reduce(moneyAdd))).toBe('0.00');
+      },
+    );
+
+    it('keeps the progress of a stake placed after the older refunds', async () => {
+      const { round, live } = await olderRound('0');
+      await setProgress(live.grantId, 'pending', '1');
+      await round.topUp('2');
+      await round.bet('2');
+
+      await round.win('1', { isFinal: true });
+
+      expect(cents((await live.row()).wageringProgress)).toBe('2.00');
+    });
+  });
+
+  it('counts older refunds that ran in one transaction together', async () => {
+    const round = await openRound('6');
+    const grant = await round.grant();
+    await round.bet('6');
+    const first = await round.bet('3');
+    const second = await round.bet('3');
+    await lifecycle.forfeit({ grantId: grant.grantId, reason: 'admin', note: 'Staff forfeit' });
+    await round.refundTogether('3', [first.id, second.id]);
+    await setReturned(grant.grantId, 'forfeit', '1.5');
+    await dropLedgerReferences(grant.grantId, { keepReversals: false });
+    const before = await round.forfeited();
+
+    await round.paying('12', () => round.win('12'));
+
+    expect(await round.funds()).toMatchObject({ cash: '6.00' });
+    expect(moneySubtract(await round.forfeited(), before)).toBe(moneySubtract('6', '0'));
   });
 
   it('splits a partial refund by the funds of the stake when the caller gives no round totals', async () => {
