@@ -113,3 +113,13 @@ export const ContributionPercentSchema = z
     const [whole = '0', fraction = ''] = v.split('.');
     return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0')) <= 10_000n;
   }, 'must not exceed 100');
+
+export const MATCH_PERCENT_PRECISION = 10;
+export const MATCH_PERCENT_SCALE = 2;
+export const MatchPercentSchema = z
+  .string()
+  .regex(
+    /^\d{1,8}(\.\d{1,2})?$/,
+    'must be a decimal string with at most eight whole digits and two decimal places',
+  )
+  .refine((v) => /[1-9]/.test(v), 'must be above zero');

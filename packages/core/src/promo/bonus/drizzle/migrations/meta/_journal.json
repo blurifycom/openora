@@ -127,6 +127,13 @@
       "when": 1796295048966,
       "tag": "0017_bonus_all_currencies",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798657139049,
+      "tag": "0018_offer_match_percent_width",
+      "breakpoints": true
     }
   ]
 }
