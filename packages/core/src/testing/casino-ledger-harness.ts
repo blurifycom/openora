@@ -10,6 +10,7 @@ import {
   RG_LIMIT_LEDGER,
   WAGER_TRACKING,
   WALLET_COMMANDS,
+  type BonusGrantCommands,
   type MessageBrokerAdapter,
   type WagerTrackingCommands,
 } from '@openora/core/contracts';
@@ -31,6 +32,12 @@ import { applyLedgerGames } from '../casino/gaming/service/ledger-game.service.j
 import { IdentityReaderService } from '../pam/identity/adapters/identity-reader.service.js';
 import { PlayEligibilityService } from '../pam/identity/service/play-eligibility.service.js';
 import bonusPlugin from '../promo/bonus/plugin.js';
+import {
+  promoGrant,
+  promoGrantEntry,
+  promoWeight,
+  promoWeightProfile,
+} from '../promo/bonus/schema/index.js';
 import walletPlugin from '../wallet/plugin.js';
 import { ledgerPlayEligibility, walletBalance, walletTransaction } from '../wallet/schema/index.js';
 import type { TestDb } from './real-infra.js';
@@ -152,5 +159,54 @@ export async function seedCasinoRound(testDb: TestDb, amount: string) {
             eq(walletTransaction.providerName, providerName),
           ),
         ),
+  };
+}
+
+export async function seedCasinoGrant(
+  testDb: TestDb,
+  grants: Pick<BonusGrantCommands, 'grant'>,
+  {
+    userId,
+    excludedProducts = [],
+    contributionPercent = '100',
+  }: { userId: string; excludedProducts?: ['casino'] | []; contributionPercent?: string },
+) {
+  const { db } = testDb.drizzle;
+  const profile = findOneOrThrow(
+    await db.insert(promoWeightProfile).values({ name: randomUUID() }).returning(),
+    new Error('Missing seeded weight profile'),
+  );
+  await db.insert(promoWeight).values([
+    { profileId: profile.id, scope: 'product', scopeRef: 'casino', contributionPercent },
+    { profileId: profile.id, scope: 'product', scopeRef: 'sportsbook', contributionPercent: '100' },
+  ]);
+  const outcome = await db.transaction((tx) =>
+    grants.grant(tx, {
+      userId,
+      currency: 'USD',
+      amount: '10',
+      source: 'deposit',
+      sourceRef: randomUUID(),
+      actor: { type: 'system' },
+      terms: {
+        wageringMultiplier: '2',
+        expiryDays: 30,
+        weightProfileId: profile.id,
+        excludedProducts,
+      },
+    }),
+  );
+  if (!outcome.ok) {
+    throw new Error('Grant refused: ' + outcome.reason);
+  }
+  const { grantId } = outcome;
+  return {
+    grantId,
+    row: async () =>
+      findOneOrThrow(
+        await db.select().from(promoGrant).where(eq(promoGrant.id, grantId)),
+        new Error('Missing grant row'),
+      ),
+    entries: () => db.select().from(promoGrantEntry).where(eq(promoGrantEntry.grantId, grantId)),
   };
 }

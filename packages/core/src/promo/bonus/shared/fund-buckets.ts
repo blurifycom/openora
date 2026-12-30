@@ -156,6 +156,25 @@ export function splitAcross(amount: string, pots: readonly string[]): string[] |
   return shares.map((share, i) => (i === target ? moneyAdd(share, residue) : share));
 }
 
+export function splitWithin(
+  amount: string,
+  weights: readonly string[],
+  pots: readonly string[],
+): string[] | null {
+  const wanted = splitAcross(amount, weights);
+  if (wanted === null) {
+    return null;
+  }
+  const taken = pots.map((pot, i) => moneyMin(wanted[i] ?? MONEY_ZERO, pot));
+  const left = moneySubtract(amount, taken.reduce(moneyAdd, MONEY_ZERO));
+  if (moneyCompare(left, MONEY_ZERO) <= 0) {
+    return taken;
+  }
+  const rest = pots.map((pot, i) => moneySubtract(pot, taken[i] ?? MONEY_ZERO));
+  const spread = splitWithin(left, rest, rest);
+  return spread && taken.map((share, i) => moneyAdd(share, spread[i] ?? MONEY_ZERO));
+}
+
 export function sumSplit(split: FundSplit): string {
   return moneyAdd(moneyAdd(split.free, split.unlinked), moneyAdd(split.linked, split.bonus));
 }

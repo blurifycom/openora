@@ -161,8 +161,7 @@
     "max-lines-per-function:OfferService.applyDeposit": 144
   },
   "packages/core/src/promo/bonus/service/wagering.service.ts": {
-    "max-lines-per-function:WageringService.wager": 164,
-    "max-params:WageringService.roundStakes": 5
+    "max-lines-per-function:WageringService.wager": 157
   },
   "packages/core/src/promo/bonus/shared/grant-slot.ts": {
     "max-params:withGrantSlotLock": 5
@@ -302,11 +301,10 @@
     "max-params:ReconciliationService.reportUnrequestedLedgerMoves": 5
   },
   "packages/core/src/wallet/service/wallet-commands.service.ts": {
-    "max-lines": 1331,
-    "max-lines-per-function:WalletCommandsService.creditIn": 263,
-    "max-lines-per-function:WalletCommandsService.debit": 238,
+    "max-lines": 1321,
+    "max-lines-per-function:WalletCommandsService.creditIn": 254,
+    "max-lines-per-function:WalletCommandsService.debit": 234,
     "max-params:WalletCommandsService.auditSignificantAmount": 5,
-    "max-params:WalletCommandsService.roundCorrectable": 5,
     "max-params:WalletCommandsService.writeLedgerRow": 8
   },
   "packages/core/src/wallet/service/wallet.service.ts": {

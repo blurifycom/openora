@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   MaxBetExceededError,
   RgLimitExceededError,
@@ -31,11 +32,13 @@ import {
   type WalletCreditOutcome,
   type WalletCorrectionDebitArgs,
   type WalletCorrectionDebitOutcome,
-  type WalletCorrectionDebitType,
   type WalletProviderRef,
   type WalletWithdrawalHoldArgs,
   type WalletTransactionType,
   type BonusGrantCommands,
+  type BonusSettleArgs,
+  type BonusSettleOutcome,
+  type BonusWagerArgs,
   type BonusWageringCommands,
   type BonusCompletion,
   type WalletCloseRoundArgs,
@@ -60,7 +63,7 @@ import {
   moneySubtract,
   type DrizzleDb,
 } from '@openora/core/server';
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   wallet,
   walletTransaction,
@@ -69,6 +72,13 @@ import {
   type WalletTransaction,
 } from '../schema/index.js';
 import type { ManualAdjustmentDirection } from '../contract/index.js';
+import {
+  ReversalRefused,
+  assertRoundCovers,
+  reversedBets,
+  roundCorrectable,
+  roundTotalsBefore,
+} from './round-ledger.service.js';
 import type { TurnoverService, TurnoverStakeStamp } from './turnover.service.js';
 import {
   creditWalletBalance,
@@ -181,12 +191,6 @@ const CORRECTION_RULES = {
   },
 } as const;
 
-class ReversalRefused extends Error {
-  constructor(readonly reason: string) {
-    super(reason);
-  }
-}
-
 export type WalletCommandsPorts = {
   platformConfig?: PlatformConfig;
   rgLimits?: RgLimitsPort;
@@ -284,7 +288,9 @@ export class WalletCommandsService implements WalletCommands {
       realShare,
       reversedTransactionId,
       turnover,
+      id,
     }: {
+      id?: WalletTransaction['id'];
       correctionRequestedAmount?: string;
       wager?: WagerContext;
       realShare?: string;
@@ -293,6 +299,7 @@ export class WalletCommandsService implements WalletCommands {
     } = {},
   ): Promise<{ row: WalletTransaction; replayed: boolean }> {
     const insertQuery = txn.insert(walletTransaction).values({
+      id,
       walletId: row.id,
       type,
       amount,
@@ -522,9 +529,10 @@ export class WalletCommandsService implements WalletCommands {
 
     const move = await txn
       .transaction(async (sp) => {
+        const ledgerRowId = randomUUID();
         const wagered =
-          type === 'bet' && this.ports.bonusWagering && context && providerRef?.externalRoundId
-            ? await this.ports.bonusWagering.wager(sp, {
+          type === 'bet' && context && providerRef?.externalRoundId
+            ? await this.wagerStake(sp, {
                 userId,
                 currency: debitCurrency,
                 stake: amount,
@@ -532,17 +540,9 @@ export class WalletCommandsService implements WalletCommands {
                 context,
                 providerName: providerRef.providerName,
                 externalRoundId: providerRef.externalRoundId,
+                walletTransactionId: ledgerRowId,
               })
             : undefined;
-        if (wagered && !wagered.ok) {
-          if (wagered.reason === 'max_bet_exceeded') {
-            throw new MaxBetExceededError(amount, wagered.maxBet, wagered.roundStake);
-          }
-          if (wagered.reason === 'restricted_funds') {
-            throw new DebitRefused(wagered.permitted);
-          }
-          throw new DebitRefused(moneyAdd(available, wagered.bonusAvailable));
-        }
         const realPart = wagered ? moneySubtract(amount, wagered.bonusSpent) : amount;
 
         const debited =
@@ -598,7 +598,10 @@ export class WalletCommandsService implements WalletCommands {
           'debit',
           providerRef,
           debitedBalance,
-          type === 'bet' ? { wager: context, realShare: realPart, turnover: stake } : {},
+          {
+            id: ledgerRowId,
+            ...(type === 'bet' ? { wager: context, realShare: realPart, turnover: stake } : {}),
+          },
         );
         if (replayed && providerRef) {
           throw new WalletReplayMismatchError(
@@ -898,28 +901,18 @@ export class WalletCommandsService implements WalletCommands {
           assertReplayMatches(ledgerRow, request, providerRef);
           return { replayedId: ledgerRow.id };
         }
-        if (type === 'bet_reversal' && providerRef?.externalRoundId) {
-          await this.assertRoundCovers(sp, row.id, creditRow.currency, {
-            ...providerRef,
-            externalRoundId: providerRef.externalRoundId,
-          });
-        }
-
         const realBalance = await readWalletBalanceForUpdate(sp, row.id, balanceKey(currency));
 
         const settlement =
-          this.ports.bonusWagering &&
-          providerRef?.externalRoundId &&
-          (type === 'win' || type === 'bet_reversal')
-            ? await this.ports.bonusWagering.settle(sp, {
+          type === 'win' || type === 'bet_reversal'
+            ? await this.settleRoundCredit(sp, ledgerRow, {
                 userId,
+                kind: type,
                 currency: balanceKey(currency),
                 amount,
-                providerName: providerRef.providerName,
-                externalRoundId: providerRef.externalRoundId,
-                kind: type,
                 realBalance,
-                ...(closesRound ? { final: true } : {}),
+                providerRef,
+                final: closesRound,
               })
             : { realShare: amount, completed: [] };
 
@@ -1126,7 +1119,8 @@ export class WalletCommandsService implements WalletCommands {
       };
     }
 
-    const available = await this.roundCorrectable(txn, row.id, key, type, providerRef);
+    const corrected = { walletId: row.id, currency: key };
+    const available = await roundCorrectable(txn, corrected, type, providerRef);
     if (moneyCompare(amount, available) > 0) {
       throw new WalletCorrectionExceedsRoundError(
         providerRef.providerName,
@@ -1266,6 +1260,57 @@ export class WalletCommandsService implements WalletCommands {
       : { resourceType, resourceId };
   }
 
+  private async wagerStake(txn: DrizzleDb, args: BonusWagerArgs) {
+    const wagered = await this.ports.bonusWagering?.wager(txn, args);
+    if (!wagered || wagered.ok) {
+      return wagered;
+    }
+    if (wagered.reason === 'max_bet_exceeded') {
+      throw new MaxBetExceededError(args.stake, wagered.maxBet, wagered.roundStake);
+    }
+    if (wagered.reason === 'restricted_funds') {
+      throw new DebitRefused(wagered.permitted);
+    }
+    throw new DebitRefused(moneyAdd(args.realAvailable, wagered.bonusAvailable));
+  }
+
+  private async settleRoundCredit(
+    txn: DrizzleDb,
+    ledgerRow: WalletTransaction,
+    {
+      providerRef,
+      final,
+      ...credit
+    }: Pick<
+      BonusSettleArgs,
+      'userId' | 'kind' | 'currency' | 'amount' | 'realBalance' | 'final'
+    > & {
+      providerRef: WalletProviderRef | undefined;
+    },
+  ): Promise<Pick<BonusSettleOutcome, 'realShare' | 'completed'>> {
+    const { bonusWagering } = this.ports;
+    const reversal = credit.kind === 'bet_reversal';
+    if (!providerRef?.externalRoundId || (!reversal && !bonusWagering)) {
+      return { realShare: credit.amount, completed: [] };
+    }
+    const round = { ...providerRef, externalRoundId: providerRef.externalRoundId };
+    const totals = await roundTotalsBefore(txn, ledgerRow, round);
+    if (reversal) {
+      assertRoundCovers(totals, credit.amount);
+    }
+    if (!bonusWagering) {
+      return { realShare: credit.amount, completed: [] };
+    }
+    return bonusWagering.settle(txn, {
+      ...credit,
+      providerName: round.providerName,
+      externalRoundId: round.externalRoundId,
+      walletTransactionId: ledgerRow.id,
+      round: { ...totals, ...(reversal ? await reversedBets(txn, ledgerRow, round) : {}) },
+      ...(final ? { final: true } : {}),
+    });
+  }
+
   private async assertCorrects(
     txn: DrizzleDb,
     walletId: Wallet['id'],
@@ -1316,64 +1361,6 @@ export class WalletCommandsService implements WalletCommands {
     if (previous && !retry) {
       throw new ReversalRefused(alreadyDone);
     }
-  }
-
-  private async assertRoundCovers(
-    txn: DrizzleDb,
-    walletId: Wallet['id'],
-    currency: string,
-    providerRef: WalletProviderRef & { externalRoundId: string },
-  ): Promise<void> {
-    const t = walletTransaction;
-    const [round] = await txn
-      .select({
-        staked: sql<string>`coalesce(sum(${t.amount}) filter (where ${t.type} = 'bet' and ${t.direction} = 'debit'), 0)`,
-        reversed: sql<string>`coalesce(sum(${t.amount}) filter (where ${t.type} = 'bet_reversal' and ${t.direction} = 'credit'), 0)`,
-      })
-      .from(t)
-      .where(
-        and(
-          eq(t.walletId, walletId),
-          eq(t.providerName, providerRef.providerName),
-          eq(t.externalRoundId, providerRef.externalRoundId),
-          eq(t.currency, currency),
-          eq(t.status, 'completed'),
-        ),
-      );
-    const staked = round?.staked ?? '0';
-    if (!isPositiveMoney(staked)) {
-      throw new ReversalRefused(WALLET_REVERSAL_UNMATCHED);
-    }
-    if (moneyCompare(round?.reversed ?? '0', staked) > 0) {
-      throw new ReversalRefused(WALLET_BET_ALREADY_REVERSED);
-    }
-  }
-
-  private async roundCorrectable(
-    txn: DrizzleDb,
-    walletId: Wallet['id'],
-    currency: string,
-    type: WalletCorrectionDebitType,
-    providerRef: WalletProviderRef & { externalRoundId: string },
-  ): Promise<string> {
-    const paid = type === 'win_reversal' ? 'win' : 'bet_reversal';
-    const t = walletTransaction;
-    const [round] = await txn
-      .select({
-        paid: sql<string>`coalesce(sum(coalesce(${t.realShare}, ${t.amount})) filter (where ${t.type} = ${paid} and ${t.direction} = 'credit'), 0)`,
-        taken: sql<string>`coalesce(sum(${t.amount}) filter (where ${t.type} = ${type} and ${t.direction} = 'debit' and ${isNotNull(t.correctionRequestedAmount)}), 0)`,
-      })
-      .from(t)
-      .where(
-        and(
-          eq(t.walletId, walletId),
-          eq(t.providerName, providerRef.providerName),
-          eq(t.externalRoundId, providerRef.externalRoundId),
-          eq(t.currency, currency),
-          eq(t.status, 'completed'),
-        ),
-      );
-    return moneySubtract(round?.paid ?? '0', round?.taken ?? '0');
   }
 
   private async selectWallet(
