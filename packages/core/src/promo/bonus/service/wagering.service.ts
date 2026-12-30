@@ -67,6 +67,8 @@ type RoundStake = {
   realReturned: string;
   unlinkedReturned: string;
   linkedReturned: string;
+  returnedAfterClose: string;
+  mayHideReturn: boolean;
 };
 
 export class WageringService implements BonusWageringCommands {
@@ -373,8 +375,9 @@ export class WageringService implements BonusWageringCommands {
     stakes: readonly RoundStake[],
     pots: readonly string[],
   ): Promise<string[]> {
-    const funding = await this.reversedBetFunding(tx, args, stakes, pots);
-    const shares = splitWithin(args.amount, funding ?? pots, pots);
+    const payable = withHiddenReturns(stakes, pots);
+    const funding = await this.reversedBetFunding(tx, args, stakes, payable);
+    const shares = splitWithin(args.amount, funding ?? pots, payable);
     if (shares === null) {
       throw new Error(
         `a reversal of ${args.amount} is over what round ${args.externalRoundId} has outstanding`,
@@ -507,7 +510,7 @@ export class WageringService implements BonusWageringCommands {
           sum,
           moneySubtract(
             moneyAdd(row.bonusStake, row.realStake),
-            moneyAdd(row.bonusReturned, row.realReturned),
+            moneySubtract(moneyAdd(row.bonusReturned, row.realReturned), row.returnedAfterClose),
           ),
         ),
       MONEY_ZERO,
@@ -846,6 +849,8 @@ export class WageringService implements BonusWageringCommands {
       inArray(promoGrantEntry.type, ['forfeit', 'convert']),
       or(inArray(promoGrantEntry.walletTransactionId, reversals), onUnlinkedReturn),
     );
+    const bonusReturned = sql`case when ${onReversal} then ${promoGrantEntry.bonusAmount} when ${onClosedReturn} then ${promoGrantEntry.realAmount} else 0 end`;
+    const realReturned = sql`case when ${onReversal} then ${promoGrantEntry.realAmount} else 0 end`;
     const total = (
       when: typeof onStake,
       column: (typeof promoGrantEntry)[
@@ -863,19 +868,22 @@ export class WageringService implements BonusWageringCommands {
         unlinkedStake: total(onStake, promoGrantEntry.unlinkedAmount),
         linkedStake: total(onStake, promoGrantEntry.linkedAmount),
         credited: total(always, promoGrantEntry.wageringDelta),
-        bonusReturned: sql<string>`sum(case when ${onReversal} then ${promoGrantEntry.bonusAmount} when ${onClosedReturn} then ${promoGrantEntry.realAmount} else 0 end)::text`,
-        realReturned: total(onReversal, promoGrantEntry.realAmount),
+        bonusReturned: sql<string>`sum(${bonusReturned})::text`,
+        realReturned: sql<string>`sum(${realReturned})::text`,
         unlinkedReturned: total(onReversal, promoGrantEntry.unlinkedAmount),
         linkedReturned: total(onReversal, promoGrantEntry.linkedAmount),
+        returnedAfterClose: sql<string>`sum(case when ${promoGrantEntry.createdAt} > ${promoGrant.closedAt} then ${bonusReturned} + ${realReturned} else 0 end)::text`,
+        mayHideReturn: sql<boolean>`${promoGrant.closedAt} is not null and bool_or(${onStake} and ${promoGrantEntry.walletTransactionId} is null)`,
       })
       .from(promoGrantEntry)
+      .innerJoin(promoGrant, eq(promoGrant.id, promoGrantEntry.grantId))
       .where(
         and(
           entryRoundWhere(args),
           inArray(promoGrantEntry.type, ['stake', 'reversal', 'progress', 'forfeit', 'convert']),
         ),
       )
-      .groupBy(promoGrantEntry.grantId)
+      .groupBy(promoGrantEntry.grantId, promoGrant.closedAt)
       .orderBy(asc(promoGrantEntry.grantId));
   }
 
@@ -1011,6 +1019,14 @@ function sliceOf(shares: readonly string[], i: number, count: number): FundSplit
     unlinked: shares[2 * count + i] ?? MONEY_ZERO,
     free: shares[3 * count + i] ?? MONEY_ZERO,
   };
+}
+
+function withHiddenReturns(stakes: readonly RoundStake[], pots: readonly string[]): string[] {
+  const hidden = stakes
+    .filter((stake) => stake.mayHideReturn)
+    .map(outstandingOf)
+    .reduce((sum, row) => moneyAdd(sum, moneyAdd(row.bonus, row.realTotal)), MONEY_ZERO);
+  return pots.map((pot, i) => (i === pots.length - 1 ? moneyAdd(pot, notNegative(hidden)) : pot));
 }
 
 function unattributedOutstanding(args: BonusSettleArgs, attributed: string): string {

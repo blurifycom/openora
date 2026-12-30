@@ -35,11 +35,11 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 
 - Each win and reversal with bonus wagering on reads the round's rows in the wallet ledger once more, through the round index.
 - Refunds and wins paid short before this change are not repaired. An operator finds them as credits whose real part is below the amount with no bonus entry to explain the rest.
-- In a round open at deploy, an earlier refund on a completed bonus left no entry, so that stake still counts as outstanding. Its share is paid as cash. If another bonus also has a stake in that round, a later credit there leans to cash.
+- In a round open at deploy, an earlier refund on a closed bonus can lack an entry: all of it on a completed bonus, the cash part on any other. That stake still counts as outstanding. A refund of own cash may therefore take up to that much more as cash than the entries leave for it, so it never falls to another bonus. Where that stake was not refunded after all, a later credit in the round can lean to cash.
 - Older entries are matched by time alone. If one transaction placed two bets, or paid a win and a refund, in the same round before deploy, a later credit there can be split between cash and bonus differently.
-- The max-bet check reads the same entries. A stake refunded on a closed bonus no longer counts toward the next bet in that round, where before it did.
 
 **Neutral:**
 
 - The history of a closed bonus can gain entries that move no bonus balance.
+- The max-bet check is unchanged: a stake refunded after its bonus closed still counts toward the round.
 - Wagering progress is still taken back pro rata to the stake returned, per ADR-0063.

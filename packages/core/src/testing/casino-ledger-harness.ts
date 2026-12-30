@@ -169,7 +169,13 @@ export async function seedCasinoGrant(
     userId,
     excludedProducts = [],
     contributionPercent = '100',
-  }: { userId: string; excludedProducts?: ['casino'] | []; contributionPercent?: string },
+    maxBet,
+  }: {
+    userId: string;
+    excludedProducts?: ['casino'] | [];
+    contributionPercent?: string;
+    maxBet?: string;
+  },
 ) {
   const { db } = testDb.drizzle;
   const profile = findOneOrThrow(
@@ -193,6 +199,7 @@ export async function seedCasinoGrant(
         expiryDays: 30,
         weightProfileId: profile.id,
         excludedProducts,
+        ...(maxBet ? { maxBet } : {}),
       },
     }),
   );

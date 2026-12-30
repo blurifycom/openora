@@ -57,6 +57,15 @@ async function dropLedgerReferences(
   });
 }
 
+async function dropClosedReturns(grantId: string) {
+  await db.drizzle.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(
+      sql`delete from promo_grant_entry where grant_id = ${grantId} and type = 'convert' and external_round_id is not null`,
+    );
+  });
+}
+
 async function openRound(cash: string) {
   const { base, balance, moves } = await seedCasinoRound(db, cash);
   const grants: Awaited<ReturnType<typeof seedCasinoGrant>>[] = [];
@@ -102,8 +111,12 @@ async function openRound(cash: string) {
       tracked
         .filter((call) => call.userId === userId)
         .map(({ kind, realAmount }) => ({ kind, realAmount: cents(realAmount) })),
-    grant: async (contributionPercent?: string) => {
-      const grant = await seedCasinoGrant(db, harness.grants, { userId, contributionPercent });
+    grant: async (contributionPercent?: string, maxBet?: string) => {
+      const grant = await seedCasinoGrant(db, harness.grants, {
+        userId,
+        contributionPercent,
+        maxBet,
+      });
       grants.push(grant);
       return grant;
     },
@@ -135,6 +148,10 @@ async function openRound(cash: string) {
           providerRef: { providerName, externalRoundId, providerRefId: randomUUID() },
           reversesTransactionId,
         }),
+      ),
+    drainCash: (amount: string) =>
+      db.drizzle.db.transaction((tx) =>
+        harness.commands.debit(tx, { userId, amount, currency, type: 'manual_debit' }),
       ),
     takeBackRefund: (amount: string) =>
       db.drizzle.db.transaction(async (tx) => {
@@ -382,6 +399,75 @@ describe('a round holding several stakes', () => {
 
     expect(await round.funds()).toEqual({ cash: '100.00', bonus: '0.00' });
     expect(await round.forfeited()).toBe('10.00');
+  });
+
+  it.each(['named', 'unnamed'])(
+    'returns own cash for a %s refund when an older refund on a completed grant left no entry',
+    async (reference) => {
+      const round = await openRound('110');
+      const own = await round.bet('100');
+      const first = await round.grant();
+      const mixed = await round.bet('20');
+      await harness.api.closeRound(round.base);
+      expect((await first.row()).status).toBe('completed');
+      await round.rollback(mixed.ref, '20');
+      await dropLedgerReferences(first.grantId, { keepReversals: false });
+      await dropClosedReturns(first.grantId);
+      const second = await round.grant();
+      await round.drainCash('20');
+      const bonus = await round.bet('10');
+      await dropLedgerReferences(second.grantId, { keepReversals: true });
+      await lifecycle.forfeit({ grantId: second.grantId, reason: 'admin', note: 'Staff forfeit' });
+      expect(await round.funds()).toEqual({ cash: '0.00', bonus: '0.00' });
+
+      await round.refund('100', reference === 'named' ? own.id : undefined);
+      expect(await round.funds()).toEqual({ cash: '100.00', bonus: '0.00' });
+      await round.rollback(bonus.ref, '10');
+      expect(await round.funds()).toEqual({ cash: '100.00', bonus: '0.00' });
+      expect(await round.forfeited()).toBe('10.00');
+    },
+  );
+
+  it('returns own cash when an older refund of a mixed stake recorded only its bonus part', async () => {
+    const round = await openRound('105');
+    const own = await round.bet('100');
+    const first = await round.grant();
+    const mixed = await round.bet('15');
+    await lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' });
+    await round.rollback(mixed.ref, '15');
+    await dropLedgerReferences(first.grantId, { keepReversals: false });
+    await round.drainCash('5');
+    const second = await round.grant();
+    await round.bet('10');
+    await lifecycle.forfeit({ grantId: second.grantId, reason: 'admin', note: 'Staff forfeit' });
+
+    await round.rollback(own.ref, '100');
+
+    expect(await round.funds()).toEqual({ cash: '100.00', bonus: '0.00' });
+    expect(await round.forfeited()).toBe('10.00');
+  });
+
+  it('keeps a stake refunded on a closed grant in the max-bet total of the round', async () => {
+    const round = await openRound('0');
+    const first = await round.grant();
+    const refunded = await round.bet('10');
+    await lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' });
+    await round.rollback(refunded.ref, '10');
+    await round.grant(undefined, '12');
+
+    expect(
+      await harness.api.bet({ ...round.base, amount: '3', providerRefId: randomUUID() }),
+    ).toMatchObject({ status: 'refused' });
+    await round.bet('2');
+  });
+
+  it('drops a stake refunded on a live grant from the max-bet total of the round', async () => {
+    const round = await openRound('0');
+    await round.grant(undefined, '12');
+    const refunded = await round.bet('10');
+    await round.rollback(refunded.ref, '10');
+
+    await round.bet('10');
   });
 
   it('keeps a bonus stake outstanding when an earlier forfeit entry came from a win', async () => {
