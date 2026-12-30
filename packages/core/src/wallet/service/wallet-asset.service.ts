@@ -6,6 +6,7 @@ import {
   makeConflictError,
   makeNotFoundError,
   serializeRow,
+  type DrizzleTx,
 } from '@openora/core/server';
 import {
   PaymentAssetDescriptionSchema,
@@ -16,6 +17,7 @@ import {
   type PaymentProviderRegistry,
   type User,
   type WalletTransactionStatus,
+  type WalletTransactionType,
 } from '@openora/core/contracts';
 import {
   walletAsset,
@@ -247,6 +249,28 @@ export class WalletAssetService {
     };
   }
 
+  private async assertNoneInFlight(
+    txn: DrizzleTx,
+    currency: string,
+    network: string,
+    type?: WalletTransactionType,
+  ) {
+    const [inFlight] = await txn
+      .select({ n: count() })
+      .from(walletTransaction)
+      .where(
+        and(
+          eq(walletTransaction.currency, currency),
+          eq(walletTransaction.network, network),
+          inArray(walletTransaction.status, [...IN_FLIGHT_TRANSACTION_STATUSES]),
+          type && eq(walletTransaction.type, type),
+        ),
+      );
+    if ((inFlight?.n ?? 0) > 0) {
+      throw new WalletAssetHasInFlightTransactionsError();
+    }
+  }
+
   private assertProviderNameValid(providerName: string | undefined) {
     if (providerName !== undefined && !this.paymentProviders.names().includes(providerName)) {
       throw new WalletAssetUnknownProviderError();
@@ -315,6 +339,9 @@ export class WalletAssetService {
       ) {
         throw new WalletAssetChangedError();
       }
+      if (replacement && before.providerAssetId !== changes.providerAssetId) {
+        await this.assertNoneInFlight(txn, currency, network, 'withdrawal');
+      }
       const rows = await txn
         .update(walletAsset)
         .set({
@@ -380,19 +407,7 @@ export class WalletAssetService {
       if ((issued?.n ?? 0) > 0) {
         throw new WalletAssetHasIssuedAddressesError();
       }
-      const [inFlight] = await txn
-        .select({ n: count() })
-        .from(walletTransaction)
-        .where(
-          and(
-            eq(walletTransaction.currency, currency),
-            eq(walletTransaction.network, network),
-            inArray(walletTransaction.status, [...IN_FLIGHT_TRANSACTION_STATUSES]),
-          ),
-        );
-      if ((inFlight?.n ?? 0) > 0) {
-        throw new WalletAssetHasInFlightTransactionsError();
-      }
+      await this.assertNoneInFlight(txn, currency, network);
       await txn
         .delete(walletAsset)
         .where(and(eq(walletAsset.currency, currency), eq(walletAsset.network, network)));

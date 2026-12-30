@@ -127,7 +127,6 @@ import {
   type WalletTransaction,
   type AutoWithdrawalRule as AutoWithdrawalRuleRow,
   type WalletAutoWithdrawalConfig as WalletAutoWithdrawalConfigRow,
-  type WalletAssetRow,
   type WalletWithdrawalAddressRow,
 } from '../schema/index.js';
 import {
@@ -1270,8 +1269,8 @@ export class WalletService {
     await this.events.emitInTransaction(txn, 'wallet.deposit.completed', deposit);
   }
 
-  private assetsForCurrency(currency: string) {
-    return this.drizzle.db
+  private assetsForCurrency(currency: string, db: DrizzleDb | DrizzleTx = this.drizzle.db) {
+    return db
       .select({
         network: walletAsset.network,
         minWithdrawal: walletAsset.minWithdrawal,
@@ -2547,28 +2546,28 @@ export class WalletService {
     return { row: winner, replayed: true };
   }
 
-  private assertPayable({
-    asset,
-    amounts,
-    currency,
-    network,
-    destinationAddress,
-  }: {
-    asset: Pick<WalletAssetRow, 'decimals' | 'addressFormat'> | undefined;
-    amounts: readonly (string | null)[];
-    currency: string;
-    network: string | null;
-    destinationAddress: string | undefined;
-  }): void {
-    if (network === null) {
-      return;
+  private withdrawalTerms(
+    assets: Awaited<ReturnType<WalletService['assetsForCurrency']>>,
+    {
+      amount,
+      currency,
+      network,
+      destinationAddress,
+    }: { amount: string; currency: string; network?: string; destinationAddress?: string },
+  ) {
+    const settlementNetwork = resolveWithdrawalNetwork(assets, currency, network);
+    assertAboveMinimumWithdrawal(assets, amount, currency, settlementNetwork);
+    const fee = withdrawalFeeFor(assets, amount, currency, settlementNetwork);
+    if (settlementNetwork !== null) {
+      const asset = payableAsset(assets, settlementNetwork);
+      const decimals =
+        asset?.decimals ?? this.payment.withdrawalDecimals?.(currency, settlementNetwork) ?? null;
+      assertPayablePrecision(decimals, [amount, fee], currency, settlementNetwork);
+      if (destinationAddress) {
+        assertAddressFormat(destinationAddress, asset?.addressFormat ?? null, settlementNetwork);
+      }
     }
-    const decimals =
-      asset?.decimals ?? this.payment.withdrawalDecimals?.(currency, network) ?? null;
-    assertPayablePrecision(decimals, amounts, currency, network);
-    if (destinationAddress) {
-      assertAddressFormat(destinationAddress, asset?.addressFormat ?? null, network);
-    }
+    return { settlementNetwork, fee };
   }
 
   async withdraw({
@@ -2612,16 +2611,10 @@ export class WalletService {
     if (rail === 'crypto' && !destinationAddress) {
       throw new DestinationAddressRequiredError();
     }
-    const assets = await this.assetsForCurrency(currency);
-    const settlementNetwork = resolveWithdrawalNetwork(assets, currency, network);
-    assertAboveMinimumWithdrawal(assets, amount, currency, settlementNetwork);
-    const fee = withdrawalFeeFor(assets, amount, currency, settlementNetwork);
-    this.assertPayable({
-      asset: payableAsset(assets, settlementNetwork),
-      amounts: [amount, fee],
-      currency,
-      network: settlementNetwork,
-      destinationAddress,
+    const requested = { amount, currency, destinationAddress };
+    const { settlementNetwork } = this.withdrawalTerms(await this.assetsForCurrency(currency), {
+      ...requested,
+      network,
     });
     const destinationWalletId = await this.requireWhitelistedWalletId(
       userId,
@@ -2660,6 +2653,13 @@ export class WalletService {
       }
       if (await this.isWithdrawalHeld(txn, userId)) {
         throw new WithdrawalHeldError();
+      }
+      const { fee, settlementNetwork: payoutNetwork } = this.withdrawalTerms(
+        await this.assetsForCurrency(currency, txn).for('share'),
+        { ...requested, network: settlementNetwork ?? undefined },
+      );
+      if (settlementNetwork === null && payoutNetwork !== null) {
+        throw new AmbiguousNetworkError(currency, payoutNetwork);
       }
 
       const { row, replayed } = await this.insertIdempotentTransaction(txn, {

@@ -1,13 +1,14 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as z from 'zod';
 import { WALLET_ASSET_CATALOG, type PaymentAssetDescription } from '@openora/core/contracts';
 import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
 import { DRIZZLE } from '@openora/core/server';
 import { PublicWalletAssetSchema, WalletAssetSchema } from '@openora/core/wallet/contract';
 import {
+  wallet,
   walletAsset,
   walletTransaction,
   walletWithdrawalAddress,
@@ -178,6 +179,26 @@ const withdrawalsIn = (currency: string) =>
     .select({ id: walletTransaction.id })
     .from(walletTransaction)
     .where(and(eq(walletTransaction.currency, currency), eq(walletTransaction.type, 'withdrawal')));
+
+async function settlesBeforeLockWait(request: Promise<unknown>, table: string) {
+  let settled = false;
+  const settle = () => {
+    settled = true;
+  };
+  void request.then(settle, settle);
+  await vi.waitFor(
+    async () => {
+      const { rows } = await db().execute<{ waiting: number }>(
+        sql`select count(*)::int as waiting from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'
+              and query ilike ${`%from "${table}"%`}`,
+      );
+      expect(settled || rows[0]?.waiting === 1).toBe(true);
+    },
+    { timeout: 10_000, interval: 50 },
+  );
+  return settled;
+}
 
 describe('creating a pair the provider describes', () => {
   it('stores what the provider says on a network core has no rule for, audits it and lists it', async () => {
@@ -372,6 +393,91 @@ describe('withdrawing from a described pair', () => {
 
     expect((await updateAsset(currency, { withdrawalFee: '0' })).status).toBe(200);
     expect((await withdraw(player, { amount: '10.123456' })).status).toBe(200);
+  });
+
+  it('refuses an amount the pair stopped paying out while the withdrawal was being checked', async () => {
+    const { currency } = await describedAsset();
+    const player = await fundedPlayer(currency);
+    const balance = await balanceOf(e2e, player.userId, currency);
+
+    const { settled, pending } = await db().transaction(async (txn) => {
+      await txn.update(walletAsset).set({ decimals: 2 }).where(eq(walletAsset.currency, currency));
+      const request = withdraw(player, { amount: '10.123456' });
+      return {
+        settled: await settlesBeforeLockWait(request, 'wallet_asset'),
+        pending: { request },
+      };
+    });
+
+    expect(settled).toBe(false);
+    expect((await pending.request).status).toBe(400);
+    expect(await balanceOf(e2e, player.userId, currency)).toBe(balance);
+    expect(await withdrawalsIn(currency)).toEqual([]);
+  });
+
+  it('refuses a withdrawal without a network when its first pair appears during the check', async () => {
+    const { currency } = await describedAsset();
+    const player = await fundedPlayer(currency);
+    const balance = await balanceOf(e2e, player.userId, currency);
+    const [pair] = await db()
+      .delete(walletAsset)
+      .where(eq(walletAsset.currency, currency))
+      .returning();
+    if (!pair) {
+      throw new Error('the pair was not created');
+    }
+
+    const { settled, pending } = await db().transaction(async (txn) => {
+      await txn.select().from(wallet).where(eq(wallet.userId, player.userId)).for('update');
+      const request = withdraw(player, {
+        amount: '10',
+        network: undefined,
+        destinationAddress: undefined,
+      });
+      const early = await settlesBeforeLockWait(request, 'wallet');
+      await db()
+        .insert(walletAsset)
+        .values({ ...pair, withdrawalFee: '1' });
+      return { settled: early, pending: { request } };
+    });
+
+    expect(settled).toBe(false);
+    expect((await pending.request).status).toBe(400);
+    expect(await balanceOf(e2e, player.userId, currency)).toBe(balance);
+    expect(await withdrawalsIn(currency)).toEqual([]);
+  });
+
+  it('keeps the provider asset while a withdrawal is in flight and still takes other edits', async () => {
+    const { currency, providerAssetId } = await describedAsset();
+    const player = await fundedPlayer(currency);
+    expect((await withdraw(player, { amount: '10.123456' })).status).toBe(200);
+    await db()
+      .update(walletTransaction)
+      .set({ status: 'pending' })
+      .where(
+        and(eq(walletTransaction.currency, currency), eq(walletTransaction.type, 'withdrawal')),
+      );
+    const coarser = newProviderAsset(currency, { decimals: 2 });
+
+    const refused = await updateAsset(currency, { providerAssetId: coarser.providerAssetId });
+
+    expect(refused).toMatchObject({
+      status: 409,
+      body: { data: { code: 'WALLET_ASSET_TRANSACTION_IN_FLIGHT' } },
+    });
+    expect(await rowOf(currency)).toMatchObject({ providerAssetId, decimals: 6 });
+    expect((await updateAsset(currency, { providerAssetId, minWithdrawal: '2' })).status).toBe(200);
+
+    await db()
+      .update(walletTransaction)
+      .set({ status: 'completed' })
+      .where(
+        and(eq(walletTransaction.currency, currency), eq(walletTransaction.type, 'withdrawal')),
+      );
+    expect((await updateAsset(currency, { providerAssetId: coarser.providerAssetId })).status).toBe(
+      200,
+    );
+    expect(await rowOf(currency)).toMatchObject({ decimals: 2 });
   });
 
   it('refuses to pay an address saved before the pair had a format', async () => {

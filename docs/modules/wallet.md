@@ -41,6 +41,9 @@ does not repeat it.
   All null means nobody described the pair, and the built-in rules and the adapter's
   `withdrawalDecimals` decide alone. Core does not backfill old pairs: an operator fills them with
   a one-off script. Saving the same provider asset id again does not ask the provider.
+  The provider asset cannot change while a withdrawal of the pair is in flight, and a withdrawal
+  re-reads the pair under a lock before the debit, so it is never debited in a precision the new
+  asset cannot pay.
 - **The custody surface.** Issued deposit addresses, saved payout destinations, per-player vendor
   containers, the sweep, reconciliation findings, and the withdrawal approval path.
 - **Its agent surface.** A read tool over a player's balances, recent money movement and
