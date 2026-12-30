@@ -63,10 +63,20 @@ rather than failing.
 - **Say which pairs you serve.** The asset catalog asks the binding whether it can handle a
   currency and network before an operator saves the pair, so an unsupported pair fails in an
   admin form rather than on a player's deposit screen.
+- **Describe the asset when the vendor can.** A binding that implements `describeAsset` lets an
+  operator add a pair on a network core has no rule for. Core calls it with the vendor's asset id
+  when a pair is created or its provider asset changes, before any database transaction, and stores
+  the answer on the pair; it replaces `supportsAsset` for that binding. Answer in core's vocabulary:
+  the currency and network must equal the pair's, or core refuses it. `decimals` is the most
+  fractional digits the vendor can pay out, `addressFormat` is one of `WALLET_ADDRESS_FORMATS`, and
+  the native currency and its asset id name what pays the network's gas. Answer null for an asset
+  the vendor does not know or a chain type without a format, and throw when the vendor cannot be
+  reached: null reads as unsupported, a throw as try again later. An answer that does not match
+  `PaymentAssetDescriptionSchema` counts as a throw.
 - **Say how precisely you pay out.** A vendor that cannot send more fractional digits than an
   asset carries implements `withdrawalDecimals(currency, network)`. The wallet then refuses a
   withdrawal whose amount or fee is finer at request time, before the debit, instead of the
-  payout failing after approval.
+  payout failing after approval. The decimals stored on the pair win over this method.
 - **Do not hold a transaction open across a vendor call.** Network calls belong outside the
   database transaction; persist a recoverable state first.
 

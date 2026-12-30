@@ -14,6 +14,9 @@ import {
   TimestampSchema,
   TotpStepUpCodeSchema,
   UuidSchema,
+  WalletAddressFormatSchema,
+  WalletAssetDecimalsSchema,
+  WalletNetworkLabelSchema,
   WalletNetworkSchema,
   WithdrawalPinSchema,
   WalletRailSchema,
@@ -21,6 +24,7 @@ import {
   WalletTransactionTypeSchema,
   WalletReconciliationFindingKindSchema,
   WalletReconciliationFindingStatusSchema,
+  type WalletAddressFormat,
   WALLET_TRANSACTION_STATUSES,
   WALLET_TRANSACTION_TYPES,
   WAGER_PRODUCTS,
@@ -57,21 +61,32 @@ const WalletAddressInputSchema = z.string().trim().min(8).max(128);
 
 const BASE58_LEGACY = '[a-km-zA-HJ-NP-Z1-9]{25,39}';
 
-const ADDRESS_PATTERN_BY_NETWORK: Record<string, RegExp> = {
-  SEGWIT: new RegExp(`^((bc1|tb1|bcrt1)[a-z0-9]{25,87}|[13mn2]${BASE58_LEGACY})$`),
-  BITCOIN_CASH: new RegExp(`^((bitcoincash:|bchtest:)?[qp][a-z0-9]{41}|[13mn2]${BASE58_LEGACY})$`),
-  LITECOIN: new RegExp(`^((ltc1|tltc1)[a-z0-9]{25,87}|[LM3Qmn2]${BASE58_LEGACY})$`),
-  DOGECOIN: new RegExp(`^[DA9nm2][a-km-zA-HJ-NP-Z1-9]{25,39}$`),
-  XRP_LEDGER: /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/,
-  ERC20: /^0x[a-fA-F0-9]{40}$/,
-  BEP20: /^0x[a-fA-F0-9]{40}$/,
-  TRC20: /^T[1-9A-HJ-NP-Za-km-z]{33}$/,
-  SOLANA: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/,
+const ADDRESS_FORMAT_BY_NETWORK: Partial<Record<string, WalletAddressFormat>> = {
+  SEGWIT: 'bitcoin',
+  BITCOIN_CASH: 'bitcoin_cash',
+  LITECOIN: 'litecoin',
+  DOGECOIN: 'dogecoin',
+  XRP_LEDGER: 'xrp',
+  ERC20: 'evm',
+  BEP20: 'evm',
+  TRC20: 'tron',
+  SOLANA: 'solana',
 };
 
-const BECH32_HRPS_BY_NETWORK: Record<string, readonly string[]> = {
-  SEGWIT: ['bc', 'tb', 'bcrt'],
-  LITECOIN: ['ltc', 'tltc'],
+const ADDRESS_PATTERN_BY_FORMAT: Record<WalletAddressFormat, RegExp> = {
+  bitcoin: new RegExp(`^((bc1|tb1|bcrt1)[a-z0-9]{25,87}|[13mn2]${BASE58_LEGACY})$`),
+  bitcoin_cash: new RegExp(`^((bitcoincash:|bchtest:)?[qp][a-z0-9]{41}|[13mn2]${BASE58_LEGACY})$`),
+  litecoin: new RegExp(`^((ltc1|tltc1)[a-z0-9]{25,87}|[LM3Qmn2]${BASE58_LEGACY})$`),
+  dogecoin: new RegExp(`^[DA9nm2][a-km-zA-HJ-NP-Z1-9]{25,39}$`),
+  xrp: /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/,
+  evm: /^0x[a-fA-F0-9]{40}$/,
+  tron: /^T[1-9A-HJ-NP-Za-km-z]{33}$/,
+  solana: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/,
+};
+
+const BECH32_HRPS_BY_FORMAT: Partial<Record<WalletAddressFormat, readonly string[]>> = {
+  bitcoin: ['bc', 'tb', 'bcrt'],
+  litecoin: ['ltc', 'tltc'],
 };
 
 const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
@@ -118,16 +133,25 @@ function hasValidBech32Checksum(address: string, hrp: string): boolean {
   return bech32Polymod(expanded) === (witnessVersion === 0 ? BECH32_CHECKSUM : BECH32M_CHECKSUM);
 }
 
+export function walletAddressFormatForNetwork(network: string): WalletAddressFormat | null {
+  return ADDRESS_FORMAT_BY_NETWORK[network.toUpperCase()] ?? null;
+}
+
 export function isWalletAddressValidForNetwork(address: string, network: string): boolean {
-  const key = network.toUpperCase();
-  const pattern = ADDRESS_PATTERN_BY_NETWORK[key];
-  if (!pattern) {
-    return address.length >= 8 && address.length <= 128;
-  }
+  const format = walletAddressFormatForNetwork(network);
+  return format === null
+    ? address.length >= 8 && address.length <= 128
+    : isWalletAddressValidForFormat(address, format);
+}
+
+export function isWalletAddressValidForFormat(
+  address: string,
+  format: WalletAddressFormat,
+): boolean {
   const lowered = address.toLowerCase();
-  const hrp = BECH32_HRPS_BY_NETWORK[key]?.find((prefix) => lowered.startsWith(`${prefix}1`));
+  const hrp = BECH32_HRPS_BY_FORMAT[format]?.find((prefix) => lowered.startsWith(`${prefix}1`));
   const candidate = hrp !== undefined && address === address.toUpperCase() ? lowered : address;
-  if (!pattern.test(candidate)) {
+  if (!ADDRESS_PATTERN_BY_FORMAT[format].test(candidate)) {
     return false;
   }
   return hrp === undefined || hasValidBech32Checksum(candidate, hrp);
@@ -590,6 +614,9 @@ export const PublicWalletAssetSchema = z.object({
   withdrawalFee: MoneyAmountSchema,
   depositEnabled: z.boolean(),
   withdrawalEnabled: z.boolean(),
+  decimals: WalletAssetDecimalsSchema.nullable(),
+  networkLabel: z.string().nullable(),
+  addressFormat: WalletAddressFormatSchema.nullable(),
 });
 export type PublicWalletAsset = z.infer<typeof PublicWalletAssetSchema>;
 
@@ -600,6 +627,9 @@ export const WalletAssetSchema = PublicWalletAssetSchema.extend({
   sweepDustThreshold: MoneyAmountSchema.nullable(),
   sweepFeeCeiling: MoneyAmountSchema.nullable(),
   poolLiquidityFloor: MoneyAmountSchema.nullable(),
+  nativeCurrency: z.string().nullable(),
+  nativeProviderAssetId: z.string().nullable(),
+  contractAddress: z.string().nullable(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });
@@ -623,6 +653,7 @@ export const CreateWalletAssetInputSchema = z.object({
   sweepDustThreshold: WalletAssetAmountSchema.optional(),
   sweepFeeCeiling: WalletAssetAmountSchema.optional(),
   poolLiquidityFloor: WalletAssetAmountSchema.optional(),
+  networkLabel: WalletNetworkLabelSchema.optional(),
 });
 export type CreateWalletAssetInput = z.infer<typeof CreateWalletAssetInputSchema>;
 
@@ -636,6 +667,7 @@ export const UpdateWalletAssetInputSchema = WalletAssetKeySchema.extend({
   sweepDustThreshold: WalletAssetAmountSchema.optional(),
   sweepFeeCeiling: WalletAssetAmountSchema.optional(),
   poolLiquidityFloor: WalletAssetAmountSchema.optional(),
+  networkLabel: WalletNetworkLabelSchema.optional(),
 });
 export type UpdateWalletAssetInput = z.infer<typeof UpdateWalletAssetInputSchema>;
 

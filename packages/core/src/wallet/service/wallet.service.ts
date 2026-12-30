@@ -4,7 +4,6 @@ import {
   type DrizzleDb,
   type DrizzleTx,
   makeNotFoundError,
-  serializeRow,
   makeConflictError,
   createDomainError,
   DrizzleService,
@@ -32,6 +31,7 @@ import {
   DEFAULT_PAYMENT_PROVIDER,
   PaymentRejectedError,
   type PaymentAdapter,
+  type WalletAddressFormat,
   type PaymentProviderRegistry,
   type PaymentWebhookEvent,
   type AdminUserDirectory,
@@ -164,10 +164,13 @@ import type {
   WithdrawalAvailability,
 } from '../contract/index.js';
 import {
+  isWalletAddressValidForFormat,
   OPEN_WITHDRAWALS_LIMIT,
   QUEUED_WITHDRAWAL_STATUSES,
   WITHDRAWAL_QUEUE_MAX_CURRENCIES,
 } from '../contract/index.js';
+
+import { WalletAssetService, WalletAssetUnknownProviderError } from './wallet-asset.service.js';
 
 const logger = createLogger('wallet');
 
@@ -386,44 +389,15 @@ export const DestinationAddressNotWhitelistedError = makeConflictError(
   'This payout address is not approved for withdrawals. Save it in your address book first',
 );
 
-export const WalletAssetNotFoundError = makeNotFoundError('WalletAsset');
-
-export const WalletAssetAlreadyExistsError = makeConflictError(
-  'WalletAssetAlreadyExistsError',
-  'An asset is already configured for this currency and network',
-);
-
-export const WalletAssetUnsupportedError = makeConflictError(
-  'WalletAssetUnsupportedError',
-  'The bound payment adapter cannot serve this currency and network',
-);
-
-export const WalletAssetInUseError = makeConflictError(
-  'WalletAssetInUseError',
-  'Players still hold a balance in this currency',
-  { code: 'WALLET_ASSET_BALANCE_HELD' },
-);
-
-export const WalletAssetHasIssuedAddressesError = makeConflictError(
-  'WalletAssetHasIssuedAddressesError',
-  'A deposit address was already issued for this currency and network',
-  { code: 'WALLET_ASSET_ADDRESS_ISSUED' },
-);
-
-export const WalletAssetUnknownProviderError = makeConflictError(
-  'WalletAssetUnknownProviderError',
-  'providerName is not a registered payment provider',
-);
-
-export const WalletAssetHasInFlightTransactionsError = makeConflictError(
-  'WalletAssetHasInFlightTransactionsError',
-  'A pending, on-hold or processing transaction exists for this currency and network',
-  { code: 'WALLET_ASSET_TRANSACTION_IN_FLIGHT' },
-);
-
 export const WithdrawalAddressAlreadyExistsError = makeConflictError(
   'WithdrawalAddressAlreadyExistsError',
   'This address is already saved for that currency and network',
+);
+
+export const WithdrawalAddressInvalidError = createDomainError<[network: string]>(
+  'WithdrawalAddressInvalidError',
+  (network) => `not a valid ${network} address`,
+  { reason: 'withdrawal_address_invalid' },
 );
 
 export const WithdrawalAddressLimitReachedError = createDomainError<[limit: number]>(
@@ -550,7 +524,7 @@ export function assertAboveMinimumWithdrawal(
   }
 }
 
-function payableAsset(assets: readonly WithdrawalAsset[], network: string | null) {
+function payableAsset<T extends WithdrawalAsset>(assets: readonly T[], network: string | null) {
   return assets.find(
     (candidate) => candidate.withdrawalEnabled && candidate.network.toUpperCase() === network,
   );
@@ -586,6 +560,16 @@ export function assertPayablePrecision(
     if (amount !== null && fraction.length > decimals) {
       throw new WithdrawalPrecisionError(amount, currency, network, decimals);
     }
+  }
+}
+
+function assertAddressFormat(
+  address: string,
+  format: WalletAddressFormat | null,
+  network: string,
+): void {
+  if (format !== null && !isWalletAddressValidForFormat(address, format)) {
+    throw new WithdrawalAddressInvalidError(network);
   }
 }
 
@@ -1031,12 +1015,6 @@ export const VELOCITY_IGNORED_STATUSES = [
 export const depositedAt = () =>
   sql<Date>`coalesce(${walletTransaction.reviewedAt}, ${walletTransaction.createdAt})`;
 
-export const IN_FLIGHT_TRANSACTION_STATUSES = [
-  'pending',
-  'on_hold',
-  'processing',
-] as const satisfies readonly WalletTransactionStatus[];
-
 const ACTIVITY_TRANSACTION_TYPES = ['deposit', 'withdrawal', 'bet', 'win', 'win_reversal'] as const;
 
 const hoursIn = (ms: number) => Math.round((Math.max(0, ms) / HOUR_MS) * 10) / 10;
@@ -1164,20 +1142,6 @@ function toAutoWithdrawalConfigDto(row: WalletAutoWithdrawalConfigRow): WalletAu
   };
 }
 
-const PUBLIC_ASSET_COLUMNS = {
-  currency: walletAsset.currency,
-  network: walletAsset.network,
-  minDeposit: walletAsset.minDeposit,
-  minWithdrawal: walletAsset.minWithdrawal,
-  withdrawalFee: walletAsset.withdrawalFee,
-  depositEnabled: walletAsset.depositEnabled,
-  withdrawalEnabled: walletAsset.withdrawalEnabled,
-};
-
-function toWalletAssetDto(row: WalletAssetRow): WalletAsset {
-  return serializeRow(row, { dateFields: ['createdAt', 'updatedAt'], decimalFields: [] });
-}
-
 export type WalletServiceDeps = {
   drizzle: DrizzleService;
   events: EventBus;
@@ -1206,6 +1170,7 @@ export type WalletServiceDeps = {
 };
 
 export class WalletService {
+  private readonly assets: WalletAssetService;
   private readonly drizzle: DrizzleService;
   private readonly events: EventBus;
   private readonly payment: PaymentAdapter;
@@ -1282,6 +1247,7 @@ export class WalletService {
     this.bonusLifecycle = bonusLifecycle;
     this.depositBonus = depositBonus;
     this.turnover = turnover;
+    this.assets = new WalletAssetService({ drizzle, payment, paymentProviders, audit });
   }
 
   private async depositCompleted(
@@ -1311,6 +1277,8 @@ export class WalletService {
         minWithdrawal: walletAsset.minWithdrawal,
         withdrawalFee: walletAsset.withdrawalFee,
         withdrawalEnabled: walletAsset.withdrawalEnabled,
+        decimals: walletAsset.decimals,
+        addressFormat: walletAsset.addressFormat,
       })
       .from(walletAsset)
       .where(eq(walletAsset.currency, currency.toUpperCase()));
@@ -2579,6 +2547,30 @@ export class WalletService {
     return { row: winner, replayed: true };
   }
 
+  private assertPayable({
+    asset,
+    amounts,
+    currency,
+    network,
+    destinationAddress,
+  }: {
+    asset: Pick<WalletAssetRow, 'decimals' | 'addressFormat'> | undefined;
+    amounts: readonly (string | null)[];
+    currency: string;
+    network: string | null;
+    destinationAddress: string | undefined;
+  }): void {
+    if (network === null) {
+      return;
+    }
+    const decimals =
+      asset?.decimals ?? this.payment.withdrawalDecimals?.(currency, network) ?? null;
+    assertPayablePrecision(decimals, amounts, currency, network);
+    if (destinationAddress) {
+      assertAddressFormat(destinationAddress, asset?.addressFormat ?? null, network);
+    }
+  }
+
   async withdraw({
     userId,
     amount,
@@ -2624,14 +2616,13 @@ export class WalletService {
     const settlementNetwork = resolveWithdrawalNetwork(assets, currency, network);
     assertAboveMinimumWithdrawal(assets, amount, currency, settlementNetwork);
     const fee = withdrawalFeeFor(assets, amount, currency, settlementNetwork);
-    if (settlementNetwork !== null) {
-      assertPayablePrecision(
-        this.payment.withdrawalDecimals?.(currency, settlementNetwork) ?? null,
-        [amount, fee],
-        currency,
-        settlementNetwork,
-      );
-    }
+    this.assertPayable({
+      asset: payableAsset(assets, settlementNetwork),
+      amounts: [amount, fee],
+      currency,
+      network: settlementNetwork,
+      destinationAddress,
+    });
     const destinationWalletId = await this.requireWhitelistedWalletId(
       userId,
       currency,
@@ -3892,170 +3883,41 @@ export class WalletService {
     });
   }
 
-  async listWalletAssets(): Promise<WalletAsset[]> {
-    const rows = await this.drizzle.db
-      .select()
-      .from(walletAsset)
-      .orderBy(asc(walletAsset.currency), asc(walletAsset.network));
-    return rows.map(toWalletAssetDto);
+  listWalletAssets(): Promise<WalletAsset[]> {
+    return this.assets.list();
   }
 
   listEnabledWalletAssets(): Promise<PublicWalletAsset[]> {
-    return this.drizzle.db
-      .select(PUBLIC_ASSET_COLUMNS)
-      .from(walletAsset)
-      .where(or(eq(walletAsset.depositEnabled, true), eq(walletAsset.withdrawalEnabled, true)))
-      .orderBy(asc(walletAsset.currency), asc(walletAsset.network));
+    return this.assets.listEnabled();
   }
 
-  async getWalletAsset(currency: string, network: string): Promise<WalletAsset | null> {
-    const [row] = await this.drizzle.db
-      .select()
-      .from(walletAsset)
-      .where(and(eq(walletAsset.currency, currency), eq(walletAsset.network, network)));
-    return row ? toWalletAssetDto(row) : null;
+  getWalletAsset(currency: string, network: string): Promise<WalletAsset | null> {
+    return this.assets.get(currency, network);
   }
 
-  private assertAdapterSupports(currency: string, network: string, providerName?: string) {
-    const adapter =
-      (providerName ? this.paymentProviders.get(providerName)?.adapter : undefined) ?? this.payment;
-    if (adapter.supportsAsset && !adapter.supportsAsset(currency, network)) {
-      throw new WalletAssetUnsupportedError();
-    }
-  }
-
-  private assertProviderNameValid(providerName: string | undefined) {
-    if (providerName !== undefined && !this.paymentProviders.names().includes(providerName)) {
-      throw new WalletAssetUnknownProviderError();
-    }
-  }
-
-  async createWalletAsset(
+  createWalletAsset(
     adminId: User['id'],
     input: CreateWalletAssetInput,
     meta?: ClientMeta,
   ): Promise<WalletAsset> {
-    this.assertProviderNameValid(input.providerName);
-    this.assertAdapterSupports(input.currency, input.network, input.providerName);
-    return this.drizzle.db.transaction(async (txn) => {
-      const rows = await txn.insert(walletAsset).values(input).onConflictDoNothing().returning();
-      const asset = toWalletAssetDto(findOneOrThrow(rows, new WalletAssetAlreadyExistsError()));
-      await this.audit.recordInTransaction(txn, {
-        actorId: adminId,
-        actorType: 'admin',
-        action: 'wallet.wallet_asset.created',
-        resourceType: 'wallet_asset',
-        resourceId: asset.id,
-        before: null,
-        after: asset,
-        ...meta,
-      });
-      return asset;
-    });
+    return this.assets.create(adminId, input, meta);
   }
 
-  async updateWalletAsset(
+  updateWalletAsset(
     adminId: User['id'],
-    { currency, network, ...changes }: UpdateWalletAssetInput,
+    input: UpdateWalletAssetInput,
     meta?: ClientMeta,
   ): Promise<WalletAsset> {
-    return this.drizzle.db.transaction(async (txn) => {
-      const [before] = await txn
-        .select()
-        .from(walletAsset)
-        .where(and(eq(walletAsset.currency, currency), eq(walletAsset.network, network)))
-        .for('update');
-      if (!before) {
-        throw new WalletAssetNotFoundError(`${currency}/${network}`);
-      }
-      if (changes.providerAssetId !== undefined) {
-        this.assertAdapterSupports(currency, network, before.providerName ?? undefined);
-      }
-      const rows = await txn
-        .update(walletAsset)
-        .set(changes)
-        .where(and(eq(walletAsset.currency, currency), eq(walletAsset.network, network)))
-        .returning();
-      const asset = toWalletAssetDto(
-        findOneOrThrow(rows, new WalletAssetNotFoundError(`${currency}/${network}`)),
-      );
-      await this.audit.recordInTransaction(txn, {
-        actorId: adminId,
-        actorType: 'admin',
-        action: 'wallet.wallet_asset.updated',
-        resourceType: 'wallet_asset',
-        resourceId: asset.id,
-        before: toWalletAssetDto(before),
-        after: asset,
-        ...meta,
-      });
-      return asset;
-    });
+    return this.assets.update(adminId, input, meta);
   }
 
-  async deleteWalletAsset(
+  deleteWalletAsset(
     adminId: User['id'],
     currency: string,
     network: string,
     meta?: ClientMeta,
   ): Promise<boolean> {
-    return this.drizzle.db.transaction(async (txn) => {
-      const [before] = await txn
-        .select()
-        .from(walletAsset)
-        .where(and(eq(walletAsset.currency, currency), eq(walletAsset.network, network)))
-        .for('update');
-      if (!before) {
-        return false;
-      }
-      const held = await txn
-        .select({ id: walletBalance.id })
-        .from(walletBalance)
-        .where(and(eq(walletBalance.currency, currency), sql`${walletBalance.amount} > 0`))
-        .for('update');
-      if (held.length > 0) {
-        throw new WalletAssetInUseError();
-      }
-      const [issued] = await txn
-        .select({ n: count() })
-        .from(walletDepositAddress)
-        .where(
-          and(
-            eq(walletDepositAddress.currency, currency),
-            eq(walletDepositAddress.network, network),
-          ),
-        );
-      if ((issued?.n ?? 0) > 0) {
-        throw new WalletAssetHasIssuedAddressesError();
-      }
-      const [inFlight] = await txn
-        .select({ n: count() })
-        .from(walletTransaction)
-        .where(
-          and(
-            eq(walletTransaction.currency, currency),
-            eq(walletTransaction.network, network),
-            inArray(walletTransaction.status, [...IN_FLIGHT_TRANSACTION_STATUSES]),
-          ),
-        );
-      if ((inFlight?.n ?? 0) > 0) {
-        throw new WalletAssetHasInFlightTransactionsError();
-      }
-      await txn
-        .delete(walletAsset)
-        .where(and(eq(walletAsset.currency, currency), eq(walletAsset.network, network)));
-      await this.audit.recordInTransaction(txn, {
-        actorId: adminId,
-        actorType: 'admin',
-        action: 'wallet.wallet_asset.deleted',
-        resourceType: 'wallet_asset',
-        resourceId: before.id,
-        before: toWalletAssetDto(before),
-        after: null,
-        ...meta,
-      });
-      return true;
-    });
+    return this.assets.delete(adminId, currency, network, meta);
   }
 
   private async destinationIsUnmatured(
@@ -5282,6 +5144,8 @@ export class WalletService {
     meta?: Partial<ClientMeta>,
   ): Promise<WithdrawalAddress> {
     await this.rateLimit(userId);
+    const asset = await this.getWalletAsset(input.currency, input.network);
+    assertAddressFormat(input.address, asset?.addressFormat ?? null, input.network);
 
     const reserved = await this.drizzle.db.transaction((txn) =>
       withAdvisoryXactLock(txn, `withdrawal-address-cap:${userId}`, async () => {

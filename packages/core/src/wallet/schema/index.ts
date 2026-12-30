@@ -6,6 +6,7 @@ import {
   decimal,
   timestamp,
   pgEnum,
+  check,
   index,
   uniqueIndex,
   boolean,
@@ -14,6 +15,7 @@ import {
   primaryKey,
 } from 'drizzle-orm/pg-core';
 import {
+  WALLET_ADDRESS_FORMATS,
   WALLET_RAILS,
   WALLET_TRANSACTION_STATUSES,
   WALLET_TRANSACTION_TYPES,
@@ -41,6 +43,7 @@ import {
   type WalletReconciliationFindingStatus,
   type TagKey,
   type WagerProduct,
+  MAX_ASSET_DECIMALS,
   MONEY_PRECISION,
   MONEY_SCALE,
 } from '@openora/core/contracts';
@@ -459,6 +462,8 @@ export const walletBonusRolloverConfig = pgTable('wallet_bonus_rollover_config',
   createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
+export const walletAddressFormatEnum = pgEnum('wallet_address_format', WALLET_ADDRESS_FORMATS);
+
 export const walletAsset = pgTable(
   'wallet_asset',
   {
@@ -475,13 +480,25 @@ export const walletAsset = pgTable(
     sweepDustThreshold: decimal({ precision: MONEY_PRECISION, scale: MONEY_SCALE }),
     sweepFeeCeiling: decimal({ precision: MONEY_PRECISION, scale: MONEY_SCALE }),
     poolLiquidityFloor: decimal({ precision: MONEY_PRECISION, scale: MONEY_SCALE }),
+    decimals: integer(),
+    networkLabel: text(),
+    addressFormat: walletAddressFormatEnum(),
+    nativeCurrency: text(),
+    nativeProviderAssetId: text(),
+    contractAddress: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()
       .defaultNow()
       .$onUpdateFn(() => new Date()),
   },
-  (t) => [uniqueIndex('wallet_asset_currency_network_idx').on(t.currency, t.network)],
+  (t) => [
+    uniqueIndex('wallet_asset_currency_network_idx').on(t.currency, t.network),
+    check(
+      'wallet_asset_decimals_check',
+      sql`${t.decimals} BETWEEN 0 AND ${sql.raw(String(MAX_ASSET_DECIMALS))}`,
+    ),
+  ],
 );
 
 export const walletCustodySweepStatusEnum = pgEnum(

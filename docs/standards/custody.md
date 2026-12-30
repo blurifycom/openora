@@ -72,3 +72,5 @@ inbound deposit.
   The credential that initiates a transfer is not the credential that signs it.
 - The asset catalog's write path asks the bound adapter whether it can serve a pair, so an
   unknown pair fails in the admin form and not on a player's deposit screen.
+- What a pair stores about its chain (decimals, address format, native asset, contract address)
+  comes from the custody provider, never from the client. Only the network label is an operator's.

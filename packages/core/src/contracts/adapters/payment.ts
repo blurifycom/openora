@@ -1,3 +1,4 @@
+import type { PaymentAssetDescription } from '../schemas/wallet-asset.js';
 import type {
   ProviderWithdrawalFailure,
   WalletDepositStatusEventStatus,
@@ -100,6 +101,8 @@ export type PaymentAdapter = {
   ): PaymentWebhookEvent | null;
 
   supportsAsset?(currency: string, network: string): boolean;
+
+  describeAsset?(providerAssetId: string): Promise<PaymentAssetDescription | null>;
 
   listSweepableBalances?(): Promise<CustodyBalance[]>;
 
