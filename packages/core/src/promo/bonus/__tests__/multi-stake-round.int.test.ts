@@ -75,6 +75,19 @@ async function dropZeroReversals(grantId: string) {
   });
 }
 
+async function setReturned(grantId: string, type: 'forfeit' | 'reversal', amount: string) {
+  const column = sql.identifier(type === 'forfeit' ? 'real_amount' : 'bonus_amount');
+  await db.drizzle.db.transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(
+      sql`update promo_grant_entry set ${column} = ${amount} where grant_id = ${grantId} and type = ${type} and external_round_id is not null`,
+    );
+    await tx.execute(
+      sql`update promo_grant set bonus_balance = (select sum(bonus_amount) from promo_grant_entry where grant_id = ${grantId}) where id = ${grantId}`,
+    );
+  });
+}
+
 async function dropNamedBet(betId: string) {
   await db.drizzle.db.transaction(async (tx) => {
     await tx.execute(sql`set local session_replication_role = replica`);
@@ -517,26 +530,88 @@ describe('a round holding several stakes', () => {
     },
   );
 
-  it('leaves a live grant its refund when nothing else in the round is outstanding', async () => {
+  it('gives no refund to a stake that smaller refunds had used up before more cash was staked', async () => {
     const round = await openRound('10');
-    const { id } = await round.bet('10');
-    await round.refund('5', id);
-    await dropNamedBet(id);
-    await round.refund('5', id);
-    await dropNamedBet(id);
-    const older = await round.grant(undefined, undefined, '4');
     await round.bet('10');
-    await lifecycle.forfeit({ grantId: older.grantId, reason: 'admin', note: 'Staff forfeit' });
-    await round.refund('10');
-    await dropLedgerReferences(older.grantId, { keepReversals: false });
-    await round.drainCash('10');
+    await round.refund('5');
+    await round.refund('5');
+    await round.topUp('10');
+    await round.bet('20');
     await round.grant();
     await round.bet('10');
     expect(await round.funds()).toEqual({ cash: '0.00', bonus: '0.00' });
 
     await round.paying('10', () => round.refund('10'));
-
     expect(await round.funds()).toEqual({ cash: '0.00', bonus: '10.00' });
+    await round.paying('20', () => round.refund('20'));
+
+    expect(await round.funds()).toEqual({ cash: '20.00', bonus: '10.00' });
+  });
+
+  it.each(['0', '20'])(
+    'leaves a live grant its refund when older stakes are used up and %s of own cash is staked',
+    async (ownCash) => {
+      const round = await openRound(moneyAdd('10', ownCash));
+      await round.bet('10');
+      await round.refund('5');
+      await round.refund('5');
+      if (ownCash !== '0') {
+        await round.bet(ownCash);
+      }
+      const older = await round.grant(undefined, undefined, '4');
+      await round.bet('10');
+      await lifecycle.forfeit({ grantId: older.grantId, reason: 'admin', note: 'Staff forfeit' });
+      await round.refund('10');
+      await dropLedgerReferences(older.grantId, { keepReversals: false });
+      await round.drainCash('10');
+      await round.grant();
+      await round.bet('10');
+      expect(await round.funds()).toEqual({ cash: '0.00', bonus: '0.00' });
+
+      await round.paying('10', () => round.refund('10'));
+
+      expect(await round.funds()).toEqual({ cash: '0.00', bonus: '10.00' });
+    },
+  );
+
+  it.each(['refund', 'win'] as const)(
+    'gives a %s that matches no stake to the live grant when an older refund left no entry',
+    async (kind) => {
+      const round = await openRound('10');
+      const older = await round.grant(undefined, undefined, '4');
+      await round.bet('10');
+      await lifecycle.forfeit({ grantId: older.grantId, reason: 'admin', note: 'Staff forfeit' });
+      await round.refund('10');
+      await dropLedgerReferences(older.grantId, { keepReversals: false });
+      await round.drainCash('10');
+      await round.grant();
+      await round.bet('10');
+
+      await round.paying<unknown>('5', () => (kind === 'win' ? round.win('5') : round.refund('5')));
+
+      expect(await round.funds()).toEqual({ cash: '0.00', bonus: '5.00' });
+    },
+  );
+
+  it('returns named own cash in full when older forfeits exceed the stake of their grant', async () => {
+    const round = await openRound('6');
+    const own = await round.bet('6');
+    const older = await round.grant();
+    const first = await round.bet('6');
+    await lifecycle.forfeit({ grantId: older.grantId, reason: 'admin', note: 'Staff forfeit' });
+    const live = await round.grant();
+    const second = await round.bet('6');
+    await round.refund('6', first.id);
+    await round.refund('6', second.id);
+    await dropLedgerReferences(older.grantId, { keepReversals: false });
+    await dropLedgerReferences(live.grantId, { keepReversals: true });
+    await setReturned(older.grantId, 'forfeit', '7');
+    await setReturned(live.grantId, 'reversal', '5');
+    const { bonus } = await round.funds();
+
+    await round.refund('6', own.id);
+
+    expect(await round.funds()).toEqual({ cash: '6.00', bonus });
   });
 
   it('splits a refund that matches no stake over everything outstanding in the round', async () => {

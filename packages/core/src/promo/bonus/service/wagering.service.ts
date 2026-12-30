@@ -5,7 +5,6 @@ import {
   type BonusFreeFundsOrder,
   type BonusCloseRoundArgs,
   type BonusCompletion,
-  type BonusRoundBet,
   type BonusSettleArgs,
   type BonusSettleOutcome,
   type BonusWagerArgs,
@@ -38,12 +37,10 @@ import {
   withHiddenReturns,
   unattributedOutstanding,
   winShares,
-  fitsRound,
-  potsBefore,
-  type FundedBet,
-  withoutRefunded,
+  capUncertain,
+  reversalSplit,
+  openBetFunding,
   moveFunding,
-  belongsTo,
 } from '../shared/round-funding.js';
 import { effectiveContribution, weightedStake } from '../shared/wagering-weight.js';
 import {
@@ -52,7 +49,6 @@ import {
   betClass,
   clampCounters,
   isDepleted,
-  splitWithin,
   sumSplit,
   type FundBucket,
   type FundSplit,
@@ -299,9 +295,11 @@ export class WageringService implements BonusWageringCommands {
       MONEY_ZERO,
     );
     const unattributed = unattributedOutstanding(args, attributed);
-    const pots = potsOf(outstanding, unattributed);
+    const uncapped = potsOf(outstanding, unattributed);
+    const payable = withHiddenReturns(stakes, uncapped, unattributed);
+    const pots = capUncertain(uncapped, payable, stakes);
     const shares = reversal
-      ? await this.reversalShares(tx, args, stakes, { pots, unattributed })
+      ? await this.reversalShares(tx, args, stakes, { pots, payable })
       : winShares(args, stakes, pots);
     const slices = outstanding.map((row, i) => ({
       row,
@@ -369,11 +367,10 @@ export class WageringService implements BonusWageringCommands {
     tx: DrizzleTx,
     args: BonusSettleArgs,
     stakes: readonly RoundStake[],
-    { pots, unattributed }: { pots: readonly string[]; unattributed: string },
+    { pots, payable }: { pots: readonly string[]; payable: readonly string[] },
   ): Promise<string[]> {
-    const payable = withHiddenReturns(stakes, pots, unattributed);
     const funding = await this.reversedBetFunding(tx, args, stakes, payable);
-    const shares = splitWithin(args.amount, funding ?? pots, payable);
+    const shares = reversalSplit(args.amount, { weights: funding ?? pots, payable }, stakes);
     if (shares === null) {
       throw new Error(
         `a reversal of ${args.amount} is over what round ${args.externalRoundId} has outstanding`,
@@ -389,49 +386,21 @@ export class WageringService implements BonusWageringCommands {
     payable: readonly string[],
   ): Promise<string[] | null> {
     const named = args.round?.namedBet;
-    const bets = named ? [named] : (args.round?.sameAmountBets ?? []);
-    if (bets.length === 0) {
+    const moves = args.round?.moves ?? [];
+    if (!named && moves.length === 0) {
       return null;
     }
-    const refunds = named ? [] : (args.round?.sameAmountRefunds ?? []);
-    const entries = await this.moveEntries(tx, args, [...bets, ...refunds]);
-    const staked = entries.filter((entry) => entry.type === 'stake');
-    const returned = entries.filter((entry) => entry.type !== 'stake');
-    const reversedAt = new Set(args.round?.reversedAt?.map((at) => at.getTime()));
-    const history = {
-      staked,
-      returned: returned.filter(
-        (entry) => entry.type === 'reversal' || reversedAt.has(entry.createdAt.getTime()),
-      ),
-    };
-    const fundings = bets.flatMap((bet) => {
-      const funding = moveFunding(bet, staked, stakes);
-      return funding === null ? [] : [{ placedAt: bet.placedAt, funding }];
-    });
-    if (named) {
-      return fundings[0]?.funding ?? null;
-    }
-    const open = refunds.reduce<readonly FundedBet[]>((left, refund) => {
-      const used = moveFunding(refund, returned, stakes);
-      return used === null
-        ? left
-        : withoutRefunded(
-            left,
-            {
-              placedAt: refund.placedAt,
-              funding: used,
-              reversedGrants: returned
-                .filter((entry) => entry.type === 'reversal' && belongsTo(refund, entry))
-                .map(({ grantId }) => grantId),
-              potsBefore: potsBefore(refund, history, stakes),
-            },
-            stakes,
-          );
-    }, fundings);
-    return open.find(({ funding }) => fitsRound(funding, payable, stakes))?.funding ?? null;
+    const entries = await this.moveEntries(tx, args);
+    return named
+      ? moveFunding(
+          named,
+          entries.filter((entry) => entry.type === 'stake'),
+          stakes,
+        )
+      : openBetFunding(args.amount, moves, entries, { stakes, payable });
   }
 
-  private async moveEntries(tx: DrizzleTx, args: RoundKey, moves: readonly BonusRoundBet[]) {
+  private async moveEntries(tx: DrizzleTx, args: RoundKey) {
     return tx
       .select({
         type: promoGrantEntry.type,
@@ -448,13 +417,6 @@ export class WageringService implements BonusWageringCommands {
         and(
           entryRoundWhere(args),
           inArray(promoGrantEntry.type, ['stake', 'reversal', 'forfeit', 'convert']),
-          or(
-            isNull(promoGrantEntry.walletTransactionId),
-            inArray(
-              promoGrantEntry.walletTransactionId,
-              moves.map((move) => move.transactionId),
-            ),
-          ),
         ),
       );
   }

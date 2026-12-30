@@ -12,8 +12,7 @@ import {
   moneySubtract,
   type DrizzleDb,
 } from '@openora/core/server';
-import { and, asc, eq, isNotNull, isNull, ne, notExists, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, asc, eq, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { walletTransaction, type WalletTransaction } from '../schema/index.js';
 
 export class ReversalRefused extends Error {
@@ -67,55 +66,38 @@ export async function roundTotalsBefore(
   return { ...totals, reversedAt: totals.reversedAt.map((at) => new Date(at)) };
 }
 
-export async function reversedBets(
+export async function movesToReverse(
   txn: DrizzleDb,
   reversal: WalletTransaction,
   round: RoundRef,
-): Promise<Pick<BonusRoundLedger, 'namedBet' | 'sameAmountBets' | 'sameAmountRefunds'>> {
+): Promise<Pick<BonusRoundLedger, 'namedBet' | 'moves'>> {
   const t = walletTransaction;
-  const naming = alias(t, 'naming');
-  const named = reversal.reversedTransactionId;
   const move = { transactionId: t.id, amount: t.amount, placedAt: t.createdAt };
-  const bets = await txn
-    .select(move)
-    .from(t)
-    .where(
-      and(
-        roundRows(reversal, round),
-        eq(t.type, 'bet'),
-        eq(t.direction, 'debit'),
-        named
-          ? eq(t.id, named)
-          : and(
-              eq(t.amount, reversal.amount),
-              notExists(
-                txn
-                  .select({ id: naming.id })
-                  .from(naming)
-                  .where(eq(naming.reversedTransactionId, t.id)),
-              ),
-            ),
-      ),
-    )
-    .orderBy(asc(t.createdAt), asc(t.id));
+  const isBet = and(eq(t.type, 'bet'), eq(t.direction, 'debit'));
+  const named = reversal.reversedTransactionId;
   if (named) {
-    return { namedBet: bets[0] };
+    const [namedBet] = await txn
+      .select(move)
+      .from(t)
+      .where(and(roundRows(reversal, round), isBet, eq(t.id, named)));
+    return { namedBet };
   }
-  const refunds = await txn
-    .select(move)
+  const moves = await txn
+    .select({
+      ...move,
+      kind: sql<'bet' | 'bet_reversal'>`${t.type}`,
+      reversedTransactionId: t.reversedTransactionId,
+    })
     .from(t)
     .where(
       and(
         roundRows(reversal, round),
-        eq(t.type, 'bet_reversal'),
-        eq(t.direction, 'credit'),
-        eq(t.amount, reversal.amount),
-        isNull(t.reversedTransactionId),
+        or(isBet, and(eq(t.type, 'bet_reversal'), eq(t.direction, 'credit'))),
         ne(t.id, reversal.id),
       ),
     )
     .orderBy(asc(t.createdAt), asc(t.id));
-  return { sameAmountBets: bets, sameAmountRefunds: refunds };
+  return { moves };
 }
 
 export async function roundCorrectable(

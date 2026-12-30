@@ -45,13 +45,17 @@ export class MaxBetExceededError extends Error {
 
 export type BonusRoundBet = { transactionId: string; amount: string; placedAt: Date };
 
+export type BonusRoundMove = BonusRoundBet & {
+  kind: Extract<WalletTransactionType, 'bet' | 'bet_reversal'>;
+  reversedTransactionId: string | null;
+};
+
 export type BonusRoundLedger = {
   staked: string;
   reversedBefore: string;
   reversedAt?: readonly Date[];
   namedBet?: BonusRoundBet;
-  sameAmountBets?: readonly BonusRoundBet[];
-  sameAmountRefunds?: readonly BonusRoundBet[];
+  moves?: readonly BonusRoundMove[];
 };
 
 export type BonusSettleArgs = {
