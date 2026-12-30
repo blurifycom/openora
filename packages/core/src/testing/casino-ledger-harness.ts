@@ -170,11 +170,13 @@ export async function seedCasinoGrant(
     excludedProducts = [],
     contributionPercent = '100',
     maxBet,
+    wageringMultiplier = '2',
   }: {
     userId: string;
     excludedProducts?: ['casino'] | [];
     contributionPercent?: string;
     maxBet?: string;
+    wageringMultiplier?: string;
   },
 ) {
   const { db } = testDb.drizzle;
@@ -195,7 +197,7 @@ export async function seedCasinoGrant(
       sourceRef: randomUUID(),
       actor: { type: 'system' },
       terms: {
-        wageringMultiplier: '2',
+        wageringMultiplier,
         expiryDays: 30,
         weightProfileId: profile.id,
         excludedProducts,

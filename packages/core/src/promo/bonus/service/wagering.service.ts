@@ -347,6 +347,10 @@ export class WageringService implements BonusWageringCommands {
       });
     }
 
+    if (reversal && slices.every(({ slice }) => !isPositive(sumSplit(slice)))) {
+      await this.recordOwnCashRefund(tx, args, stakes);
+    }
+
     const realShare = moneySubtract(moneySubtract(args.amount, settled), forfeited);
     const attributedReturned = slices.reduce(
       (sum, { slice }) => moneyAdd(sum, sumSplit(slice)),
@@ -404,7 +408,17 @@ export class WageringService implements BonusWageringCommands {
       const used = moveFunding(refund, returned, stakes);
       return used === null
         ? left
-        : withoutRefunded(left, { placedAt: refund.placedAt, funding: used }, stakes);
+        : withoutRefunded(
+            left,
+            {
+              placedAt: refund.placedAt,
+              funding: used,
+              recorded: returned.some(
+                (entry) => entry.walletTransactionId === refund.transactionId,
+              ),
+            },
+            stakes,
+          );
     }, fundings);
     return open.find(({ funding }) => fitsPots(funding, pots))?.funding ?? null;
   }
@@ -435,6 +449,28 @@ export class WageringService implements BonusWageringCommands {
           ),
         ),
       );
+  }
+
+  private async recordOwnCashRefund(
+    tx: DrizzleTx,
+    args: BonusSettleArgs,
+    stakes: readonly RoundStake[],
+  ) {
+    const older = stakes.find((stake) => stake.hasOlderStake);
+    if (!older || !args.walletTransactionId || args.round?.namedBet) {
+      return;
+    }
+    await tx.insert(promoGrantEntry).values({
+      grantId: older.grantId,
+      userId: args.userId,
+      currency: args.currency,
+      type: 'reversal',
+      bonusAmount: MONEY_ZERO,
+      balanceAfter: await this.grantBalance(tx, older.grantId),
+      providerName: args.providerName,
+      externalRoundId: args.externalRoundId,
+      walletTransactionId: args.walletTransactionId,
+    });
   }
 
   private async settleClosedGrant(
@@ -880,6 +916,7 @@ export class WageringService implements BonusWageringCommands {
           ),
       ),
     );
+    const hasOlderStake = sql<boolean>`bool_or(${onStake} and ${promoGrantEntry.walletTransactionId} is null)`;
     const total = (
       when: typeof onStake,
       column: (typeof promoGrantEntry)[
@@ -902,7 +939,9 @@ export class WageringService implements BonusWageringCommands {
         unlinkedReturned: total(onReversal, promoGrantEntry.unlinkedAmount),
         linkedReturned: total(onReversal, promoGrantEntry.linkedAmount),
         returnedWhileLive: sql<string>`sum(case when ${whileLive} then ${promoGrantEntry.bonusAmount} + ${promoGrantEntry.realAmount} else 0 end)::text`,
-        mayHideReturn: sql<boolean>`${promoGrant.closedAt} is not null and bool_or(${onStake} and ${promoGrantEntry.walletTransactionId} is null)`,
+        hasOlderStake,
+        mayHideReturn: sql<boolean>`${promoGrant.closedAt} is not null and ${hasOlderStake}`,
+        closedAt: promoGrant.closedAt,
         completed: sql<boolean>`${promoGrant.status} = 'completed'`,
       })
       .from(promoGrantEntry)

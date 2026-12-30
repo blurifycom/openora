@@ -16,7 +16,7 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 **A refund returns the funds of the bet it reverses.**
 
 - A refund that names its bet returns that bet's funds. A partial one returns them pro rata.
-- A refund that names no bet takes the oldest bet of the same amount that no refund has named and whose funds are all still outstanding. Each earlier refund that named none has used up one bet of its amount and its funds that was placed before it, so a second refund takes another bet. An older refund on a closed bonus left part of its funds out of the entries, so it is matched on the part it recorded.
+- A refund that names no bet takes the oldest bet of the same amount that no refund has named and whose funds are all still outstanding. Each earlier refund that named none has used up one bet of its amount and its funds that was placed before it, so a second refund takes another bet. A refund made before this change, on a bonus that was already closed, left part of its funds out of the entries, so it is matched on the part it recorded. Any other refund is matched on its exact funds.
 - With no such bet, it is split pro rata over everything outstanding.
 - What the chosen bet's funds no longer cover comes from the rest of the round. The amount is always paid in full; over what is outstanding, the wallet refuses it and nothing moves.
 
@@ -36,10 +36,11 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 - Each win and reversal with bonus wagering on reads the round's rows in the wallet ledger once more, through the round index.
 - Refunds and wins paid short before this change are not repaired. An operator finds them as credits whose real part is below the amount with no bonus entry to explain the rest.
 - In a round open at deploy, an earlier refund on a closed bonus can lack an entry: all of it on a completed bonus, the cash part on any other. That stake still counts as outstanding. A refund of own cash may therefore take up to that much more as cash than the entries leave for it, so it never falls to another bonus. Where that stake was not refunded after all, a later credit in the round can lean to cash.
+- A bet and a refund are ordered by the start of their transaction. When one transaction refunds a bet and then places another of the same amount in the same round, or two transactions overlap, a later refund that names no bet can return the funds of the wrong one. This was so before.
 - Older entries are matched by time alone. If one transaction placed two bets, or paid a win and a refund, in the same round before deploy, a later credit there can be split between cash and bonus differently.
 
 **Neutral:**
 
-- The history of a closed bonus can gain entries that move no bonus balance, some of them for zero.
+- The history of a closed bonus can gain entries that move no bonus balance, some of them for zero. In a round with a stake from before this change, a refund of own cash that names no bet leaves a zero entry on that bonus. The entry shows that the refund is recorded in full.
 - The max-bet rule is unchanged: a stake refunded while its bonus was live leaves the round's total, and one refunded after its bonus closed still counts. The total itself can be higher than before. A refund of own cash no longer takes the bonus stake off it, so a next bet that used to pass can now be refused.
 - Wagering progress is still taken back pro rata to the stake returned, per ADR-0063.

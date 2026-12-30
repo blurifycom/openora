@@ -17,8 +17,10 @@ export type RoundStake = {
   unlinkedReturned: string;
   linkedReturned: string;
   returnedWhileLive: string;
+  hasOlderStake: boolean;
   mayHideReturn: boolean;
   completed: boolean;
+  closedAt: Date | null;
 };
 
 export type Outstanding = ReturnType<typeof outstandingOf>;
@@ -108,18 +110,21 @@ export function fitsPots(funding: readonly string[], pots: readonly string[]): b
 }
 
 export type FundedBet = { placedAt: Date; funding: string[] };
+export type FundedRefund = FundedBet & { recorded: boolean };
 
 export function withoutRefunded(
   bets: readonly FundedBet[],
-  refund: FundedBet,
+  refund: FundedRefund,
   stakes: readonly RoundStake[],
 ): readonly FundedBet[] {
-  const hideable = hideableSlots(stakes);
+  const hideable = hideableSlots(stakes, refund);
   const earlier = bets.filter((bet) => bet.placedAt.getTime() <= refund.placedAt.getTime());
   const isReturned = (amount: string, slot: number) =>
     moneyCompare(amount, refund.funding[slot] ?? MONEY_ZERO) === 0;
   const isHidden = (slot: number) =>
-    slot === hideable.length || (hideable[slot] && !isPositive(refund.funding[slot] ?? MONEY_ZERO));
+    slot === hideable.length
+      ? hideable.includes(true)
+      : hideable[slot] && !isPositive(refund.funding[slot] ?? MONEY_ZERO);
   const refunded =
     earlier.find(({ funding }) => funding.every(isReturned)) ??
     earlier.find(({ funding }) =>
@@ -128,10 +133,16 @@ export function withoutRefunded(
   return bets.filter((bet) => bet !== refunded);
 }
 
-function hideableSlots(stakes: readonly RoundStake[]): boolean[] {
-  const cash = stakes.map((stake) => stake.mayHideReturn);
+function hideableSlots(stakes: readonly RoundStake[], refund: FundedRefund): boolean[] {
+  const cash = stakes.map(
+    ({ mayHideReturn, closedAt }) =>
+      !refund.recorded &&
+      mayHideReturn &&
+      closedAt !== null &&
+      closedAt.getTime() < refund.placedAt.getTime(),
+  );
   return [
-    ...stakes.map((stake) => stake.mayHideReturn && stake.completed),
+    ...stakes.map((stake, i) => cash[i] === true && stake.completed),
     ...cash,
     ...cash,
     ...cash,

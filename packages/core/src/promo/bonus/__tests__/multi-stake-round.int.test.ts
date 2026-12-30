@@ -111,11 +111,12 @@ async function openRound(cash: string) {
       tracked
         .filter((call) => call.userId === userId)
         .map(({ kind, realAmount }) => ({ kind, realAmount: cents(realAmount) })),
-    grant: async (contributionPercent?: string, maxBet?: string) => {
+    grant: async (contributionPercent?: string, maxBet?: string, wageringMultiplier?: string) => {
       const grant = await seedCasinoGrant(db, harness.grants, {
         userId,
         contributionPercent,
         maxBet,
+        wageringMultiplier,
       });
       grants.push(grant);
       return grant;
@@ -154,6 +155,10 @@ async function openRound(cash: string) {
     drainCash: (amount: string) =>
       db.drizzle.db.transaction((tx) =>
         harness.commands.debit(tx, { userId, amount, currency, type: 'manual_debit' }),
+      ),
+    topUp: (amount: string) =>
+      db.drizzle.db.transaction((tx) =>
+        harness.commands.credit(tx, { userId, amount, currency, type: 'manual_credit' }),
       ),
     takeBackRefund: (amount: string) =>
       db.drizzle.db.transaction(async (tx) => {
@@ -404,6 +409,42 @@ describe('a round holding several stakes', () => {
       await round.paying('10', () => round.refund('10'));
 
       expect(await round.funds()).toEqual({ cash: '0.00', bonus: '10.00' });
+    },
+  );
+
+  it.each(['before the refunds', 'between the refunds', 'after an older refund'])(
+    'keeps a cash stake open for its refund when an older grant closed %s',
+    async (closed) => {
+      const round = await openRound('40');
+      const own = await round.bet('10');
+      await round.bet('20');
+      const grant = await round.grant(undefined, undefined, '4');
+      await round.bet('10');
+      await round.bet('10');
+      await round.topUp('10');
+      await round.bet('10');
+      expect(await round.funds()).toEqual({ cash: '0.00', bonus: '0.00' });
+      const forfeit = () =>
+        lifecycle.forfeit({ grantId: grant.grantId, reason: 'admin', note: 'Staff forfeit' });
+      await dropLedgerReferences(grant.grantId, { keepReversals: true });
+
+      if (closed === 'before the refunds') {
+        await forfeit();
+      }
+      await round.refund('10');
+      await round.refund('10', own.id);
+      expect(await round.funds()).toEqual({ cash: '20.00', bonus: '0.00' });
+      if (closed === 'after an older refund') {
+        await dropLedgerReferences(grant.grantId, { keepReversals: true });
+      }
+      if (closed !== 'before the refunds') {
+        await forfeit();
+      }
+
+      await round.paying('10', () => round.refund('10'));
+
+      expect(await round.funds()).toEqual({ cash: '30.00', bonus: '0.00' });
+      expect(await round.forfeited()).toBe('0.00');
     },
   );
 
