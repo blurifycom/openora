@@ -45,7 +45,10 @@ export class MaxBetExceededError extends Error {
 
 export type BonusRoundBet = { transactionId: string; amount: string; placedAt: Date };
 
-export type BonusRoundRefund = BonusRoundBet & { reversedTransactionId: string | null };
+export type BonusRoundRefund = BonusRoundBet & {
+  outstandingAfter: string;
+  reversedBet: BonusRoundBet | null;
+};
 
 export type BonusRoundLedger = {
   staked: string;

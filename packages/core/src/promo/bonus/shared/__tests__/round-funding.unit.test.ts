@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { moneyAdd, moneyCompare } from '@openora/core/server';
+import { moneyCompare } from '@openora/core/server';
 import { roundPots } from '../round-funding.js';
 
 const row = (bonus: string, cash: string) => ({ bonus, linked: '0', unlinked: '0', free: cash });
@@ -8,18 +8,17 @@ const isSame = (pots: readonly string[], expected: readonly string[]) =>
   pots.every((pot, i) => moneyCompare(pot, expected[i] ?? '0') === 0);
 
 describe('roundPots', () => {
-  it('keeps own cash next to the funds of each grant', () => {
-    expect(isSame(roundPots([row('4', '6')], '5'), ['4', '0', '0', '6', '5'])).toBe(true);
+  it('counts what no grant accounts for as own cash', () => {
+    expect(isSame(roundPots([row('4', '6')], '15'), ['4', '0', '0', '6', '5'])).toBe(true);
   });
 
-  it('takes cash returned beyond a closed grant off the cash of the other grants', () => {
-    const pots = roundPots([row('0', '0'), row('7.5', '3.75')], '-1.25');
+  it('never counts more than the round has outstanding when a grant returned too much', () => {
+    const pots = roundPots([row('-2', '0'), row('3', '1')], '10');
 
-    expect(isSame(pots, ['0', '7.5', '0', '0', '0', '0', '0', '2.5', '0'])).toBe(true);
-    expect(moneyCompare(pots.reduce(moneyAdd), '10')).toBe(0);
+    expect(isSame(pots, ['0', '3', '0', '0', '0', '0', '0', '1', '6'])).toBe(true);
   });
 
-  it('never takes the excess off bonus funds', () => {
-    expect(isSame(roundPots([row('4', '1')], '-3'), ['4', '0', '0', '0', '0'])).toBe(true);
+  it('keeps the funds of each grant when the caller gives a smaller amount', () => {
+    expect(isSame(roundPots([row('5', '5')], '4'), ['5', '0', '0', '5', '0'])).toBe(true);
   });
 });

@@ -25,7 +25,7 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 
 **Entries name their ledger row.** Each stake, win and reversal entry stores the wallet row it belongs to, in a column that existed unused. An older entry without it is matched by the time both rows share, since one transaction writes them. That covers an older stake, and the forfeit an older refund left on a closed bonus.
 
-**What an older refund left out is worked out again.** Before this change a refund on a closed bonus recorded only the forfeited part, or nothing when the bonus was completed. Its split followed a fixed rule: pro rata over all that the entries showed outstanding at that time. Settlement repeats that rule and counts the missing part as returned, up to what the closed bonus still had outstanding. Cash paid beyond that comes off own cash first, then off the cash other bonuses have outstanding. Nothing is written back to the old entries.
+**What an older refund left out is worked out again.** Before this change a refund on a closed bonus recorded only the forfeited part, or nothing when the bonus was completed. Its split followed a fixed rule: pro rata over all that the entries showed outstanding at that time. Settlement repeats that rule and counts the missing part as returned, up to what the closed bonus still had outstanding. After each older refund the funds outstanding must add up to what the wallet had outstanding at that moment. When they add up to more, the excess comes off the funds of the bet the refund named, then own cash, then the cash other bonuses have outstanding, then whatever is left. So a stake placed after such a refund starts with its own funds alone. Nothing is written back to the old entries.
 
 ## Consequences
 
@@ -38,7 +38,7 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 
 - Each win and reversal with bonus wagering on reads the round's rows in the wallet ledger once more, through the round index. A reversal also reads the round's bonus entries row by row, and one that names no bet reads its bets too, so it costs more in a round with many of them.
 - Refunds and wins paid short before this change are not repaired. An operator finds them as credits whose real part is below the amount with no bonus entry to explain the rest.
-- A round open at deploy keeps what older refunds already paid, even where the old rule took it from the wrong stake. When they forfeited more on a closed bonus than it staked, the excess does not lower own cash.
+- A round open at deploy keeps what older refunds already paid, even where the old rule took it from the wrong stake. The excess is then taken off the other funds in a fixed order, which is a best reconstruction: the old entries do not say whose funds they were.
 - A bet and a refund are ordered by the start of their transaction. When one transaction refunds a bet and then places another of the same amount in the same round, or two transactions overlap, a later refund that names no bet can return the funds of the wrong one. The casino ledger API always names the bet it refunds. The sportsbook does too, except for a void that also returns collected debt, and that one runs in a transaction of its own. So this mostly concerns a consumer that credits refunds through the wallet port. Such a caller should name the bet.
 - Older entries are matched by time alone. If one transaction placed two bets, or paid a win and a refund, in the same round before deploy, a later credit there can be split between cash and bonus differently.
 

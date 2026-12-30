@@ -34,7 +34,7 @@ import {
   outstandingOf,
   roundPots,
   sliceOf,
-  unattributedOutstanding,
+  roundOutstanding,
   winShares,
   unrecordedReturns,
   withReturns,
@@ -300,12 +300,8 @@ export class WageringService implements BonusWageringCommands {
     const unrecorded = unrecordedReturns(refunds, entries, recorded);
     const stakes = withReturns(recorded, unrecorded);
     const outstanding = stakes.map((stake) => outstandingOf(stake));
-    const attributed = outstanding.reduce(
-      (sum, row) => moneyAdd(sum, moneyAdd(row.bonus, row.realTotal)),
-      MONEY_ZERO,
-    );
-    const unattributed = unattributedOutstanding(args, attributed);
-    const pots = roundPots(outstanding, unattributed);
+    const pots = roundPots(outstanding, roundOutstanding(args));
+    const attributed = pots.slice(0, -1).reduce(moneyAdd, MONEY_ZERO);
     const shares = reversal
       ? this.reversalShares(args, [...entries, ...unrecorded], { stakes, pots })
       : winShares(args, stakes, pots);

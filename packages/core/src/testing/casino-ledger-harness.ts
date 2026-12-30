@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   AUDIT_WRITER,
   BONUS_GRANTS,
+  BONUS_WAGERING,
   IDENTITY_READER,
   LEDGER_API_V1,
   MONEY_REPORTING,
@@ -80,6 +81,7 @@ export function createCasinoLedger(
   return {
     api: container.get(LEDGER_API_V1),
     grants: container.get(BONUS_GRANTS),
+    wagering: container.get(BONUS_WAGERING),
     commands: container.get(WALLET_COMMANDS),
     rgLedger: container.get(RG_LIMIT_LEDGER),
     reporting: container.get(MONEY_REPORTING),
