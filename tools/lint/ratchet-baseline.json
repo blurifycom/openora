@@ -3,14 +3,14 @@
     "max-params:BackofficeService.constructor": 5
   },
   "packages/core/src/audit/plugin.ts": {
-    "max-lines": 1370,
-    "max-lines-per-function:mapEventToRecord": 1205
+    "max-lines": 1381,
+    "max-lines-per-function:mapEventToRecord": 1216
   },
   "packages/core/src/casino/gaming/plugin.ts": {
     "max-lines-per-function:register": 240
   },
   "packages/core/src/casino/gaming/router/index.ts": {
-    "max-lines-per-function:createGamingRouter": 410
+    "max-lines-per-function:createGamingRouter": 416
   },
   "packages/core/src/casino/gaming/service/game-bulk.service.ts": {
     "max-lines-per-function:GameBulkService.setGamesActive": 134
@@ -70,7 +70,7 @@
     "max-params:WalletCorrectionExceedsRoundError.constructor": 5
   },
   "packages/core/src/contracts/schemas/events.ts": {
-    "max-lines": 1461
+    "max-lines": 1470
   },
   "packages/core/src/engagement/chat-commands/service/chat-commands.service.ts": {
     "max-params:ChatCommandsService.constructor": 6

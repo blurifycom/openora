@@ -257,6 +257,7 @@ Approve sets the game live the same way an enable does: it re-ranks the game's c
 | GET    | `/backoffice/gaming/categories/{id}`                     | Read a category's full config (sort key, direction, params)                      |
 | POST   | `/backoffice/gaming/categories`                          | Create a category (slug, name, translations, sort config defaults to `'manual'`) |
 | PATCH  | `/backoffice/gaming/categories/{id}`                     | Update a category's config, including sort key/direction/params                  |
+| DELETE | `/backoffice/gaming/categories/{id}`                     | Delete a category and its game links; the games stay                             |
 | GET    | `/backoffice/gaming/categories/{id}/games`               | Paginated list of category members with `position` and `pinnedPosition`          |
 | PUT    | `/backoffice/gaming/categories/{id}/games/order`         | Reorder games (switches to `'manual'` sort)                                      |
 | PUT    | `/backoffice/gaming/categories/{id}/games/pins`          | Update pinned slots (replace-all write)                                          |
@@ -266,6 +267,8 @@ Approve sets the game live the same way an enable does: it re-ranks the game's c
 | POST   | `/backoffice/gaming/categories/{id}/membership/evaluate` | Re-evaluate a rule-mode category now                                             |
 
 `POST`/`PATCH` on a category also accept `membershipMode` and `membershipRule`. The preview needs `game-config:view`. The preview, a create or update that sends a rule or switches to rule mode, and an on-demand evaluation also need `report:view` when a clause's definition sets `exposesReporting`, as the built-in `most_played` does. The check runs on the rule the write stores and the evaluation resolves, re-checked on every retry, so a rule another admin saves meanwhile is never applied on the strength of a check against the one before it.
+
+`DELETE` needs `game-config:delete` and takes any category: active or not, manual or rule mode, empty or full. The game links go with it through the foreign-key cascade; the games stay. An unknown or already deleted id is a 404. The delete locks the category row first, so it serializes with every writer in [Lock order](#lock-order): a bulk add that loses the race gets a 404, and a rank or membership job left for a deleted category completes without a failure event. Nothing outside the module is checked. A lobby section config that names the category keeps the stale id, and whoever renders the section handles it. A bonus weight row that names the slug stays too: once wagers stop carrying that slug, contribution falls through to the product or default weight, and a new category with the same slug picks the old row up.
 
 ## Admin game list geo filters
 
@@ -302,6 +305,7 @@ Every admin change to sort config, order, or pins emits an event carrying the ac
 Every event below, and the other admin catalogue writes (`gaming.tag.*`, `gaming.provider.*`, `gaming.game.updated`, `gaming.games.bulk_updated`, `gaming.games.reviewed`, `gaming.category.created`) and the membership evaluation events, is written to the outbox in the transaction that made the change, so the audit record commits with it and is never lost to a crash after commit. A rolled-back change leaves no event, and the audit record is keyed by the event id, so a redelivery writes it once. Three paths are not atomic with their change: `setGameAvailabilityInTransaction` never emits, so its caller writes `gaming.game.availability_changed` on its own transaction with `emitInTransaction`; `notifyGamesCreated` and `notifyGamesChanged` run after the importer has committed, so they make `gaming.games.created`, `gaming.games.changed` and the ledger projection durable from that point, not atomic with the import.
 
 - **`gaming.category.updated`** - `sortKey`, `sortDirection`, `sortParams`, etc. changed. Carries before/after snapshots of the full category config.
+- **`gaming.category.deleted`** - a category removed via the DELETE route. Carries `before` as the full category snapshot and `after` as `{ deleted, affectedGameCount }`: a count, not the ids, because a hand-picked category has no size cap and the payload is stored in both the outbox and the audit log.
 - **`gaming.category.games_reordered`** - Manual reorder via the PUT route. Carries `before`/`after` as the full ordered game-id lists (every member, not only previously-positioned ones), `sortKeyBefore`/`sortKeyAfter` to show the mode switch, and `sortDirectionBefore`/`sortDirectionAfter` plus `sortParamsBefore`/`sortParamsAfter` to show the direction/params reset a reorder always performs.
 - **`gaming.category.pins_updated`** - Pins replaced via the PUT route. Carries `before`/`after` as ordered lists of `{ gameId, position }` objects.
 

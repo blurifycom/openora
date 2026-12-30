@@ -719,6 +719,11 @@ export const gamingAdminContract = {
     .input(UpdateCategoryInputSchema)
     .output(GameCategoryDetailSchema),
 
+  deleteCategory: oc
+    .route({ method: 'DELETE', path: '/backoffice/gaming/categories/{id}' })
+    .input(IdInputSchema)
+    .output(z.boolean()),
+
   listAdminTags: oc
     .route({ method: 'GET', path: '/backoffice/gaming/tags' })
     .input(ListAdminTagsInputSchema)
