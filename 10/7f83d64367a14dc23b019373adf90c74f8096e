@@ -1,0 +1,60 @@
+packages/core/src/wallet/service/wallet-commands.service.ts
+  s_614934d588b0d1::t_55c00e4b7ad3f0 1
+  s_614934d588b0d1::t_41a152cfe17d5e 291,293,302,532,543,601-604
+  s_614934d588b0d1::t_79aa2d9a2ecb15 39-41,75-81,534-535,907-908,910,914-915,1263-1283,1288-1312
+  s_614934d588b0d1::t_5b1337e221291e 1122-1123,1284-1287
+  s_614934d588b0d1::t_88c116bee0ec26 66,1313
+packages/core/src/promo/bonus/service/wagering.service.ts
+  s_614934d588b0d1::t_41a152cfe17d5e 1,7,21,46-47,219,290,301,305-308,311,313-314,331-334,352,356-362,370-391,394-426,428-469,503,820,824-834,852,860-861,951-959,981-1073
+  s_614934d588b0d1::t_55c00e4b7ad3f0 392-393,427
+  s_614934d588b0d1::t_79aa2d9a2ecb15 171
+  s_614934d588b0d1::t_69fbf543b72ae6 1074
+packages/core/src/promo/bonus/__tests__/multi-stake-round.int.test.ts
+  s_614934d588b0d1::t_25dcb54fb54cd5 1-162,164,169-370
+  s_614934d588b0d1::t_c4032e6feb9235 163,165-168
+packages/core/src/promo/bonus/shared/fund-buckets.ts
+  s_614934d588b0d1::t_41a152cfe17d5e 159-177
+packages/core/src/promo/bonus/__tests__/bonus-ledger.int.test.ts
+  s_614934d588b0d1::t_25dcb54fb54cd5 4-9,11,29,33
+packages/core/src/contracts/adapters/bonus-wagering.ts
+  s_614934d588b0d1::t_41a152cfe17d5e 14,46-50,53-54,64-65
+  s_614934d588b0d1::t_55c00e4b7ad3f0 51-52
+docs/adr/0063-wagering-contribution-and-settlement-credit.md
+  s_614934d588b0d1::t_9b2abd4ce79707 6-7
+packages/core/src/wallet/service/round-ledger.service.ts
+  s_614934d588b0d1::t_79aa2d9a2ecb15 1-113
+packages/core/src/testing/casino-ledger-harness.ts
+  s_614934d588b0d1::t_41a152cfe17d5e 179-180,182
+  s_614934d588b0d1::t_25dcb54fb54cd5 13,35-40,164-178,183-210
+  s_614934d588b0d1::t_55c00e4b7ad3f0 181
+  s_614934d588b0d1::t_053ddc4942d994 211-212
+docs/adr/0073-round-settlement-follows-the-wallet-ledger.md
+  s_614934d588b0d1::t_9b2abd4ce79707 4,8,12,14-26,30-32,36-39,41-43
+  s_614934d588b0d1::t_ef155cdb12bd37 1-3,5-7,9-11,13,27-29,33-35,40
+tools/lint/ratchet-baseline.json
+  s_614934d588b0d1::t_5b1337e221291e 164,304-306
+packages/core/src/contracts/adapters/index.ts
+  s_614934d588b0d1::t_4e5bbbcd7547f7 150-151
+docs/modules/wallet.md
+  s_614934d588b0d1::t_9b2abd4ce79707 99-101
+packages/core/src/promo/bonus/__tests__/fund-buckets.unit.test.ts
+  s_614934d588b0d1::t_caf2c687bf6692 251-254,257,262,266-268
+  s_614934d588b0d1::t_4e5bbbcd7547f7 15,249-250,255-256,258-261,263-265,269-274
+  s_614934d588b0d1::t_df5269d069e316 275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "107f83d64367a14dc23b019373adf90c74f8096e",
+  "prompts": {},
+  "sessions": {
+    "s_614934d588b0d1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5fc8916a-0b89-41b7-af12-a745d8616072",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Oleksandr Kapituła <oleksandr@dev-effectivity.pl>"
+    }
+  }
+}
