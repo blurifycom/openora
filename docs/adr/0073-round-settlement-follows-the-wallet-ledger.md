@@ -16,7 +16,7 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 **A refund returns the funds of the bet it reverses.**
 
 - A refund that names its bet returns that bet's funds. A partial one returns them pro rata.
-- A refund that names no bet takes the oldest bet of the same amount that no refund has named and whose funds are all still outstanding. Each earlier refund that named none has used up one bet of its amount and its funds, so a second refund takes another bet.
+- A refund that names no bet takes the oldest bet of the same amount that no refund has named and whose funds are all still outstanding. Each earlier refund that named none has used up one bet of its amount and its funds that was placed before it, so a second refund takes another bet. An older refund on a closed bonus left part of its funds out of the entries, so it is matched on the part it recorded.
 - With no such bet, it is split pro rata over everything outstanding.
 - What the chosen bet's funds no longer cover comes from the rest of the round. The amount is always paid in full; over what is outstanding, the wallet refuses it and nothing moves.
 

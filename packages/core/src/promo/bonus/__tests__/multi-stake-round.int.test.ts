@@ -366,6 +366,47 @@ describe('a round holding several stakes', () => {
     expect(await round.funds()).toEqual({ cash: '20.00', bonus: '10.00' });
   });
 
+  it('keeps a stake open when the refund before it had no stake of that amount to take', async () => {
+    const round = await openRound('20');
+    await round.bet('20');
+    await round.paying('10', () => round.refund('10'));
+    await round.bet('10');
+    await round.grant();
+    await round.bet('10');
+    expect(await round.funds()).toEqual({ cash: '0.00', bonus: '0.00' });
+
+    await round.paying('10', () => round.refund('10'));
+    expect(await round.funds()).toEqual({ cash: '10.00', bonus: '0.00' });
+    await round.paying('20', () => round.win('20'));
+    expect(await round.funds()).toEqual({ cash: '20.00', bonus: '10.00' });
+  });
+
+  it.each(['forfeited', 'completed'])(
+    'matches a refund to the next stake when an older one on a %s grant left its entries incomplete',
+    async (status) => {
+      const round = await openRound('10');
+      const first = await round.grant();
+      await round.bet('5');
+      await round.bet('10');
+      await round.bet('5');
+      await (status === 'completed'
+        ? harness.api.closeRound(round.base)
+        : lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' }));
+      expect((await first.row()).status).toBe(status);
+      await round.refund('10');
+      await dropLedgerReferences(first.grantId, { keepReversals: false });
+      await dropClosedReturns(first.grantId);
+      await round.drainCash(status === 'completed' ? '10' : '5');
+      await round.grant();
+      await round.bet('10');
+      expect(await round.funds()).toEqual({ cash: '0.00', bonus: '0.00' });
+
+      await round.paying('10', () => round.refund('10'));
+
+      expect(await round.funds()).toEqual({ cash: '0.00', bonus: '10.00' });
+    },
+  );
+
   it('splits a refund that matches no stake over everything outstanding in the round', async () => {
     const round = await openRound('90');
     await round.bet('90');
@@ -534,6 +575,20 @@ describe('a round holding several stakes', () => {
       await round.bet('2');
     },
   );
+
+  it('keeps a stake refunded on a closed grant in the max-bet total when its entries name no ledger row', async () => {
+    const round = await openRound('10');
+    const first = await round.grant();
+    const refunded = await round.bet('10');
+    await lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' });
+    await round.rollback(refunded.ref, '10');
+    await dropLedgerReferences(first.grantId, { keepReversals: true });
+    await round.grant(undefined, '12');
+
+    expect(
+      await harness.api.bet({ ...round.base, amount: '3', providerRefId: randomUUID() }),
+    ).toMatchObject({ status: 'refused' });
+  });
 
   it('drops a stake refunded on a live grant when the close that followed had begun earlier', async () => {
     const round = await openRound('0');
