@@ -69,7 +69,15 @@ function walk(dir: string, ext: string, acc: string[] = []): string[] {
 
 type ModuleInfo = { id: string; group: string; tables: string[]; routes: string[] };
 
-function extractRoutes(moduleId: string, router: string): string[] {
+function subRouterFile(routerFile: string, router: string, factory: string): string | undefined {
+  const from = router.match(
+    new RegExp(`import \\{[^}]*\\b${factory}\\b[^}]*\\} from '(\\./[^']+)\\.js'`),
+  )?.[1];
+  return from && join(dirname(routerFile), `${from}.ts`);
+}
+
+function extractRoutes(prefix: string, routerFile: string): string[] {
+  const router = read(routerFile);
   const stack: Array<{ indent: number; name: string }> = [];
   const routes: string[] = [];
   for (const line of router.split('\n')) {
@@ -87,7 +95,15 @@ function extractRoutes(moduleId: string, router: string): string[] {
     }
     const route = line.match(/^\s{2,}(\w+):\s*os\b/);
     if (route) {
-      routes.push([moduleId, ...stack.map((s) => s.name), route[1]].join('.'));
+      routes.push([prefix, ...stack.map((s) => s.name), route[1]].join('.'));
+      continue;
+    }
+    const [, name, factory] = line.match(/^\s{2,}(\w+):\s*(\w+)\(/) ?? [];
+    const subRouter = factory && subRouterFile(routerFile, router, factory);
+    if (subRouter) {
+      routes.push(
+        ...extractRoutes([prefix, ...stack.map((s) => s.name), name].join('.'), subRouter),
+      );
     }
   }
   return routes.sort();
@@ -97,9 +113,8 @@ function collectModules(): ModuleInfo[] {
   const out: ModuleInfo[] = [];
   for (const { id, domain, srcDir } of moduleSrcDirs()) {
     const schema = read(join(srcDir, 'schema', 'index.ts'));
-    const router = read(join(srcDir, 'router', 'index.ts'));
     const tables = [...schema.matchAll(/pgTable\(\s*'([^']+)'/g)].map((m) => m[1] ?? '').sort();
-    const routes = extractRoutes(id, router);
+    const routes = extractRoutes(id, join(srcDir, 'router', 'index.ts'));
     out.push({ id, group: domain, tables, routes });
   }
   return out;
