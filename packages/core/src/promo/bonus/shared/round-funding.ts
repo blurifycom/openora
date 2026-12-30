@@ -20,7 +20,6 @@ export type RoundStake = {
   hasOlderStake: boolean;
   mayHideReturn: boolean;
   completed: boolean;
-  closedAt: Date | null;
 };
 
 export type Outstanding = ReturnType<typeof outstandingOf>;
@@ -110,7 +109,7 @@ export function fitsPots(funding: readonly string[], pots: readonly string[]): b
 }
 
 export type FundedBet = { placedAt: Date; funding: string[] };
-export type FundedRefund = FundedBet & { recorded: boolean };
+export type FundedRefund = FundedBet & { reversedGrants: readonly PromoGrant['id'][] };
 
 export function withoutRefunded(
   bets: readonly FundedBet[],
@@ -135,11 +134,7 @@ export function withoutRefunded(
 
 function hideableSlots(stakes: readonly RoundStake[], refund: FundedRefund): boolean[] {
   const cash = stakes.map(
-    ({ mayHideReturn, closedAt }) =>
-      !refund.recorded &&
-      mayHideReturn &&
-      closedAt !== null &&
-      closedAt.getTime() < refund.placedAt.getTime(),
+    ({ grantId, mayHideReturn }) => mayHideReturn && !refund.reversedGrants.includes(grantId),
   );
   return [
     ...stakes.map((stake, i) => cash[i] === true && stake.completed),
@@ -163,6 +158,15 @@ function realMoved(entry: Pick<PromoGrantEntry, 'type' | 'realAmount'>): string 
   return isClosedReturn(entry) ? MONEY_ZERO : entry.realAmount;
 }
 
+export function belongsTo(
+  move: BonusRoundBet,
+  entry: Pick<PromoGrantEntry, 'walletTransactionId' | 'createdAt'>,
+): boolean {
+  return entry.walletTransactionId === null
+    ? entry.createdAt.getTime() === move.placedAt.getTime()
+    : entry.walletTransactionId === move.transactionId;
+}
+
 export function moveFunding(
   move: BonusRoundBet,
   entries: readonly Pick<
@@ -178,11 +182,7 @@ export function moveFunding(
   >[],
   stakes: readonly RoundStake[],
 ): string[] | null {
-  const own = entries.filter((entry) =>
-    entry.walletTransactionId === null
-      ? entry.createdAt.getTime() === move.placedAt.getTime()
-      : entry.walletTransactionId === move.transactionId,
-  );
+  const own = entries.filter((entry) => belongsTo(move, entry));
   const rows = stakes.map(({ grantId }) =>
     own
       .filter((entry) => entry.grantId === grantId)

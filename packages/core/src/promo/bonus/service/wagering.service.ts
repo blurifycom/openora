@@ -42,6 +42,7 @@ import {
   type FundedBet,
   withoutRefunded,
   moveFunding,
+  belongsTo,
 } from '../shared/round-funding.js';
 import { effectiveContribution, weightedStake } from '../shared/wagering-weight.js';
 import {
@@ -315,6 +316,7 @@ export class WageringService implements BonusWageringCommands {
     for (const { row, slice } of slices) {
       const realSlice = moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked));
       if (!isPositive(slice.bonus) && !isPositive(realSlice)) {
+        await this.recordUntouched(tx, args, row.stake);
         continue;
       }
 
@@ -345,10 +347,6 @@ export class WageringService implements BonusWageringCommands {
         externalRoundId: args.externalRoundId,
         walletTransactionId: args.walletTransactionId,
       });
-    }
-
-    if (reversal && slices.every(({ slice }) => !isPositive(sumSplit(slice)))) {
-      await this.recordOwnCashRefund(tx, args, stakes);
     }
 
     const realShare = moneySubtract(moneySubtract(args.amount, settled), forfeited);
@@ -413,9 +411,9 @@ export class WageringService implements BonusWageringCommands {
             {
               placedAt: refund.placedAt,
               funding: used,
-              recorded: returned.some(
-                (entry) => entry.walletTransactionId === refund.transactionId,
-              ),
+              reversedGrants: returned
+                .filter((entry) => entry.type === 'reversal' && belongsTo(refund, entry))
+                .map(({ grantId }) => grantId),
             },
             stakes,
           );
@@ -451,22 +449,17 @@ export class WageringService implements BonusWageringCommands {
       );
   }
 
-  private async recordOwnCashRefund(
-    tx: DrizzleTx,
-    args: BonusSettleArgs,
-    stakes: readonly RoundStake[],
-  ) {
-    const older = stakes.find((stake) => stake.hasOlderStake);
-    if (!older || !args.walletTransactionId || args.round?.namedBet) {
+  private async recordUntouched(tx: DrizzleTx, args: BonusSettleArgs, stake: RoundStake) {
+    if (args.kind !== 'bet_reversal' || args.round?.namedBet || !stake.hasOlderStake) {
       return;
     }
     await tx.insert(promoGrantEntry).values({
-      grantId: older.grantId,
+      grantId: stake.grantId,
       userId: args.userId,
       currency: args.currency,
       type: 'reversal',
       bonusAmount: MONEY_ZERO,
-      balanceAfter: await this.grantBalance(tx, older.grantId),
+      balanceAfter: await this.grantBalance(tx, stake.grantId),
       providerName: args.providerName,
       externalRoundId: args.externalRoundId,
       walletTransactionId: args.walletTransactionId,
@@ -941,7 +934,6 @@ export class WageringService implements BonusWageringCommands {
         returnedWhileLive: sql<string>`sum(case when ${whileLive} then ${promoGrantEntry.bonusAmount} + ${promoGrantEntry.realAmount} else 0 end)::text`,
         hasOlderStake,
         mayHideReturn: sql<boolean>`${promoGrant.closedAt} is not null and ${hasOlderStake}`,
-        closedAt: promoGrant.closedAt,
         completed: sql<boolean>`${promoGrant.status} = 'completed'`,
       })
       .from(promoGrantEntry)
