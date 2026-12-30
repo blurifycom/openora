@@ -51,6 +51,7 @@ export type BonusRoundLedger = {
   reversedAt?: readonly Date[];
   namedBet?: BonusRoundBet;
   sameAmountBets?: readonly BonusRoundBet[];
+  sameAmountRefunds?: readonly BonusRoundBet[];
 };
 
 export type BonusSettleArgs = {

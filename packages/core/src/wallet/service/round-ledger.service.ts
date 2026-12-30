@@ -12,7 +12,7 @@ import {
   moneySubtract,
   type DrizzleDb,
 } from '@openora/core/server';
-import { and, asc, eq, isNotNull, ne, notExists, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, ne, notExists, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { walletTransaction, type WalletTransaction } from '../schema/index.js';
 
@@ -71,12 +71,13 @@ export async function reversedBets(
   txn: DrizzleDb,
   reversal: WalletTransaction,
   round: RoundRef,
-): Promise<Pick<BonusRoundLedger, 'namedBet' | 'sameAmountBets'>> {
+): Promise<Pick<BonusRoundLedger, 'namedBet' | 'sameAmountBets' | 'sameAmountRefunds'>> {
   const t = walletTransaction;
   const naming = alias(t, 'naming');
   const named = reversal.reversedTransactionId;
+  const move = { transactionId: t.id, amount: t.amount, placedAt: t.createdAt };
   const bets = await txn
-    .select({ transactionId: t.id, amount: t.amount, placedAt: t.createdAt })
+    .select(move)
     .from(t)
     .where(
       and(
@@ -97,7 +98,24 @@ export async function reversedBets(
       ),
     )
     .orderBy(asc(t.createdAt), asc(t.id));
-  return named ? { namedBet: bets[0] } : { sameAmountBets: bets };
+  if (named) {
+    return { namedBet: bets[0] };
+  }
+  const refunds = await txn
+    .select(move)
+    .from(t)
+    .where(
+      and(
+        roundRows(reversal, round),
+        eq(t.type, 'bet_reversal'),
+        eq(t.direction, 'credit'),
+        eq(t.amount, reversal.amount),
+        isNull(t.reversedTransactionId),
+        ne(t.id, reversal.id),
+      ),
+    )
+    .orderBy(asc(t.createdAt), asc(t.id));
+  return { sameAmountBets: bets, sameAmountRefunds: refunds };
 }
 
 export async function roundCorrectable(
