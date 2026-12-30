@@ -10,6 +10,7 @@ import { PublicWalletAssetSchema, WalletAssetSchema } from '@openora/core/wallet
 import {
   wallet,
   walletAsset,
+  walletBalance,
   walletTransaction,
   walletWithdrawalAddress,
 } from '@openora/core/wallet/schema';
@@ -180,7 +181,16 @@ const withdrawalsIn = (currency: string) =>
     .from(walletTransaction)
     .where(and(eq(walletTransaction.currency, currency), eq(walletTransaction.type, 'withdrawal')));
 
-async function settlesBeforeLockWait(request: Promise<unknown>, table: string) {
+const setWithdrawalStatus = (currency: string, status: 'pending' | 'completed') =>
+  db()
+    .update(walletTransaction)
+    .set({ status })
+    .where(and(eq(walletTransaction.currency, currency), eq(walletTransaction.type, 'withdrawal')));
+
+const removePair = (currency: string) =>
+  db().delete(walletAsset).where(eq(walletAsset.currency, currency));
+
+async function settlesBeforeLockWait(request: Promise<unknown>, blockedQuery: string) {
   let settled = false;
   const settle = () => {
     settled = true;
@@ -191,7 +201,7 @@ async function settlesBeforeLockWait(request: Promise<unknown>, table: string) {
       const { rows } = await db().execute<{ waiting: number }>(
         sql`select count(*)::int as waiting from pg_stat_activity
             where datname = current_database() and wait_event_type = 'Lock'
-              and query ilike ${`%from "${table}"%`}`,
+              and query ilike ${`%${blockedQuery}%`}`,
       );
       expect(settled || rows[0]?.waiting === 1).toBe(true);
     },
@@ -404,7 +414,7 @@ describe('withdrawing from a described pair', () => {
       await txn.update(walletAsset).set({ decimals: 2 }).where(eq(walletAsset.currency, currency));
       const request = withdraw(player, { amount: '10.123456' });
       return {
-        settled: await settlesBeforeLockWait(request, 'wallet_asset'),
+        settled: await settlesBeforeLockWait(request, 'from "wallet_asset"'),
         pending: { request },
       };
     });
@@ -434,7 +444,7 @@ describe('withdrawing from a described pair', () => {
         network: undefined,
         destinationAddress: undefined,
       });
-      const early = await settlesBeforeLockWait(request, 'wallet');
+      const early = await settlesBeforeLockWait(request, 'from "wallet"');
       await db()
         .insert(walletAsset)
         .values({ ...pair, withdrawalFee: '1' });
@@ -447,16 +457,58 @@ describe('withdrawing from a described pair', () => {
     expect(await withdrawalsIn(currency)).toEqual([]);
   });
 
+  it('creates no pair between the check and the debit of a withdrawal on its network', async () => {
+    const { currency } = await describedAsset();
+    const player = await fundedPlayer(currency);
+    await removePair(currency);
+    const coarser = newProviderAsset(currency, { decimals: 0 });
+
+    const { settled, pending } = await db().transaction(async (txn) => {
+      await txn
+        .select()
+        .from(walletBalance)
+        .where(eq(walletBalance.currency, currency))
+        .for('update');
+      const request = withdraw(player, { amount: '10.12' });
+      const debited = await settlesBeforeLockWait(request, 'update "wallet_balance"');
+      const creation = createAsset(currency, coarser.providerAssetId);
+      const created = await settlesBeforeLockWait(creation, 'pg_advisory_xact_lock');
+      return { settled: { debited, created }, pending: { request, creation } };
+    });
+
+    expect(settled).toEqual({ debited: false, created: false });
+    expect((await pending.request).status).toBe(200);
+    expect(await pending.creation).toMatchObject({
+      status: 409,
+      body: { data: { code: 'WALLET_ASSET_TRANSACTION_IN_FLIGHT' } },
+    });
+    expect(await rowOf(currency)).toBeUndefined();
+  });
+
+  it('describes no new pair while a withdrawal on its network is in flight', async () => {
+    const { currency, providerAssetId } = await describedAsset();
+    const player = await fundedPlayer(currency);
+    await removePair(currency);
+    expect((await withdraw(player, { amount: '10.12' })).status).toBe(200);
+    await setWithdrawalStatus(currency, 'pending');
+
+    expect(await createAsset(currency, providerAssetId)).toMatchObject({
+      status: 409,
+      body: { data: { code: 'WALLET_ASSET_TRANSACTION_IN_FLIGHT' } },
+    });
+    expect(await rowOf(currency)).toBeUndefined();
+    await plainAsset(currency);
+    await removePair(currency);
+
+    await setWithdrawalStatus(currency, 'completed');
+    expect((await createAsset(currency, providerAssetId)).status).toBe(200);
+  });
+
   it('keeps the provider asset while a withdrawal is in flight and still takes other edits', async () => {
     const { currency, providerAssetId } = await describedAsset();
     const player = await fundedPlayer(currency);
     expect((await withdraw(player, { amount: '10.123456' })).status).toBe(200);
-    await db()
-      .update(walletTransaction)
-      .set({ status: 'pending' })
-      .where(
-        and(eq(walletTransaction.currency, currency), eq(walletTransaction.type, 'withdrawal')),
-      );
+    await setWithdrawalStatus(currency, 'pending');
     const coarser = newProviderAsset(currency, { decimals: 2 });
 
     const refused = await updateAsset(currency, { providerAssetId: coarser.providerAssetId });
@@ -468,12 +520,7 @@ describe('withdrawing from a described pair', () => {
     expect(await rowOf(currency)).toMatchObject({ providerAssetId, decimals: 6 });
     expect((await updateAsset(currency, { providerAssetId, minWithdrawal: '2' })).status).toBe(200);
 
-    await db()
-      .update(walletTransaction)
-      .set({ status: 'completed' })
-      .where(
-        and(eq(walletTransaction.currency, currency), eq(walletTransaction.type, 'withdrawal')),
-      );
+    await setWithdrawalStatus(currency, 'completed');
     expect((await updateAsset(currency, { providerAssetId: coarser.providerAssetId })).status).toBe(
       200,
     );

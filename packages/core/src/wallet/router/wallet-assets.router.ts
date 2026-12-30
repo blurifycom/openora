@@ -37,6 +37,7 @@ export function createWalletAssetsRouter(wallet: WalletService, adminGuard: Admi
             WalletAssetUnsupportedError,
             WalletAssetUnknownProviderError,
             WalletAssetMismatchError,
+            WalletAssetHasInFlightTransactionsError,
           ],
           SERVICE_UNAVAILABLE: WalletAssetProviderUnavailableError,
         },

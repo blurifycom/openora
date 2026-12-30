@@ -169,7 +169,11 @@ import {
   WITHDRAWAL_QUEUE_MAX_CURRENCIES,
 } from '../contract/index.js';
 
-import { WalletAssetService, WalletAssetUnknownProviderError } from './wallet-asset.service.js';
+import {
+  WalletAssetService,
+  WalletAssetUnknownProviderError,
+  withAssetCatalogLock,
+} from './wallet-asset.service.js';
 
 const logger = createLogger('wallet');
 
@@ -1281,6 +1285,12 @@ export class WalletService {
       })
       .from(walletAsset)
       .where(eq(walletAsset.currency, currency.toUpperCase()));
+  }
+
+  private lockedAssetsForCurrency(txn: DrizzleTx, currency: string) {
+    return withAssetCatalogLock(txn, currency, 'shared', async () =>
+      this.assetsForCurrency(currency, txn).for('share'),
+    );
   }
 
   private selectDepositAssets(currency: string, db: DrizzleDb | DrizzleTx) {
@@ -2655,7 +2665,7 @@ export class WalletService {
         throw new WithdrawalHeldError();
       }
       const { fee, settlementNetwork: payoutNetwork } = this.withdrawalTerms(
-        await this.assetsForCurrency(currency, txn).for('share'),
+        await this.lockedAssetsForCurrency(txn, currency),
         { ...requested, network: settlementNetwork ?? undefined },
       );
       if (settlementNetwork === null && payoutNetwork !== null) {

@@ -6,6 +6,7 @@ import {
   makeConflictError,
   makeNotFoundError,
   serializeRow,
+  withAdvisoryXactLocks,
   type DrizzleTx,
 } from '@openora/core/server';
 import {
@@ -128,6 +129,15 @@ const UNDESCRIBED_ASSET: WalletAssetMetadata = {
 
 function toWalletAssetDto(row: WalletAssetRow): WalletAsset {
   return serializeRow(row, { dateFields: ['createdAt', 'updatedAt'], decimalFields: [] });
+}
+
+export function withAssetCatalogLock<T>(
+  txn: DrizzleTx,
+  currency: string,
+  mode: 'exclusive' | 'shared',
+  fn: () => Promise<T>,
+): Promise<T> {
+  return withAdvisoryXactLocks(txn, [`wallet-assets:${currency.toUpperCase()}`], fn, mode);
 }
 
 export type WalletAssetServiceDeps = {
@@ -290,16 +300,21 @@ export class WalletAssetService {
       providerName: input.providerName ?? null,
     });
     return this.drizzle.db.transaction(async (txn) => {
-      const rows = await txn
-        .insert(walletAsset)
-        .values({
-          ...input,
-          ...metadata,
-          networkLabel: input.networkLabel ?? metadata.networkLabel,
-        })
-        .onConflictDoNothing()
-        .returning();
+      const rows = await withAssetCatalogLock(txn, input.currency, 'exclusive', () =>
+        txn
+          .insert(walletAsset)
+          .values({
+            ...input,
+            ...metadata,
+            networkLabel: input.networkLabel ?? metadata.networkLabel,
+          })
+          .onConflictDoNothing()
+          .returning(),
+      );
       const asset = toWalletAssetDto(findOneOrThrow(rows, new WalletAssetAlreadyExistsError()));
+      if (metadata.decimals !== null) {
+        await this.assertNoneInFlight(txn, input.currency, input.network, 'withdrawal');
+      }
       await this.audit.recordInTransaction(txn, {
         actorId: adminId,
         actorType: 'admin',

@@ -43,7 +43,8 @@ does not repeat it.
   a one-off script. Saving the same provider asset id again does not ask the provider.
   The provider asset cannot change while a withdrawal of the pair is in flight, and a withdrawal
   re-reads the pair under a lock before the debit, so it is never debited in a precision the new
-  asset cannot pay.
+  asset cannot pay. For the same reason a pair the provider describes cannot be created while a
+  withdrawal on its network is in flight, and creation waits for debits in that currency.
 - **The custody surface.** Issued deposit addresses, saved payout destinations, per-player vendor
   containers, the sweep, reconciliation findings, and the withdrawal approval path.
 - **Its agent surface.** A read tool over a player's balances, recent money movement and
