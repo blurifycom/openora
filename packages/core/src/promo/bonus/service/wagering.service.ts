@@ -38,7 +38,8 @@ import {
   withHiddenReturns,
   unattributedOutstanding,
   winShares,
-  fitsPots,
+  fitsRound,
+  potsBefore,
   type FundedBet,
   withoutRefunded,
   moveFunding,
@@ -297,9 +298,10 @@ export class WageringService implements BonusWageringCommands {
       (sum, row) => moneyAdd(sum, moneyAdd(row.bonus, row.realTotal)),
       MONEY_ZERO,
     );
-    const pots = potsOf(outstanding, unattributedOutstanding(args, attributed));
+    const unattributed = unattributedOutstanding(args, attributed);
+    const pots = potsOf(outstanding, unattributed);
     const shares = reversal
-      ? await this.reversalShares(tx, args, stakes, pots)
+      ? await this.reversalShares(tx, args, stakes, { pots, unattributed })
       : winShares(args, stakes, pots);
     const slices = outstanding.map((row, i) => ({
       row,
@@ -367,9 +369,9 @@ export class WageringService implements BonusWageringCommands {
     tx: DrizzleTx,
     args: BonusSettleArgs,
     stakes: readonly RoundStake[],
-    pots: readonly string[],
+    { pots, unattributed }: { pots: readonly string[]; unattributed: string },
   ): Promise<string[]> {
-    const payable = withHiddenReturns(stakes, pots);
+    const payable = withHiddenReturns(stakes, pots, unattributed);
     const funding = await this.reversedBetFunding(tx, args, stakes, payable);
     const shares = splitWithin(args.amount, funding ?? pots, payable);
     if (shares === null) {
@@ -384,7 +386,7 @@ export class WageringService implements BonusWageringCommands {
     tx: DrizzleTx,
     args: BonusSettleArgs,
     stakes: readonly RoundStake[],
-    pots: readonly string[],
+    payable: readonly string[],
   ): Promise<string[] | null> {
     const named = args.round?.namedBet;
     const bets = named ? [named] : (args.round?.sameAmountBets ?? []);
@@ -395,6 +397,13 @@ export class WageringService implements BonusWageringCommands {
     const entries = await this.moveEntries(tx, args, [...bets, ...refunds]);
     const staked = entries.filter((entry) => entry.type === 'stake');
     const returned = entries.filter((entry) => entry.type !== 'stake');
+    const reversedAt = new Set(args.round?.reversedAt?.map((at) => at.getTime()));
+    const history = {
+      staked,
+      returned: returned.filter(
+        (entry) => entry.type === 'reversal' || reversedAt.has(entry.createdAt.getTime()),
+      ),
+    };
     const fundings = bets.flatMap((bet) => {
       const funding = moveFunding(bet, staked, stakes);
       return funding === null ? [] : [{ placedAt: bet.placedAt, funding }];
@@ -414,11 +423,12 @@ export class WageringService implements BonusWageringCommands {
               reversedGrants: returned
                 .filter((entry) => entry.type === 'reversal' && belongsTo(refund, entry))
                 .map(({ grantId }) => grantId),
+              potsBefore: potsBefore(refund, history, stakes),
             },
             stakes,
           );
     }, fundings);
-    return open.find(({ funding }) => fitsPots(funding, pots))?.funding ?? null;
+    return open.find(({ funding }) => fitsRound(funding, payable, stakes))?.funding ?? null;
   }
 
   private async moveEntries(tx: DrizzleTx, args: RoundKey, moves: readonly BonusRoundBet[]) {
