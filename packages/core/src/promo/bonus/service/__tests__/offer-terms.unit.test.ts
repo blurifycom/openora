@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PublicOfferSchema } from '../../contract/index.js';
 import {
   assertCoherentTerms,
+  assertPeriodicMatch,
   InvalidOfferTermsError,
   toPatch,
   toPublicOffer,
@@ -47,6 +48,27 @@ describe('assertCoherentTerms', () => {
         terms({ maxBet: '5', maxBetRate: '0.1', maxBetFloor: '6', maxBetCeiling: '5' }),
       ),
     ).toThrow(/maxBet and maxBetRate/);
+  });
+});
+
+describe('assertPeriodicMatch', () => {
+  it.each([
+    ['a deposit offer above 100', { matchPercent: '200', rules: { firstDepositOnly: false } }],
+    [
+      'a periodic offer at exactly 100',
+      { matchPercent: '100.00', rules: { firstDepositOnly: false, periodDays: 7 } },
+    ],
+  ])('accepts %s', (_name, offer) => {
+    expect(() => assertPeriodicMatch(offer)).not.toThrow();
+  });
+
+  it('refuses a periodic offer above 100', () => {
+    expect(() =>
+      assertPeriodicMatch({
+        matchPercent: '100.01',
+        rules: { firstDepositOnly: false, periodDays: 7 },
+      }),
+    ).toThrow(InvalidOfferTermsError);
   });
 });
 

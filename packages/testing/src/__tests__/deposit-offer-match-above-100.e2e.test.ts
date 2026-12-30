@@ -57,3 +57,29 @@ it.each([
     expect(grants.map(({ amount }) => moneyEquals(amount, granted))).toEqual([true]);
   },
 );
+
+it('refuses a match above 100 on a periodic offer, on create and on either half of an edit', async () => {
+  const input = (matchPercent: string, rules: object) => ({
+    key: `periodic-${randomUUID().slice(0, 8)}`,
+    name: 'Periodic offer',
+    currency: 'USD',
+    matchPercent,
+    maxGrantAmount: '500',
+    minDeposit: '0',
+    terms: { wageringMultiplier: '1', expiryDays: 7 },
+    rules,
+  });
+  const create = (body: object) => e2e.admin.post('/backoffice/promo/offers', body);
+  const edit = (id: string, body: object) =>
+    e2e.admin.patch(`/backoffice/promo/offers/${id}`, body);
+
+  expect((await create(input('150', { periodDays: 7 }))).status).toBe(422);
+
+  const periodic = PromoOfferSchema.parse(
+    await (await create(input('100', { periodDays: 7 }))).json(),
+  );
+  expect((await edit(periodic.id, { matchPercent: '150' })).status).toBe(422);
+
+  const deposit = PromoOfferSchema.parse(await (await create(input('150', {}))).json());
+  expect((await edit(deposit.id, { rules: { periodDays: 7 } })).status).toBe(422);
+});
