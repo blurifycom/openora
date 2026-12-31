@@ -16,7 +16,13 @@ import { and, asc, count, eq, ilike, isNotNull, ne, or, sql } from 'drizzle-orm'
 import { isDeepStrictEqual } from 'node:util';
 import type { GameCategoryRule, JobQueueAdapter } from '@openora/core/contracts';
 import { GameSortService } from './game-sort.service.js';
-import { game, gameCategory, gameCategoryGame, gameProvider } from '../schema/index.js';
+import {
+  game,
+  gameCategory,
+  gameCategoryGame,
+  gameProvider,
+  type GameCategory,
+} from '../schema/index.js';
 import type {
   CreateCategoryInput,
   ReorderCategoryGamesInput,
@@ -473,6 +479,27 @@ export class GameCategoryService {
       return this.evaluateAfterWrite(id, { actorId, ip, userAgent }, authorizeRule);
     }
     return toCategoryDetail(outcome.after);
+  }
+
+  async deleteCategory({ id, actorId, ip, userAgent }: { id: GameCategory['id'] } & CatalogActor) {
+    await this.drizzle.db.transaction(async (tx) => {
+      const existing = await this.lockCategoryRow(tx, id);
+      const [{ affectedGameCount }] = await tx
+        .select({ affectedGameCount: count() })
+        .from(gameCategoryGame)
+        .where(eq(gameCategoryGame.categoryId, id));
+      await tx.delete(gameCategory).where(eq(gameCategory.id, id));
+      await this.events.emitInTransaction(tx, 'gaming.category.deleted', {
+        categoryId: id,
+        actorId,
+        before: categorySnapshot(existing),
+        after: { deleted: true, affectedGameCount },
+        ip: ip ?? null,
+        userAgent: userAgent ?? null,
+      });
+    });
+
+    return true;
   }
 
   async listCategoryGames(id: string, { page, limit }: { page: number; limit: number }) {

@@ -633,6 +633,15 @@ export const domainEventSchemas = {
     before: gameCategorySnapshotSchema,
     after: gameCategorySnapshotSchema,
   }),
+  'gaming.category.deleted': authContextBase.extend({
+    categoryId: UuidSchema,
+    actorId: UuidSchema,
+    before: gameCategorySnapshotSchema,
+    after: z.object({
+      deleted: z.literal(true),
+      affectedGameCount: z.number().int().nonnegative(),
+    }),
+  }),
   'gaming.category.games_reordered': authContextBase.extend({
     categoryId: UuidSchema,
     actorId: UuidSchema,
