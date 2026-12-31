@@ -41,6 +41,7 @@ import {
   promoOffer,
   promoOptIn,
   promoOptInDeposit,
+  promoWeightProfile,
   type PromoGrant,
   type PromoOffer as PromoOfferRow,
   type PromoOptIn as PromoOptInRow,
@@ -63,6 +64,11 @@ export const OfferNotEligibleError = makeConflictError(
 export const OfferClaimedError = makeConflictError(
   'OfferClaimedError',
   'This offer cannot be re-denominated while players hold claims on it',
+);
+
+export const OfferWeightProfileArchivedError = makeConflictError(
+  'OfferWeightProfileArchivedError',
+  'This offer uses an archived wagering weight profile; restore the profile or choose another',
 );
 
 export const InvalidOfferTermsError = createDomainError<[reason: string]>(
@@ -168,6 +174,7 @@ export class OfferService {
     assertDenomination(input);
     assertPeriodicMatch(input);
     return this.drizzle.db.transaction(async (tx) => {
+      await this.assertWeightProfileOpen(tx, input);
       const inserted = await tx
         .insert(promoOffer)
         .values({
@@ -228,6 +235,10 @@ export class OfferService {
           throw new OfferClaimedError();
         }
       }
+      await this.assertWeightProfileOpen(tx, {
+        status: patch.status ?? before.status,
+        terms: patch.terms ?? before.terms,
+      });
       const [updated] = await tx
         .update(promoOffer)
         .set(toPatch(patch))
@@ -245,6 +256,23 @@ export class OfferService {
       });
       return after;
     });
+  }
+
+  private async assertWeightProfileOpen(
+    tx: DrizzleTx,
+    { status, terms }: Pick<PromoOfferRow, 'status' | 'terms'>,
+  ) {
+    if (status === 'archived' || terms.weightProfileId === undefined) {
+      return;
+    }
+    const [profile] = await tx
+      .select({ archivedAt: promoWeightProfile.archivedAt })
+      .from(promoWeightProfile)
+      .where(eq(promoWeightProfile.id, terms.weightProfileId))
+      .for('share');
+    if (profile?.archivedAt) {
+      throw new OfferWeightProfileArchivedError();
+    }
   }
 
   private async offerFacts(userId: Uuid, context: OfferContext): Promise<OfferContext> {

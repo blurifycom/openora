@@ -63,6 +63,7 @@ export const promoWeightProfile = pgTable(
       .default('flat'),
     referenceEdge: decimal({ precision: REFERENCE_EDGE_PRECISION, scale: REFERENCE_EDGE_SCALE }),
     version: integer().notNull().default(1),
+    archivedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true })
       .notNull()

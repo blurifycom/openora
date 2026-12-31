@@ -45,10 +45,13 @@ import {
   OfferKeyTakenError,
   OfferNotEligibleError,
   OfferNotFoundError,
+  OfferWeightProfileArchivedError,
   OfferService,
 } from '../service/offer.service.js';
 import {
+  DefaultWeightProfileArchiveError,
   WagerWeightProfileNameTakenError,
+  WeightProfileInUseError,
   WeightProfileNotFoundError,
   WeightService,
 } from '../service/weight.service.js';
@@ -65,6 +68,53 @@ function canForfeit(granted: readonly (typeof FORFEIT_PERMISSIONS)[number][]): b
   const holds = (resource: string, action: string) =>
     granted.some((permission) => permission.resource === resource && permission.action === action);
   return holds('bonus', 'cancel') || (holds('player', 'update') && holds('bonus', 'view'));
+}
+
+function createWeightProfileRouter({
+  weights,
+  adminGuard,
+}: {
+  weights: WeightService;
+  adminGuard: AdminGuard;
+}) {
+  const os = implement(bonusContract.admin.weights).$context<OssContext>();
+
+  return os.router({
+    list: os.list.handler(async ({ input, context }) => {
+      await adminGuard.assert(context, 'bonus', 'view');
+      return weights.list(input);
+    }),
+
+    create: os.create.handler(async ({ input, context }) => {
+      const { userId } = await adminGuard.assert(context, 'bonus', 'create');
+      return mapErrors({ CONFLICT: WagerWeightProfileNameTakenError }, () =>
+        weights.create(userId, input),
+      );
+    }),
+
+    set: os.set.handler(async ({ input, context }) => {
+      const { userId } = await adminGuard.assert(context, 'bonus', 'update');
+      return mapErrors({ NOT_FOUND: WeightProfileNotFoundError }, () => weights.set(userId, input));
+    }),
+
+    archive: os.archive.handler(async ({ input, context }) => {
+      const { userId } = await adminGuard.assert(context, 'bonus', 'update');
+      return mapErrors(
+        {
+          NOT_FOUND: WeightProfileNotFoundError,
+          CONFLICT: [DefaultWeightProfileArchiveError, WeightProfileInUseError],
+        },
+        () => weights.archive(userId, input.id),
+      );
+    }),
+
+    restore: os.restore.handler(async ({ input, context }) => {
+      const { userId } = await adminGuard.assert(context, 'bonus', 'update');
+      return mapErrors({ NOT_FOUND: WeightProfileNotFoundError }, () =>
+        weights.restore(userId, input.id),
+      );
+    }),
+  });
 }
 
 export function createBonusRouter({
@@ -198,7 +248,10 @@ export function createBonusRouter({
         create: os.admin.offers.create.handler(async ({ input, context }) => {
           const { userId } = await adminGuard.assert(context, 'bonus', 'create');
           return mapErrors(
-            { CONFLICT: OfferKeyTakenError, UNPROCESSABLE_CONTENT: InvalidOfferTermsError },
+            {
+              CONFLICT: [OfferKeyTakenError, OfferWeightProfileArchivedError],
+              UNPROCESSABLE_CONTENT: InvalidOfferTermsError,
+            },
             () => offers.create(userId, input),
           );
         }),
@@ -208,7 +261,7 @@ export function createBonusRouter({
           return mapErrors(
             {
               NOT_FOUND: OfferNotFoundError,
-              CONFLICT: OfferClaimedError,
+              CONFLICT: [OfferClaimedError, OfferWeightProfileArchivedError],
               UNPROCESSABLE_CONTENT: InvalidOfferTermsError,
             },
             () => offers.update(userId, input),
@@ -216,26 +269,7 @@ export function createBonusRouter({
         }),
       },
 
-      weights: {
-        list: os.admin.weights.list.handler(async ({ context }) => {
-          await adminGuard.assert(context, 'bonus', 'view');
-          return weights.list();
-        }),
-
-        create: os.admin.weights.create.handler(async ({ input, context }) => {
-          const { userId } = await adminGuard.assert(context, 'bonus', 'create');
-          return mapErrors({ CONFLICT: WagerWeightProfileNameTakenError }, () =>
-            weights.create(userId, input),
-          );
-        }),
-
-        set: os.admin.weights.set.handler(async ({ input, context }) => {
-          const { userId } = await adminGuard.assert(context, 'bonus', 'update');
-          return mapErrors({ NOT_FOUND: WeightProfileNotFoundError }, () =>
-            weights.set(userId, input),
-          );
-        }),
-      },
+      weights: createWeightProfileRouter({ weights, adminGuard }),
     },
 
     balance: {
