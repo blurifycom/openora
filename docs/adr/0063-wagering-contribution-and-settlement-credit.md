@@ -3,6 +3,8 @@
 **Date**: 2026-11-17
 **Status**: Accepted
 
+> **Update (2026-12-30):** a refund or win now counts every stake of its round, stakes no bonus took part in included. See ADR-0073.
+
 ## Context
 
 A flat percent per game, category or product cannot price a low-edge game below a high-edge

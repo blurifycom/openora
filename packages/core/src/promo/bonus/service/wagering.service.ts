@@ -1,9 +1,11 @@
-import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import {
   type AuditWritePort,
   type BonusFreeFundsOrder,
   type BonusCloseRoundArgs,
   type BonusCompletion,
+  type BonusReversalArgs,
   type BonusSettleArgs,
   type BonusSettleOutcome,
   type BonusWagerArgs,
@@ -22,17 +24,23 @@ import {
   withAdvisoryXactLock,
   type DrizzleTx,
 } from '@openora/core/server';
-import {
-  promoGrant,
-  promoGrantEntry,
-  promoGrantRound,
-  type PromoGrant,
-  type PromoGrantEntry,
-} from '../schema/index.js';
+import { promoGrant, promoGrantEntry, promoGrantRound, type PromoGrant } from '../schema/index.js';
 import { isRealMoneyOnlyProduct, type StakeWagerInputs } from '../contract/index.js';
 import { attributeStake } from '../shared/stake-attribution.js';
 import { completeGrant } from '../shared/complete-grant.js';
 import { isLiveGrantIn } from '../shared/live-grant.js';
+import {
+  type RoundStake,
+  type Outstanding,
+  outstandingOf,
+  roundPots,
+  sliceOf,
+  roundOutstanding,
+  winShares,
+  type MoveEntry,
+  openBetFunding,
+  moveFunding,
+} from '../shared/round-funding.js';
 import { effectiveContribution, weightedStake } from '../shared/wagering-weight.js';
 import {
   DEFAULT_FUND_SETTINGS,
@@ -40,7 +48,8 @@ import {
   betClass,
   clampCounters,
   isDepleted,
-  splitAcross,
+  splitWithin,
+  sumSplit,
   type FundBucket,
   type FundSplit,
 } from '../shared/fund-buckets.js';
@@ -51,19 +60,6 @@ type RoundKey = Pick<
 >;
 
 const isPositive = (amount: string) => moneyCompare(amount, MONEY_ZERO) > 0;
-
-type RoundStake = {
-  grantId: PromoGrant['id'];
-  bonusStake: string;
-  realStake: string;
-  unlinkedStake: string;
-  linkedStake: string;
-  credited: string;
-  bonusReturned: string;
-  realReturned: string;
-  unlinkedReturned: string;
-  linkedReturned: string;
-};
 
 export class WageringService implements BonusWageringCommands {
   constructor(
@@ -164,15 +160,7 @@ export class WageringService implements BonusWageringCommands {
       spent.free,
     );
 
-    const ownTotal = attribution.reduce(
-      (sum, share) => moneyAdd(sum, share.bonusStake),
-      MONEY_ZERO,
-    );
-    const progressTotal = attribution.reduce(
-      (sum, share) => moneyAdd(sum, share.progress),
-      MONEY_ZERO,
-    );
-    if (!isPositive(ownTotal) && !isPositive(progressTotal)) {
+    if (!attribution.some((share) => isPositive(share.bonusStake) || isPositive(share.progress))) {
       return this.unattributed(tx, args);
     }
 
@@ -220,6 +208,7 @@ export class WageringService implements BonusWageringCommands {
         wageringDelta: MONEY_ZERO,
         wagerInputs: plan.wagerInputs,
         balanceAfter: after.balanceAfter,
+        walletTransactionId: args.walletTransactionId,
         ...round,
       });
       await this.openRound(tx, args, { grantId: plan.grant.id, weighted: share.progress });
@@ -290,13 +279,7 @@ export class WageringService implements BonusWageringCommands {
 
   private async settleLocked(tx: DrizzleTx, args: BonusSettleArgs): Promise<BonusSettleOutcome> {
     const lockedGrantIds = await this.lockRoundGrants(tx, args);
-    const stakes = await this.roundStakes(
-      tx,
-      args.userId,
-      args.currency,
-      args.providerName,
-      args.externalRoundId,
-    );
+    const stakes = await this.roundStakes(tx, args);
     const reversal = args.kind === 'bet_reversal';
 
     if (stakes.length === 0) {
@@ -307,41 +290,18 @@ export class WageringService implements BonusWageringCommands {
     }
 
     const outstanding = stakes.map((stake) => outstandingOf(stake));
-    const totalStake = outstanding.reduce(
-      (sum, row) => moneyAdd(sum, moneyAdd(row.bonus, row.realTotal)),
-      MONEY_ZERO,
-    );
-
-    if (!isPositive(totalStake)) {
-      await this.settleRound(tx, args, lockedGrantIds);
-      return { bonusShare: MONEY_ZERO, realShare: MONEY_ZERO, completed: [] };
-    }
-
-    const applyAmount =
-      reversal && moneyCompare(args.amount, totalStake) > 0 ? totalStake : args.amount;
-    const count = outstanding.length;
-    const pots = [
-      ...outstanding.map((row) => row.bonus),
-      ...outstanding.map((row) => row.linked),
-      ...outstanding.map((row) => row.unlinked),
-      ...outstanding.map((row) => row.free),
-    ];
-    const shares = splitAcross(applyAmount, pots) ?? pots.map(() => MONEY_ZERO);
-    const share = (i: number) => shares[i] ?? MONEY_ZERO;
+    const pots = roundPots(outstanding, roundOutstanding(args.round));
+    const attributed = pots.slice(0, -1).reduce(moneyAdd, MONEY_ZERO);
+    const shares =
+      args.kind === 'bet_reversal'
+        ? this.reversalShares(args, await this.moveEntries(tx, args), { stakes, pots })
+        : winShares(args, stakes, pots);
     const slices = outstanding.map((row, i) => ({
       row,
-      slice: {
-        bonus: share(i),
-        linked: share(count + i),
-        unlinked: share(2 * count + i),
-        free: share(3 * count + i),
-      },
+      slice: sliceOf(shares, i, outstanding.length),
     }));
-    const realReturned = slices.reduce(
-      (sum, { slice }) =>
-        moneyAdd(sum, moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked))),
-      MONEY_ZERO,
-    );
+    const bonusReturned = slices.reduce((sum, { slice }) => moneyAdd(sum, slice.bonus), MONEY_ZERO);
+    const realReturned = moneySubtract(args.amount, bonusReturned);
     await (reversal
       ? this.reverseTracking(tx, args, realReturned)
       : this.winTracking(tx, args, realReturned));
@@ -358,21 +318,10 @@ export class WageringService implements BonusWageringCommands {
         ? await this.reverseRound(tx, args, { outstanding: row, slice })
         : await this.creditBonus(tx, row.stake.grantId, slice);
       if (applied === null) {
-        const status = await this.grantStatus(tx, row.stake.grantId);
-        if (status !== 'completed' && isPositive(slice.bonus)) {
-          forfeited = moneyAdd(forfeited, slice.bonus);
-          await tx.insert(promoGrantEntry).values({
-            grantId: row.stake.grantId,
-            userId: args.userId,
-            currency: args.currency,
-            type: 'forfeit',
-            bonusAmount: MONEY_ZERO,
-            realAmount: slice.bonus,
-            balanceAfter: await this.grantBalance(tx, row.stake.grantId),
-            providerName: args.providerName,
-            externalRoundId: args.externalRoundId,
-          });
-        }
+        forfeited = moneyAdd(
+          forfeited,
+          await this.settleClosedGrant(tx, args, { grantId: row.stake.grantId, slice, realSlice }),
+        );
         continue;
       }
       settled = moneyAdd(settled, slice.bonus);
@@ -390,18 +339,105 @@ export class WageringService implements BonusWageringCommands {
         balanceAfter: applied.balanceAfter,
         providerName: args.providerName,
         externalRoundId: args.externalRoundId,
+        walletTransactionId: args.walletTransactionId,
       });
     }
 
-    const realShareOut = moneySubtract(moneySubtract(applyAmount, settled), forfeited);
-    const realShare = isPositive(realShareOut) ? realShareOut : MONEY_ZERO;
-
-    if (!args.final && !(reversal && moneyCompare(applyAmount, totalStake) >= 0)) {
+    const realShare = moneySubtract(moneySubtract(args.amount, settled), forfeited);
+    const attributedReturned = slices.reduce(
+      (sum, { slice }) => moneyAdd(sum, sumSplit(slice)),
+      MONEY_ZERO,
+    );
+    const fullyReversed = reversal && moneyCompare(attributedReturned, attributed) >= 0;
+    if (!args.final && !fullyReversed) {
       return { bonusShare: settled, realShare, completed: [] };
     }
     const grantIds = await this.settleRound(tx, args, lockedGrantIds);
     const completed = await this.resolveAll(tx, grantIds, moneyAdd(args.realBalance, realShare));
     return { bonusShare: settled, realShare, completed };
+  }
+
+  private reversalShares(
+    args: BonusReversalArgs,
+    entries: readonly MoveEntry[],
+    { stakes, pots }: { stakes: readonly RoundStake[]; pots: readonly string[] },
+  ): string[] {
+    const { round } = args;
+    const funding = round.namedBet
+      ? moveFunding(
+          round.namedBet,
+          entries.filter(({ type }) => type === 'stake'),
+          stakes,
+        )
+      : openBetFunding(args.amount, round, entries, { stakes, pots });
+    const shares = splitWithin(args.amount, funding ?? pots, pots);
+    if (shares === null) {
+      throw new Error(
+        `a reversal of ${args.amount} is over what round ${args.externalRoundId} has outstanding`,
+      );
+    }
+    return shares;
+  }
+
+  private async moveEntries(tx: DrizzleTx, args: RoundKey) {
+    return tx
+      .select({
+        type: promoGrantEntry.type,
+        grantId: promoGrantEntry.grantId,
+        bonusAmount: promoGrantEntry.bonusAmount,
+        realAmount: promoGrantEntry.realAmount,
+        unlinkedAmount: promoGrantEntry.unlinkedAmount,
+        linkedAmount: promoGrantEntry.linkedAmount,
+        walletTransactionId: promoGrantEntry.walletTransactionId,
+        createdAt: promoGrantEntry.createdAt,
+      })
+      .from(promoGrantEntry)
+      .where(
+        and(
+          entryRoundWhere(args),
+          inArray(promoGrantEntry.type, ['stake', 'reversal', 'forfeit', 'convert']),
+        ),
+      );
+  }
+
+  private async settleClosedGrant(
+    tx: DrizzleTx,
+    args: BonusSettleArgs,
+    {
+      grantId,
+      slice,
+      realSlice,
+    }: { grantId: PromoGrant['id']; slice: FundSplit; realSlice: string },
+  ): Promise<string> {
+    const reversal = args.kind === 'bet_reversal';
+    const keepsBonus = (await this.grantStatus(tx, grantId)) === 'completed';
+    const entry = {
+      grantId,
+      userId: args.userId,
+      currency: args.currency,
+      bonusAmount: MONEY_ZERO,
+      balanceAfter: await this.grantBalance(tx, grantId),
+      providerName: args.providerName,
+      externalRoundId: args.externalRoundId,
+      walletTransactionId: args.walletTransactionId,
+    };
+    if (reversal) {
+      await tx.insert(promoGrantEntry).values({
+        ...entry,
+        type: 'reversal',
+        realAmount: realSlice,
+        unlinkedAmount: slice.unlinked,
+        linkedAmount: slice.linked,
+      });
+    }
+    if (reversal || (isPositive(slice.bonus) && !keepsBonus)) {
+      await tx.insert(promoGrantEntry).values({
+        ...entry,
+        type: keepsBonus ? 'convert' : 'forfeit',
+        realAmount: slice.bonus,
+      });
+    }
+    return keepsBonus ? MONEY_ZERO : slice.bonus;
   }
 
   private async reverseTracking(tx: DrizzleTx, args: BonusSettleArgs, realAmount: string) {
@@ -437,21 +473,12 @@ export class WageringService implements BonusWageringCommands {
   }
 
   private async outstandingRoundStake(tx: DrizzleTx, args: BonusWagerArgs): Promise<string> {
-    const rows = await this.roundStakes(
-      tx,
-      args.userId,
-      args.currency,
-      args.providerName,
-      args.externalRoundId,
-    );
+    const rows = await this.roundStakes(tx, args);
     return rows.reduce(
       (sum, row) =>
         moneyAdd(
           sum,
-          moneySubtract(
-            moneyAdd(row.bonusStake, row.realStake),
-            moneyAdd(row.bonusReturned, row.realReturned),
-          ),
+          moneySubtract(moneyAdd(row.bonusStake, row.realStake), row.returnedWhileLive),
         ),
       MONEY_ZERO,
     );
@@ -760,16 +787,42 @@ export class WageringService implements BonusWageringCommands {
     });
   }
 
-  private async roundStakes(
-    tx: DrizzleTx,
-    userId: Uuid,
-    currency: string,
-    providerName: string,
-    round: NonNullable<PromoGrantEntry['externalRoundId']>,
-  ): Promise<RoundStake[]> {
+  private async roundStakes(tx: DrizzleTx, args: RoundKey): Promise<RoundStake[]> {
     const onStake = sql`${promoGrantEntry.type} = 'stake'`;
     const onReversal = sql`${promoGrantEntry.type} = 'reversal'`;
     const always = sql`true`;
+    const reversals = tx
+      .select({ id: promoGrantEntry.walletTransactionId })
+      .from(promoGrantEntry)
+      .where(
+        and(
+          entryRoundWhere(args),
+          eq(promoGrantEntry.type, 'reversal'),
+          isNotNull(promoGrantEntry.walletTransactionId),
+        ),
+      );
+    const onClosedReturn = and(
+      inArray(promoGrantEntry.type, ['forfeit', 'convert']),
+      inArray(promoGrantEntry.walletTransactionId, reversals),
+    );
+    const bonusReturned = sql`case when ${onReversal} then ${promoGrantEntry.bonusAmount} when ${onClosedReturn} then ${promoGrantEntry.realAmount} else 0 end`;
+    const realReturned = sql`case when ${onReversal} then ${promoGrantEntry.realAmount} else 0 end`;
+    const closing = alias(promoGrantEntry, 'closing');
+    const whileLive = and(
+      onReversal,
+      notExists(
+        tx
+          .select({ id: closing.id })
+          .from(closing)
+          .where(
+            and(
+              eq(closing.grantId, promoGrantEntry.grantId),
+              inArray(closing.type, ['forfeit', 'convert']),
+              eq(closing.walletTransactionId, promoGrantEntry.walletTransactionId),
+            ),
+          ),
+      ),
+    );
     const total = (
       when: typeof onStake,
       column: (typeof promoGrantEntry)[
@@ -787,19 +840,17 @@ export class WageringService implements BonusWageringCommands {
         unlinkedStake: total(onStake, promoGrantEntry.unlinkedAmount),
         linkedStake: total(onStake, promoGrantEntry.linkedAmount),
         credited: total(always, promoGrantEntry.wageringDelta),
-        bonusReturned: total(onReversal, promoGrantEntry.bonusAmount),
-        realReturned: total(onReversal, promoGrantEntry.realAmount),
+        bonusReturned: sql<string>`sum(${bonusReturned})::text`,
+        realReturned: sql<string>`sum(${realReturned})::text`,
         unlinkedReturned: total(onReversal, promoGrantEntry.unlinkedAmount),
         linkedReturned: total(onReversal, promoGrantEntry.linkedAmount),
+        returnedWhileLive: sql<string>`sum(case when ${whileLive} then ${promoGrantEntry.bonusAmount} + ${promoGrantEntry.realAmount} else 0 end)::text`,
       })
       .from(promoGrantEntry)
       .where(
         and(
-          eq(promoGrantEntry.userId, userId),
-          eq(promoGrantEntry.currency, currency),
-          eq(promoGrantEntry.providerName, providerName),
-          eq(promoGrantEntry.externalRoundId, round),
-          inArray(promoGrantEntry.type, ['stake', 'reversal', 'progress']),
+          entryRoundWhere(args),
+          inArray(promoGrantEntry.type, ['stake', 'reversal', 'progress', 'forfeit', 'convert']),
         ),
       )
       .groupBy(promoGrantEntry.grantId)
@@ -889,25 +940,17 @@ function roundWhere(args: RoundKey) {
   );
 }
 
-function sumAllowed(available: FundSplit, allowed: ReadonlySet<FundBucket>): string {
-  return [...allowed].reduce((sum, bucket) => moneyAdd(sum, available[bucket]), MONEY_ZERO);
+function entryRoundWhere(args: RoundKey) {
+  return and(
+    eq(promoGrantEntry.userId, args.userId),
+    eq(promoGrantEntry.currency, args.currency),
+    eq(promoGrantEntry.providerName, args.providerName),
+    eq(promoGrantEntry.externalRoundId, args.externalRoundId),
+  );
 }
 
-type Outstanding = ReturnType<typeof outstandingOf>;
-
-function outstandingOf(stake: RoundStake) {
-  const unlinked = moneySubtract(stake.unlinkedStake, stake.unlinkedReturned);
-  const linked = moneySubtract(stake.linkedStake, stake.linkedReturned);
-  const realTotal = moneySubtract(stake.realStake, stake.realReturned);
-  const free = moneySubtract(realTotal, moneyAdd(unlinked, linked));
-  return {
-    stake,
-    bonus: moneySubtract(stake.bonusStake, stake.bonusReturned),
-    unlinked,
-    linked,
-    free: isPositive(free) ? free : MONEY_ZERO,
-    realTotal,
-  };
+function sumAllowed(available: FundSplit, allowed: ReadonlySet<FundBucket>): string {
+  return [...allowed].reduce((sum, bucket) => moneyAdd(sum, available[bucket]), MONEY_ZERO);
 }
 
 function returnTo(slice: FundSplit) {
