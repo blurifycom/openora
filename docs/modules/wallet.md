@@ -32,6 +32,19 @@ does not repeat it.
 - **The asset catalog.** The currency-and-network pairs the operator accepts, and for each pair the
   vendor's own asset identifier, the minimums, the fee, and independent switches for deposit and
   withdrawal. Which pairs exist is operator configuration, not code.
+- **What a pair knows about its chain.** Decimals, a network label, an address format, the native
+  currency with its provider asset id, and the contract address, taken from the custody provider
+  when the pair is created or its provider asset changes. The label is the exception: an operator may
+  set it, and a changed provider asset fills it only when it is empty. Withdrawal precision reads the
+  stored decimals first. A payout address must match the stored format, and the built-in rule too
+  when core knows the network by name, so a new chain needs no core change.
+  All null means nobody described the pair, and the built-in rules and the adapter's
+  `withdrawalDecimals` decide alone. Core does not backfill old pairs: an operator fills them with
+  a one-off script. Saving the same provider asset id again does not ask the provider.
+  The provider asset cannot change while a withdrawal of the pair is in flight, and a withdrawal
+  re-reads the pair under a lock before the debit, so it is never debited in a precision the new
+  asset cannot pay. For the same reason a pair the provider describes cannot be created while a
+  withdrawal on its network is in flight, and creation waits for debits in that currency.
 - **The custody surface.** Issued deposit addresses, saved payout destinations, per-player vendor
   containers, the sweep, reconciliation findings, and the withdrawal approval path.
 - **Its agent surface.** A read tool over a player's balances, recent money movement and

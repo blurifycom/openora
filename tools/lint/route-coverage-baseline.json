@@ -151,7 +151,6 @@
   "GET /wallet/admin/players/{userId}/turnover",
   "GET /wallet/admin/players/{userId}/turnover/entries",
   "GET /wallet/admin/turnover-config",
-  "GET /wallet/assets",
   "PATCH /backoffice/chat-command/commands/{key}",
   "PATCH /backoffice/chat/rooms/{id}",
   "PATCH /backoffice/chat/rooms/{roomId}/configuration",

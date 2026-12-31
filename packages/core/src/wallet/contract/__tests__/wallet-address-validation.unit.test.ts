@@ -1,6 +1,11 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { isWalletAddressValidForNetwork } from '../index.js';
+import { WALLET_ADDRESS_FORMATS, type WalletAddressFormat } from '@openora/core/contracts';
+import {
+  isWalletAddressValidForFormat,
+  isWalletAddressValidForNetwork,
+  walletAddressFormatForNetwork,
+} from '../index.js';
 
 const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const GENERATOR = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
@@ -291,5 +296,40 @@ describe('unknown network falls back to the 8-128 length bound', () => {
         expect(valid(address, 'NOT_A_CHAIN')).toBe(address.length >= 8 && address.length <= 128);
       }),
     );
+  });
+});
+
+describe('an explicit format', () => {
+  const evm = `0x${'a'.repeat(40)}`;
+  const samples: Record<WalletAddressFormat, string> = {
+    evm,
+    tron: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+    solana: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM',
+    xrp: 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh',
+    bitcoin: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+    bitcoin_cash: 'bitcoincash:qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a',
+    litecoin: 'LaMT348PWRnrqeeWArpwQPbuanpXDZGEUz',
+    dogecoin: `D${'1'.repeat(33)}`,
+  };
+
+  it.each(WALLET_ADDRESS_FORMATS)(
+    '%s accepts its own address and refuses a foreign one',
+    (format) => {
+      expect(isWalletAddressValidForFormat(samples[format], format)).toBe(true);
+      expect(isWalletAddressValidForFormat(format === 'evm' ? samples.tron : evm, format)).toBe(
+        false,
+      );
+    },
+  );
+
+  it('keeps the bech32 checksum of the format', () => {
+    expect(
+      isWalletAddressValidForFormat('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5', 'bitcoin'),
+    ).toBe(false);
+  });
+
+  it('is resolved from a known network in any case and is null for an unknown one', () => {
+    expect(walletAddressFormatForNetwork('bep20')).toBe('evm');
+    expect(walletAddressFormatForNetwork('NOT_A_CHAIN')).toBeNull();
   });
 });
