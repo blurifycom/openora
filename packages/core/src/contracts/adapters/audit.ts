@@ -89,6 +89,8 @@ export type DirectAuditAction =
   | 'promo.offer.archived'
   | 'promo.weight_profile.created'
   | 'promo.weight_profile.set'
+  | 'promo.weight_profile.archived'
+  | 'promo.weight_profile.restored'
   | 'promo.rank_ladder.set'
   | 'promo.rank_ladder.installed'
   | 'promo.rank_config.set'
