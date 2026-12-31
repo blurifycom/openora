@@ -126,6 +126,10 @@ async function openRound(cash: string) {
           reversesTransactionId,
         });
       }),
+    settleUnnamed: (kind: 'bet_reversal' | 'win', amount: string) =>
+      db.drizzle.db.transaction((tx) =>
+        harness.wagering.settle(tx, { ...base, amount, kind, realBalance: '0' }),
+      ),
     drainCash: (amount: string) =>
       db.drizzle.db.transaction((tx) =>
         harness.commands.debit(tx, { userId, amount, currency, type: 'manual_debit' }),
@@ -695,6 +699,46 @@ describe('a round holding several stakes', () => {
       await round.bet('2');
     },
   );
+
+  describe('when the caller of a refund names no ledger row', () => {
+    it('counts what the refund returned on a closed grant once', async () => {
+      const round = await openRound('5');
+      const grant = await round.grant();
+      await round.bet('15');
+      await lifecycle.forfeit({ grantId: grant.grantId, reason: 'admin', note: 'Staff forfeit' });
+      await round.settleUnnamed('bet_reversal', '15');
+
+      const { bonusShare, realShare } = await round.settleUnnamed('win', '6');
+
+      expect([cents(bonusShare), cents(realShare)]).toEqual(['0.00', '2.00']);
+      expect(await round.forfeited()).toBe('14.00');
+    });
+
+    it('keeps the stake in the max-bet total of the round', async () => {
+      const round = await openRound('5');
+      const first = await round.grant();
+      await round.bet('15');
+      await lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' });
+      await round.settleUnnamed('bet_reversal', '15');
+      await round.grant(undefined, '17');
+
+      expect(
+        await harness.api.bet({ ...round.base, amount: '3', providerRefId: randomUUID() }),
+      ).toMatchObject({ status: 'refused' });
+      await round.bet('2');
+    });
+
+    it('drops a stake refunded on a live grant from the max-bet total of the round', async () => {
+      const round = await openRound('0');
+      const first = await round.grant();
+      await round.bet('10');
+      await round.settleUnnamed('bet_reversal', '10');
+      await lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' });
+      await round.grant(undefined, '12');
+
+      await round.bet('10');
+    });
+  });
 
   it('drops a stake refunded on a live grant when the close that followed had begun earlier', async () => {
     const round = await openRound('0');

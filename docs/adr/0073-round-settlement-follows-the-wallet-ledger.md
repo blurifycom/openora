@@ -21,7 +21,7 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 - With no such bet, it is split pro rata over everything outstanding.
 - What the chosen bet's funds no longer cover comes from the rest of the round. The amount is always paid in full; over what is outstanding, the wallet refuses it and nothing moves.
 
-**A closed bonus keeps its own rule.** The bonus part of a win or refund is paid as cash when the bonus was completed, and forfeited when it closed any other way. A refund now also records what it returned on the closed bonus, so a second refund in that round does not count it again. Next to it there is always a forfeit or convert entry, at zero when no bonus was returned: that pair, not a time, says the refund ran after the bonus closed.
+**A closed bonus keeps its own rule.** The bonus part of a win or refund is paid as cash when the bonus was completed, and forfeited when it closed any other way. A refund now also records what it returned on the closed bonus, so a second refund in that round does not count it again. Next to it there is always a forfeit or convert entry, at zero when no bonus was returned: that pair, not a time, says the refund ran after the bonus closed. The two are written in one transaction, so settlement matches them even when the caller of the port names no ledger row.
 
 **Entries name their ledger row.** Each stake, win and reversal entry stores the wallet row it belongs to, in a column that existed unused. That is how a refund finds the funds of its bet.
 
