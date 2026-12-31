@@ -96,7 +96,7 @@ async function profileAudit(id: string) {
     .select()
     .from(auditLog)
     .where(and(eq(auditLog.resourceId, id), like(auditLog.action, 'promo.weight_profile.%')))
-    .orderBy(auditLog.createdAt);
+    .orderBy(auditLog.seq);
 }
 
 async function expectConflict(res: Response, message: RegExp) {
