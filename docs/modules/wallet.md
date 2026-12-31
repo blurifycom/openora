@@ -109,6 +109,9 @@ is `SPORTSBOOK_LEDGER` unchanged.
     that reopen's debt: it credits more than the stake row, so it names none and the round cap
     bounds it. A rollback that carries another round id than its bet goes through `reverse` here,
     which finds the bet by `targetRefId`.
+  - With bonus wagering on, a reversal returns the funds that paid for its bet. One that names no
+    bet takes the oldest same-amount bet still outstanding, else a pro rata share of the round. A
+    win is split over every outstanding stake, own cash included (ADR-0073).
   - `WALLET_REVERSAL_UNMATCHED` is final, and this API answers it `bet_not_found`. A bridge that
     credits reversals straight through `WALLET_COMMANDS` maps it to a code its provider does not
     retry; an unmapped one usually answers a server error, which the provider retries forever.

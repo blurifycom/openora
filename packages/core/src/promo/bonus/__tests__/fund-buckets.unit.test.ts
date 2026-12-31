@@ -12,6 +12,7 @@ import {
   lockedFundsOf,
   splitLocked,
   splitReturn,
+  splitWithin,
   sumSplit,
   wageringBase,
   type FundBucket,
@@ -256,5 +257,32 @@ describe('allowed buckets', () => {
 
   it('removes C on an excluded product even when the class allows it', () => {
     expect(sorted(allowedBuckets(settings, 'contributing', true))).toEqual(sorted(NO_BONUS));
+  });
+});
+
+describe('split within pots', () => {
+  const matches = (shares: readonly string[] | null, expected: readonly string[]) =>
+    shares !== null &&
+    shares.length === expected.length &&
+    expected.every((amount, i) => shares[i] !== undefined && eq(shares[i], amount));
+
+  it('follows the weights while every pot covers its share', () => {
+    expect(matches(splitWithin('50', ['10', '90'], ['100', '100']), ['5', '45'])).toBe(true);
+  });
+
+  it('spreads what a pot no longer covers over the others', () => {
+    const shares = splitWithin('100', ['100', '0', '0'], ['40', '30', '90']);
+    expect(matches(shares, ['40', '15', '45'])).toBe(true);
+  });
+
+  it('returns the exact amount at the smallest unit and never overfills a pot', () => {
+    const unit = '0.000000000000000001';
+    const shares = splitWithin('0.000000000000000003', ['1', '1', '1'], [unit, unit, '1']);
+    expect(matches(shares, [unit, unit, unit])).toBe(true);
+  });
+
+  it('refuses an amount the pots cannot cover', () => {
+    expect(splitWithin('11', ['1', '1'], ['5', '5'])).toBeNull();
+    expect(splitWithin('1', ['0'], ['0'])).toBeNull();
   });
 });

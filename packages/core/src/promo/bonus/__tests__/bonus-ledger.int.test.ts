@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditOutbox, findOneOrThrow, moneyEquals } from '@openora/core/server';
-import { createCasinoLedger, seedCasinoRound } from '../../../testing/casino-ledger-harness.js';
+import { auditOutbox, moneyEquals } from '@openora/core/server';
+import {
+  createCasinoLedger,
+  seedCasinoGrant,
+  seedCasinoRound,
+} from '../../../testing/casino-ledger-harness.js';
 import { createTestDb, type TestDb } from '../../../testing/real-infra.js';
-import { promoGrant, promoGrantEntry, promoWeight, promoWeightProfile } from '../schema/index.js';
+import { promoGrant } from '../schema/index.js';
 import {
   GrantLifecycleService,
   GrantNotForfeitableError,
@@ -22,52 +26,11 @@ beforeAll(async () => {
 
 afterAll(async () => db?.drop());
 
-async function grantFor(
+const grantFor = (
   userId: string,
   excludedProducts: ['casino'] | [] = [],
   grants = harness.grants,
-) {
-  const { db: pg } = db.drizzle;
-  const profile = findOneOrThrow(
-    await pg.insert(promoWeightProfile).values({ name: randomUUID() }).returning(),
-    new Error('Missing seeded weight profile'),
-  );
-  await pg.insert(promoWeight).values({
-    profileId: profile.id,
-    scope: 'product',
-    scopeRef: 'casino',
-    contributionPercent: '100',
-  });
-  const outcome = await pg.transaction((tx) =>
-    grants.grant(tx, {
-      userId,
-      currency: 'USD',
-      amount: '10',
-      source: 'deposit',
-      sourceRef: randomUUID(),
-      actor: { type: 'system' },
-      terms: {
-        wageringMultiplier: '2',
-        expiryDays: 30,
-        weightProfileId: profile.id,
-        excludedProducts,
-      },
-    }),
-  );
-  if (!outcome.ok) {
-    throw new Error('Grant refused: ' + outcome.reason);
-  }
-  const { grantId } = outcome;
-  return {
-    grantId,
-    row: async () =>
-      findOneOrThrow(
-        await pg.select().from(promoGrant).where(eq(promoGrant.id, grantId)),
-        new Error('Missing grant row'),
-      ),
-    entries: () => pg.select().from(promoGrantEntry).where(eq(promoGrantEntry.grantId, grantId)),
-  };
-}
+) => seedCasinoGrant(db, grants, { userId, excludedProducts });
 
 describe('bonus ledger', () => {
   it('records the grant and converts it once when concurrent rounds finish the requirement', async () => {
