@@ -36,8 +36,6 @@ import {
   type WalletWithdrawalHoldArgs,
   type WalletTransactionType,
   type BonusGrantCommands,
-  type BonusSettleArgs,
-  type BonusSettleOutcome,
   type BonusWagerArgs,
   type BonusWageringCommands,
   type BonusCompletion,
@@ -72,13 +70,7 @@ import {
   type WalletTransaction,
 } from '../schema/index.js';
 import type { ManualAdjustmentDirection } from '../contract/index.js';
-import {
-  ReversalRefused,
-  assertRoundCovers,
-  betsToReverse,
-  roundCorrectable,
-  roundTotalsBefore,
-} from './round-ledger.service.js';
+import { ReversalRefused, roundCorrectable, settleRoundCredit } from './round-ledger.service.js';
 import type { TurnoverService, TurnoverStakeStamp } from './turnover.service.js';
 import {
   creditWalletBalance,
@@ -905,7 +897,7 @@ export class WalletCommandsService implements WalletCommands {
 
         const settlement =
           type === 'win' || type === 'bet_reversal'
-            ? await this.settleRoundCredit(sp, ledgerRow, {
+            ? await settleRoundCredit(sp, ledgerRow, this.ports.bonusWagering, {
                 userId,
                 kind: type,
                 currency: balanceKey(currency),
@@ -1272,43 +1264,6 @@ export class WalletCommandsService implements WalletCommands {
       throw new DebitRefused(wagered.permitted);
     }
     throw new DebitRefused(moneyAdd(args.realAvailable, wagered.bonusAvailable));
-  }
-
-  private async settleRoundCredit(
-    txn: DrizzleDb,
-    ledgerRow: WalletTransaction,
-    {
-      providerRef,
-      final,
-      ...credit
-    }: Pick<
-      BonusSettleArgs,
-      'userId' | 'kind' | 'currency' | 'amount' | 'realBalance' | 'final'
-    > & {
-      providerRef: WalletProviderRef | undefined;
-    },
-  ): Promise<Pick<BonusSettleOutcome, 'realShare' | 'completed'>> {
-    const { bonusWagering } = this.ports;
-    const reversal = credit.kind === 'bet_reversal';
-    if (!providerRef?.externalRoundId || (!reversal && !bonusWagering)) {
-      return { realShare: credit.amount, completed: [] };
-    }
-    const round = { ...providerRef, externalRoundId: providerRef.externalRoundId };
-    const totals = await roundTotalsBefore(txn, ledgerRow, round);
-    if (reversal) {
-      assertRoundCovers(totals, credit.amount);
-    }
-    if (!bonusWagering) {
-      return { realShare: credit.amount, completed: [] };
-    }
-    return bonusWagering.settle(txn, {
-      ...credit,
-      providerName: round.providerName,
-      externalRoundId: round.externalRoundId,
-      walletTransactionId: ledgerRow.id,
-      round: { ...totals, ...(reversal ? await betsToReverse(txn, ledgerRow, round) : {}) },
-      ...(final ? { final: true } : {}),
-    });
   }
 
   private async assertCorrects(

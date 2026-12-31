@@ -1,8 +1,9 @@
 import type {
   BonusRoundBet,
-  BonusRoundLedger,
+  BonusRoundHistory,
   BonusRoundRefund,
-  BonusSettleArgs,
+  BonusRoundTotals,
+  BonusWinArgs,
 } from '@openora/core/contracts';
 import { MONEY_ZERO, moneyAdd, moneyCompare, moneyMax, moneySubtract } from '@openora/core/server';
 import type { PromoGrant, PromoGrantEntry } from '../schema/index.js';
@@ -70,12 +71,12 @@ export function sliceOf(shares: readonly string[], i: number, count: number): Fu
   };
 }
 
-export function roundOutstanding({ staked, reversedBefore }: BonusRoundLedger): string {
+export function roundOutstanding({ staked, reversedBefore }: BonusRoundTotals): string {
   return moneySubtract(staked, reversedBefore);
 }
 
 export function winShares(
-  args: BonusSettleArgs,
+  args: BonusWinArgs,
   stakes: readonly RoundStake[],
   pots: readonly string[],
 ): string[] {
@@ -220,9 +221,11 @@ function returnsOf(
   );
 }
 
+const byTime = (a: BonusRoundBet, b: BonusRoundBet) => a.placedAt.getTime() - b.placedAt.getTime();
+
 export function openBetFunding(
   amount: string,
-  { bets = [], refunds = [] }: Pick<BonusRoundLedger, 'bets' | 'refunds'>,
+  { bets, refunds }: BonusRoundHistory,
   entries: readonly MoveEntry[],
   { stakes, pots }: { stakes: readonly RoundStake[]; pots: readonly string[] },
 ): string[] | null {
@@ -230,13 +233,14 @@ export function openBetFunding(
   const named = new Set(refunds.map(({ reversedTransactionId }) => reversedTransactionId));
   const staked = entries.filter(({ type }) => type === 'stake');
   const returned = returnsOf(refunds, entries);
-  const candidates = bets
+  const candidates = [...bets]
+    .sort(byTime)
     .filter((bet) => isSameAmount(bet) && !named.has(bet.transactionId))
     .flatMap((bet) => {
       const funding = moveFunding(bet, staked, stakes);
       return funding === null ? [] : [{ placedAt: bet.placedAt, funding }];
     });
-  const open = refunds.reduce<readonly FundedBet[]>((left, refund) => {
+  const open = [...refunds].sort(byTime).reduce<readonly FundedBet[]>((left, refund) => {
     if (left.length === 0) {
       return left;
     }

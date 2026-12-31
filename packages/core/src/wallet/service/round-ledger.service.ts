@@ -1,7 +1,11 @@
 import {
   WALLET_BET_ALREADY_REVERSED,
   WALLET_REVERSAL_UNMATCHED,
-  type BonusRoundLedger,
+  type BonusReversedBet,
+  type BonusRoundTotals,
+  type BonusSettleArgs,
+  type BonusSettleOutcome,
+  type BonusWageringCommands,
   type WalletCorrectionDebitType,
   type WalletProviderRef,
 } from '@openora/core/contracts';
@@ -22,7 +26,6 @@ export class ReversalRefused extends Error {
 }
 
 export type RoundRef = WalletProviderRef & { externalRoundId: string };
-type RoundTotals = Pick<BonusRoundLedger, 'staked' | 'reversedBefore'>;
 
 function roundRows(row: Pick<WalletTransaction, 'walletId' | 'currency'>, round: RoundRef) {
   const t = walletTransaction;
@@ -35,7 +38,7 @@ function roundRows(row: Pick<WalletTransaction, 'walletId' | 'currency'>, round:
   );
 }
 
-export function assertRoundCovers({ staked, reversedBefore }: RoundTotals, amount: string): void {
+function assertRoundCovers({ staked, reversedBefore }: BonusRoundTotals, amount: string): void {
   if (!isPositiveMoney(staked)) {
     throw new ReversalRefused(WALLET_REVERSAL_UNMATCHED);
   }
@@ -50,11 +53,11 @@ const isRefund = and(
   eq(walletTransaction.direction, 'credit'),
 );
 
-export async function roundTotalsBefore(
+async function roundTotalsBefore(
   txn: DrizzleDb,
   row: WalletTransaction,
   round: RoundRef,
-): Promise<RoundTotals> {
+): Promise<BonusRoundTotals> {
   const t = walletTransaction;
   const [totals] = await txn
     .select({
@@ -66,11 +69,11 @@ export async function roundTotalsBefore(
   return totals ?? { staked: '0', reversedBefore: '0' };
 }
 
-export async function betsToReverse(
+async function betsToReverse(
   txn: DrizzleDb,
   reversal: WalletTransaction,
   round: RoundRef,
-): Promise<Pick<BonusRoundLedger, 'namedBet' | 'bets' | 'refunds'>> {
+): Promise<BonusReversedBet> {
   const t = walletTransaction;
   const named = reversal.reversedTransactionId;
   if (named) {
@@ -78,6 +81,9 @@ export async function betsToReverse(
       .select({ transactionId: t.id, amount: t.amount, placedAt: t.createdAt })
       .from(t)
       .where(and(roundRows(reversal, round), isStake, eq(t.id, named)));
+    if (!namedBet) {
+      throw new ReversalRefused(WALLET_REVERSAL_UNMATCHED);
+    }
     return { namedBet };
   }
   const moves = await txn
@@ -93,9 +99,49 @@ export async function betsToReverse(
     .where(and(roundRows(reversal, round), ne(t.id, reversal.id), or(isStake, isRefund)))
     .orderBy(asc(t.createdAt), asc(t.id));
   return {
+    namedBet: null,
     bets: moves.filter(({ type }) => type === 'bet'),
     refunds: moves.filter(({ type }) => type === 'bet_reversal'),
   };
+}
+
+export async function settleRoundCredit(
+  txn: DrizzleDb,
+  ledgerRow: WalletTransaction,
+  bonusWagering: BonusWageringCommands | undefined,
+  {
+    providerRef,
+    final,
+    kind,
+    ...credit
+  }: Pick<BonusSettleArgs, 'userId' | 'kind' | 'currency' | 'amount' | 'realBalance' | 'final'> & {
+    providerRef: WalletProviderRef | undefined;
+  },
+): Promise<Pick<BonusSettleOutcome, 'realShare' | 'completed'>> {
+  const reversal = kind === 'bet_reversal';
+  if (!providerRef?.externalRoundId || (!reversal && !bonusWagering)) {
+    return { realShare: credit.amount, completed: [] };
+  }
+  const round = { ...providerRef, externalRoundId: providerRef.externalRoundId };
+  const totals = await roundTotalsBefore(txn, ledgerRow, round);
+  if (reversal) {
+    assertRoundCovers(totals, credit.amount);
+  }
+  if (!bonusWagering) {
+    return { realShare: credit.amount, completed: [] };
+  }
+  const settlement = {
+    ...credit,
+    providerName: round.providerName,
+    externalRoundId: round.externalRoundId,
+    walletTransactionId: ledgerRow.id,
+    ...(final ? { final: true } : {}),
+  };
+  if (!reversal) {
+    return bonusWagering.settle(txn, { ...settlement, kind, round: totals });
+  }
+  const reversed = await betsToReverse(txn, ledgerRow, round);
+  return bonusWagering.settle(txn, { ...settlement, kind, round: { ...totals, ...reversed } });
 }
 
 export async function roundCorrectable(

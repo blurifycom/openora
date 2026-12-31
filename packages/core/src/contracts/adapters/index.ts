@@ -149,7 +149,11 @@ export type {
   BonusCloseRoundArgs,
   BonusRoundBet,
   BonusRoundRefund,
-  BonusRoundLedger,
+  BonusRoundTotals,
+  BonusRoundHistory,
+  BonusReversedBet,
+  BonusWinArgs,
+  BonusReversalArgs,
 } from './bonus-wagering.js';
 export { BONUS_WAGERING, MaxBetExceededError } from './bonus-wagering.js';
 

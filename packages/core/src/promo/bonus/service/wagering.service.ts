@@ -5,6 +5,7 @@ import {
   type BonusFreeFundsOrder,
   type BonusCloseRoundArgs,
   type BonusCompletion,
+  type BonusReversalArgs,
   type BonusSettleArgs,
   type BonusSettleOutcome,
   type BonusWagerArgs,
@@ -291,9 +292,10 @@ export class WageringService implements BonusWageringCommands {
     const outstanding = stakes.map((stake) => outstandingOf(stake));
     const pots = roundPots(outstanding, roundOutstanding(args.round));
     const attributed = pots.slice(0, -1).reduce(moneyAdd, MONEY_ZERO);
-    const shares = reversal
-      ? this.reversalShares(args, await this.moveEntries(tx, args), { stakes, pots })
-      : winShares(args, stakes, pots);
+    const shares =
+      args.kind === 'bet_reversal'
+        ? this.reversalShares(args, await this.moveEntries(tx, args), { stakes, pots })
+        : winShares(args, stakes, pots);
     const slices = outstanding.map((row, i) => ({
       row,
       slice: sliceOf(shares, i, outstanding.length),
@@ -356,14 +358,14 @@ export class WageringService implements BonusWageringCommands {
   }
 
   private reversalShares(
-    args: BonusSettleArgs,
+    args: BonusReversalArgs,
     entries: readonly MoveEntry[],
     { stakes, pots }: { stakes: readonly RoundStake[]; pots: readonly string[] },
   ): string[] {
-    const { namedBet, ...round } = args.round;
-    const funding = namedBet
+    const { round } = args;
+    const funding = round.namedBet
       ? moveFunding(
-          namedBet,
+          round.namedBet,
           entries.filter(({ type }) => type === 'stake'),
           stakes,
         )
