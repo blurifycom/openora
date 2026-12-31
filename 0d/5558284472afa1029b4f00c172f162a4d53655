@@ -1,0 +1,27 @@
+docs/adr/0073-round-settlement-follows-the-wallet-ledger.md
+  s_614934d588b0d1::t_8d4d75f2e1455e 26,44
+packages/core/src/contracts/adapters/bonus-wagering.ts
+  s_614934d588b0d1::t_8d4d75f2e1455e 14,70-71
+packages/core/src/promo/bonus/__tests__/multi-stake-round.int.test.ts
+  s_614934d588b0d1::t_8d4d75f2e1455e 4
+packages/core/src/promo/bonus/service/wagering.service.ts
+  s_614934d588b0d1::t_8d4d75f2e1455e 260,292,363
+packages/core/src/promo/bonus/shared/round-funding.ts
+  s_614934d588b0d1::t_8d4d75f2e1455e 73-74,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0d5558284472afa1029b4f00c172f162a4d53655",
+  "prompts": {},
+  "sessions": {
+    "s_614934d588b0d1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5fc8916a-0b89-41b7-af12-a745d8616072",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Oleksandr Kapituła <oleksandr@dev-effectivity.pl>"
+    }
+  }
+}
