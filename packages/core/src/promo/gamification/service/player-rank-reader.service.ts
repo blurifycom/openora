@@ -1,31 +1,24 @@
-import { asc, eq } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, desc, eq, isNull, lte, or } from 'drizzle-orm';
 import type { PlayerRankReader, Uuid } from '@openora/core/contracts';
-import type { DrizzleService } from '@openora/core/server';
+import { MONEY_ZERO, type DrizzleService } from '@openora/core/server';
 import { promoPlayerRank, promoRankTier } from '../schema/index.js';
-
-const lowestTier = alias(promoRankTier, 'lowest_tier');
 
 export class PlayerRankReaderService implements PlayerRankReader {
   constructor(private readonly drizzle: DrizzleService) {}
 
   async getRankName(userId: Uuid): Promise<string | null> {
-    const db = this.drizzle.db;
-    const lowest = db
-      .select({ name: lowestTier.name })
-      .from(lowestTier)
-      .orderBy(asc(lowestTier.position))
-      .limit(1);
-    const [held] = await db
+    const [rank] = await this.drizzle.db
       .select({ name: promoRankTier.name })
-      .from(promoPlayerRank)
-      .innerJoin(promoRankTier, eq(promoRankTier.id, promoPlayerRank.tierId))
-      .where(eq(promoPlayerRank.userId, userId))
+      .from(promoRankTier)
+      .leftJoin(promoPlayerRank, eq(promoPlayerRank.userId, userId))
+      .where(
+        or(
+          eq(promoRankTier.id, promoPlayerRank.tierId),
+          and(isNull(promoPlayerRank.userId), lte(promoRankTier.wagerThreshold, MONEY_ZERO)),
+        ),
+      )
+      .orderBy(desc(promoRankTier.position))
       .limit(1);
-    if (held) {
-      return held.name;
-    }
-    const [bottom] = await lowest;
-    return bottom?.name ?? null;
+    return rank?.name ?? null;
   }
 }

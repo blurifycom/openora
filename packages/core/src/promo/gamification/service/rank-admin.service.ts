@@ -89,11 +89,6 @@ export function assertLadderHolds(tiers: readonly { wagerThreshold: string }[]) 
   if (!lowest) {
     throw new RankLadderInvalidError('a ladder holds at least one tier');
   }
-  if (moneyCompare(lowest.wagerThreshold, '0') !== 0) {
-    throw new RankLadderInvalidError(
-      'the lowest tier must start at zero, so every player holds a rank',
-    );
-  }
   let previous = lowest;
   for (const tier of rest) {
     if (moneyCompare(tier.wagerThreshold, previous.wagerThreshold) <= 0) {

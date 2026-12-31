@@ -82,6 +82,37 @@ describe('rank ladder net loss percents', () => {
   });
 });
 
+describe('rank ladder first threshold', () => {
+  it('saves a ladder whose first tier starts above zero and leaves a new player unranked', async () => {
+    const saved = await e2e.admin.put(LADDER_PATH, {
+      currency: 'USD',
+      tiers: [
+        tier({ wagerThreshold: '100' }),
+        tier({ key: 'silver', name: 'Silver', wagerThreshold: '1000' }),
+      ],
+    });
+    expect(saved.status).toBe(200);
+    const ladder = gamification.RankLadderSchema.parse(await saved.json());
+    expect(ladder.tiers.map(({ wagerThreshold }) => Number(wagerThreshold))).toEqual([100, 1000]);
+
+    const player = await newPlayer(e2e.app, 'rank-unranked-player');
+    const rank = gamification.PlayerRankSchema.parse(
+      await (await player.client.get('/promo/ranks')).json(),
+    );
+    expect(rank.tierId).toBeNull();
+  });
+
+  it('refuses a negative first threshold and keeps the ladder', async () => {
+    const before = await (await e2e.admin.get(LADDER_PATH)).json();
+    const refused = await e2e.admin.put(LADDER_PATH, {
+      currency: 'USD',
+      tiers: [tier({ wagerThreshold: '-1' })],
+    });
+    expect(refused.status).toBe(400);
+    expect(await (await e2e.admin.get(LADDER_PATH)).json()).toEqual(before);
+  });
+});
+
 describe('rank rewards list for the player wallet', () => {
   const REWARDS_PATH = '/backoffice/promo/ranks/rewards';
 
