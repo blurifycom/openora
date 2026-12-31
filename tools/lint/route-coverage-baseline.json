@@ -137,7 +137,6 @@
   "GET /promo/races",
   "GET /promo/races/{raceId}",
   "GET /promo/rank-challenge",
-  "GET /promo/ranks",
   "GET /promo/ranks/ladder",
   "GET /promo/ranks/players",
   "GET /promo/streaks",

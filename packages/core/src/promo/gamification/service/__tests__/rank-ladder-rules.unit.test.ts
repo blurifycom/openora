@@ -34,14 +34,14 @@ describe('assertLadderHolds', () => {
     ['strictly rising thresholds', thresholds('0', '100', '1000')],
     ['a rise of one smallest unit', thresholds('0', '0.000000000000000001')],
     ['numerically rising but not as strings', thresholds('0', '9', '10')],
+    ['a lowest tier above zero', thresholds('100', '1000')],
+    ['a lowest tier of one smallest unit', thresholds('0.000000000000000001')],
   ])('accepts %s', (_name, ladder) => {
     expect(() => assertLadderHolds(ladder)).not.toThrow();
   });
 
   it.each([
     ['an empty ladder', thresholds(), /at least one tier/],
-    ['a lowest tier above zero', thresholds('1'), /start at zero/],
-    ['a lowest tier of one smallest unit', thresholds('0.000000000000000001'), /start at zero/],
     ['a repeated threshold', thresholds('0', '100', '100'), /more than the one below/],
     [
       'a threshold equal after trailing zeros',
@@ -60,13 +60,13 @@ describe('assertLadderHolds', () => {
     expect(() => assertLadderHolds(ladder)).toThrow(reason);
   });
 
-  it('accepts a ladder exactly when every threshold rises from zero', () => {
+  it('accepts a ladder exactly when every threshold rises above the one below it', () => {
     fc.assert(
       fc.property(fc.array(fc.nat(50), { minLength: 1, maxLength: 8 }), (values) => {
         const ladder = thresholds(...values.map(String));
-        const holds =
-          values[0] === 0 &&
-          values.every((value, index) => index === 0 || value > (values[index - 1] ?? 0));
+        const holds = values.every(
+          (value, index) => index === 0 || value > (values[index - 1] ?? 0),
+        );
         if (holds) {
           expect(() => assertLadderHolds(ladder)).not.toThrow();
         } else {

@@ -62,6 +62,11 @@ const isPositive = (amount: string) => moneyCompare(amount, MONEY_ZERO) > 0;
 
 type NetLossPeriod = { kind: RankPeriodKind; periodKey: string };
 
+const promotionTo = (tier: { id: string; wagerThreshold: string }) =>
+  isPositive(tier.wagerThreshold)
+    ? { tierId: tier.id }
+    : { tierId: tier.id, announcedTierId: tier.id };
+
 export class RankService implements WagerTrackingCommands {
   constructor(
     private readonly drizzle: DrizzleService,
@@ -220,7 +225,7 @@ export class RankService implements WagerTrackingCommands {
     }
     await tx
       .update(promoPlayerRank)
-      .set({ tierId: reached.id })
+      .set(promotionTo(reached))
       .where(eq(promoPlayerRank.userId, args.userId));
 
     const earned = ladder.flatMap((tier) =>
@@ -573,7 +578,7 @@ export class RankService implements WagerTrackingCommands {
       periodicBasis: ladder.periodicBasis,
       periodicPayout: ladder.periodicPayout,
       lifetimeWagered,
-      tierId: row?.tierId ?? tierFor(ladder.tiers, lifetimeWagered)?.id ?? null,
+      tierId: row ? row.tierId : (tierFor(ladder.tiers, MONEY_ZERO)?.id ?? null),
       tiers: ladder.tiers,
     };
   }

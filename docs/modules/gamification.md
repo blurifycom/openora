@@ -69,6 +69,24 @@ moment. A reserve the provider never accepts and a freebet never count. A re-set
 adds nothing, a void takes the stake back, and the next settle counts it again. A settle that
 lands while a race's payout is closing it skips that race.
 
+## Players below the first rank
+
+The first rank may start at zero or above it. At zero, every player holds it from their first
+counted bet. Above zero, a player who has wagered less holds **no rank**: they earn no rank
+rakeback, no level-up bonus and no periodic bonus, and with a live streak they earn its unranked
+rate instead (see [the daily streak](#the-daily-streak)). There is no placeholder rank for them;
+the player's rank reads as none.
+
+The rank moves before rakeback is computed, so the bet that crosses the first threshold already
+earns that rank's rakeback, with any streak uplift. A sportsbook bet pays rakeback when it settles,
+at the rank held then.
+
+Moving the first threshold is safe on a live ladder. Raising it takes the rank from nobody who
+holds it, and neither announces nor pays it to them again. Lowering it ranks a player who now
+qualifies on their next counted bet, not at the moment of the save, and until then every read still
+shows them unranked. A player who never made a counted bet is shown the first rank only when it
+starts at zero.
+
 ## The counter is safe only where it is called
 
 Advancing the counter has no idempotency guard of its own. It is called from inside the bet's own
@@ -108,8 +126,8 @@ publish that fails, between the two leaves the player caught up and untold. For 
 that is the right way round - a retry that sends it again would be worse than one gone missing.
 
 It is one message per jump, naming the rank landed on - a bet that crosses two thresholds is
-congratulated once, though it pays both level-up bonuses. The rank every player starts on crosses
-nothing and is never announced. A player under a responsible-gambling block is caught up without
+congratulated once, though it pays both level-up bonuses. A first rank that starts at zero crosses
+nothing and is never announced; one that starts above zero is announced like any other. A player under a responsible-gambling block is caught up without
 being told, for the same reason they are not paid: a congratulation waiting at the end of a block
 is a reason to come back.
 

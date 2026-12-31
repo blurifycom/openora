@@ -211,6 +211,13 @@
       "when": 1796493635611,
       "tag": "0029_oval_runaways",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798745629488,
+      "tag": "0030_rank_zero_tier_announced_backfill",
+      "breakpoints": true
     }
   ]
 }
