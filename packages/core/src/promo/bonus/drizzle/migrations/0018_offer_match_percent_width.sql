@@ -1,0 +1,1 @@
+ALTER TABLE "promo_offer" ALTER COLUMN "match_percent" SET DATA TYPE numeric(10, 2);

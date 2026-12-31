@@ -62,6 +62,19 @@ describe('deposit buckets', () => {
     expect([b.bonus, b.linked, b.unlinked].map(Number)).toEqual([100, 200, 800]);
   });
 
+  it.each([
+    ['100', '500', [200, 100, 0]],
+    ['1000', '500', [500, 250, 750]],
+  ])('matches a 200 percent offer on a %s deposit capped at %s', (deposit, cap, expected) => {
+    const b = depositBuckets({
+      deposit,
+      matchPercent: '200',
+      maxGrantAmount: cap,
+      decimals: 2,
+    });
+    expect([b.bonus, b.linked, b.unlinked].map(Number)).toEqual(expected);
+  });
+
   it('rounds down to the currency precision and keeps the deposit whole', () => {
     const b = depositBuckets({
       deposit: '10',
