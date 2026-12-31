@@ -197,4 +197,30 @@ describe('chat moderation', () => {
       }),
     ]);
   });
+
+  it('pages a room history by the limit sent as a query string', async () => {
+    const owner = await registerEligiblePlayer(e2e, 'page-owner');
+    const member = await registerEligiblePlayer(e2e, 'page-member');
+    const roomId = await privateRoomWith(owner.client, member.client, member.userId);
+    const contents = [
+      `page-first-${messageToken()}`,
+      `page-second-${messageToken()}`,
+      `page-third-${messageToken()}`,
+    ];
+    for (const content of contents) {
+      expect((await owner.client.post(`/chat/rooms/${roomId}/messages`, { content })).status).toBe(
+        200,
+      );
+    }
+
+    const page = await member.client.get(`/chat/rooms/${roomId}/messages?limit=2`);
+    expect(page.status).toBe(200);
+    const rows = (await readJson(page)) as { content: string }[];
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(contents).toContain(row.content);
+    }
+    expect((await member.client.get(`/chat/rooms/${roomId}/messages?limit=101`)).status).toBe(400);
+    expect((await member.client.get(`/chat/rooms/${roomId}/messages?limit=all`)).status).toBe(400);
+  });
 });
