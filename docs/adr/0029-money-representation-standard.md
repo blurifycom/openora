@@ -44,10 +44,10 @@ Money is an **exact decimal**, end to end - never a JS `number`, never a scaled 
   `balance`, `threshold`), never a `*Cents` suffix.
 - **Arithmetic**: balance mutations and comparisons run as Postgres numeric SQL
   (`sql\`${wallet.balance} + ${amount}::numeric\``, or a plain `gte`/`lte`against the
-string parameter - Postgres does the numeric comparison, not JS). Where a JS-side
-comparison against a decimal string is genuinely unavoidable (a coarse heuristic
-threshold, a percentage-of-limit display, a re-KYC watermark), it goes through the
-one sanctioned conversion point,`moneyToNumber()` (`@openora/core/server`), which
+  string parameter - Postgres does the numeric comparison, not JS). Where a JS-side
+  comparison against a decimal string is genuinely unavoidable (a coarse heuristic
+  threshold, a percentage-of-limit display, a re-KYC watermark), it goes through the
+  one sanctioned conversion point,`moneyToNumber()` (`@openora/core/server`), which
   documents in its own comment that it must never be used for a ledger write.
 - Drizzle's `decimal()` (alias of `numeric()`) defaults to string mode - the DB layer
   already returns a string, so no cents-style `x100`/`/100` conversion exists anywhere

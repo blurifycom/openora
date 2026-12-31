@@ -18,7 +18,7 @@ headless/api-only - delete this file and its row in `conventions`'s routing tabl
 - App-specific looks live in that app's `styles.css`; shared UI components stay visually neutral.
 - No hardcoded user-facing copy - every label goes through `t()` with a key in the module's
   `locales/`. Pattern: `locales/index.ts` exports `export const ns = registerTranslations('<module>',
-locales)`; components use `useTranslation(ns)`. Non-`en` files mirror `en.json` keys exactly.
+  locales)`; components use `useTranslation(ns)`. Non-`en` files mirror `en.json` keys exactly.
 - Theme tokens and CSS variables are declared once in the shared UI package - style with semantic
   tokens (`bg-base-100`, `text-base-content`, `btn-primary`), never inline raw hex. A design color
   with no token: add it to BOTH dark and light theme blocks. A new token without a design source:

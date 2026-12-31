@@ -2226,18 +2226,16 @@ export class ReconciliationService {
         .limit(batchSize);
       counts.unrequestedLedgerMoves += await this.file(
         runId,
-        rows.map(
-          ({ row }): ReconciliationFindingInput => ({
-            runId,
-            providerName: row.providerName ?? '',
-            kind: 'ledger_unrequested_transaction',
-            currency: row.currency,
-            amount: row.amount,
-            transactionId: row.id,
-            externalId: row.providerRefId,
-            detail: `${row.type} ${row.id} moved with no Ledger API request under its key`,
-          }),
-        ),
+        rows.map(({ row }): ReconciliationFindingInput => ({
+          runId,
+          providerName: row.providerName ?? '',
+          kind: 'ledger_unrequested_transaction',
+          currency: row.currency,
+          amount: row.amount,
+          transactionId: row.id,
+          externalId: row.providerRefId,
+          detail: `${row.type} ${row.id} moved with no Ledger API request under its key`,
+        })),
       );
       const last = rows.at(-1);
       if (!last || rows.length < batchSize) {
@@ -2308,15 +2306,13 @@ export class ReconciliationService {
           counts.projectionDrifts += await this.fileAndAlert(
             txn,
             runId,
-            fresh.map(
-              (userId): ReconciliationFindingInput => ({
-                runId,
-                providerName: PROJECTION_FINDING_LABEL,
-                kind: check.kind,
-                externalId: `${userId}:${runId}`,
-                detail: `the ledger projection is off the owner's version ${versionOf.get(userId)}`,
-              }),
-            ),
+            fresh.map((userId): ReconciliationFindingInput => ({
+              runId,
+              providerName: PROJECTION_FINDING_LABEL,
+              kind: check.kind,
+              externalId: `${userId}:${runId}`,
+              detail: `the ledger projection is off the owner's version ${versionOf.get(userId)}`,
+            })),
           );
         });
       }

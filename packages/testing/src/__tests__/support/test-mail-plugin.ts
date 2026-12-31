@@ -29,11 +29,12 @@ const isMailState = (value: unknown): value is MailState =>
   'down' in value &&
   'toAddress' in value &&
   'toUser' in value;
-const state = globalStore(
-  MAIL_STORE,
-  isMailState,
-  (): MailState => ({ attempts: new Map(), down: new Set(), toAddress: [], toUser: [] }),
-);
+const state = globalStore(MAIL_STORE, isMailState, (): MailState => ({
+  attempts: new Map(),
+  down: new Set(),
+  toAddress: [],
+  toUser: [],
+}));
 
 export const mailDispatchDownFor = (userId: string) => {
   state.down.add(userId);

@@ -189,14 +189,12 @@ export class SessionService {
     ]);
 
     return {
-      items: rows.map(
-        (row): ActiveSessionItem => ({
-          ...toSessionItem(row.session, currentSessionId),
-          userId: row.session.userId,
-          email: row.email,
-          role: row.role,
-        }),
-      ),
+      items: rows.map((row): ActiveSessionItem => ({
+        ...toSessionItem(row.session, currentSessionId),
+        userId: row.session.userId,
+        email: row.email,
+        role: row.role,
+      })),
       total: Number(countRow?.n ?? 0),
       page,
       limit,

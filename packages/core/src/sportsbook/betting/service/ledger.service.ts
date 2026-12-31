@@ -1011,9 +1011,11 @@ export class SportsbookLedgerService {
               type: 'bet',
               direction: 'debit',
             },
-            ...(debit.wagerTrackingCredits ?? []).map(
-              (credit): WalletMove => ({ ...credit, type: 'cashback', direction: 'credit' }),
-            ),
+            ...(debit.wagerTrackingCredits ?? []).map((credit): WalletMove => ({
+              ...credit,
+              type: 'cashback',
+              direction: 'credit',
+            })),
           ]
         : [];
       return {
@@ -1551,9 +1553,11 @@ export class SportsbookLedgerService {
         const credits = await this.trackSettledStake(tx, settled, args);
         if (credits.length > 0) {
           moves.push(
-            ...credits.map(
-              (credit): WalletMove => ({ ...credit, type: 'cashback', direction: 'credit' }),
-            ),
+            ...credits.map((credit): WalletMove => ({
+              ...credit,
+              type: 'cashback',
+              direction: 'credit',
+            })),
           );
           balance = await this.balanceOf(tx, settled);
         }

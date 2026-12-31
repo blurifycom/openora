@@ -113,12 +113,12 @@ so they were fixed to the request tenant.
 - **Migrations need owner/superuser (not `oss_app`).** 0006/0007 run `CREATE ROLE`,
   `ALTER DEFAULT PRIVILEGES`, `ENABLE`/`FORCE ROW LEVEL SECURITY`, and `CREATE POLICY` -
   privileged DDL the RLS-enforced `oss_app` role cannot execute. Run `drizzle-kit
-migrate` under `DATABASE_ADMIN_URL` (the owner / `oss_system` role); `drizzle.config.ts`
+  migrate` under `DATABASE_ADMIN_URL` (the owner / `oss_system` role); `drizzle.config.ts`
   prefers `DATABASE_ADMIN_URL` and falls back to `DATABASE_URL` for single-role local/CI.
   Pointing migrate at `oss_app` fails.
 - **Boot-time role guard (W2).** `DrizzleService` probes the app pool's role on
   construction (`SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname =
-current_user`) and logs a loud warning if it is a superuser or BYPASSRLS - because RLS
+  current_user`) and logs a loud warning if it is a superuser or BYPASSRLS - because RLS
   is then inert for per-request traffic. It does not hard-fail (local/CI run a single
   superuser legitimately); production must point `DATABASE_URL` at `oss_app`.
 - **Trusted boundary - the caller's identity (W1, now FIXED in ADR-0019).** RLS resolves
