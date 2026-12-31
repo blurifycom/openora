@@ -1,0 +1,43 @@
+docs/adr/0073-round-settlement-follows-the-wallet-ledger.md
+  s_614934d588b0d1::t_277434b592efba 26,44
+packages/core/src/wallet/service/wallet-commands.service.ts
+  s_614934d588b0d1::t_7eb36ec0aa4fcd 73
+  s_614934d588b0d1::t_0c692a147cfb76 900
+packages/core/src/promo/bonus/service/wagering.service.ts
+  s_614934d588b0d1::t_277434b592efba 8,295-298,361,365-366,368
+packages/core/src/contracts/adapters/bonus-wagering.ts
+  s_614934d588b0d1::t_f43b8683cd417b 86
+  s_614934d588b0d1::t_277434b592efba 53-57,60-64,75-85
+packages/core/src/wallet/service/round-ledger.service.ts
+  s_614934d588b0d1::t_277434b592efba 4-5,60,76,84-86,102
+  s_614934d588b0d1::t_7eb36ec0aa4fcd 6-8,41,56,72,108-110,112-144
+  s_614934d588b0d1::t_0181726c7c4b90 145-146
+  s_614934d588b0d1::t_0c692a147cfb76 111
+packages/core/src/promo/bonus/shared/__tests__/round-funding.unit.test.ts
+  s_614934d588b0d1::t_277434b592efba 3,11-60,62-63,65,67,70-71,73,75,77-78,83,85-86
+  s_614934d588b0d1::t_16c5283908e406 61,64,66,68-69,72,74,76,79-82,84
+  s_614934d588b0d1::t_f9fef816537ae8 6
+  s_614934d588b0d1::t_f29508ac14b09f 87
+  s_614934d588b0d1::t_88659e0fb670e5 7
+packages/core/src/promo/bonus/shared/round-funding.ts
+  s_614934d588b0d1::t_16c5283908e406 236-237,243
+  s_614934d588b0d1::t_277434b592efba 3,5-6,74,79,224-225,228
+packages/core/src/contracts/adapters/index.ts
+  s_614934d588b0d1::t_277434b592efba 152-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "49d762b5468a34b7ed4f86393daf0d0b8e64aa2f",
+  "prompts": {},
+  "sessions": {
+    "s_614934d588b0d1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5fc8916a-0b89-41b7-af12-a745d8616072",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Oleksandr Kapituła <oleksandr@dev-effectivity.pl>"
+    }
+  }
+}
