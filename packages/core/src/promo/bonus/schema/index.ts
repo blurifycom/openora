@@ -144,6 +144,7 @@ export const promoOffer = pgTable(
   },
   (t) => [
     index('promo_offer_status_valid_from_valid_until_idx').on(t.status, t.validFrom, t.validUntil),
+    index('promo_offer_weight_profile_id_idx').on(sql`lower(${t.terms} ->> 'weightProfileId')`),
     check(
       'promo_offer_match_percent_positive',
       sql`${t.matchPercent} > 0 AND ${t.maxGrantAmount} > 0 AND ${t.minDeposit} >= 0`,

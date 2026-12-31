@@ -141,6 +141,13 @@
       "when": 1798721554383,
       "tag": "0019_weight_profile_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798731233019,
+      "tag": "0020_offer_weight_profile_index",
+      "breakpoints": true
     }
   ]
 }
