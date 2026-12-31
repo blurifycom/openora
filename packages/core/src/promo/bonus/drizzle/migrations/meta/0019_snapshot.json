@@ -1,5 +1,5 @@
 {
-  "id": "d0753b46-bf82-4680-a29f-f7f5ba3aca8c",
+  "id": "09c2848e-07b4-4de2-94ed-715cfffe4943",
   "prevId": "23767717-c5bc-4425-96fe-9a841d915e85",
   "version": "7",
   "dialect": "postgresql",
@@ -890,6 +890,21 @@
               "expression": "valid_until",
               "isExpression": false,
               "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "promo_offer_weight_profile_id_idx": {
+          "name": "promo_offer_weight_profile_id_idx",
+          "columns": [
+            {
+              "expression": "lower(\"terms\" ->> 'weightProfileId')",
+              "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
