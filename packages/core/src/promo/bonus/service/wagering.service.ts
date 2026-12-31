@@ -1,4 +1,5 @@
-import { and, asc, eq, exists, gt, inArray, isNull, notExists, or, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   type AuditWritePort,
@@ -23,13 +24,7 @@ import {
   withAdvisoryXactLock,
   type DrizzleTx,
 } from '@openora/core/server';
-import {
-  promoGrant,
-  promoGrantEntry,
-  promoGrantRound,
-  type PromoGrant,
-  type PromoGrantEntry,
-} from '../schema/index.js';
+import { promoGrant, promoGrantEntry, promoGrantRound, type PromoGrant } from '../schema/index.js';
 import { isRealMoneyOnlyProduct, type StakeWagerInputs } from '../contract/index.js';
 import { attributeStake } from '../shared/stake-attribution.js';
 import { completeGrant } from '../shared/complete-grant.js';
@@ -262,8 +257,9 @@ export class WageringService implements BonusWageringCommands {
   }
 
   async settle(tx: DrizzleTx, args: BonusSettleArgs): Promise<BonusSettleOutcome> {
+    const walletTransactionId = args.walletTransactionId ?? randomUUID();
     return withAdvisoryXactLock(tx, roundLockKey(args), async () => {
-      const outcome = await this.settleLocked(tx, args);
+      const outcome = await this.settleLocked(tx, { ...args, walletTransactionId });
       if (args.final) {
         await this.closeTracking(tx, args);
       }
@@ -795,28 +791,38 @@ export class WageringService implements BonusWageringCommands {
     const onStake = sql`${promoGrantEntry.type} = 'stake'`;
     const onReversal = sql`${promoGrantEntry.type} = 'reversal'`;
     const always = sql`true`;
-    const counterpart = alias(promoGrantEntry, 'counterpart');
-    const writtenWith = (types: PromoGrantEntry['type'][]) =>
-      tx
-        .select({ id: counterpart.id })
-        .from(counterpart)
-        .where(
-          and(
-            eq(counterpart.grantId, promoGrantEntry.grantId),
-            eq(counterpart.providerName, promoGrantEntry.providerName),
-            eq(counterpart.externalRoundId, promoGrantEntry.externalRoundId),
-            eq(counterpart.createdAt, promoGrantEntry.createdAt),
-            sql`${counterpart.walletTransactionId} is not distinct from ${promoGrantEntry.walletTransactionId}`,
-            inArray(counterpart.type, types),
-          ),
-        );
+    const reversals = tx
+      .select({ id: promoGrantEntry.walletTransactionId })
+      .from(promoGrantEntry)
+      .where(
+        and(
+          entryRoundWhere(args),
+          eq(promoGrantEntry.type, 'reversal'),
+          isNotNull(promoGrantEntry.walletTransactionId),
+        ),
+      );
     const onClosedReturn = and(
       inArray(promoGrantEntry.type, ['forfeit', 'convert']),
-      exists(writtenWith(['reversal'])),
+      inArray(promoGrantEntry.walletTransactionId, reversals),
     );
     const bonusReturned = sql`case when ${onReversal} then ${promoGrantEntry.bonusAmount} when ${onClosedReturn} then ${promoGrantEntry.realAmount} else 0 end`;
     const realReturned = sql`case when ${onReversal} then ${promoGrantEntry.realAmount} else 0 end`;
-    const whileLive = and(onReversal, notExists(writtenWith(['forfeit', 'convert'])));
+    const closing = alias(promoGrantEntry, 'closing');
+    const whileLive = and(
+      onReversal,
+      notExists(
+        tx
+          .select({ id: closing.id })
+          .from(closing)
+          .where(
+            and(
+              eq(closing.grantId, promoGrantEntry.grantId),
+              inArray(closing.type, ['forfeit', 'convert']),
+              eq(closing.walletTransactionId, promoGrantEntry.walletTransactionId),
+            ),
+          ),
+      ),
+    );
     const total = (
       when: typeof onStake,
       column: (typeof promoGrantEntry)[
