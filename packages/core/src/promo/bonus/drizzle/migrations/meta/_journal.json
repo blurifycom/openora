@@ -134,6 +134,13 @@
       "when": 1798657139049,
       "tag": "0018_offer_match_percent_width",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798733770747,
+      "tag": "0019_weight_profile_archive",
+      "breakpoints": true
     }
   ]
 }

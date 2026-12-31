@@ -1,0 +1,2 @@
+ALTER TABLE "promo_weight_profile" ADD COLUMN "archived_at" timestamp with time zone;--> statement-breakpoint
+CREATE INDEX "promo_offer_weight_profile_id_idx" ON "promo_offer" USING btree (lower("terms" ->> 'weightProfileId'));

@@ -21,6 +21,7 @@ import {
   PageQuerySchema,
   paginated,
   PromoOfferStatusSchema,
+  QueryBooleanSchema,
   ReferenceEdgeSchema,
   SignedMoneyAmountSchema,
   TimestampSchema,
@@ -65,6 +66,7 @@ export const WagerWeightProfileSchema = z.object({
   contributionMode: WagerContributionModeSchema,
   referenceEdge: ReferenceEdgeSchema.nullable(),
   version: z.number().int().positive(),
+  archivedAt: TimestampSchema.nullable(),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 });
@@ -76,6 +78,12 @@ export const WagerWeightProfileDetailSchema = WagerWeightProfileSchema.extend({
 });
 
 export type WagerWeightProfileDetail = z.infer<typeof WagerWeightProfileDetailSchema>;
+
+export const ListWagerWeightProfilesInputSchema = z
+  .object({ includeArchived: QueryBooleanSchema.optional() })
+  .optional();
+
+export type ListWagerWeightProfilesInput = z.infer<typeof ListWagerWeightProfilesInputSchema>;
 
 const ContributionInputSchema = z.object({
   contributionMode: WagerContributionModeSchema.optional(),
@@ -465,6 +473,7 @@ export const bonusContract = {
     weights: {
       list: oc
         .route({ method: 'GET', path: '/backoffice/promo/weight-profiles' })
+        .input(ListWagerWeightProfilesInputSchema)
         .output(z.array(WagerWeightProfileDetailSchema)),
 
       create: oc
@@ -475,6 +484,16 @@ export const bonusContract = {
       set: oc
         .route({ method: 'PUT', path: '/backoffice/promo/weight-profiles/{id}/weights' })
         .input(SetWagerWeightsInputSchema)
+        .output(WagerWeightProfileDetailSchema),
+
+      archive: oc
+        .route({ method: 'POST', path: '/backoffice/promo/weight-profiles/{id}/archive' })
+        .input(z.object({ id: UuidSchema }))
+        .output(WagerWeightProfileDetailSchema),
+
+      restore: oc
+        .route({ method: 'POST', path: '/backoffice/promo/weight-profiles/{id}/restore' })
+        .input(z.object({ id: UuidSchema }))
         .output(WagerWeightProfileDetailSchema),
     },
   },
