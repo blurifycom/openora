@@ -23,7 +23,7 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 
 **A closed bonus keeps its own rule.** The bonus part of a win or refund is paid as cash when the bonus was completed, and forfeited when it closed any other way. A refund now also records what it returned on the closed bonus, so a second refund in that round does not count it again. Next to it there is always a forfeit or convert entry, at zero when no bonus was returned: that pair, not a time, says the refund ran after the bonus closed.
 
-**Entries name their ledger row.** Each stake, win and reversal entry stores the wallet row it belongs to, in a column that existed unused. That is how a refund finds the funds of its bet. A win or refund whose caller names no row gets a generated id there, so its entries still belong together; such an id matches no wallet row.
+**Entries name their ledger row.** Each stake, win and reversal entry stores the wallet row it belongs to, in a column that existed unused. That is how a refund finds the funds of its bet. The bonus wagering port therefore requires that row's id on every stake, win and refund, and the round's totals from the wallet ledger on every win and refund. It has no mode without a ledger: a bonus move the wallet did not record would make the two disagree on what is outstanding, and the gap would be paid as cash.
 
 **Rounds with entries from before this change are out of scope.** No production environment runs this yet, so settlement does not match or rebuild entries that name no ledger row. A win or refund there is still paid in full, but its split between cash and bonus can be off.
 
@@ -41,6 +41,7 @@ One round can hold several stakes. The bonus engine keeps an entry only for a st
 
 **Neutral:**
 
+- Code that calls the bonus wagering port directly, not through the wallet, no longer compiles until it passes the ledger row id and the round totals. The wallet port is the simpler way: it records the row and passes both.
 - The history of a closed bonus can gain entries that move no bonus balance, some of them for zero.
 - The max-bet rule is unchanged: a stake refunded while its bonus was live leaves the round's total, and one refunded after its bonus closed still counts. The total itself can be higher than before. A refund of own cash no longer takes the bonus stake off it, so a next bet that used to pass can now be refused.
 - Wagering progress is still taken back pro rata to the stake returned, per ADR-0063.

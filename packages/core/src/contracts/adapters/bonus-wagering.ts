@@ -11,7 +11,7 @@ export type BonusWagerArgs = {
   context: WagerContext;
   providerName: string;
   externalRoundId: string;
-  walletTransactionId?: string;
+  walletTransactionId: string;
 };
 
 export type BonusWagerOutcome =
@@ -67,8 +67,8 @@ export type BonusSettleArgs = {
   kind: Extract<WalletTransactionType, 'win' | 'bet_reversal'>;
   realBalance: string;
   final?: boolean;
-  walletTransactionId?: string;
-  round?: BonusRoundLedger;
+  walletTransactionId: string;
+  round: BonusRoundLedger;
 };
 
 export type BonusCompletion = { grantId: string; convertedAmount: string };

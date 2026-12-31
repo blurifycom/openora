@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
@@ -257,9 +256,8 @@ export class WageringService implements BonusWageringCommands {
   }
 
   async settle(tx: DrizzleTx, args: BonusSettleArgs): Promise<BonusSettleOutcome> {
-    const walletTransactionId = args.walletTransactionId ?? randomUUID();
     return withAdvisoryXactLock(tx, roundLockKey(args), async () => {
-      const outcome = await this.settleLocked(tx, { ...args, walletTransactionId });
+      const outcome = await this.settleLocked(tx, args);
       if (args.final) {
         await this.closeTracking(tx, args);
       }
@@ -291,7 +289,7 @@ export class WageringService implements BonusWageringCommands {
     }
 
     const outstanding = stakes.map((stake) => outstandingOf(stake));
-    const pots = roundPots(outstanding, roundOutstanding(args));
+    const pots = roundPots(outstanding, roundOutstanding(args.round));
     const attributed = pots.slice(0, -1).reduce(moneyAdd, MONEY_ZERO);
     const shares = reversal
       ? this.reversalShares(args, await this.moveEntries(tx, args), { stakes, pots })
@@ -362,7 +360,7 @@ export class WageringService implements BonusWageringCommands {
     entries: readonly MoveEntry[],
     { stakes, pots }: { stakes: readonly RoundStake[]; pots: readonly string[] },
   ): string[] {
-    const { namedBet, ...round } = args.round ?? {};
+    const { namedBet, ...round } = args.round;
     const funding = namedBet
       ? moveFunding(
           namedBet,

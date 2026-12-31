@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { BonusSettleArgs, WagerTrackingCommands } from '@openora/core/contracts';
+import type { WagerTrackingCommands } from '@openora/core/contracts';
 import { MONEY_ZERO, moneyAdd, moneyFloorToScale, moneySubtract } from '@openora/core/server';
 import { walletTransaction } from '@openora/core/wallet/schema';
 import {
@@ -125,19 +125,6 @@ async function openRound(cash: string) {
           providerRef: { providerName, externalRoundId, providerRefId: randomUUID() },
           reversesTransactionId,
         });
-      }),
-    settleUnnamed: (...settlements: Pick<BonusSettleArgs, 'kind' | 'amount' | 'final'>[]) =>
-      db.drizzle.db.transaction(async (tx) => {
-        const shares: string[][] = [];
-        for (const settlement of settlements) {
-          const { bonusShare, realShare } = await harness.wagering.settle(tx, {
-            ...base,
-            ...settlement,
-            realBalance: '0',
-          });
-          shares.push([cents(bonusShare), cents(realShare)]);
-        }
-        return shares;
       }),
     drainCash: (amount: string) =>
       db.drizzle.db.transaction((tx) =>
@@ -542,23 +529,6 @@ describe('a round holding several stakes', () => {
     expect(await round.funds()).toEqual({ cash: '0.00', bonus: '10.00' });
   });
 
-  it('splits a partial refund by the funds of the stake when the caller gives no round totals', async () => {
-    const round = await openRound('5');
-    await round.grant();
-    await round.bet('10');
-
-    const { bonusShare, realShare } = await db.drizzle.db.transaction((tx) =>
-      harness.wagering.settle(tx, {
-        ...round.base,
-        amount: '4',
-        kind: 'bet_reversal',
-        realBalance: '0',
-      }),
-    );
-
-    expect([cents(bonusShare), cents(realShare)]).toEqual(['2.00', '2.00']);
-  });
-
   it('splits a refund that matches no stake over everything outstanding in the round', async () => {
     const round = await openRound('90');
     await round.bet('90');
@@ -708,80 +678,6 @@ describe('a round holding several stakes', () => {
       await round.bet('2');
     },
   );
-
-  describe('when the caller of a refund names no ledger row', () => {
-    it('counts what the refund returned on a closed grant once', async () => {
-      const round = await openRound('5');
-      const grant = await round.grant();
-      await round.bet('15');
-      await lifecycle.forfeit({ grantId: grant.grantId, reason: 'admin', note: 'Staff forfeit' });
-      await round.settleUnnamed({ kind: 'bet_reversal', amount: '15' });
-
-      expect(await round.settleUnnamed({ kind: 'win', amount: '6' })).toEqual([['0.00', '2.00']]);
-      expect(await round.forfeited()).toBe('14.00');
-    });
-
-    it('keeps the stake in the max-bet total of the round', async () => {
-      const round = await openRound('5');
-      const first = await round.grant();
-      await round.bet('15');
-      await lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' });
-      await round.settleUnnamed({ kind: 'bet_reversal', amount: '15' });
-      await round.grant(undefined, '17');
-
-      expect(
-        await harness.api.bet({ ...round.base, amount: '3', providerRefId: randomUUID() }),
-      ).toMatchObject({ status: 'refused' });
-      await round.bet('2');
-    });
-
-    it('tells a refund from a win settled in the same transaction', async () => {
-      const round = await openRound('5');
-      const grant = await round.grant();
-      await round.bet('15');
-      await lifecycle.forfeit({ grantId: grant.grantId, reason: 'admin', note: 'Staff forfeit' });
-
-      expect(
-        await round.settleUnnamed(
-          { kind: 'bet_reversal', amount: '6' },
-          { kind: 'win', amount: '6' },
-        ),
-      ).toEqual([
-        ['0.00', '2.00'],
-        ['0.00', '2.00'],
-      ]);
-      expect(await round.settleUnnamed({ kind: 'win', amount: '9' })).toEqual([['0.00', '3.00']]);
-    });
-
-    it('tells a refund on a live grant from one on the closed grant in the same transaction', async () => {
-      const round = await openRound('0');
-      const first = await round.grant();
-      await db.drizzle.db
-        .update(promoGrant)
-        .set({ terms: sql`${promoGrant.terms} || '{"dustThreshold":"5"}'::jsonb` })
-        .where(eq(promoGrant.id, first.grantId));
-      await round.bet('10');
-      await round.settleUnnamed(
-        { kind: 'bet_reversal', amount: '4', final: true },
-        { kind: 'bet_reversal', amount: '2' },
-      );
-      expect((await first.row()).status).not.toBe('active');
-      await round.grant(undefined, '10');
-
-      await round.bet('4');
-    });
-
-    it('drops a stake refunded on a live grant from the max-bet total of the round', async () => {
-      const round = await openRound('0');
-      const first = await round.grant();
-      await round.bet('10');
-      await round.settleUnnamed({ kind: 'bet_reversal', amount: '10' });
-      await lifecycle.forfeit({ grantId: first.grantId, reason: 'admin', note: 'Staff forfeit' });
-      await round.grant(undefined, '12');
-
-      await round.bet('10');
-    });
-  });
 
   it('drops a stake refunded on a live grant when the close that followed had begun earlier', async () => {
     const round = await openRound('0');

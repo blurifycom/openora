@@ -70,11 +70,8 @@ export function sliceOf(shares: readonly string[], i: number, count: number): Fu
   };
 }
 
-export function roundOutstanding({ round, kind, amount }: BonusSettleArgs): string {
-  if (round) {
-    return moneySubtract(round.staked, round.reversedBefore);
-  }
-  return kind === 'bet_reversal' ? amount : MONEY_ZERO;
+export function roundOutstanding({ staked, reversedBefore }: BonusRoundLedger): string {
+  return moneySubtract(staked, reversedBefore);
 }
 
 export function winShares(
@@ -96,7 +93,7 @@ export function winShares(
     }),
   );
   return (
-    splitAcross(args.amount, roundPots(staked, args.round?.staked ?? MONEY_ZERO)) ??
+    splitAcross(args.amount, roundPots(staked, args.round.staked)) ??
     pots.map((_, i) => (i === pots.length - 1 ? args.amount : MONEY_ZERO))
   );
 }
