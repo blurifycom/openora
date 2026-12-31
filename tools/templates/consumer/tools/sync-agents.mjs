@@ -42,6 +42,8 @@ const SYNCED_ROOTS = [
 // import _shared.mjs, so both must exist in a fresh clone before the first install.
 const NEVER_IGNORED = new Set(['tools/sync-agents.mjs', '.rulesync/hooks/_shared.mjs']);
 const SKIPPED_BASENAMES = new Set();
+const CODEX_CONFIG = '.codex/config.toml';
+const CODEX_INSTRUCTIONS_LIMIT = 'project_doc_max_bytes = 131072';
 // Dropped before the manifest below existed. The first install after the bump runs the previous,
 // tracked copy of this script, which overwrites itself and the .gitignore block but deletes
 // nothing, so the next run has no record of these.
@@ -189,6 +191,21 @@ for (const { path, content } of rendered) {
     writeFileSync(target, content);
   }
 }
+
+const raiseCodexInstructionsLimit = () => {
+  if (gitTracked([CODEX_CONFIG]).length > 0) {
+    return;
+  }
+  const target = join(ROOT, CODEX_CONFIG);
+  const existing = existsSync(target) ? readFileSync(target, 'utf8') : '';
+  const rest = existing.replace(/^project_doc_max_bytes\s*=.*\n?/gm, '');
+  const next = `${CODEX_INSTRUCTIONS_LIMIT}\n${rest}`;
+  if (next !== existing) {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, next);
+  }
+};
+raiseCodexInstructionsLimit();
 
 // Git must ignore exactly what this script writes, so a template that gains or loses a
 // file cannot leave an untracked stray behind. The block is rewritten in place; anything

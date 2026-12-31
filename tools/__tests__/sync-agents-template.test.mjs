@@ -135,3 +135,28 @@ test('a stale path through a symlinked directory never deletes outside the check
 
   assert.equal(readFileSync(join(outside, 'victim'), 'utf8'), 'not yours');
 });
+
+test('the Codex instructions limit is raised once and the rest of its config stays', () => {
+  const sync = () =>
+    execFileSync('node', [join(template, 'tools/sync-agents.mjs')], {
+      cwd: consumer,
+      stdio: 'ignore',
+    });
+  const codexConfig = () => readFileSync(join(consumer, '.codex/config.toml'), 'utf8');
+  const limit = 'project_doc_max_bytes = 131072\n';
+  const server = '[mcp_servers.oss]\ncommand = "node"\n';
+
+  rmSync(join(consumer, '.codex'), { recursive: true, force: true });
+  sync();
+  assert.equal(codexConfig(), limit);
+
+  put('.codex/config.toml', `project_doc_max_bytes = 1\n${server}`);
+  sync();
+  sync();
+  assert.equal(codexConfig(), `${limit}${server}`);
+
+  put('.codex/config.toml', server);
+  git('add', '-f', '.codex/config.toml');
+  sync();
+  assert.equal(codexConfig(), server);
+});

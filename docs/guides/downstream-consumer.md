@@ -316,6 +316,8 @@ The scaffold's `.rulesync/` (skills, subagents, commands, hooks, shared rules) a
 - `.rulesync/sync.json` holds the operator's variables (`name`, `scope`, tracker key, wiki space, team channel, git remote path) and a `consumerOwned` list - template files the operator keeps its own tracked version of (`overview`, `mcp.json`, `sync.json` by default).
 - The consumer tracks only what it owns: the rules and skills the template does not ship, plus those overrides. Operator-specific facts belong there or in `sync.json` vars, never in a generated file.
 - An improvement to a generated file is made upstream in `tools/templates/consumer/`, lands with the next canary, and reaches the consumer on its next `@openora/*` bump and install.
+- A consumer may own `.rulesync/hooks/memory-context.mjs`, a hook that adds project memory to the agent's context. The rendered `.rulesync/hooks.json` runs it for Codex on session start, subagent start, shell calls and file edits, and does nothing when the file is absent. A person adds the file, because the generated-file guard blocks agent edits under `.rulesync/hooks/`, and trusts the new hooks once with `/hooks` in Codex. The script must only add context, never return a deny decision. Claude Code takes its hooks from the consumer's own `.claude/settings.json`.
+- Codex cuts `AGENTS.md` at 32 KiB by default. The script raises that limit to 128 KiB in the generated `.codex/config.toml`, unless the consumer tracks that file. Codex reads it only in a trusted project.
 - Under `pnpm link:oss` the script reads the checkout's `tools/templates/consumer` directly, so a template edit can be tried in the consumer before it is published.
 
 ## Paired changes across both repos
