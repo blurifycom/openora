@@ -4,6 +4,7 @@ import { bonusContract } from '../contract/index.js';
 import {
   DefaultWeightProfileArchiveError,
   WagerWeightProfileNameTakenError,
+  WeightProfileArchivedError,
   WeightProfileInUseError,
   WeightProfileNotFoundError,
   type WeightService,
@@ -33,7 +34,10 @@ export function createWeightProfileRouter({
 
     set: os.admin.weights.set.handler(async ({ input, context }) => {
       const { userId } = await adminGuard.assert(context, 'bonus', 'update');
-      return mapErrors({ NOT_FOUND: WeightProfileNotFoundError }, () => weights.set(userId, input));
+      return mapErrors(
+        { NOT_FOUND: WeightProfileNotFoundError, CONFLICT: WeightProfileArchivedError },
+        () => weights.set(userId, input),
+      );
     }),
 
     archive: os.admin.weights.archive.handler(async ({ input, context }) => {

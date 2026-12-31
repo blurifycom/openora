@@ -46,6 +46,14 @@ async function newProfile() {
 const archive = (id: string, client = admin) => client.post(`${PROFILES_PATH}/${id}/archive`);
 const restore = (id: string, client = admin) => client.post(`${PROFILES_PATH}/${id}/restore`);
 
+const weightsOf = (casinoPercent: string) => [
+  { scope: 'product', scopeRef: 'casino', contributionPercent: casinoPercent },
+  { scope: 'default', scopeRef: null, contributionPercent: '50' },
+];
+
+const setWeights = (id: string, casinoPercent: string) =>
+  admin.put(`${PROFILES_PATH}/${id}/weights`, { weights: weightsOf(casinoPercent) });
+
 const offerBody = (weightProfileId: string | undefined, status: PromoOfferStatus) => ({
   key: `offer-${randomUUID()}`,
   name: 'Weighted offer',
@@ -128,14 +136,7 @@ async function whileHolding(
 describe('archiving a weight profile', () => {
   it('hides it from the default list, restores it unchanged, and audits each change once', async () => {
     const { id } = await newProfile();
-    const saved = await profileIn(
-      await admin.put(`${PROFILES_PATH}/${id}/weights`, {
-        weights: [
-          { scope: 'product', scopeRef: 'casino', contributionPercent: '100' },
-          { scope: 'default', scopeRef: null, contributionPercent: '50' },
-        ],
-      }),
-    );
+    const saved = await profileIn(await setWeights(id, '100'));
 
     const archivedRes = await archive(id);
     expect(archivedRes.status).toBe(200);
@@ -204,6 +205,26 @@ describe('archiving a weight profile', () => {
     },
   );
 
+  it('refuses new weights while archived, and takes them again once restored', async () => {
+    const { id } = await newProfile();
+    expect((await setWeights(id, '100')).status).toBe(200);
+    const archived = await profileIn(await archive(id));
+    const audited = await profileAudit(id);
+
+    await expectConflict(await setWeights(id, '10'), /read-only/);
+
+    expect(await profileIn(await archive(id))).toEqual(archived);
+    expect(await profileAudit(id)).toEqual(audited);
+
+    const restored = await profileIn(await restore(id));
+    const saved = await profileIn(await setWeights(id, '10'));
+    expect(saved.version).toBe(restored.version + 1);
+    expect(saved.weights).toHaveLength(2);
+    expect(saved.weights).toContainEqual(
+      expect.objectContaining({ scopeRef: 'casino', contributionPercent: '10.00' }),
+    );
+  });
+
   it('keeps the name of an archived profile taken', async () => {
     const { id, name } = await newProfile();
     expect((await archive(id)).status).toBe(200);
@@ -267,6 +288,25 @@ describe('choosing an archived weight profile for an offer', () => {
       terms: offerBody(undefined, 'active').terms,
     });
     expect(revived.status).toBe(200);
+  });
+});
+
+describe('an archive racing a weight edit', () => {
+  it('refuses the edit when the archive commits first', async () => {
+    const { id, version } = await newProfile();
+
+    const res = await whileHolding(
+      (tx) =>
+        tx
+          .update(promoWeightProfile)
+          .set({ archivedAt: new Date() })
+          .where(eq(promoWeightProfile.id, id)),
+      () => setWeights(id, '10'),
+      'update',
+    );
+
+    await expectConflict(res, /read-only/);
+    expect(await profileIn(await archive(id))).toMatchObject({ version, weights: [] });
   });
 });
 

@@ -31,6 +31,11 @@ export const WeightProfileInUseError = makeConflictError(
   'a draft, active or paused offer uses this wagering weight profile',
 );
 
+export const WeightProfileArchivedError = makeConflictError(
+  'WeightProfileArchivedError',
+  'an archived wagering weight profile is read-only; restore it first',
+);
+
 export const WeightProfileNotFoundError = makeNotFoundError('WagerWeightProfile');
 
 export class WeightService {
@@ -90,6 +95,9 @@ export class WeightService {
   async set(adminId: Uuid, input: SetWagerWeightsInput): Promise<WagerWeightProfileDetail> {
     return this.drizzle.db.transaction(async (tx) => {
       const profile = await this.lockProfile(tx, input.id);
+      if (profile.archivedAt) {
+        throw new WeightProfileArchivedError();
+      }
 
       const before = await tx
         .select()
