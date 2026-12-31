@@ -31,7 +31,7 @@ function run(files, baseline, untracked = {}) {
     mkdirSync(join(root, dirname(path)), { recursive: true });
     writeFileSync(join(root, path), contents);
   }
-  const result = spawnSync('pnpm', ['exec', 'tsx', script, '--root', root, '--check'], {
+  const result = spawnSync('pnpm', ['exec', 'tsx', script, '--root', root], {
     encoding: 'utf8',
   });
   rmSync(root, { recursive: true, force: true });

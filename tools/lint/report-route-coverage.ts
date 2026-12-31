@@ -1,12 +1,11 @@
 #!/usr/bin/env node
 import { execSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const args = process.argv.slice(2);
-const mode = args.includes('--check') ? 'check' : args.includes('--update') ? 'update' : 'report';
 const rootFlag = args.indexOf('--root');
 const repoRoot =
   rootFlag === -1
@@ -25,7 +24,7 @@ const tracked = (dir: string, keep: (file: string) => boolean): string[] =>
     .split('\n')
     .filter((file) => file !== '' && keep(file));
 
-type Route = { name: string; method: string; path: string; contract: string };
+type Route = { method: string; path: string };
 
 const chainRoot = (node: ts.Expression): ts.Expression =>
   ts.isCallExpression(node) || ts.isPropertyAccessExpression(node)
@@ -81,7 +80,7 @@ function contractRoutes(file: string): Route[] {
             `${file}: contract ${name} declares no literal .route({ method, path }), so route coverage cannot see it`,
           );
         }
-        routes.push({ name, method, path, contract: file });
+        routes.push({ method, path });
         return;
       }
     }
@@ -186,23 +185,6 @@ function uncoveredRoutes(routes: Route[]): Route[] {
   return routes.filter((route) => !covered.has(route));
 }
 
-function printReport(routes: Route[], untouched: Route[]): void {
-  const covered = routes.length - untouched.length;
-  console.log(
-    `[report] route coverage: ${covered}/${routes.length} routes requested by an e2e test`,
-  );
-  const byContract = new Map<string, Route[]>();
-  for (const route of untouched) {
-    byContract.set(route.contract, [...(byContract.get(route.contract) ?? []), route]);
-  }
-  for (const [contract, group] of [...byContract].sort((a, b) => b[1].length - a[1].length)) {
-    console.log(`\n${relative('packages/core/src', contract)} (${group.length})`);
-    for (const route of group) {
-      console.log(`  ${route.method.padEnd(6)} ${route.path}`);
-    }
-  }
-}
-
 function check(untouched: Route[]): void {
   const baseline = new Set<string>(
     existsSync(baselinePath) ? (JSON.parse(readFileSync(baselinePath, 'utf8')) as string[]) : [],
@@ -228,20 +210,4 @@ function check(untouched: Route[]): void {
   console.log(`[route-coverage] ok: ${baseline.size} baselined uncovered routes, none new`);
 }
 
-function main(): void {
-  const routes = declaredRoutes();
-  const untouched = uncoveredRoutes(routes);
-  if (mode === 'update') {
-    const ids = [...new Set(untouched.map(routeId))].sort();
-    writeFileSync(baselinePath, `${JSON.stringify(ids, null, 2)}\n`);
-    console.log(`[route-coverage] baseline rewritten: ${ids.length} uncovered routes`);
-    return;
-  }
-  if (mode === 'check') {
-    check(untouched);
-    return;
-  }
-  printReport(routes, untouched);
-}
-
-main();
+check(uncoveredRoutes(declaredRoutes()));
