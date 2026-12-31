@@ -334,7 +334,7 @@ The consumer's `docs/agents/cross-repo.md` has the full conventions and how each
 - Drizzle tables live in each module's `src/schema/index.ts`. `drizzle.config.ts` (in `@openora/core/server`)
   globs those files; `pnpm regen` runs drizzle-kit to generate migrations. There is no
   schema-merge step.
-- All 15 core modules compile together as part of `@openora/core` (`tsc`, rootDir
+- All 15 core modules compile together as part of `@openora/core` (`bun build`, rootDir
   `packages/core/src`, emitting `dist/<domain>/<module>/src/...`).
 - `pnpm-workspace.yaml#allowBuilds` (pnpm 11 syntax) replaces the legacy
   `pnpm.onlyBuiltDependencies` in package.json.

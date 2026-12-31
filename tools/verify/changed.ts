@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const BASE_REF = process.env['VERIFY_BASE_REF'] ?? 'origin/dev';
+const BUN = join(repoRoot, 'node_modules/.bin/bun');
 const CORE = 'packages/core';
 const LINTABLE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const FORMATTABLE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json|jsonc|md|mdx|css|ya?ml)$/;
@@ -60,13 +61,13 @@ function stepsFor(files: string[], base: string): Step[] {
   const cruisable = lintable.filter((file) => /^(?:apps|packages)\//.test(file));
   const steps: Step[] = [];
   if (lintable.length > 0) {
-    steps.push({ name: 'oxlint', command: 'pnpm', args: ['exec', 'oxlint', ...lintable] });
+    steps.push({ name: 'bun lint', command: BUN, args: ['lint', ...lintable] });
   }
   if (formattable.length > 0) {
     steps.push({
-      name: 'oxfmt --check',
-      command: 'pnpm',
-      args: ['exec', 'oxfmt', '--check', '--no-error-on-unmatched-pattern', ...formattable],
+      name: 'bun fmt --check',
+      command: BUN,
+      args: ['fmt', '--check', '--no-error-on-unmatched-pattern', ...formattable],
     });
   }
   if (files.some((file) => WORKSPACE.test(file))) {

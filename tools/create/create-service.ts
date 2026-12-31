@@ -54,17 +54,16 @@ const files: Record<string, string> = {
         private: true,
         type: 'module',
         scripts: {
-          build: 'tsc',
+          build: 'node ../../tools/build/build-package.mjs',
           dev: 'node --import tsx --watch src/main.ts',
           start: `node dist/apps/${name}/src/main.js`,
-          'check:types': 'tsc --noEmit',
+          'check:types': 'bun check',
         },
         dependencies: {
           '@openora/core': 'workspace:*',
         },
         devDependencies: {
           tsx: rootPackage.devDependencies['tsx'],
-          typescript: rootPackage.devDependencies['typescript'],
         },
       },
       null,

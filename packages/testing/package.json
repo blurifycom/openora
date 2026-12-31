@@ -19,8 +19,8 @@
     }
   },
   "scripts": {
-    "build": "tsc && tsc -p scripts",
-    "check:types": "tsc --noEmit && tsc -p scripts",
+    "build": "node ../../tools/build/build-package.mjs && bun check -p scripts",
+    "check:types": "bun check && bun check -p scripts",
     "clean": "rm -rf dist",
     "test:integration": "vitest run --passWithNoTests"
   },
@@ -43,7 +43,6 @@
     "@orpc/shared": "1.15.7",
     "@types/node": "26.6.5",
     "@types/pg": "8.23.1",
-    "typescript": "6.0.3",
     "vitest": "4.1.12"
   }
 }

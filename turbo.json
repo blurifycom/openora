@@ -3,11 +3,12 @@
   "ui": "tui",
   "globalDependencies": ["packages/config/**", ".oxlintrc.json", ".oxfmtrc.json"],
   "tasks": {
-    // Every package builds with `tsc` over the same tsconfig its `check:types` uses, so a
+    // Every package builds with `bun build --dts` over the same tsconfig its `check:types` uses, so a
     // successful build IS the typecheck - `verify` runs this instead of `check:types` to
     // avoid compiling the workspace twice. `check:types` stays for ad-hoc/pre-commit use.
     "build": {
       "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/build/**"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
     },
     "dev": {

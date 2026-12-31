@@ -71,7 +71,7 @@ Start the API from a `pnpm create:app` app (in this repo `pnpm dev` only runs th
 ## Common pitfalls
 
 - Forgetting `pnpm regen` after editing `src/schema/index.ts` - the migration and generated types will be stale.
-- Importing from another module directly - use events or read its tables via the `@openora/core/<domain>/schema` subpath. Both boundary gates reject it: the oxlint `oss-boundaries/*` plugin (per-edit, specifier strings) and the whole-graph `pnpm check:boundaries` gate (catches transitive / re-export / dynamic-import / relative-path dodges too).
+- Importing from another module directly - use events or read its tables via the `@openora/core/<domain>/schema` subpath. Both boundary gates reject it: the `bun lint` `oss-boundaries/*` plugin (per-edit, specifier strings) and the whole-graph `pnpm check:boundaries` gate (catches transitive / re-export / dynamic-import / relative-path dodges too).
 - Introducing an import cycle - rejected by `import/no-cycle` and the whole-graph `no-circular` gate. Break it by extracting a shared module, inverting a dependency, or moving the type to a contracts package.
 - Declaring `interface` - use `type` (lint-enforced).
 - Defining schemas inline in handlers - they must live in the module's `contract/` dir.

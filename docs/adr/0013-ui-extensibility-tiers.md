@@ -10,7 +10,7 @@
 > now headless: the frontend lives in the consumer repo and will be re-extracted from
 > it later. `@openora/react` remains the supported frontend
 > consumption surface; the `no-sdk-layer-inversion` boundary lint and the `pnpm gen
-page` generator were removed with the layer. The historical design below is kept
+> page` generator were removed with the layer. The historical design below is kept
 > for context and will inform the re-extraction.
 
 ## Context

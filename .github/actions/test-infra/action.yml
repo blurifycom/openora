@@ -21,7 +21,7 @@ runs:
       shell: bash
       run: pnpm db:setup:test
     # Through turbo, not `pnpm --filter`, so the artifact lands in the turbo cache
-    # and later `build` tasks are a hit instead of a second full tsc.
+    # and later `build` tasks are a hit instead of a second full build.
     - name: Build migration runner
       shell: bash
       run: pnpm exec turbo run build --filter=@openora/core

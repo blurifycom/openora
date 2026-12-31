@@ -26,9 +26,9 @@ function generateVersions() {
     packageManager: root.packageManager,
     tsxVersion: devVersion('tsx'),
     turboVersion: devVersion('turbo'),
-    typescriptVersion: devVersion('typescript'),
+    typescriptVersion: '6.0.3',
     typesNodeVersion: devVersion('@types/node'),
-    oxlintVersion: devVersion('oxlint'),
+    oxlintVersion: '1.88.0',
     rulesyncVersion: devVersion('rulesync'),
   };
   mkdirSync(outDir, { recursive: true });

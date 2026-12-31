@@ -5,10 +5,10 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build": "node ../../tools/build/build-package.mjs",
     "dev": "node --watch dist/main.js",
     "start": "node dist/main.js",
-    "check:types": "tsc --noEmit"
+    "check:types": "bun check"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
@@ -19,7 +19,6 @@
   },
   "devDependencies": {
     "@types/node": "26.6.5",
-    "@types/pg": "8.23.1",
-    "typescript": "6.0.3"
+    "@types/pg": "8.23.1"
   }
 }

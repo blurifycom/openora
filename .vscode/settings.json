@@ -2,14 +2,14 @@
   // Shared workspace settings for contributors. Personal preferences (fonts,
   // theme, keybindings, AI tooling) belong in your User settings, not here.
 
-  // --- Code style: match the repo's tooling (oxlint + oxfmt via the oxc ext) ---
+  // --- Code style: match the repo's tooling (oxlint + oxfmt via the oxc ext, pinned to what bun lint/fmt match) ---
   "editor.formatOnSave": true,
   "editor.defaultFormatter": "oxc.oxc-vscode",
   "editor.codeActionsOnSave": {
     "source.fixAll.oxc": "always"
   },
 
-  // --- Whitespace hygiene (CI/oxfmt expect a trailing newline, no trailing ws) ---
+  // --- Whitespace hygiene (CI/bun fmt expect a trailing newline, no trailing ws) ---
   "files.insertFinalNewline": true,
   "files.trimTrailingWhitespace": true,
   "files.trimTrailingWhitespaceInRegexAndStrings": false,

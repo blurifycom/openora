@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-const OXLINT = resolve('node_modules/.bin/oxlint');
+const BUN = resolve('node_modules/.bin/bun');
 const SHARED_CONFIG = resolve('packages/core/oxlint/oxlintrc.json');
 
 const lintedRules = (filename, source) => {
@@ -16,7 +16,10 @@ const lintedRules = (filename, source) => {
     writeFileSync(join(dir, filename), source);
     let output;
     try {
-      output = execFileSync(OXLINT, ['--format', 'json', filename], { cwd: dir, encoding: 'utf8' });
+      output = execFileSync(BUN, ['lint', '--format', 'json', filename], {
+        cwd: dir,
+        encoding: 'utf8',
+      });
     } catch (error) {
       output = error.stdout;
     }
