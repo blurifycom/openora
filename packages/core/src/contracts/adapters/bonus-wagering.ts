@@ -47,7 +47,7 @@ export type BonusRoundBet = { transactionId: string; amount: string; placedAt: D
 
 export type BonusRoundRefund = BonusRoundBet & {
   outstandingAfter: string;
-  reversedBet: BonusRoundBet | null;
+  reversedTransactionId: string | null;
 };
 
 export type BonusRoundLedger = {

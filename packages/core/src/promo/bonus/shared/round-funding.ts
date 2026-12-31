@@ -4,17 +4,9 @@ import type {
   BonusRoundRefund,
   BonusSettleArgs,
 } from '@openora/core/contracts';
-import {
-  MONEY_ZERO,
-  moneyAdd,
-  moneyCompare,
-  moneyMax,
-  moneyMin,
-  moneySubtract,
-} from '@openora/core/server';
+import { MONEY_ZERO, moneyAdd, moneyCompare, moneyMax, moneySubtract } from '@openora/core/server';
 import type { PromoGrant, PromoGrantEntry } from '../schema/index.js';
-import { splitAcross, splitWithin, sumSplit, type FundSplit } from './fund-buckets.js';
-import { weightedStake } from './wagering-weight.js';
+import { splitAcross, sumSplit, type FundSplit } from './fund-buckets.js';
 
 const isPositive = (amount: string) => moneyCompare(amount, MONEY_ZERO) > 0;
 
@@ -25,14 +17,11 @@ export type RoundStake = {
   unlinkedStake: string;
   linkedStake: string;
   credited: string;
-  highestPercent: string;
   bonusReturned: string;
   realReturned: string;
   unlinkedReturned: string;
   linkedReturned: string;
   returnedWhileLive: string;
-  hasOlderStake: boolean;
-  mayHideReturn: boolean;
 };
 
 export type Outstanding = ReturnType<typeof outstandingOf>;
@@ -142,14 +131,10 @@ function realMoved(entry: Pick<PromoGrantEntry, 'type' | 'realAmount'>): string 
   return isClosedReturn(entry) ? MONEY_ZERO : entry.realAmount;
 }
 
-function belongsTo(
+const belongsTo = (
   move: BonusRoundBet,
-  entry: Pick<PromoGrantEntry, 'walletTransactionId' | 'createdAt'>,
-): boolean {
-  return entry.walletTransactionId === null
-    ? entry.createdAt.getTime() === move.placedAt.getTime()
-    : entry.walletTransactionId === move.transactionId;
-}
+  { walletTransactionId }: Pick<PromoGrantEntry, 'walletTransactionId'>,
+) => walletTransactionId === move.transactionId;
 
 const NO_FUNDS: FundSplit = {
   bonus: MONEY_ZERO,
@@ -238,144 +223,6 @@ function returnsOf(
   );
 }
 
-function entriesOf(
-  shares: readonly string[],
-  { transactionId, placedAt }: BonusRoundRefund,
-  stakes: readonly RoundStake[],
-): MoveEntry[] {
-  return stakes.map(({ grantId }, i) => {
-    const slice = sliceOf(shares, i, stakes.length);
-    return {
-      type: 'reversal' as const,
-      grantId,
-      bonusAmount: slice.bonus,
-      realAmount: moneyAdd(slice.free, moneyAdd(slice.unlinked, slice.linked)),
-      unlinkedAmount: slice.unlinked,
-      linkedAmount: slice.linked,
-      walletTransactionId: transactionId,
-      createdAt: placedAt,
-    };
-  });
-}
-
-function leftOut(
-  refunds: readonly BonusRoundRefund[],
-  entries: readonly MoveEntry[],
-  stakes: readonly RoundStake[],
-): MoveEntry[] {
-  const isOwn = (entry: MoveEntry) =>
-    entry.type !== 'stake' && refunds.some((refund) => belongsTo(refund, entry));
-  const own = entries.filter(isOwn);
-  const written = stakes.map(({ grantId, mayHideReturn }) => {
-    const types = own.filter((entry) => entry.grantId === grantId).map(({ type }) => type);
-    const isLive = types.includes('reversal');
-    return { grantId, isLive, hidesCash: mayHideReturn && !isLive, isEmpty: types.length === 0 };
-  });
-  const live = new Set(written.filter(({ isLive }) => isLive).map(({ grantId }) => grantId));
-  const seen = entries.filter(
-    (entry) => entry.type === 'stake' || (entry.type === 'reversal' && !isOwn(entry)),
-  );
-  return refunds.reduce<{ seen: MoveEntry[]; left: MoveEntry[] }>(
-    (known, refund) => {
-      const pots = potsOf(outstandingAt(refund.placedAt, known.seen, stakes), MONEY_ZERO);
-      const shares = splitAcross(moneyMin(refund.amount, totalOf(pots)), pots) ?? pots;
-      const missing = shares.map((share, slot) => {
-        const grant = written[slot % stakes.length];
-        const isMissing = grant?.hidesCash && (slot >= stakes.length || grant.isEmpty);
-        return isMissing ? share : MONEY_ZERO;
-      });
-      const returned = entriesOf(shares, refund, stakes).filter(({ grantId }) => live.has(grantId));
-      return {
-        seen: [...known.seen, ...returned],
-        left: [...known.left, ...entriesOf(missing, refund, stakes)],
-      };
-    },
-    { seen, left: [] },
-  ).left;
-}
-
-function takenWhere(
-  amount: string,
-  pots: readonly string[],
-  isTaken: (slot: number) => boolean,
-): string[] {
-  const open = pots.map((pot, slot) => (isTaken(slot) ? pot : MONEY_ZERO));
-  const taken = splitWithin(moneyMin(amount, totalOf(open)), open, open) ?? open;
-  return pots.map((pot, slot) => moneySubtract(pot, taken[slot] ?? MONEY_ZERO));
-}
-
-function reconciled(
-  rows: readonly FundSplit[],
-  outstandingAfter: string,
-  isNamed: (slot: number) => boolean,
-): string[] {
-  const ownCash = moneySubtract(outstandingAfter, totalOf(rows.map(sumSplit)));
-  const order: ((slot: number) => boolean)[] = [
-    isNamed,
-    (slot) => slot === 4 * rows.length,
-    (slot) => slot >= rows.length,
-    () => true,
-  ];
-  return order.reduce(
-    (pots, isTaken) =>
-      takenWhere(notNegative(moneySubtract(totalOf(pots), outstandingAfter)), pots, isTaken),
-    potsOf(rows, ownCash),
-  );
-}
-
-export function unrecordedReturns(
-  refunds: readonly BonusRoundRefund[],
-  entries: readonly MoveEntry[],
-  stakes: readonly RoundStake[],
-): MoveEntry[] {
-  const recorded = new Set(entries.map(({ walletTransactionId }) => walletTransactionId));
-  const staked = entries.filter(({ type }) => type === 'stake');
-  const returned = returnsOf(refunds, entries);
-  const older = refunds.filter(({ transactionId }) => !recorded.has(transactionId));
-  const times = [...new Set(older.map(({ placedAt }) => placedAt.getTime()))];
-  return times.reduce<MoveEntry[]>((found, time) => {
-    const group = older.filter(({ placedAt }) => placedAt.getTime() === time);
-    const last = group.at(-1);
-    if (!last) {
-      return found;
-    }
-    const known = [...found, ...leftOut(group, entries, stakes)];
-    const rows = outstandingAt(last.placedAt, [...staked, ...returned, ...known], stakes);
-    const fundings = group.flatMap(({ reversedBet }) =>
-      reversedBet ? [moveFunding(reversedBet, staked, stakes) ?? []] : [],
-    );
-    const left = reconciled(rows, last.outstandingAfter, (slot) =>
-      fundings.some((funding) => isPositive(funding[slot] ?? MONEY_ZERO)),
-    );
-    const excess = slotsOf(rows).map((amount, slot) =>
-      moneySubtract(amount, left[slot] ?? MONEY_ZERO),
-    );
-    return [...known, ...entriesOf(excess, last, stakes)];
-  }, []);
-}
-
-export function earnedAtMost({ bonus, realTotal, stake }: Outstanding, returned: string): string {
-  const left = notNegative(moneySubtract(moneyAdd(bonus, realTotal), returned));
-  return weightedStake(left, stake.highestPercent);
-}
-
-export function withReturns(
-  stakes: readonly RoundStake[],
-  returns: readonly MoveEntry[],
-): RoundStake[] {
-  const rows = splitsOf(returns, stakes);
-  return stakes.map((stake, i) => {
-    const { bonus, linked, unlinked, free } = rows[i] ?? NO_FUNDS;
-    return {
-      ...stake,
-      bonusReturned: moneyAdd(stake.bonusReturned, bonus),
-      realReturned: moneyAdd(stake.realReturned, moneyAdd(free, moneyAdd(unlinked, linked))),
-      unlinkedReturned: moneyAdd(stake.unlinkedReturned, unlinked),
-      linkedReturned: moneyAdd(stake.linkedReturned, linked),
-    };
-  });
-}
-
 export function openBetFunding(
   amount: string,
   { bets = [], refunds = [] }: Pick<BonusRoundLedger, 'bets' | 'refunds'>,
@@ -383,7 +230,7 @@ export function openBetFunding(
   { stakes, pots }: { stakes: readonly RoundStake[]; pots: readonly string[] },
 ): string[] | null {
   const isSameAmount = (move: BonusRoundBet) => moneyCompare(move.amount, amount) === 0;
-  const named = new Set(refunds.map(({ reversedBet }) => reversedBet?.transactionId));
+  const named = new Set(refunds.map(({ reversedTransactionId }) => reversedTransactionId));
   const staked = entries.filter(({ type }) => type === 'stake');
   const returned = returnsOf(refunds, entries);
   const candidates = bets
@@ -398,7 +245,7 @@ export function openBetFunding(
     }
     const { placedAt } = refund;
     const funding =
-      isSameAmount(refund) && refund.reversedBet === null
+      isSameAmount(refund) && refund.reversedTransactionId === null
         ? moveFunding(refund, returned, stakes)
         : null;
     const kept = funding ? withoutRefunded(left, { placedAt, funding }) : left;
