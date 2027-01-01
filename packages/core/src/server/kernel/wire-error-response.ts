@@ -3,7 +3,7 @@ import { COMMON_ERROR_STATUSES, ORPCError, type AnyORPCError } from '@orpc/clien
 const WIRE_BODY = Symbol.for('openora.wireErrorResponse.body');
 const MIN_ERROR_STATUS = 400;
 const MAX_ERROR_STATUS = 599;
-const UNLISTED_CODE_STATUS = 400;
+const UNLISTED_CODE_STATUS = 500;
 
 export type WireErrorBody = Readonly<Record<string, unknown>> | readonly unknown[];
 type WireErrorCode = `WIRE_ERROR_RESPONSE_${number}`;
@@ -51,6 +51,17 @@ export function wireErrorBody(error: unknown): WireErrorBody | null {
   return body;
 }
 
+const bodyWithStatus = (error: AnyORPCError) => ({
+  ...error.toJSON(),
+  status: errorStatusOf(error),
+});
+
 export function encodeErrorBody(error: AnyORPCError): unknown {
-  return wireErrorBody(error) ?? { ...error.toJSON(), status: errorStatusOf(error) };
+  return wireErrorBody(error) ?? bodyWithStatus(error);
+}
+
+export function unlistedCodeAsServerFault(error: unknown): unknown {
+  return error instanceof ORPCError && !Object.hasOwn(ERROR_STATUSES, error.code)
+    ? wireErrorResponse(UNLISTED_CODE_STATUS, bodyWithStatus(error), { cause: error })
+    : error;
 }

@@ -1163,40 +1163,66 @@ function builderChain(node) {
   return { methods, root: current };
 }
 
+function rootIdentifier(node) {
+  let current = node;
+  while (current?.type === 'CallExpression' || current?.type === 'MemberExpression') {
+    current = current.type === 'CallExpression' ? current.callee : current.object;
+  }
+  return current?.type === 'Identifier' ? current.name : undefined;
+}
+
+const calledMethod = (node) =>
+  node?.type === 'CallExpression' && node.callee.type === 'MemberExpression'
+    ? node.callee.property?.name
+    : undefined;
+
 const routerMiddlewareOnce = {
   create(context) {
-    const withMiddleware = new Set();
+    const middlewareOf = new Map();
+    const reported = new Set();
+    const report = (node) => {
+      if (reported.has(node)) {
+        return;
+      }
+      reported.add(node);
+      context.report({
+        node,
+        message: cite(
+          `${rootIdentifier(node)} already carries its middleware into its handlers, and ` +
+            '.router() applies it again, so it runs twice per request. Build the handlers from ' +
+            'the plain implement() builder and call .router() on a second one: ' +
+            'const guarded = os.use(middleware); return guarded.router({ ... }).',
+          DOCS.moduleStructure,
+        ),
+      });
+    };
     return {
       VariableDeclarator(node) {
         const { methods, root } = builderChain(node.init);
-        if (
-          node.id?.type === 'Identifier' &&
-          root?.type === 'CallExpression' &&
-          isIdentifierCallee(root, 'implement') &&
-          methods.includes('use')
-        ) {
-          withMiddleware.add(node.id.name);
-        }
-      },
-      CallExpression(node) {
-        const { callee } = node;
-        if (
-          callee?.type !== 'MemberExpression' ||
-          callee.property?.name !== 'router' ||
-          !withMiddleware.has(callee.object?.name)
-        ) {
+        const fromImplement =
+          root?.type === 'CallExpression' && isIdentifierCallee(root, 'implement');
+        const inherited = middlewareOf.get(root?.name);
+        if (node.id?.type !== 'Identifier' || !(fromImplement || inherited)) {
           return;
         }
-        context.report({
-          node,
-          message: cite(
-            `${callee.object.name} already carries its middleware into every handler, and ` +
-              '.router() applies it again, so it runs twice per request. Build the handlers from ' +
-              'the plain implement() builder and call .router() on a second one: ' +
-              'const guarded = os.use(middleware); return guarded.router({ ... }).',
-            DOCS.moduleStructure,
-          ),
-        });
+        const own = methods.includes('use') ? [node] : [];
+        middlewareOf.set(node.id.name, new Set([...(inherited ?? []), ...own]));
+      },
+      CallExpression(node) {
+        if (calledMethod(node) !== 'handler') {
+          return;
+        }
+        const applied = middlewareOf.get(rootIdentifier(node));
+        if (!applied?.size) {
+          return;
+        }
+        for (let parent = node.parent; parent; parent = parent.parent) {
+          const routed =
+            calledMethod(parent) === 'router' && middlewareOf.get(rootIdentifier(parent));
+          if (routed && [...routed].some((middleware) => applied.has(middleware))) {
+            report(parent);
+          }
+        }
       },
     };
   },

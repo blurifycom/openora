@@ -14,15 +14,16 @@ export type CreateClientOptions = {
 };
 
 const defaultFetch: typeof globalThis.fetch = (url, init) =>
-  globalThis.fetch(url, { ...init, credentials: 'include', redirect: 'manual' });
+  globalThis.fetch(url, { ...init, credentials: 'include' });
 
 export function createClient<TContract extends RouterContract>(
   contract: TContract,
   options: CreateClientOptions,
 ): OssClient<TContract> {
+  const send = options.fetch ?? defaultFetch;
   const link = new OpenAPILink(contract, {
     origin: options.baseUrl,
-    fetch: options.fetch ?? defaultFetch,
+    fetch: (url, init) => send(url, { ...init, redirect: 'manual' }),
     ...(options.headers ? { headers: options.headers } : {}),
   });
 

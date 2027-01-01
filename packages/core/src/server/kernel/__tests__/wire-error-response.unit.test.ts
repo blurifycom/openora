@@ -17,8 +17,8 @@ describe('errorStatusOf', () => {
     ['TOO_MANY_REQUESTS', 429],
     ['INTERNAL_SERVER_ERROR', 500],
     ['SERVICE_UNAVAILABLE', 503],
-    ['AN_OVERLAY_CODE', 400],
-    ['toString', 400],
+    ['AN_OVERLAY_CODE', 500],
+    ['toString', 500],
   ])('answers %s with %i', (code, status) => {
     expect(errorStatusOf(new ORPCError(code))).toBe(status);
   });

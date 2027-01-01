@@ -1,4 +1,4 @@
-import { OpenAPIGenerator } from '@orpc/openapi';
+import { type OpenAPIDocument, OpenAPIGenerator } from '@orpc/openapi';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { OpenAPIReferenceHandlerPlugin } from '@orpc/openapi/plugins';
 import { implement, onError, ORPCError, type AnyRouter } from '@orpc/server';
@@ -105,6 +105,7 @@ import {
   encodeErrorBody,
   ERROR_STATUSES,
   errorStatusOf,
+  unlistedCodeAsServerFault,
   wireErrorBody,
 } from '../kernel/wire-error-response.js';
 import type { CoreTokenCatalog } from './core-token-catalog.js';
@@ -501,11 +502,35 @@ export async function createApp(
 
 const specGenerator = new OpenAPIGenerator({ converters: [new ZodToJsonSchemaConverter()] });
 
-const errorHandling = {
+const KEEP_ALIVE_INTERVAL_MS = 5000;
+
+async function answerUnlistedCodes<T>({ next }: { next: () => Promise<T> }): Promise<T> {
+  try {
+    return await next();
+  } catch (error) {
+    throw unlistedCodeAsServerFault(error);
+  }
+}
+
+export const handlerDefaults = {
   errorStatuses: ERROR_STATUSES,
   errorResponseBodyEncoder: encodeErrorBody,
-  interceptors: [onError(reportServerFault)],
+  interceptors: [answerUnlistedCodes, onError(reportServerFault)],
+  toFetchResponse: { eventStream: { keepAlive: { interval: KEEP_ALIVE_INTERVAL_MS } } },
 };
+
+export function openApiSpec(router: AnyRouter): Promise<OpenAPIDocument<'3.1.1'>> {
+  return specGenerator.generate(router, {
+    version: '3.1.1',
+    errorStatuses: ERROR_STATUSES,
+    errorResponseBodySchema: (_errors, status, defaultSchema) => ({
+      allOf: [
+        defaultSchema(),
+        { type: 'object', properties: { status: { const: status } }, required: ['status'] },
+      ],
+    }),
+  });
+}
 
 async function bootApp(
   container: Container<CoreTokenCatalog>,
@@ -789,13 +814,14 @@ async function bootApp(
     }) as AnyRouter;
   }
 
+  let spec: ReturnType<typeof openApiSpec> | undefined;
   const handler = new OpenAPIHandler(router, {
-    ...errorHandling,
+    ...handlerDefaults,
     plugins: [
       new OpenAPIReferenceHandlerPlugin({
         docsPath: '/docs',
         specPath: '/openapi.json',
-        spec: () => specGenerator.generate(router, { version: '3.1.1' }),
+        spec: () => (spec ??= openApiSpec(router)),
       }),
       new ResponseHeadersHandlerPlugin(),
     ],
@@ -804,7 +830,7 @@ async function bootApp(
       : [],
   });
 
-  const internalHandler = new OpenAPIHandler<OssContext>(internalRouter, errorHandling);
+  const internalHandler = new OpenAPIHandler<OssContext>(internalRouter, handlerDefaults);
 
   const app = new Hono();
 
