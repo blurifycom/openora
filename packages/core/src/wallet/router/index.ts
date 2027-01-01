@@ -39,6 +39,7 @@ import {
   LedgerProjectionStaleError,
 } from '@openora/core/contracts';
 import { walletContract, type WalletBalanceUpdate } from '../contract/index.js';
+import { createWalletAssetsRouter } from './wallet-assets.router.js';
 import { CUSTODY_SWEEP_QUEUE } from '../service/custody-sweep.service.js';
 import {
   WalletService,
@@ -59,13 +60,7 @@ import {
   DestinationAddressRequiredError,
   DestinationAddressNotWhitelistedError,
   AutoWithdrawalConfigNotFoundError,
-  WalletAssetNotFoundError,
-  WalletAssetAlreadyExistsError,
-  WalletAssetUnsupportedError,
-  WalletAssetUnknownProviderError,
-  WalletAssetInUseError,
-  WalletAssetHasIssuedAddressesError,
-  WalletAssetHasInFlightTransactionsError,
+  WithdrawalAddressInvalidError,
   AmbiguousNetworkError,
   UnsupportedNetworkError,
   WithdrawalDisabledError,
@@ -309,6 +304,7 @@ export function createWalletRouter({
             BelowMinimumWithdrawalError,
             WithdrawalAmountNotAboveFeeError,
             WithdrawalPrecisionError,
+            WithdrawalAddressInvalidError,
           ],
           CONFLICT: [
             WithdrawalLockedError,
@@ -615,63 +611,7 @@ export function createWalletRouter({
 
     listAssets: os.listAssets.handler(() => wallet.listEnabledWalletAssets()),
 
-    assets: {
-      list: os.assets.list.handler(async ({ context }) => {
-        await adminGuard.assert(context, 'wallet-asset', 'view');
-        return wallet.listWalletAssets();
-      }),
-
-      create: os.assets.create.handler(async ({ input, context }) => {
-        const {
-          userId: adminId,
-          ip,
-          userAgent,
-        } = await adminGuard.assert(context, 'wallet-asset', 'create');
-        return mapErrors(
-          {
-            CONFLICT: [
-              WalletAssetAlreadyExistsError,
-              WalletAssetUnsupportedError,
-              WalletAssetUnknownProviderError,
-            ],
-          },
-          () => wallet.createWalletAsset(adminId, input, { ip, userAgent }),
-        );
-      }),
-
-      update: os.assets.update.handler(async ({ input, context }) => {
-        const {
-          userId: adminId,
-          ip,
-          userAgent,
-        } = await adminGuard.assert(context, 'wallet-asset', 'update');
-        return mapErrors(
-          {
-            NOT_FOUND: WalletAssetNotFoundError,
-            CONFLICT: WalletAssetUnsupportedError,
-          },
-          () => wallet.updateWalletAsset(adminId, input, { ip, userAgent }),
-        );
-      }),
-
-      delete: os.assets.delete.handler(async ({ input, context }) => {
-        const {
-          userId: adminId,
-          ip,
-          userAgent,
-        } = await adminGuard.assert(context, 'wallet-asset', 'delete');
-        return mapErrors(
-          {
-            CONFLICT: [
-              WalletAssetInUseError,
-              WalletAssetHasIssuedAddressesError,
-              WalletAssetHasInFlightTransactionsError,
-            ],
-          },
-          () => wallet.deleteWalletAsset(adminId, input.currency, input.network, { ip, userAgent }),
-        );
-      }),
-    },
+    assets: createWalletAssetsRouter(wallet, adminGuard),
 
     withdrawalAddresses: {
       list: os.withdrawalAddresses.list.handler(({ input, context }) =>
@@ -690,6 +630,7 @@ export function createWalletRouter({
         });
         return mapErrors(
           {
+            BAD_REQUEST: WithdrawalAddressInvalidError,
             CONFLICT: [WithdrawalAddressAlreadyExistsError, WithdrawalAddressLimitReachedError],
           },
           () => wallet.createWithdrawalAddress(userId, address, context.clientMeta),

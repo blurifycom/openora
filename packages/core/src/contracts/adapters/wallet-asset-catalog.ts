@@ -1,3 +1,4 @@
+import type { WalletAddressFormat } from '../schemas/wallet-asset.js';
 import { createToken } from './token.js';
 
 export type WalletAsset = {
@@ -9,6 +10,12 @@ export type WalletAsset = {
   withdrawalFee: string;
   depositEnabled: boolean;
   withdrawalEnabled: boolean;
+  decimals: number | null;
+  networkLabel: string | null;
+  addressFormat: WalletAddressFormat | null;
+  nativeCurrency: string | null;
+  nativeProviderAssetId: string | null;
+  contractAddress: string | null;
 };
 
 export type WalletAssetCatalog = {

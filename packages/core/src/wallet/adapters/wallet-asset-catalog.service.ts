@@ -12,6 +12,12 @@ const ASSET_COLUMNS = {
   withdrawalFee: walletAsset.withdrawalFee,
   depositEnabled: walletAsset.depositEnabled,
   withdrawalEnabled: walletAsset.withdrawalEnabled,
+  decimals: walletAsset.decimals,
+  networkLabel: walletAsset.networkLabel,
+  addressFormat: walletAsset.addressFormat,
+  nativeCurrency: walletAsset.nativeCurrency,
+  nativeProviderAssetId: walletAsset.nativeProviderAssetId,
+  contractAddress: walletAsset.contractAddress,
 };
 
 export class WalletAssetCatalogService implements WalletAssetCatalog {

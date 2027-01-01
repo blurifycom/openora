@@ -58,6 +58,7 @@ export const SUBSCRIBED_TOPICS = [
   'gaming.provider.updated',
   'gaming.category.created',
   'gaming.category.updated',
+  'gaming.category.deleted',
   'gaming.tag.created',
   'gaming.tag.updated',
   'gaming.tag.deleted',

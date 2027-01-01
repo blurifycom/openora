@@ -327,3 +327,38 @@ test('an empty repo yields empty agent sections', () => {
   assert.deepEqual(catalog.agentTools, []);
   assert.deepEqual(catalog.agentActions, []);
 });
+
+test('catalogues routes of a sub-router imported from a sibling file', () => {
+  const { catalog } = generate({
+    ...moduleFiles,
+    'packages/core/src/demo/router/index.ts': `
+import { createItemsRouter } from './items.router.js';
+
+export function createDemoRouter(demo: DemoService) {
+  return os.router({
+    ping: os.ping.handler(() => demo.ping()),
+    admin: {
+      items: createItemsRouter(demo),
+    },
+    last: os.last.handler(() => demo.last()),
+  });
+}
+`,
+    'packages/core/src/demo/router/items.router.ts': `
+export function createItemsRouter(demo: DemoService) {
+  return {
+    list: os.admin.items.list.handler(() => demo.items()),
+    tags: {
+      add: os.admin.items.tags.add.handler(() => demo.addTag()),
+    },
+  };
+}
+`,
+  });
+  assert.deepEqual(catalog.modules.find(({ id }) => id === 'demo').routes, [
+    'demo.admin.items.list',
+    'demo.admin.items.tags.add',
+    'demo.last',
+    'demo.ping',
+  ]);
+});

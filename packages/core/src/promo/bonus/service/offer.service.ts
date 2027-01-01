@@ -166,6 +166,7 @@ export class OfferService {
   async create(adminId: Uuid, input: CreatePromoOfferInput): Promise<PromoOffer> {
     assertCoherentTerms(input.terms);
     assertDenomination(input);
+    assertPeriodicMatch(input);
     return this.drizzle.db.transaction(async (tx) => {
       const inserted = await tx
         .insert(promoOffer)
@@ -209,6 +210,10 @@ export class OfferService {
         currency: patch.currency ?? before.currency,
         allCurrencies: patch.allCurrencies ?? before.allCurrencies,
         terms: patch.terms ?? before.terms,
+      });
+      assertPeriodicMatch({
+        matchPercent: patch.matchPercent ?? before.matchPercent,
+        rules: patch.rules ?? before.rules,
       });
       if (
         (patch.currency !== undefined && patch.currency !== before.currency) ||
@@ -710,6 +715,15 @@ function assertDenomination(offer: Pick<PromoOffer, 'currency' | 'allCurrencies'
     throw new InvalidOfferTermsError(
       `an all-currencies offer grants in every currency; leave funds.decimals at ${MONEY_SCALE}`,
     );
+  }
+}
+
+export function assertPeriodicMatch({
+  matchPercent,
+  rules,
+}: Pick<PromoOffer, 'matchPercent' | 'rules'>) {
+  if (rules.periodDays !== undefined && moneyCompare(matchPercent, '100') > 0) {
+    throw new InvalidOfferTermsError('an offer with rules.periodDays cannot match above 100');
   }
 }
 

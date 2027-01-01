@@ -322,6 +322,13 @@ export function createGamingRouter({
       );
     }),
 
+    deleteCategory: os.deleteCategory.handler(async ({ input, context }) => {
+      const { userId, ip, userAgent } = await adminGuard.assert(context, 'game-config', 'delete');
+      return mapErrors({ NOT_FOUND: GameCategoryNotFoundError }, () =>
+        categories.deleteCategory({ ...input, actorId: userId, ip, userAgent }),
+      );
+    }),
+
     listCategoryGames: os.listCategoryGames.handler(async ({ input, context }) => {
       await adminGuard.assert(context, 'game-config', 'view');
       const { id, page, limit } = input;

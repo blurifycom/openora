@@ -11,6 +11,7 @@ export type BonusWagerArgs = {
   context: WagerContext;
   providerName: string;
   externalRoundId: string;
+  walletTransactionId: string;
 };
 
 export type BonusWagerOutcome =
@@ -42,16 +43,46 @@ export class MaxBetExceededError extends Error {
   }
 }
 
-export type BonusSettleArgs = {
+export type BonusRoundBet = { transactionId: string; amount: string; placedAt: Date };
+
+export type BonusRoundRefund = BonusRoundBet & {
+  outstandingAfter: string;
+  reversedTransactionId: string | null;
+};
+
+export type BonusRoundTotals = { staked: string; reversedBefore: string };
+
+export type BonusRoundHistory = {
+  bets: readonly BonusRoundBet[];
+  refunds: readonly BonusRoundRefund[];
+};
+
+export type BonusReversedBet =
+  | { namedBet: BonusRoundBet }
+  | ({ namedBet: null } & BonusRoundHistory);
+
+type BonusSettleBase = {
   userId: string;
   currency: string;
   amount: string;
   providerName: string;
   externalRoundId: string;
-  kind: Extract<WalletTransactionType, 'win' | 'bet_reversal'>;
   realBalance: string;
   final?: boolean;
+  walletTransactionId: string;
 };
+
+export type BonusWinArgs = BonusSettleBase & {
+  kind: Extract<WalletTransactionType, 'win'>;
+  round: BonusRoundTotals;
+};
+
+export type BonusReversalArgs = BonusSettleBase & {
+  kind: Extract<WalletTransactionType, 'bet_reversal'>;
+  round: BonusRoundTotals & BonusReversedBet;
+};
+
+export type BonusSettleArgs = BonusWinArgs | BonusReversalArgs;
 
 export type BonusCompletion = { grantId: string; convertedAmount: string };
 

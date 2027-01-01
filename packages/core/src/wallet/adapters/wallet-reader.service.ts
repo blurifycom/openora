@@ -34,8 +34,8 @@ import {
   type SQLWrapper,
 } from 'drizzle-orm';
 import { LOSS_LEGS, wallet, walletTransaction } from '../schema/index.js';
+import { IN_FLIGHT_TRANSACTION_STATUSES } from '../service/wallet-asset.service.js';
 import {
-  IN_FLIGHT_TRANSACTION_STATUSES,
   VELOCITY_IGNORED_STATUSES,
   depositedAt,
   providerRefCondition,

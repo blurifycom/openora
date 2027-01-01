@@ -975,6 +975,18 @@ export async function mapEventToRecord(
     };
   }
 
+  if (topic === 'gaming.category.deleted') {
+    return {
+      ...base,
+      actorType: 'admin',
+      actorId: str(p['actorId']),
+      resourceType: 'game_category',
+      resourceId: str(p['categoryId']),
+      before: isRecord(p['before']) ? p['before'] : null,
+      after: isRecord(p['after']) ? p['after'] : null,
+    };
+  }
+
   if (topic === 'gaming.category.games_reordered') {
     return {
       ...base,

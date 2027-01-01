@@ -17,6 +17,8 @@ import {
 import {
   CONTRIBUTION_PERCENT_PRECISION,
   CONTRIBUTION_PERCENT_SCALE,
+  MATCH_PERCENT_PRECISION,
+  MATCH_PERCENT_SCALE,
   MONEY_PRECISION,
   MONEY_SCALE,
   BONUS_FORFEIT_REASONS,
@@ -123,8 +125,8 @@ export const promoOffer = pgTable(
     currency: text().notNull(),
     allCurrencies: boolean().notNull().default(false),
     matchPercent: decimal({
-      precision: CONTRIBUTION_PERCENT_PRECISION,
-      scale: CONTRIBUTION_PERCENT_SCALE,
+      precision: MATCH_PERCENT_PRECISION,
+      scale: MATCH_PERCENT_SCALE,
     }).notNull(),
     maxGrantAmount: decimal({ precision: MONEY_PRECISION, scale: MONEY_SCALE }).notNull(),
     minDeposit: decimal({ precision: MONEY_PRECISION, scale: MONEY_SCALE }).notNull(),
