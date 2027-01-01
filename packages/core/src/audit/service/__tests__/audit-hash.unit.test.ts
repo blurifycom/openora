@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { HASH_VERSION, type AuditLog } from '../../schema/index.js';
 import { computeHash, hashVersionAt, rowHashMatch, sortKeysDeep } from '../audit.service.js';

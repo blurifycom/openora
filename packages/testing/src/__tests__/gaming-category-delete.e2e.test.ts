@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createClient } from 'redis';
+import { createClient, type RedisClientType } from 'redis';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { JOB_QUEUE, queue, type DomainEventName } from '@openora/core/contracts';
@@ -21,7 +21,7 @@ const CATEGORIES_PATH = '/backoffice/gaming/categories';
 
 let e2e: E2e;
 let admin: TestClient;
-let redis: ReturnType<typeof createClient>;
+let redis: RedisClientType;
 
 beforeAll(async () => {
   e2e = await bootE2e();

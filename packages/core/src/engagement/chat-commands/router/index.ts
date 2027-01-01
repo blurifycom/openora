@@ -1,5 +1,5 @@
 import { implement } from '@orpc/server';
-import { populateContractRouterPaths } from '@orpc/contract';
+import { populateRouterContractOpenAPIPaths } from '@orpc/openapi';
 import {
   assertRateLimit,
   getUserId,
@@ -16,7 +16,7 @@ import {
 import { chatCommandsContract } from '../contract/index.js';
 import { ChatCommandsService } from '../service/chat-commands.service.js';
 
-const cc = populateContractRouterPaths({ chatCommands: chatCommandsContract }).chatCommands;
+const cc = populateRouterContractOpenAPIPaths({ chatCommands: chatCommandsContract }).chatCommands;
 
 const MENTION_SEARCH_RATE_LIMIT = {
   limit: 30,
@@ -29,17 +29,16 @@ export function createChatCommandsRouter(
   adminGuard: AdminGuard,
   limiter: RateLimiterAdapter,
 ) {
-  const os = implement(cc)
-    .$context<OssContext>()
-    .use(async ({ next }) => {
-      try {
-        return await next();
-      } catch (err) {
-        throw upstreamDownAs503(err);
-      }
-    });
+  const os = implement(cc).$context<OssContext>();
+  const available = os.use(async ({ next }) => {
+    try {
+      return await next();
+    } catch (err) {
+      throw upstreamDownAs503(err);
+    }
+  });
 
-  return os.router({
+  return available.router({
     listCommands: os.listCommands.handler(() => svc.listCommands()),
 
     adminListCommands: os.adminListCommands.handler(async ({ input, context }) => {

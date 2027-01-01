@@ -1,11 +1,11 @@
-import { populateContractRouterPaths, type ContractRouter } from '@orpc/contract';
+import { type RouterContract } from '@orpc/contract';
+import { populateRouterContractOpenAPIPaths } from '@orpc/openapi';
 import { healthContract } from './health.js';
 
-// oxlint-disable-next-line typescript/no-explicit-any
-export type AnyContract = ContractRouter<any>;
+export type AnyContract = RouterContract;
 
 export function composeContract<T extends Record<string, AnyContract>>(slices: T) {
-  return populateContractRouterPaths({ health: healthContract, ...slices });
+  return populateRouterContractOpenAPIPaths({ health: healthContract, ...slices });
 }
 
 export {

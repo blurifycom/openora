@@ -34,7 +34,7 @@ export const BannerLinkUrlSchema = z
   .string()
   .min(1)
   .refine((value) => isSafeInternalBannerPath(value) || isSafeExternalBannerUrl(value), {
-    message:
+    error:
       'linkUrl must be an internal path starting with a single "/" (not "//" or "/\\") or a well-formed http(s) URL',
   });
 

@@ -116,7 +116,7 @@ export const LoginInputSchema = z
     timezone: TimezoneSchema.optional(),
   })
   .refine((input) => (input.email === undefined) !== (input.username === undefined), {
-    message: 'Provide either an email or a username.',
+    error: 'Provide either an email or a username.',
   });
 
 export const LoginSecurityStateSchema = z.object({
@@ -353,7 +353,7 @@ export const SetWithdrawalPinInputSchema = z
     totpCode: TotpStepUpCodeSchema.optional(),
   })
   .refine((v) => v.pin === v.confirmPin, {
-    message: 'PIN and confirmation must match.',
+    error: 'PIN and confirmation must match.',
     path: ['confirmPin'],
   });
 
@@ -411,7 +411,7 @@ export const UpdateProfileInputSchema = z
     language: LanguageSchema.optional(),
   })
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
-    message: 'Provide at least one field to update',
+    error: 'Provide at least one field to update',
   });
 
 export const ChangePasswordInputSchema = z.object({

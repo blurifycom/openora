@@ -1,4 +1,4 @@
-import { oc, eventIterator } from '@orpc/contract';
+import { oc, asyncIteratorObject } from '@orpc/contract';
 import * as z from 'zod';
 import {
   IdInputSchema,
@@ -365,7 +365,7 @@ const UpdateRoomRuleInputSchema = RoomRuleIdInputSchema.extend({
   orderNum: RoomRuleOrderSchema.optional(),
   content: RoomRuleContentSchema.optional(),
 }).refine(({ orderNum, content }) => orderNum !== undefined || content !== undefined, {
-  message: 'At least one rule field is required',
+  error: 'At least one rule field is required',
 });
 export type UpdateRoomRuleInput = z.infer<typeof UpdateRoomRuleInputSchema>;
 const RoomPostingConfigurationInputSchema = z.object({
@@ -395,14 +395,14 @@ export const SendRoomMessageInputSchema = z
     content: z.string().trim().max(MAX_MESSAGE_LENGTH).default(''),
     attachment: ChatAttachmentSchema.nullish(),
   })
-  .refine(hasContentOrAttachment, { message: 'A message needs content or an attachment' });
+  .refine(hasContentOrAttachment, { error: 'A message needs content or an attachment' });
 
 export const SendGlobalMessageInputSchema = z
   .object({
     content: z.string().trim().max(MAX_MESSAGE_LENGTH).default(''),
     attachment: ChatAttachmentSchema.nullish(),
   })
-  .refine(hasContentOrAttachment, { message: 'A message needs content or an attachment' });
+  .refine(hasContentOrAttachment, { error: 'A message needs content or an attachment' });
 
 export const ChatRoomInviteStatusSchema = z.enum(CHAT_ROOM_INVITE_STATUSES);
 export type ChatRoomInviteStatus = z.infer<typeof ChatRoomInviteStatusSchema>;
@@ -514,19 +514,19 @@ export const chatContract = {
   streamRoom: oc
     .route({ method: 'GET', path: '/chat/room-stream' })
     .input(ChatStreamInputSchema)
-    .output(eventIterator(ChatRoomStreamEventSchema)),
+    .output(asyncIteratorObject(ChatRoomStreamEventSchema)),
 
   /** @deprecated Use `streamRoom`. */
   streamMessages: oc
     .route({ method: 'GET', path: '/chat/stream', deprecated: true })
     .input(ChatStreamInputSchema)
-    .output(eventIterator(ChatMessageSchema)),
+    .output(asyncIteratorObject(ChatMessageSchema)),
 
   /** @deprecated Use `streamRoom`. */
   streamSignals: oc
     .route({ method: 'GET', path: '/chat/signals', deprecated: true })
     .input(ChatStreamInputSchema)
-    .output(eventIterator(ChatSignalSchema)),
+    .output(asyncIteratorObject(ChatSignalSchema)),
 
   getOnlineCount: oc
     .route({ method: 'GET', path: '/chat/online-count' })
@@ -755,7 +755,7 @@ export const chatContract = {
           ({ name, slug, category }) =>
             name !== undefined || slug !== undefined || category !== undefined,
           {
-            message: 'At least one room field is required',
+            error: 'At least one room field is required',
           },
         ),
     )
@@ -787,7 +787,7 @@ export const chatContract = {
       RoomPostingConfigurationInputSchema.refine(
         ({ slowMode, slowModeSeconds, readOnlyMode }) =>
           slowMode !== undefined || slowModeSeconds !== undefined || readOnlyMode !== undefined,
-        { message: 'At least one configuration field is required' },
+        { error: 'At least one configuration field is required' },
       ),
     )
     .output(ChatRoomConfigurationSchema),

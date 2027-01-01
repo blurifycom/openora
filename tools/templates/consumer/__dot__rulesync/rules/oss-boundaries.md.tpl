@@ -62,7 +62,7 @@ Enforced by `pnpm check:lint` (oxlint, per-edit), the pre-commit hook, CI, and t
 - A file inside a module must not import its own barrel.
 - The shared kernel (`src/lib`, `src/hooks`, `src/utils`, `src/components`) must not import a feature module - dependencies point inwards.
 - Routes are leaves: nothing may import `src/app/**` (web) or `src/routes/**` / `routeTree.gen.ts` (backoffice, except `main.tsx`).
-- Transport clients (`@orpc/client`, `@orpc/openapi-client`, `@orpc/tanstack-query`) are constructed in `src/lib/` only.
+- Transport clients (`@orpc/client`, `@orpc/openapi`, `@orpc/tanstack-query`) are constructed in `src/lib/` only.
 - A `'use client'` file must not import server-only code (`next/headers`, `src/lib/api-server.*`, `*.server.ts`).
 
 ### Dependency manifest hygiene

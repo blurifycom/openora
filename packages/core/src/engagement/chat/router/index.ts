@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { implement } from '@orpc/server';
-import { populateContractRouterPaths } from '@orpc/contract';
+import { populateRouterContractOpenAPIPaths } from '@orpc/openapi';
 import {
   mapErrors,
   createEventStreamGenerator,
@@ -79,7 +79,7 @@ const MODERATION_TARGET_ERRORS = {
   BAD_REQUEST: ChatAdminPrivateRoomModerationError,
 };
 
-const chat = populateContractRouterPaths({ chat: chatContract }).chat;
+const chat = populateRouterContractOpenAPIPaths({ chat: chatContract }).chat;
 const JOIN_ROOM_RATE_LIMIT = {
   limit: 5,
   windowMs: 15 * 60 * 1_000,
@@ -148,15 +148,14 @@ export function createChatRouter({
   adminGuard: AdminGuard;
   limiter: RateLimiterAdapter;
 }) {
-  const os = implement(chat)
-    .$context<OssContext>()
-    .use(async ({ next }) => {
-      try {
-        return await next();
-      } catch (err) {
-        throw upstreamDownAs503(err);
-      }
-    });
+  const os = implement(chat).$context<OssContext>();
+  const available = os.use(async ({ next }) => {
+    try {
+      return await next();
+    } catch (err) {
+      throw upstreamDownAs503(err);
+    }
+  });
 
   const authorizeChannel = (input: { roomId?: ChatRoom['id'] | null }, context: OssContext) =>
     mapErrors(
@@ -194,7 +193,7 @@ export function createChatRouter({
     return { actorId: userId, ip, userAgent };
   };
 
-  return os.router({
+  return available.router({
     listRooms: os.listRooms.handler(({ context }) => {
       return chatService.listRooms(resolveViewerId(context));
     }),

@@ -1,4 +1,4 @@
-import { eventIterator, oc } from '@orpc/contract';
+import { asyncIteratorObject, oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   CurrencyTickerInputSchema,
@@ -48,7 +48,7 @@ export {
 };
 
 const PositiveMoneyAmountSchema = MoneyAmountSchema.refine((v) => Number(v) > 0, {
-  message: 'must be greater than zero',
+  error: 'must be greater than zero',
 });
 
 const WalletCurrencyCodeSchema = CurrencyTickerSchema;
@@ -344,7 +344,7 @@ export const WalletTransactionListQuerySchema = PageQuerySchema.extend({
   search: z.string().trim().min(1).max(128).optional(),
   products: z.array(WagerProductSchema).max(WAGER_PRODUCTS.length).optional(),
 }).refine((q) => !q.from || !q.to || Date.parse(q.from) <= Date.parse(q.to), {
-  message: '`from` must not be after `to`',
+  error: '`from` must not be after `to`',
   path: ['from'],
 });
 export type WalletTransactionListQuery = z.infer<typeof WalletTransactionListQuerySchema>;
@@ -446,7 +446,7 @@ export type WalletAutoWithdrawalConfig = z.infer<typeof WalletAutoWithdrawalConf
 
 const WalletAutoWithdrawalThresholdSchema = MoneyAmountSchema.refine(
   (v) => (v.split('.').at(0) ?? '').length <= 10,
-  { message: 'must have at most 10 integer digits' },
+  { error: 'must have at most 10 integer digits' },
 );
 
 export const SetWalletAutoWithdrawalConfigInputSchema = z.object({
@@ -603,7 +603,7 @@ export const DepositAddressSchema = z.object({
 
 const WalletAssetAmountSchema = MoneyAmountSchema.refine(
   (v) => (v.split('.').at(0) ?? '').length <= MONEY_PRECISION - MONEY_SCALE,
-  { message: `must have at most ${MONEY_PRECISION - MONEY_SCALE} integer digits` },
+  { error: `must have at most ${MONEY_PRECISION - MONEY_SCALE} integer digits` },
 );
 
 export const PublicWalletAssetSchema = z.object({
@@ -801,7 +801,7 @@ export const walletContract = {
 
   streamBalance: oc
     .route({ method: 'GET', path: '/wallet/balance/stream' })
-    .output(eventIterator(WalletBalanceUpdateSchema)),
+    .output(asyncIteratorObject(WalletBalanceUpdateSchema)),
 
   setActiveCurrency: oc
     .route({ method: 'PUT', path: '/wallet/active-currency' })

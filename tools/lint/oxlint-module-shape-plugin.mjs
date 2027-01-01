@@ -1153,6 +1153,91 @@ const noSleepInTests = {
   },
 };
 
+function builderChain(node) {
+  const methods = [];
+  let current = node;
+  while (current?.type === 'CallExpression' && current.callee.type === 'MemberExpression') {
+    methods.push(current.callee.property?.name);
+    current = current.callee.object;
+  }
+  return { methods, root: current };
+}
+
+function rootIdentifier(node) {
+  let current = node;
+  while (current?.type === 'CallExpression' || current?.type === 'MemberExpression') {
+    current = current.type === 'CallExpression' ? current.callee : current.object;
+  }
+  return current?.type === 'Identifier' ? current.name : undefined;
+}
+
+const calledMethod = (node) =>
+  node?.type === 'CallExpression' && node.callee.type === 'MemberExpression'
+    ? node.callee.property?.name
+    : undefined;
+
+const routerMiddlewareOnce = {
+  create(context) {
+    const middlewareOf = new Map();
+    const reported = new Set();
+    const report = (node) => {
+      if (reported.has(node)) {
+        return;
+      }
+      reported.add(node);
+      context.report({
+        node,
+        message: cite(
+          `${rootIdentifier(node)} already carries its middleware into its handlers, and ` +
+            '.router() applies it again, so it runs twice per request. Build the handlers from ' +
+            'the plain implement() builder and call .router() on a second one: ' +
+            'const guarded = os.use(middleware); return guarded.router({ ... }).',
+          DOCS.moduleStructure,
+        ),
+      });
+    };
+    return {
+      ImportDeclaration(node) {
+        if (node.source.value !== '@orpc/server') {
+          return;
+        }
+        for (const { imported, local } of node.specifiers) {
+          if (imported?.name === 'os') {
+            middlewareOf.set(local.name, new Set());
+          }
+        }
+      },
+      VariableDeclarator(node) {
+        const { methods, root } = builderChain(node.init);
+        const fromImplement =
+          root?.type === 'CallExpression' && isIdentifierCallee(root, 'implement');
+        const inherited = middlewareOf.get(root?.name);
+        if (node.id?.type !== 'Identifier' || !(fromImplement || inherited)) {
+          return;
+        }
+        const own = methods.includes('use') ? [node] : [];
+        middlewareOf.set(node.id.name, new Set([...(inherited ?? []), ...own]));
+      },
+      CallExpression(node) {
+        if (calledMethod(node) !== 'handler') {
+          return;
+        }
+        const applied = middlewareOf.get(rootIdentifier(node));
+        if (!applied?.size) {
+          return;
+        }
+        for (let parent = node.parent; parent; parent = parent.parent) {
+          const routed =
+            calledMethod(parent) === 'router' && middlewareOf.get(rootIdentifier(parent));
+          if (routed && [...routed].some((middleware) => applied.has(middleware))) {
+            report(parent);
+          }
+        }
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'oss-module-shape' },
   rules: {
@@ -1174,5 +1259,6 @@ export default {
     'no-error-subclass': noErrorSubclass,
     'no-adapter-call-in-tx': noAdapterCallInTx,
     'no-sleep-in-tests': noSleepInTests,
+    'router-middleware-once': routerMiddlewareOnce,
   },
 };

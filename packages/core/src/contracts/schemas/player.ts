@@ -128,7 +128,7 @@ export const PlayerBioSchema = z
   .trim()
   .max(PLAYER_BIO_MAX_LENGTH)
   .refine((value) => !BIO_FORBIDDEN_CHARS.test(value.replace(ZERO_WIDTH_JOINER, '')), {
-    message: 'Bio must be plain text',
+    error: 'Bio must be plain text',
   })
   .transform((value) => value || null)
   .nullable();
@@ -160,7 +160,7 @@ export const UpdatePlayerProfileInputSchema = z
   })
   .partial()
   .refine((v) => Object.values(v).some((x) => x !== undefined), {
-    message: 'Provide at least one field to update',
+    error: 'Provide at least one field to update',
   });
 
 export type UpdatePlayerProfileInput = z.infer<typeof UpdatePlayerProfileInputSchema>;

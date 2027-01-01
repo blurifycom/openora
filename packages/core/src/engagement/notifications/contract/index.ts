@@ -1,4 +1,4 @@
-import { eventIterator, oc } from '@orpc/contract';
+import { asyncIteratorObject, oc } from '@orpc/contract';
 import * as z from 'zod';
 import { IdInputSchema, TimestampSchema, UuidSchema } from '@openora/core/contracts';
 import { PageQuerySchema, SortOrderSchema, paginated } from '@openora/core/contracts/kit';
@@ -198,7 +198,7 @@ export const notificationsContract = {
 
   stream: oc
     .route({ method: 'GET', path: '/notifications/stream' })
-    .output(eventIterator(NotificationSchema)),
+    .output(asyncIteratorObject(NotificationSchema)),
 
   markRead: oc
     .route({ method: 'POST', path: '/notifications/{id}/read' })

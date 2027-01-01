@@ -100,7 +100,7 @@ export const SystemEventMetadataSchema = z.object({
       ]),
     )
     .refine((params) => fitsJsonBytes(params, SYSTEM_EVENT_PARAMS_MAX_BYTES), {
-      message: `System event params must serialize to at most ${SYSTEM_EVENT_PARAMS_MAX_BYTES} bytes`,
+      error: `System event params must serialize to at most ${SYSTEM_EVENT_PARAMS_MAX_BYTES} bytes`,
     }),
 });
 export type SystemEventMetadata = z.infer<typeof SystemEventMetadataSchema>;

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Client, Pool } from 'pg';
 import { getTableName, sql, type SQL } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
-import { createClient } from 'redis';
+import { createClient, type RedisClientType } from 'redis';
 import { DrizzleService } from '@openora/core/server';
 import { ADMIN_DATABASE_URL } from './admin-database-url.js';
 
@@ -41,7 +41,7 @@ export function redisUrlForWorker(): string {
 }
 
 export async function waitForConsumerGroup(
-  client: ReturnType<typeof createClient>,
+  client: RedisClientType,
   { stream, group, timeoutMs = 3000 }: { stream: string; group: string; timeoutMs?: number },
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -171,7 +171,7 @@ export async function createTestDb(migrations?: Migration[]): Promise<TestDb> {
 }
 
 export type TestRedis = {
-  client: ReturnType<typeof createClient>;
+  client: RedisClientType;
   flush: () => Promise<void>;
   quit: () => Promise<void>;
 };

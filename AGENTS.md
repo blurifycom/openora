@@ -139,12 +139,12 @@ Before changing the runtime, the plugin host or a `*-remote` plugin, read `docs/
 
 Use the seams and contracts in code; this rule owns channel selection and the safety limits that affect a design.
 
-| Need                                        | Channel                                          |
-| ------------------------------------------- | ------------------------------------------------ |
-| An answer or mutation now, including money  | Synchronous command port                         |
-| A fact happened and others may react        | Domain event via `EventBus`                      |
-| Durable, retryable, or scheduled work later | `JOB_QUEUE`                                      |
-| Server-to-client push                       | `REALTIME_TRANSPORT` with an SSE `eventIterator` |
+| Need                                        | Channel                                                |
+| ------------------------------------------- | ------------------------------------------------------ |
+| An answer or mutation now, including money  | Synchronous command port                               |
+| A fact happened and others may react        | Domain event via `EventBus`                            |
+| Durable, retryable, or scheduled work later | `JOB_QUEUE`                                            |
+| Server-to-client push                       | `REALTIME_TRANSPORT` with an SSE `asyncIteratorObject` |
 
 - Handlers and jobs are at-least-once: they must be idempotent. Money-adjacent work needs a durable database guard, not only an event ID or idempotency key.
 - Money and any needed-now answer never travel over events. Use a synchronous, transactional command port.

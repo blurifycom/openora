@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { WALLET_ADDRESS_FORMATS, type WalletAddressFormat } from '@openora/core/contracts';
 import {

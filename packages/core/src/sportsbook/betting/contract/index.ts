@@ -115,7 +115,7 @@ const configFields = {
     .array(SportsbookCurrencySchema)
     .max(50)
     .refine((list) => new Set(list.map((c) => c.currency)).size === list.length, {
-      message: 'each currency at most once',
+      error: 'each currency at most once',
     }),
   blockedCountries: z.array(CountryCodeSchema).max(250),
   reserveTimeoutSeconds: z.int().min(30).max(86_400),
@@ -206,7 +206,7 @@ export const ListAdminSportsbookBetsInputSchema = ListSportsbookBetsInputSchema.
   provider: SportsbookProviderNameSchema.optional(),
   providerBetId: SportsbookProviderIdSchema.optional(),
 }).refine((input) => !input.providerBetId || input.provider, {
-  message: 'providerBetId needs provider',
+  error: 'providerBetId needs provider',
   path: ['provider'],
 });
 export type ListAdminSportsbookBetsInput = z.infer<typeof ListAdminSportsbookBetsInputSchema>;

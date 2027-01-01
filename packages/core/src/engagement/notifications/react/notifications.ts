@@ -31,11 +31,7 @@ export type UseMarkNotificationReadResult = UseMutationResult<
   Error,
   { id: string }
 >;
-export type UseMarkAllNotificationsReadResult = UseMutationResult<
-  NotificationCount,
-  Error,
-  unknown
->;
+export type UseMarkAllNotificationsReadResult = UseMutationResult<NotificationCount, Error, void>;
 export type UseNotificationStreamResult = UseEventStreamResult<Notification>;
 
 type NotificationsUtils = ReturnType<typeof useOrpcQueryUtils<typeof notificationsContract>>;
@@ -55,7 +51,7 @@ export function useNotifications(
 
 export function useUnreadNotificationCount(): UseUnreadNotificationCountResult {
   const utils = useOrpcQueryUtils(notificationsContract);
-  return useQuery(utils.unreadCount.queryOptions({ input: {} }));
+  return useQuery(utils.unreadCount.queryOptions());
 }
 
 export function useMarkNotificationRead(): UseMarkNotificationReadResult {

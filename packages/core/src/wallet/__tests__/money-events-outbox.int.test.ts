@@ -63,7 +63,7 @@ it('publishes a committed balance change exactly once and leaves no trace of a r
     expect(moneyEquals((await balance()) ?? '0', '90')).toBe(true);
 
     const published = async () =>
-      (await redis.client.xRange(stream, '-', '+')).filter(({ message }) =>
+      ((await redis.client.xRange(stream, '-', '+')) ?? []).filter(({ message }) =>
         message.data?.includes(base.userId),
       );
     expect(await published()).toEqual([]);

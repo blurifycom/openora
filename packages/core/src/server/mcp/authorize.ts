@@ -1,5 +1,6 @@
 import { ORPCError } from '@orpc/server';
 import type { McpIamRequirement } from '@openora/core/contracts';
+import { errorStatusOf } from '../kernel/wire-error-response.js';
 import type { AdminGuard } from '../auth/admin-guard.js';
 import type { McpAuthorization } from './kernel.js';
 
@@ -14,7 +15,7 @@ export async function authorizeWithAdminGuard(
     await guard.assertUser(adminId, iam.resource, iam.action);
     return 'allowed';
   } catch (err) {
-    if (err instanceof ORPCError && DENIAL_STATUSES.has(err.status)) {
+    if (err instanceof ORPCError && DENIAL_STATUSES.has(errorStatusOf(err))) {
       return 'denied';
     }
     throw err;

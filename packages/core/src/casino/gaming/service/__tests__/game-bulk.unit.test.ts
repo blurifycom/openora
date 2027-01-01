@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { dedupe, groupAddedLinks, groupIdsByStatus, sortIds } from '../game-bulk.service.js';
 

@@ -182,7 +182,7 @@ export class BullMqJobQueue implements JobQueueAdapter {
 
   async ping(): Promise<void> {
     const probeQueue = this.getQueue(PROBE_QUEUE);
-    const client = await probeQueue.client;
+    const client = await probeQueue.getBackend().client;
     if (client.status !== 'ready') {
       throw new Error('Redis is not ready');
     }

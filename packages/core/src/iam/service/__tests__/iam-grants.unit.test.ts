@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { statement, type PermissionLevel } from '@openora/core/server';
 import { grantsOf } from '../../shared/admin-grants.js';

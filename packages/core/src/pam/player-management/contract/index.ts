@@ -1,4 +1,5 @@
-import { oc, populateContractRouterPaths } from '@orpc/contract';
+import { oc } from '@orpc/contract';
+import { populateRouterContractOpenAPIPaths } from '@orpc/openapi';
 import * as z from 'zod';
 import {
   PlayerSchema,
@@ -60,7 +61,7 @@ export type AssignedAccountManager = z.infer<typeof AssignedAccountManagerSchema
 export const AccountManagerCandidateSchema = AssignedAccountManagerSchema.omit({ isActive: true });
 export type AccountManagerCandidate = z.infer<typeof AccountManagerCandidateSchema>;
 
-export const playerContract = populateContractRouterPaths({
+export const playerContract = populateRouterContractOpenAPIPaths({
   list: oc
     .route({ method: 'GET', path: '/players' })
     .input(PaginatedPlayerSearchArgsSchema)

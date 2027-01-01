@@ -1,4 +1,4 @@
-import { eventIterator, oc } from '@orpc/contract';
+import { asyncIteratorObject, oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   UuidSchema,
@@ -24,7 +24,7 @@ import { LimitSchema, LimitViewSchema, UpsertLimitInputSchema } from './limits.j
 import { rgContract } from './rg.js';
 
 const PositiveMoneyAmountSchema = MoneyAmountSchema.refine((v) => Number(v) > 0, {
-  message: 'Must be greater than zero',
+  error: 'Must be greater than zero',
 });
 
 export { KycDocumentTypeSchema, KycTriggeredBySchema };
@@ -141,7 +141,7 @@ export const BulkApproveKycInputSchema = z.object({
     .array(UuidSchema)
     .min(1)
     .max(MAX_BULK_KYC_APPROVE_USERS)
-    .refine((ids) => new Set(ids).size === ids.length, { message: 'userIds must be unique' }),
+    .refine((ids) => new Set(ids).size === ids.length, { error: 'userIds must be unique' }),
   reason: NonEmptyReasonSchema,
   tier: KycTierSchema,
 });
@@ -435,7 +435,7 @@ export const complianceContract = {
 
   streamKycStatus: oc
     .route({ method: 'GET', path: '/compliance/kyc/stream' })
-    .output(eventIterator(KycStatusUpdateSchema)),
+    .output(asyncIteratorObject(KycStatusUpdateSchema)),
 
   kycWebhook: oc
     .route({ method: 'POST', path: '/compliance/kyc/webhook' })

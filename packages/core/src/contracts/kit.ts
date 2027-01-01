@@ -18,7 +18,7 @@ export const queryArraySchema = <T extends z.ZodType<string>>(item: T, max: numb
   z
     .union([item, z.array(item).min(1)])
     .transform((value) => [...new Set([value].flat())])
-    .refine((values) => values.length <= max, { message: `at most ${max} distinct values` });
+    .refine((values) => values.length <= max, { error: `at most ${max} distinct values` });
 
 export const KEBAB_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export function createKebabSlugSchema(maxLength: number) {

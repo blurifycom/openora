@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { defaultPlatformConfig } from '@openora/core/contracts';
 import { assertSupportedLanguage, UnsupportedLanguageError } from '../language.js';

@@ -8,7 +8,8 @@ import { ExportResultCode, type ExportResult } from '@opentelemetry/core';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
 import {
   detectResources,
-  envDetector,
+  resourceAttributesEnvDetector,
+  serviceNameEnvDetector,
   resourceFromAttributes,
   type Resource,
 } from '@opentelemetry/resources';
@@ -80,7 +81,9 @@ export function buildMetricsResource(env: Env = process.env): Resource {
     'deployment.environment.name':
       nonEmpty(env['DEPLOYMENT_ENVIRONMENT']) ?? nonEmpty(env['NODE_ENV']) ?? 'development',
   });
-  return base.merge(detectResources({ detectors: [envDetector] }));
+  return base.merge(
+    detectResources({ detectors: [resourceAttributesEnvDetector, serviceNameEnvDetector] }),
+  );
 }
 
 class FailureTolerantExporter implements PushMetricExporter {

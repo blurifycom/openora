@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { context, propagation, SpanStatusCode, type Tracer, trace } from '@opentelemetry/api';
+import { context, SpanStatusCode, type Tracer } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import {
   type ReadableSpan,
@@ -8,7 +8,7 @@ import {
   type SpanExporter,
   TracerProvider,
 } from '@opentelemetry/sdk-trace';
-import { setGlobalOtelConfig } from '@orpc/shared';
+import { ORPCInstrumentation } from '@orpc/opentelemetry';
 import type { Hono } from 'hono';
 import pg from 'pg';
 import { expect } from 'vitest';
@@ -30,19 +30,12 @@ export type SpanRecord = {
 const PACKAGE_DIR = join(import.meta.dirname, '..');
 export const TRACE_RESULTS_DIR = join(PACKAGE_DIR, 'trace-results');
 
-const ORPC_PLUMBING = new Set([
-  'find_procedure',
-  'parse_standard_body',
-  'decode_input',
-  'validate_input',
-  'validate_output',
-  'call_procedure',
-  'handler',
-]);
+const ORPC_PLUMBING =
+  /^(find_procedure|decode_input|call_procedure|handler|validate_(in|out)put\.\d+)$/;
 const MAX_SQL_LENGTH = 400;
 
 const isRecorded = (span: ReadableSpan): boolean =>
-  !ORPC_PLUMBING.has(span.name) &&
+  !ORPC_PLUMBING.test(span.name) &&
   !(span.attributes['db.statement'] !== undefined && span.parentSpanContext === undefined);
 
 type Query = (...args: unknown[]) => unknown;
@@ -62,7 +55,7 @@ export function recordSpans(): void {
     spanProcessors: [new SimpleSpanProcessor({ exporter: jsonlExporter(file) })],
   });
   state.tracer = provider.getTracer('openora-testing');
-  setGlobalOtelConfig({ tracer: state.tracer, trace, context, propagation });
+  new ORPCInstrumentation().setTracerProvider(provider);
   patchPgQuery();
 }
 

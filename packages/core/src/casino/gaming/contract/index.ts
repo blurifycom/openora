@@ -109,7 +109,7 @@ export const GameRoundSchema = z.object({
 export type GameRound = z.infer<typeof GameRoundSchema>;
 
 export const PositiveMoneyAmountSchema = MoneyAmountSchema.refine((v) => Number(v) > 0, {
-  message: 'must be greater than zero',
+  error: 'must be greater than zero',
 });
 
 export const StartRoundInputSchema = z.object({
@@ -272,14 +272,14 @@ export const ListAdminGamesInputSchema = ListGamesInputSchema.extend({
 })
   .refine(
     (input) => !(input.uncategorized === true && (input.categoryId || input.categoryIds?.length)),
-    { message: 'uncategorized cannot be combined with a category filter', path: ['uncategorized'] },
+    { error: 'uncategorized cannot be combined with a category filter', path: ['uncategorized'] },
   )
   .refine((input) => !(input.geoBlocked === false && input.geoBlockedCountries?.length), {
-    message: 'geoBlocked=false cannot be combined with geoBlockedCountries',
+    error: 'geoBlocked=false cannot be combined with geoBlockedCountries',
     path: ['geoBlocked'],
   })
   .refine((input) => !(input.geoBlocked === true && input.geoAvailableCountries?.length), {
-    message: 'geoBlocked=true cannot be combined with geoAvailableCountries',
+    error: 'geoBlocked=true cannot be combined with geoAvailableCountries',
     path: ['geoAvailableCountries'],
   })
   .refine(
@@ -288,7 +288,7 @@ export const ListAdminGamesInputSchema = ListGamesInputSchema.extend({
       !input.geoAvailableCountries?.length ||
       !input.geoBlockedCountries.some((code) => input.geoAvailableCountries?.includes(code)),
     {
-      message: 'geoAvailableCountries cannot share a country with geoBlockedCountries',
+      error: 'geoAvailableCountries cannot share a country with geoBlockedCountries',
       path: ['geoAvailableCountries'],
     },
   );
@@ -353,7 +353,7 @@ const CustomImageUrlSchema = z
       const url = new URL(v);
       return url.username === '' && url.password === '';
     },
-    { message: 'must not embed credentials' },
+    { error: 'must not embed credentials' },
   );
 
 const ProviderWriteFieldsSchema = z.object({
@@ -439,7 +439,7 @@ export const ReorderCategoryGamesInputSchema = z.object({
     .array(UuidSchema)
     .min(1)
     .max(GAME_CATEGORY_GAMES_ORDER_MAX)
-    .refine((ids) => new Set(ids).size === ids.length, { message: 'gameIds must be unique' }),
+    .refine((ids) => new Set(ids).size === ids.length, { error: 'gameIds must be unique' }),
 });
 export type ReorderCategoryGamesInput = z.infer<typeof ReorderCategoryGamesInputSchema>;
 

@@ -27,23 +27,23 @@
   "dependencies": {
     "@openora/core": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "hono": "4.13.28",
+    "hono": "5.0.7",
     "pg": "8.23.1",
-    "redis": "5.12.5",
+    "redis": "6.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@hono/node-server": "2.2.0",
     "@modelcontextprotocol/sdk": "1.32.3",
-    "@opentelemetry/api": "1.9.1",
-    "@opentelemetry/context-async-hooks": "2.12.2",
-    "@opentelemetry/sdk-metrics": "2.12.2",
-    "@opentelemetry/sdk-trace": "2.12.2",
-    "@orpc/server": "1.17.4",
-    "@orpc/shared": "1.17.4",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/context-async-hooks": "3.2.0",
+    "@opentelemetry/sdk-metrics": "3.2.0",
+    "@opentelemetry/sdk-trace": "3.2.0",
+    "@orpc/opentelemetry": "2.0.1",
+    "@orpc/server": "2.0.1",
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "typescript": "6.0.3",
-    "vitest": "4.1.12"
+    "vitest": "5.1.2"
   }
 }

@@ -65,7 +65,7 @@ export const ActivateSelfExclusionInputSchema = z
     confirm: z.literal(true),
   })
   .refine((v) => v.isPermanent || v.durationMonths !== undefined, {
-    message: 'durationMonths (>= 6) is required unless isPermanent is true',
+    error: 'durationMonths (>= 6) is required unless isPermanent is true',
     path: ['durationMonths'],
   });
 export type ActivateSelfExclusionInput = z.infer<typeof ActivateSelfExclusionInputSchema>;
@@ -107,7 +107,7 @@ export const RequestSelfExclusionInputSchema = z
     confirm: z.literal(true),
   })
   .refine((v) => v.isPermanent || v.durationMonths !== undefined, {
-    message: 'durationMonths is required unless isPermanent is true',
+    error: 'durationMonths is required unless isPermanent is true',
     path: ['durationMonths'],
   });
 export type RequestSelfExclusionInput = z.infer<typeof RequestSelfExclusionInputSchema>;

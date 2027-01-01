@@ -14,6 +14,6 @@ export function createBoundedJsonParamsSchema({
   return z
     .record(z.string().min(1).max(64), z.json())
     .refine((params) => fitsJsonBytes(params, maxBytes), {
-      message: `${label} must serialize to at most ${maxBytes} bytes`,
+      error: `${label} must serialize to at most ${maxBytes} bytes`,
     });
 }

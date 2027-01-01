@@ -50,15 +50,15 @@ export const withLimitConsistencyRefinements = <T extends z.ZodType<LimitConsist
 ): T =>
   schema
     .refine(isConsistentLimit, {
-      message: "type 'session' requires period 'session' and vice versa",
+      error: "type 'session' requires period 'session' and vice versa",
       path: ['period'],
     })
     .refine(isConsistentLimitAmount, {
-      message: "type 'session' requires minutes (not amount); other types require amount",
+      error: "type 'session' requires minutes (not amount); other types require amount",
       path: ['amount'],
     })
     .refine(isConsistentLimitCurrency, {
-      message: "type 'session' requires no currency; other types require one",
+      error: "type 'session' requires no currency; other types require one",
       path: ['currency'],
     });
 

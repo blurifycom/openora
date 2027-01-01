@@ -101,23 +101,19 @@ export function createIdentityRouter(
     }
   };
 
-  const os = implement(identityContract)
-    .$context<OssContext>()
-    .use(({ context, path, next }) => {
-      const procedure = path.slice(1).join('.');
-      if (
-        context.auth?.twoFactorSetupRequired &&
-        !REACHABLE_DURING_TWO_FACTOR_SETUP.has(procedure)
-      ) {
-        throw new ORPCError('FORBIDDEN', {
-          message: 'Set up two-factor authentication to continue',
-          data: { reason: AuthGuardReasonSchema.enum.two_factor_setup_required },
-        });
-      }
-      return next();
-    });
+  const os = implement(identityContract).$context<OssContext>();
+  const gated = os.use(({ context, path, next }) => {
+    const procedure = path.slice(1).join('.');
+    if (context.auth?.twoFactorSetupRequired && !REACHABLE_DURING_TWO_FACTOR_SETUP.has(procedure)) {
+      throw new ORPCError('FORBIDDEN', {
+        message: 'Set up two-factor authentication to continue',
+        data: { reason: AuthGuardReasonSchema.enum.two_factor_setup_required },
+      });
+    }
+    return next();
+  });
 
-  return os.router({
+  return gated.router({
     register: os.register.handler(({ input, context }) =>
       mapErrors({ CONFLICT: UsernameConflictError, BAD_REQUEST: UsernameBlockedError }, () =>
         identity.register(input, context.request.headers),

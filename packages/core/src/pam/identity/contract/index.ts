@@ -1,4 +1,4 @@
-import { oc, eventIterator } from '@orpc/contract';
+import { oc, asyncIteratorObject } from '@orpc/contract';
 import {
   UserSchema,
   UuidSchema,
@@ -223,7 +223,7 @@ export const identityContract = {
   streamSession: oc
     .route({ method: 'GET', path: '/identity/session/stream' })
     .output(
-      eventIterator(
+      asyncIteratorObject(
         z.discriminatedUnion('type', [
           z.object({ type: z.literal('revoked') }),
           z.object({ type: z.literal('unlocked') }),

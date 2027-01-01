@@ -120,11 +120,11 @@ const grantArgsSchema = z
     ).optional(),
   })
   .refine((a) => (a.source === 'manual') === (a.actor.type === 'admin'), {
-    message: 'a manual grant must name the admin who issued it, and no other source may name one',
+    error: 'a manual grant must name the admin who issued it, and no other source may name one',
     path: ['actor'],
   })
   .refine((a) => MoneyAmountSchema.safeParse(requirementOf(a)).success, {
-    message: 'wagering requirement is too large to store',
+    error: 'wagering requirement is too large to store',
     path: ['amount'],
   });
 

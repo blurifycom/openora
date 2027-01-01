@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createClient } from 'redis';
+import { createClient, type RedisClientType } from 'redis';
 import { auditLog } from '@openora/core/audit/schema';
 import { JOB_QUEUE, queue } from '@openora/core/contracts';
 import { gamification } from '@openora/core/promo/contracts';
@@ -48,7 +48,7 @@ const REFUSE_GRANT_FUNCTION = 'refuse_rank_grant_for_player';
 
 let e2e: E2e;
 let admin: TestClient;
-let redis: ReturnType<typeof createClient>;
+let redis: RedisClientType;
 
 beforeAll(async () => {
   e2e = await bootE2e();
