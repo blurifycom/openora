@@ -48,7 +48,7 @@ The platform ships the backend surface (auth, wallet, player management, complia
 
 ## Requirements
 
-Node 26.13.1+ (see `.nvmrc`), pnpm 12.21 (pinned via `packageManager`; `corepack enable`), Docker with Compose.
+Node 26.13.1+ (see `.nvmrc`), pnpm 12.31 (pinned via `packageManager`; `corepack enable`), Docker with Compose.
 
 ## Quick start
 
