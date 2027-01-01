@@ -11,7 +11,7 @@ demo data), then generate and start an app.
 ## Before you start
 
 - **Node 26.13.1+** (`node --version`). The repo has an `.nvmrc`.
-- **pnpm 12** (`pnpm --version`). The repo pins `pnpm@12.21.0`; `corepack enable` picks it up.
+- **pnpm 12** (`pnpm --version`). The repo pins `pnpm@12.31.0`; `corepack enable` picks it up.
 - **Docker** with Compose, running.
 - **Free ports.** `docker compose up -d` starts these on the host:
 
