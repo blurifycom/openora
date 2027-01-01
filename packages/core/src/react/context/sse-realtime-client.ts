@@ -1,4 +1,4 @@
-import { ORPCError } from '@orpc/client';
+import { COMMON_ERROR_STATUSES, ORPCError, ResponseError } from '@orpc/client';
 import { ACCESS_REVOKED_SIGNAL } from '@openora/core/contracts';
 import type {
   RealtimeClientAdapter,
@@ -37,12 +37,23 @@ const MAX_RETRY_DELAY_MS = 30_000;
 const STABLE_CONNECTION_MS = 5_000;
 const RETRYABLE_CLIENT_ERROR_STATUSES: ReadonlySet<number> = new Set([408, 429]);
 
+const STATUS_BY_CODE: Readonly<Record<string, number | undefined>> = COMMON_ERROR_STATUSES;
+
+function statusOf(error: unknown): number | undefined {
+  const received = error instanceof ORPCError ? error.cause : error;
+  if (received instanceof ResponseError) {
+    return received.response.status;
+  }
+  return error instanceof ORPCError ? STATUS_BY_CODE[error.code] : undefined;
+}
+
 function isFatal(error: unknown): boolean {
+  const status = statusOf(error);
   return (
-    error instanceof ORPCError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    !RETRYABLE_CLIENT_ERROR_STATUSES.has(error.status)
+    status !== undefined &&
+    status >= 400 &&
+    status < 500 &&
+    !RETRYABLE_CLIENT_ERROR_STATUSES.has(status)
   );
 }
 

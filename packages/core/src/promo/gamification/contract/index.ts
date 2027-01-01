@@ -431,12 +431,12 @@ const raceDatesOrdered = (v: { startAt: string; endAt: string }) =>
 
 export const CreateRaceInputSchema = z
   .object(RaceInputShape)
-  .refine(raceDatesOrdered, { message: 'endAt must be after startAt', path: ['endAt'] });
+  .refine(raceDatesOrdered, { error: 'endAt must be after startAt', path: ['endAt'] });
 export type CreateRaceInput = z.infer<typeof CreateRaceInputSchema>;
 
 export const UpdateRaceInputSchema = z
   .object({ raceId: UuidSchema, ...RaceInputShape })
-  .refine(raceDatesOrdered, { message: 'endAt must be after startAt', path: ['endAt'] });
+  .refine(raceDatesOrdered, { error: 'endAt must be after startAt', path: ['endAt'] });
 export type UpdateRaceInput = z.infer<typeof UpdateRaceInputSchema>;
 
 export const RaceSchema = z.object({

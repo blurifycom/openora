@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { maskPhone } from '../two-factor-delivery.service.js';
 import { isLostBackupCodeRace } from '../two-factor-challenge.service.js';

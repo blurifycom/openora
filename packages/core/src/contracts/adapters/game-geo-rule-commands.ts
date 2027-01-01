@@ -10,7 +10,7 @@ import { createToken, type Token } from './token.js';
 
 export const ReplaceGameGeoRulesInputSchema = z.object({
   source: GeoRuleSourceSchema.refine((source) => source !== GEO_RULE_ADMIN_SOURCE, {
-    message: `"${GEO_RULE_ADMIN_SOURCE}" is reserved for backoffice rules`,
+    error: `"${GEO_RULE_ADMIN_SOURCE}" is reserved for backoffice rules`,
   }),
   reason: BoundedReasonSchema,
   rules: z
@@ -21,7 +21,7 @@ export const ReplaceGameGeoRulesInputSchema = z.object({
       }),
     )
     .refine((rules) => new Set(rules.map((rule) => rule.gameId)).size === rules.length, {
-      message: 'Each game may appear once',
+      error: 'Each game may appear once',
     }),
 });
 export type ReplaceGameGeoRulesInput = z.input<typeof ReplaceGameGeoRulesInputSchema>;

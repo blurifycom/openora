@@ -1,9 +1,11 @@
-import { ORPCError, type Meta, type ProcedureClientInterceptorOptions } from '@orpc/server';
+import { getOpenAPIMeta } from '@orpc/openapi';
+import { ORPCError, type ProcedureClientInterceptorOptions } from '@orpc/server';
 import { UuidSchema, type AuditWritePort } from '@openora/core/contracts';
 import { sha256Hex } from '../mcp/canonical-json.js';
 import { createLogger } from '../kernel/logger.js';
 import { getCurrentTraceId, getRequestAuditTrail } from '../kernel/request-context.js';
 import type { OssContext } from '../kernel/router-utils.js';
+import { errorStatusOf } from '../kernel/wire-error-response.js';
 
 const logger = createLogger('admin-mutation-audit');
 
@@ -11,7 +13,7 @@ const READ_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
 const DENIAL_STATUSES: ReadonlySet<number> = new Set([401, 403]);
 
 type ProcedureCall = Pick<
-  ProcedureClientInterceptorOptions<OssContext, Record<never, never>, Meta>,
+  ProcedureClientInterceptorOptions<OssContext, Record<never, never>>,
   'procedure' | 'path' | 'input'
 > & { next(): Promise<unknown> };
 
@@ -78,14 +80,14 @@ export function adminMutationAudit(audit: AuditWritePort) {
   }
 
   return async (call: ProcedureCall): Promise<unknown> => {
-    if (READ_METHODS.has(call.procedure['~orpc'].route.method ?? 'POST')) {
+    if (READ_METHODS.has(getOpenAPIMeta(call.procedure)?.method ?? 'POST')) {
       return call.next();
     }
     let output: unknown;
     try {
       output = await call.next();
     } catch (error) {
-      if (!(error instanceof ORPCError && DENIAL_STATUSES.has(error.status))) {
+      if (!(error instanceof ORPCError && DENIAL_STATUSES.has(errorStatusOf(error)))) {
         await record(call, { result: 'failure', errorCode: errorCodeOf(error) });
       }
       throw error;

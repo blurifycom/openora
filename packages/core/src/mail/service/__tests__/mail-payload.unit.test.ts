@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { EncryptedMailSendJob, MailSendJob } from '../../contract/index.js';
 import { createMailPayloadCipher, toKey } from '../mail-payload.service.js';

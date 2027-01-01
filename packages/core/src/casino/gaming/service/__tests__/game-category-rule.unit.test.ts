@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import * as z from 'zod';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
@@ -318,7 +318,7 @@ describe('resolveGameIds pipeline', () => {
 
   it('never returns an id outside the first clause result, with no duplicates', async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.integer({ min: 1, max: 40 }), { maxLength: 30 }),
         fc.array(fc.integer({ min: 1, max: 40 }), { maxLength: 30 }),
         async (firstIds, secondIds) => {

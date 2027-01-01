@@ -1,4 +1,4 @@
-import { ORPCError } from '@orpc/client';
+import { MalformedResponseError, ORPCError, ResponseError } from '@orpc/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCESS_REVOKED_SIGNAL } from '@openora/core/contracts';
 import type { RealtimeClientStatus } from '../context/realtime-client.js';
@@ -8,6 +8,11 @@ import {
 } from '../context/sse-realtime-client.js';
 
 type OpenResult = AsyncIterable<RealtimeStreamEvent<unknown>>;
+
+const answered = (status: number, code = 'FAILED') =>
+  new ORPCError(code, {
+    cause: new ResponseError({ response: { status, headers: {}, body: undefined } }),
+  });
 
 const controllableStream = () => {
   const queue: RealtimeStreamEvent<unknown>[] = [];
@@ -104,7 +109,7 @@ describe('sse realtime client', () => {
     'a %i error stops the channel until the next subscribe',
     async (status) => {
       const { adapter, open, statuses, handlers } = setup([
-        new ORPCError('FAILED', { status }),
+        answered(status),
         controllableStream().iterable,
       ]);
       adapter.subscribe('room', handlers);
@@ -119,9 +124,20 @@ describe('sse realtime client', () => {
     },
   );
 
+  it('an unreadable 404 answer stops the channel', async () => {
+    const { adapter, open, statuses, handlers } = setup([
+      new MalformedResponseError({ response: { status: 404, headers: {}, body: '<html>' } }),
+      controllableStream().iterable,
+    ]);
+    adapter.subscribe('room', handlers);
+    await flush(120_000);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(statuses.at(-1)).toBe('closed');
+  });
+
   it.each([408, 429, 500, 503])('a %i error reconnects', async (status) => {
     const { adapter, open, statuses, handlers } = setup([
-      new ORPCError('FAILED', { status }),
+      answered(status),
       controllableStream().iterable,
     ]);
     adapter.subscribe('room', handlers);
@@ -178,7 +194,7 @@ describe('sse realtime client', () => {
 
   it('refresh reopens a stopped channel', async () => {
     const { adapter, open, statuses, handlers } = setup([
-      new ORPCError('FORBIDDEN', { status: 403 }),
+      answered(403, 'FORBIDDEN'),
       controllableStream().iterable,
     ]);
     adapter.subscribe('room', handlers);

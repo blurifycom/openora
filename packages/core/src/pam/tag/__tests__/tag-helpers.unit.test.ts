@@ -1,5 +1,5 @@
 import { DatabaseError } from 'pg';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { tagKeys, WITHDRAWAL_SCREENER } from '@openora/core/contracts';
 import type { ControlPort, CoreTokenCatalog } from '@openora/core/server';

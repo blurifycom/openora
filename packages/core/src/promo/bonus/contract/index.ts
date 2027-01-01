@@ -1,4 +1,4 @@
-import { eventIterator, oc } from '@orpc/contract';
+import { asyncIteratorObject, oc } from '@orpc/contract';
 import * as z from 'zod';
 import {
   BONUS_FORFEIT_REASONS,
@@ -487,7 +487,7 @@ export const bonusContract = {
 
     stream: oc
       .route({ method: 'GET', path: '/promo/balance/stream' })
-      .output(eventIterator(BonusBalanceUpdateSchema)),
+      .output(asyncIteratorObject(BonusBalanceUpdateSchema)),
   },
 
   grants: {

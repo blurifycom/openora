@@ -16,17 +16,16 @@ import {
 } from '../service/social.service.js';
 
 export function createSocialRouter(social: SocialService) {
-  const os = implement(socialContract)
-    .$context<OssContext>()
-    .use(async ({ next }) => {
-      try {
-        return await next();
-      } catch (err) {
-        throw upstreamDownAs503(err);
-      }
-    });
+  const os = implement(socialContract).$context<OssContext>();
+  const available = os.use(async ({ next }) => {
+    try {
+      return await next();
+    } catch (err) {
+      throw upstreamDownAs503(err);
+    }
+  });
 
-  return os.router({
+  return available.router({
     sendFriendRequest: os.sendFriendRequest.handler(({ input, context }) => {
       const callerId = getUserId(context);
       return mapErrors(

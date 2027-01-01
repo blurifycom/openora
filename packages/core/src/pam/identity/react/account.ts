@@ -65,7 +65,7 @@ export type UseConfirmPhoneVerificationResult = UseMutationResult<
   PhoneVerificationConfirmInput
 >;
 type UseTwoFactorStatusResult = UseQueryResult<TwoFactorStatus, Error>;
-type UseSendTwoFactorOtpResult = UseMutationResult<SendTwoFactorOtpResult, Error, unknown>;
+type UseSendTwoFactorOtpResult = UseMutationResult<SendTwoFactorOtpResult, Error, void>;
 export type UseRegenerateBackupCodesResult = UseMutationResult<
   BackupCodesResult,
   Error,

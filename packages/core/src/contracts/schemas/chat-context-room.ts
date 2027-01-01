@@ -9,7 +9,7 @@ export const ChatContextRefSchema = z
   .string()
   .min(1)
   .max(CHAT_CONTEXT_REF_MAX_LENGTH)
-  .refine((ref) => ref === ref.trim(), { message: 'Ref must not start or end with whitespace' });
+  .refine((ref) => ref === ref.trim(), { error: 'Ref must not start or end with whitespace' });
 
 export const EnsureChatContextRoomInputSchema = z.object({
   ref: ChatContextRefSchema,
@@ -33,7 +33,7 @@ export const CHAT_CONTEXT_SEND_POLICY_REASON_MAX_LENGTH = 64;
 export const ChatContextSendPolicyReasonSchema = z
   .string()
   .max(CHAT_CONTEXT_SEND_POLICY_REASON_MAX_LENGTH)
-  .regex(/^[a-z][a-z0-9_]*$/, { message: 'Reason must be a snake_case code' });
+  .regex(/^[a-z][a-z0-9_]*$/, { error: 'Reason must be a snake_case code' });
 
 export const ChatContextSendDecisionSchema = z.discriminatedUnion('allowed', [
   z.object({ allowed: z.literal(true) }),

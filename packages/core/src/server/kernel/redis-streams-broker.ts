@@ -156,7 +156,7 @@ export class RedisStreamsBroker implements MessageBrokerAdapter {
     })) {
       for (const key of keys) {
         count += await this.client.xLen(key);
-        const [last] = await this.client.xRevRange(key, '+', '-', { COUNT: 1 });
+        const [last] = (await this.client.xRevRange(key, '+', '-', { COUNT: 1 })) ?? [];
         if (last && (!newest || streamIdAfter(last.id, newest.id))) {
           newest = { key, id: last.id };
         }

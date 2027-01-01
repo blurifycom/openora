@@ -21,7 +21,7 @@ export const HostAllowlistEntrySchema = z
         return false;
       }
     },
-    { message: 'must be a hostname without a protocol, port, credentials, or path' },
+    { error: 'must be a hostname without a protocol, port, credentials, or path' },
   )
   .transform((hostname) => hostname.toLowerCase());
 
@@ -60,7 +60,7 @@ export const UrlPrefixAllowlistEntrySchema = z
       return url !== null && isBareHttpUrl(url) && url.pathname.endsWith('/');
     },
     {
-      message: 'must be an absolute http(s) URL ending in "/" without credentials, query, or hash',
+      error: 'must be an absolute http(s) URL ending in "/" without credentials, query, or hash',
     },
   )
   .transform((value) => new URL(value).href);

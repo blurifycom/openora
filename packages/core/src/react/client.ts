@@ -1,10 +1,10 @@
-import type { AnyContractRouter, ContractRouterClient } from '@orpc/contract';
-import type { JsonifiedClient } from '@orpc/openapi-client';
+import type { RouterContract, RouterContractClient } from '@orpc/contract';
+import type { JsonifiedClient } from '@orpc/openapi';
 import { createORPCClient } from '@orpc/client';
-import { OpenAPILink } from '@orpc/openapi-client/fetch';
+import { OpenAPILink } from '@orpc/openapi/fetch';
 
-export type OssClient<TContract extends AnyContractRouter> = JsonifiedClient<
-  ContractRouterClient<TContract>
+export type OssClient<TContract extends RouterContract> = JsonifiedClient<
+  RouterContractClient<TContract>
 >;
 
 export type CreateClientOptions = {
@@ -13,15 +13,15 @@ export type CreateClientOptions = {
   fetch?: typeof globalThis.fetch;
 };
 
-const defaultFetch: typeof globalThis.fetch = (request, init) =>
-  globalThis.fetch(request, { ...init, credentials: 'include' });
+const defaultFetch: typeof globalThis.fetch = (url, init) =>
+  globalThis.fetch(url, { ...init, credentials: 'include', redirect: 'manual' });
 
-export function createClient<TContract extends AnyContractRouter>(
+export function createClient<TContract extends RouterContract>(
   contract: TContract,
   options: CreateClientOptions,
 ): OssClient<TContract> {
   const link = new OpenAPILink(contract, {
-    url: options.baseUrl,
+    origin: options.baseUrl,
     fetch: options.fetch ?? defaultFetch,
     ...(options.headers ? { headers: options.headers } : {}),
   });

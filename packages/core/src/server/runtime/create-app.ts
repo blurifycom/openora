@@ -1,8 +1,9 @@
+import { OpenAPIGenerator } from '@orpc/openapi';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
-import { OpenAPIReferencePlugin } from '@orpc/openapi/plugins';
+import { OpenAPIReferenceHandlerPlugin } from '@orpc/openapi/plugins';
 import { implement, onError, ORPCError, type AnyRouter } from '@orpc/server';
-import { ResponseHeadersPlugin } from '@orpc/server/plugins';
-import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
+import { ResponseHeadersHandlerPlugin } from '@orpc/server/plugins';
+import { ZodToJsonSchemaConverter } from '@orpc/zod';
 import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
@@ -100,7 +101,12 @@ import {
 } from './client-address.js';
 import { loadPlatformConfig, resolvePlatformConfigPath } from '../kernel/platform-config-loader.js';
 import { mountHealthProbes } from './health-probes.js';
-import { wireErrorBody } from '../kernel/wire-error-response.js';
+import {
+  encodeErrorBody,
+  ERROR_STATUSES,
+  errorStatusOf,
+  wireErrorBody,
+} from '../kernel/wire-error-response.js';
 import type { CoreTokenCatalog } from './core-token-catalog.js';
 import { parseJobWorkers, selectJobWorkers } from './job-workers.js';
 import {
@@ -452,7 +458,7 @@ const isCauselessUnavailable = (error: ORPCError<string, unknown>) =>
 export function reportServerFault(error: unknown) {
   if (
     error instanceof ORPCError &&
-    (error.status < 500 ||
+    (errorStatusOf(error) < 500 ||
       isCauselessUnavailable(error) ||
       (wireErrorBody(error) !== null && error.cause === undefined))
   ) {
@@ -492,6 +498,14 @@ export async function createApp(
     throw err;
   }
 }
+
+const specGenerator = new OpenAPIGenerator({ converters: [new ZodToJsonSchemaConverter()] });
+
+const errorHandling = {
+  errorStatuses: ERROR_STATUSES,
+  errorResponseBodyEncoder: encodeErrorBody,
+  interceptors: [onError(reportServerFault)],
+};
 
 async function bootApp(
   container: Container<CoreTokenCatalog>,
@@ -776,25 +790,21 @@ async function bootApp(
   }
 
   const handler = new OpenAPIHandler(router, {
+    ...errorHandling,
     plugins: [
-      new OpenAPIReferencePlugin({
+      new OpenAPIReferenceHandlerPlugin({
         docsPath: '/docs',
         specPath: '/openapi.json',
-        schemaConverters: [new ZodToJsonSchemaConverter()],
+        spec: () => specGenerator.generate(router, { version: '3.1.1' }),
       }),
-      new ResponseHeadersPlugin(),
+      new ResponseHeadersHandlerPlugin(),
     ],
     clientInterceptors: container.has(AUDIT_WRITER)
       ? [adminMutationAudit(container.get(AUDIT_WRITER))]
       : [],
-    customErrorResponseBodyEncoder: wireErrorBody,
-    interceptors: [onError(reportServerFault)],
   });
 
-  const internalHandler = new OpenAPIHandler<OssContext>(internalRouter, {
-    customErrorResponseBodyEncoder: wireErrorBody,
-    interceptors: [onError(reportServerFault)],
-  });
+  const internalHandler = new OpenAPIHandler<OssContext>(internalRouter, errorHandling);
 
   const app = new Hono();
 

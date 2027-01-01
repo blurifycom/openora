@@ -1,3 +1,4 @@
+import { getOpenAPIMeta } from '@orpc/openapi';
 import { implement } from '@orpc/server';
 import { getUserId, mapErrors, type AdminGuard, type OssContext } from '@openora/core/server';
 import { GameSortService, GameSortConfigInvalidError } from '../service/game-sort.service.js';
@@ -75,7 +76,7 @@ import {
 
 const CATALOG_MUTATIONS: ReadonlySet<string> = new Set(
   Object.entries(gamingAdminContract)
-    .filter(([, procedure]) => procedure['~orpc'].route.method !== 'GET')
+    .filter(([, procedure]) => getOpenAPIMeta(procedure)?.method !== 'GET')
     .map(([name]) => name),
 );
 
@@ -104,15 +105,14 @@ export function createGamingRouter({
   sorts: GameSortService;
   cache?: CacheAdapter;
 }) {
-  const os = implement({ ...gamingContract, ...gamingAdminContract })
-    .$context<OssContext>()
-    .use(async ({ path, next }) => {
-      const result = await next();
-      if (CATALOG_MUTATIONS.has(path.slice(1).join('.'))) {
-        await invalidateCatalog(cache);
-      }
-      return result;
-    });
+  const os = implement({ ...gamingContract, ...gamingAdminContract }).$context<OssContext>();
+  const invalidating = os.use(async ({ path, next }) => {
+    const result = await next();
+    if (CATALOG_MUTATIONS.has(path.slice(1).join('.'))) {
+      await invalidateCatalog(cache);
+    }
+    return result;
+  });
 
   const catalog = <T>(key: string, load: () => Promise<T>) => cachedCatalog(cache, key, load);
 
@@ -134,7 +134,7 @@ export function createGamingRouter({
     }
   }
 
-  return os.router({
+  return invalidating.router({
     listGames: os.listGames.handler(({ input }) =>
       input.q
         ? gaming.listGamesPublic(input)

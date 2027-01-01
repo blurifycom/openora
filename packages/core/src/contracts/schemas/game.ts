@@ -156,7 +156,7 @@ const GameCategoryRuleIdsSchema = z
   .array(UuidSchema)
   .min(1)
   .max(GAME_CATEGORY_RULE_IDS_MAX)
-  .refine((ids) => new Set(ids).size === ids.length, { message: 'ids must be unique' });
+  .refine((ids) => new Set(ids).size === ids.length, { error: 'ids must be unique' });
 
 export const ProvidersRuleParamsSchema = z
   .object({ providerIds: GameCategoryRuleIdsSchema })
@@ -205,7 +205,7 @@ export const GameTagMetadataSchema = z
   .refine(
     (metadata) =>
       new TextEncoder().encode(JSON.stringify(metadata)).length <= GAME_TAG_METADATA_MAX_BYTES,
-    { message: `Metadata must serialize to at most ${GAME_TAG_METADATA_MAX_BYTES} bytes` },
+    { error: `Metadata must serialize to at most ${GAME_TAG_METADATA_MAX_BYTES} bytes` },
   );
 export type GameTagMetadata = z.infer<typeof GameTagMetadataSchema>;
 

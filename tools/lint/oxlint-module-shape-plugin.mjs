@@ -1153,6 +1153,55 @@ const noSleepInTests = {
   },
 };
 
+function builderChain(node) {
+  const methods = [];
+  let current = node;
+  while (current?.type === 'CallExpression' && current.callee.type === 'MemberExpression') {
+    methods.push(current.callee.property?.name);
+    current = current.callee.object;
+  }
+  return { methods, root: current };
+}
+
+const routerMiddlewareOnce = {
+  create(context) {
+    const withMiddleware = new Set();
+    return {
+      VariableDeclarator(node) {
+        const { methods, root } = builderChain(node.init);
+        if (
+          node.id?.type === 'Identifier' &&
+          root?.type === 'CallExpression' &&
+          isIdentifierCallee(root, 'implement') &&
+          methods.includes('use')
+        ) {
+          withMiddleware.add(node.id.name);
+        }
+      },
+      CallExpression(node) {
+        const { callee } = node;
+        if (
+          callee?.type !== 'MemberExpression' ||
+          callee.property?.name !== 'router' ||
+          !withMiddleware.has(callee.object?.name)
+        ) {
+          return;
+        }
+        context.report({
+          node,
+          message: cite(
+            `${callee.object.name} already carries its middleware into every handler, and ` +
+              '.router() applies it again, so it runs twice per request. Build the handlers from ' +
+              'the plain implement() builder and call .router() on a second one: ' +
+              'const guarded = os.use(middleware); return guarded.router({ ... }).',
+            DOCS.moduleStructure,
+          ),
+        });
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: 'oss-module-shape' },
   rules: {
@@ -1174,5 +1223,6 @@ export default {
     'no-error-subclass': noErrorSubclass,
     'no-adapter-call-in-tx': noAdapterCallInTx,
     'no-sleep-in-tests': noSleepInTests,
+    'router-middleware-once': routerMiddlewareOnce,
   },
 };

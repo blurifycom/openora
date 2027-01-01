@@ -260,3 +260,20 @@ test('no-sleep-in-tests ignores non-test files', () => {
   const source = `export const pause = () => new Promise((resolve) => setTimeout(resolve, 5));\n`;
   assert.deepEqual(lint('no-sleep-in-tests', 'packages/testing/src/helpers.ts', source), []);
 });
+
+test('router-middleware-once flags a router built on the builder that made its handlers', () => {
+  const source = `const os = implement(contract).$context().use(({ next }) => next());
+export const router = os.router({ list: os.list.handler(() => []) });
+`;
+  const reports = lint('router-middleware-once', ROUTER, source);
+  assert.equal(reports.length, 1);
+  assert.match(reports[0], /runs twice per request/);
+});
+
+test('router-middleware-once allows middleware added on a second builder', () => {
+  const source = `const os = implement(contract).$context();
+const guarded = os.use(({ next }) => next());
+export const router = guarded.router({ list: os.list.handler(() => []) });
+`;
+  assert.deepEqual(lint('router-middleware-once', ROUTER, source), []);
+});

@@ -74,7 +74,6 @@ export function createInternalMoneyPortsRouter(
             throw err;
           }
           throw new ORPCError('UNPROCESSABLE_CONTENT', {
-            status: 422,
             message: typed.code,
             data: typed,
           });

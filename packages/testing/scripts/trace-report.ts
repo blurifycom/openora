@@ -411,7 +411,7 @@ function report(currentDir: string, baselineDir: string | undefined): string {
     return '### ⏱ Backend trace\n\nNo procedure spans recorded.\n';
   }
   if (!currentSpans.some((span) => span.name.startsWith('orpc.'))) {
-    return "### ⏱ Backend trace\n\n⚠ No oRPC spans: align `@orpc/shared` in packages/testing with core's `@orpc/server`.\n";
+    return "### ⏱ Backend trace\n\n⚠ No oRPC spans: align `@orpc/opentelemetry` in packages/testing with core's `@orpc/server`.\n";
   }
   const baselineSpans = baselineDir ? readSpans(baselineDir) : [];
   if (baselineSpans.length === 0) {

@@ -70,7 +70,7 @@ const McpAllowedOriginSchema = z
         return false;
       }
     },
-    { message: 'must be an origin such as https://backoffice.example.com' },
+    { error: 'must be an origin such as https://backoffice.example.com' },
   );
 
 export const McpTransportConfigSchema = z
