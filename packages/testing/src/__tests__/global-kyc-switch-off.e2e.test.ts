@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { moneyEquals } from '@openora/core/server';
 import { GlobalKycConfigSchema } from '@openora/core/compliance/contract';
@@ -7,6 +6,7 @@ import {
   bootWalletE2e,
   closeWalletE2e,
   deliverWebhook,
+  kycWithdrawalGatePlugin,
   newFundedPlayer,
   postWithdrawal,
   type WalletE2e,
@@ -15,12 +15,7 @@ import {
 let e2e: WalletE2e;
 
 beforeAll(async () => {
-  e2e = await bootWalletE2e([
-    {
-      id: 'testing-kyc-withdrawal-gate-config',
-      path: fileURLToPath(new URL('../test-kyc-withdrawal-gate-config-plugin.ts', import.meta.url)),
-    },
-  ]);
+  e2e = await bootWalletE2e([kycWithdrawalGatePlugin]);
 }, 120_000);
 
 afterAll(() => closeWalletE2e(e2e));

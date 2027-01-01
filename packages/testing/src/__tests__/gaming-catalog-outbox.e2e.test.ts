@@ -5,28 +5,13 @@ import { DRIZZLE, EVENT_BUS, eventOutbox, processedEvents } from '@openora/core/
 import { auditLog } from '@openora/core/audit/schema';
 import { backfillLedgerGames } from '@openora/core/casino/seed/gaming';
 import { game, gameProvider, gameTag } from '@openora/core/casino/schema/gaming';
-import {
-  asAdmin,
-  bootE2e,
-  closeE2e,
-  flushAudit,
-  registerEligiblePlayer,
-  type E2e,
-  type TestClient,
-} from '../index.js';
+import { closeE2e, flushAudit, registerEligiblePlayer, type TestClient } from '../index.js';
+import { bootAdminE2e, type AdminE2e } from './support/admin-e2e.js';
 
-type CatalogE2e = E2e & { admin: TestClient };
-
-let e2e: CatalogE2e;
+let e2e: AdminE2e;
 
 beforeAll(async () => {
-  const booted = await bootE2e();
-  try {
-    e2e = { ...booted, admin: await asAdmin(booted.app.app) };
-  } catch (err) {
-    await closeE2e(booted);
-    throw err;
-  }
+  e2e = await bootAdminE2e();
 }, 120_000);
 
 afterAll(() => closeE2e(e2e));

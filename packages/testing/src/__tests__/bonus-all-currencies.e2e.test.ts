@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import * as z from 'zod';
 import { UuidSchema } from '@openora/core/contracts';
@@ -11,13 +11,14 @@ import {
   PublicOfferSchema,
   type PromoOffer,
 } from '@openora/core/promo/contracts/bonus';
-import { promoGrant } from '@openora/core/promo/schema/bonus';
 import { ledgerUserLimit } from '@openora/core/wallet/schema';
 import {
   balanceOf,
   bootWalletE2e,
   closeWalletE2e,
+  creditDeposit,
   deliverWebhook,
+  grantsOf,
   newDepositScenario,
   requestDepositAddress,
   waitForAudit,
@@ -93,11 +94,6 @@ async function createOffer(overrides: Record<string, unknown> = {}): Promise<Pro
   return offer;
 }
 
-async function deposit(scenario: DepositScenario, amount: string) {
-  const res = await deliverWebhook(e2e, scenario.deposit({ amount }));
-  expect(res.status).toBe(200);
-}
-
 async function depositInto(player: DepositScenario, other: DepositScenario, amount: string) {
   const address = await requestDepositAddress(player.client, other.currency, NETWORK);
   const res = await deliverWebhook(
@@ -107,22 +103,16 @@ async function depositInto(player: DepositScenario, other: DepositScenario, amou
   expect(res.status).toBe(200);
 }
 
-const grantsOf = (userId: string, offerId: string) =>
-  db()
-    .select()
-    .from(promoGrant)
-    .where(and(eq(promoGrant.userId, userId), eq(promoGrant.offerId, offerId)));
-
 describe('an all-currencies deposit offer', () => {
   it('grants each deposit in its own currency at the converted amounts, once per player', async () => {
     const offer = await createOffer();
     const halfUsd = await pricedPlayer('0.5');
     const twoUsd = await pricedPlayer('2');
 
-    await deposit(halfUsd, '20');
-    await deposit(twoUsd, '5');
+    await creditDeposit(e2e, halfUsd, '20');
+    await creditDeposit(e2e, twoUsd, '5');
 
-    const [first] = await grantsOf(halfUsd.userId, offer.id);
+    const [first] = await grantsOf(e2e, halfUsd.userId, offer.id);
     expect(first?.currency).toBe(halfUsd.currency);
     expect(moneyEquals(first?.grantedAmount ?? '0', '20')).toBe(true);
     expect(moneyEquals(first?.terms.maxBet ?? '0', '10')).toBe(true);
@@ -131,13 +121,13 @@ describe('an all-currencies deposit offer', () => {
     expect(moneyEquals(first?.terms.convertedFrom?.minDeposit ?? '0', '10')).toBe(true);
     expect(moneyEquals(first?.terms.convertedFrom?.maxGrantAmount ?? '0', '50')).toBe(true);
 
-    const [second] = await grantsOf(twoUsd.userId, offer.id);
+    const [second] = await grantsOf(e2e, twoUsd.userId, offer.id);
     expect(second?.currency).toBe(twoUsd.currency);
     expect(moneyEquals(second?.grantedAmount ?? '0', '5')).toBe(true);
     expect(moneyEquals(second?.terms.maxBet ?? '0', '2.5')).toBe(true);
 
     await depositInto(halfUsd, twoUsd, '50');
-    expect(await grantsOf(halfUsd.userId, offer.id)).toHaveLength(1);
+    expect(await grantsOf(e2e, halfUsd.userId, offer.id)).toHaveLength(1);
   });
 
   it('holds the converted minimum deposit, grant cap and max-bet bounds', async () => {
@@ -154,14 +144,14 @@ describe('an all-currencies deposit offer', () => {
     const exact = await pricedPlayer('0.5');
     const large = await pricedPlayer('0.5');
 
-    await deposit(below, '19.99');
-    await deposit(exact, '20');
-    await deposit(large, '500');
+    await creditDeposit(e2e, below, '19.99');
+    await creditDeposit(e2e, exact, '20');
+    await creditDeposit(e2e, large, '500');
 
-    expect(await grantsOf(below.userId, offer.id)).toHaveLength(0);
-    const [atMinimum] = await grantsOf(exact.userId, offer.id);
+    expect(await grantsOf(e2e, below.userId, offer.id)).toHaveLength(0);
+    const [atMinimum] = await grantsOf(e2e, exact.userId, offer.id);
     expect(moneyEquals(atMinimum?.grantedAmount ?? '0', '20')).toBe(true);
-    const [capped] = await grantsOf(large.userId, offer.id);
+    const [capped] = await grantsOf(e2e, large.userId, offer.id);
     expect(moneyEquals(capped?.grantedAmount ?? '0', '100')).toBe(true);
     expect(moneyEquals(capped?.terms.maxBetRate ?? '0', '0.1')).toBe(true);
     expect(moneyEquals(capped?.terms.maxBetFloor ?? '0', '2')).toBe(true);
@@ -173,9 +163,9 @@ describe('an all-currencies deposit offer', () => {
     const unpriced = await pricedPlayer();
     await limitDepositsIn(unpriced);
 
-    await deposit(unpriced, '1000');
+    await creditDeposit(e2e, unpriced, '1000');
 
-    expect(await grantsOf(unpriced.userId, offer.id)).toHaveLength(0);
+    expect(await grantsOf(e2e, unpriced.userId, offer.id)).toHaveLength(0);
     const [audit] = await waitForAudit(e2e, 'promo.bonus.grant_refused', offer.id);
     expect(audit?.after).toMatchObject({
       userId: unpriced.userId,
@@ -190,12 +180,12 @@ describe('an all-currencies deposit offer', () => {
     const zeroRated = await pricedPlayer('0');
     await limitDepositsIn(zeroRated);
 
-    await deposit(zeroRated, '1000');
+    await creditDeposit(e2e, zeroRated, '1000');
 
     expect(moneyEquals(await balanceOf(e2e, zeroRated.userId, zeroRated.currency), '1000')).toBe(
       true,
     );
-    expect(await grantsOf(zeroRated.userId, offer.id)).toHaveLength(0);
+    expect(await grantsOf(e2e, zeroRated.userId, offer.id)).toHaveLength(0);
     const [audit] = await waitForAudit(e2e, 'promo.bonus.grant_refused', offer.id);
     expect(audit?.after).toMatchObject({
       userId: zeroRated.userId,
@@ -220,9 +210,9 @@ describe('an all-currencies deposit offer', () => {
     });
     const player = await pricedPlayer('2');
 
-    await deposit(player, '20');
+    await creditDeposit(e2e, player, '20');
 
-    expect(await grantsOf(player.userId, offer.id)).toHaveLength(0);
+    expect(await grantsOf(e2e, player.userId, offer.id)).toHaveLength(0);
     const [audit] = await waitForAudit(e2e, 'promo.bonus.grant_refused', offer.id);
     expect(audit?.after).toMatchObject({
       userId: player.userId,
@@ -235,30 +225,30 @@ describe('an all-currencies deposit offer', () => {
     const earlier = await pricedPlayer('2');
     const later = await pricedPlayer('0.5');
     const smallEarlier = await pricedPlayer('2');
-    await deposit(earlier, '5');
-    await deposit(smallEarlier, '4.99');
+    await creditDeposit(e2e, earlier, '5');
+    await creditDeposit(e2e, smallEarlier, '4.99');
 
     const offer = await createOffer({ rules: { firstDepositOnly: true } });
     const fresh = await pricedPlayer('0.5');
     await depositInto(earlier, later, '40');
     await depositInto(smallEarlier, later, '40');
-    await deposit(fresh, '40');
+    await creditDeposit(e2e, fresh, '40');
 
-    expect(await grantsOf(earlier.userId, offer.id)).toHaveLength(0);
-    expect(await grantsOf(smallEarlier.userId, offer.id)).toHaveLength(1);
-    expect(await grantsOf(fresh.userId, offer.id)).toHaveLength(1);
+    expect(await grantsOf(e2e, earlier.userId, offer.id)).toHaveLength(0);
+    expect(await grantsOf(e2e, smallEarlier.userId, offer.id)).toHaveLength(1);
+    expect(await grantsOf(e2e, fresh.userId, offer.id)).toHaveLength(1);
   });
 
   it('refuses a first-deposit grant while an earlier deposit currency has no rate', async () => {
     const player = await pricedPlayer('2');
     const priced = await pricedPlayer('0.5');
-    await deposit(player, '5');
+    await creditDeposit(e2e, player, '5');
     await db().delete(exchangeRateQuote).where(eq(exchangeRateQuote.baseCurrency, player.currency));
 
     const offer = await createOffer({ rules: { firstDepositOnly: true } });
     await depositInto(player, priced, '40');
 
-    expect(await grantsOf(player.userId, offer.id)).toHaveLength(0);
+    expect(await grantsOf(e2e, player.userId, offer.id)).toHaveLength(0);
     const [audit] = await waitForAudit(e2e, 'promo.bonus.grant_refused', offer.id);
     expect(audit?.after).toMatchObject({
       userId: player.userId,
@@ -279,8 +269,8 @@ describe('an all-currencies deposit offer', () => {
     expect(offers.find(({ id }) => id === offer.id)?.allCurrencies).toBe(true);
     expect((await optedIn.client.post(`/promo/offers/${offer.id}/opt-in`)).status).toBe(200);
 
-    await deposit(optedIn, '30');
-    await deposit(bystander, '30');
+    await creditDeposit(e2e, optedIn, '30');
+    await creditDeposit(e2e, bystander, '30');
 
     const after = PlayerOfferSchema.array().parse(
       await (await optedIn.client.get('/promo/offers')).json(),
@@ -288,10 +278,10 @@ describe('an all-currencies deposit offer', () => {
     const accumulated = after.find(({ id }) => id === offer.id)?.accumulatedDeposit ?? '0';
     expect(moneyEquals(accumulated, '15')).toBe(true);
 
-    const [grant] = await grantsOf(optedIn.userId, offer.id);
+    const [grant] = await grantsOf(e2e, optedIn.userId, offer.id);
     expect(grant?.currency).toBe(optedIn.currency);
     expect(moneyEquals(grant?.grantedAmount ?? '0', '30')).toBe(true);
-    expect(await grantsOf(bystander.userId, offer.id)).toHaveLength(0);
+    expect(await grantsOf(e2e, bystander.userId, offer.id)).toHaveLength(0);
   });
 });
 
@@ -302,15 +292,15 @@ describe('a single-currency deposit offer', () => {
     const offer = await createOffer({ currency: own.currency, allCurrencies: false });
     expect(offer.allCurrencies).toBe(false);
 
-    await deposit(own, '10');
-    await deposit(other, '1000');
+    await creditDeposit(e2e, own, '10');
+    await creditDeposit(e2e, other, '1000');
 
-    const [grant] = await grantsOf(own.userId, offer.id);
+    const [grant] = await grantsOf(e2e, own.userId, offer.id);
     expect(grant?.currency).toBe(own.currency);
     expect(moneyEquals(grant?.grantedAmount ?? '0', '10')).toBe(true);
     expect(moneyEquals(grant?.terms.maxBet ?? '0', '5')).toBe(true);
     expect(grant?.terms.convertedFrom).toBeUndefined();
-    expect(await grantsOf(other.userId, offer.id)).toHaveLength(0);
+    expect(await grantsOf(e2e, other.userId, offer.id)).toHaveLength(0);
   });
 });
 

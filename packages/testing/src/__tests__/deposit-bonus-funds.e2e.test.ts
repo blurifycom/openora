@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DRIZZLE, moneyEquals } from '@openora/core/server';
 import { promoGrant } from '@openora/core/promo/schema/bonus';
@@ -9,9 +9,9 @@ import {
   balanceOf,
   bootWalletE2e,
   closeWalletE2e,
-  deliverWebhook,
+  creditDeposit,
+  grantsOf,
   newDepositScenario,
-  type DepositScenario,
   type WalletE2e,
 } from './support/wallet.js';
 
@@ -54,19 +54,8 @@ async function createOffer(currency: string, overrides: Record<string, unknown> 
   return PromoOfferSchema.parse(await res.json());
 }
 
-async function deposit(scenario: DepositScenario, amount: string) {
-  const res = await deliverWebhook(e2e, scenario.deposit({ amount }));
-  expect(res.status).toBe(200);
-}
-
-const grantsOf = (userId: string, offerId: PromoOffer['id']) =>
-  db()
-    .select()
-    .from(promoGrant)
-    .where(and(eq(promoGrant.userId, userId), eq(promoGrant.offerId, offerId)));
-
 async function onlyGrantOf(userId: string, offerId: PromoOffer['id']) {
-  const grants = await grantsOf(userId, offerId);
+  const grants = await grantsOf(e2e, userId, offerId);
   const [grant] = grants;
   if (grants.length !== 1 || grant === undefined) {
     throw new Error(`expected one grant for the offer, found ${grants.length}`);
@@ -79,7 +68,7 @@ describe('deposit bonus funds split', () => {
     const player = await newDepositScenario(e2e);
     const offer = await createOffer(player.currency);
 
-    await deposit(player, '1500');
+    await creditDeposit(e2e, player, '1500');
 
     const grant = await onlyGrantOf(player.userId, offer.id);
     expect(moneyEquals(grant.bonusBalance, '1000')).toBe(true);
@@ -96,14 +85,14 @@ describe('deposit bonus opt-in slot', () => {
     const first = await createOffer(player.currency, { requiresOptIn: true });
     const second = await createOffer(player.currency, { requiresOptIn: true });
     expect((await player.client.post(`/promo/offers/${first.id}/opt-in`)).status).toBe(200);
-    await deposit(player, '100');
+    await creditDeposit(e2e, player, '100');
     expect((await onlyGrantOf(player.userId, first.id)).status).toBe('active');
 
     const refused = await player.client.post(`/promo/offers/${second.id}/opt-in`);
 
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ data: { code: 'BONUS_SLOT_TAKEN' } });
-    expect(await grantsOf(player.userId, second.id)).toHaveLength(0);
+    expect(await grantsOf(e2e, player.userId, second.id)).toHaveLength(0);
   });
 });
 
@@ -112,7 +101,7 @@ describe('deposit under the offer minimum', () => {
     const player = await newDepositScenario(e2e);
     await createOffer(player.currency, { minDeposit: '20' });
 
-    await deposit(player, '19');
+    await creditDeposit(e2e, player, '19');
 
     expect(moneyEquals(await balanceOf(e2e, player.userId, player.currency), '19')).toBe(true);
     expect(
@@ -131,7 +120,7 @@ describe('deposit grant terms', () => {
       terms: { wageringMultiplier: '4', expiryDays: 7 },
     });
     expect((await player.client.post(`/promo/offers/${offer.id}/opt-in`)).status).toBe(200);
-    await deposit(player, '100');
+    await creditDeposit(e2e, player, '100');
 
     const granted = await onlyGrantOf(player.userId, offer.id);
     expect(moneyEquals(granted.grantedAmount, '50')).toBe(true);

@@ -14,9 +14,11 @@ import {
   splitService,
   registerPlayer,
   uniqueUsername,
+  withEnv,
   type E2e,
   type TestApp,
 } from '../index.js';
+import { createServiceLogin, dropServiceLogin, signInCookie } from './support/split-process.js';
 
 const PASSWORD = 'password1234';
 const MONEY_HOME = ['audit', 'iam', 'compliance', ...MONEY_MODULE_IDS];
@@ -36,36 +38,11 @@ let moneyRole: string;
 let owner: Pool;
 let moneyLogin: Pool;
 
-async function withEnv<T>(vars: Record<string, string>, run: () => Promise<T>): Promise<T> {
-  const previous = Object.fromEntries(Object.keys(vars).map((key) => [key, process.env[key]]));
-  Object.assign(process.env, vars);
-  try {
-    return await run();
-  } finally {
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
-    }
-  }
-}
-
 async function createMoneyLogin(): Promise<string> {
-  const role = `money_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
-  const password = randomUUID();
-  await owner.query(`CREATE ROLE "${role}" LOGIN PASSWORD '${password}'`);
-  await owner.query(
-    `GRANT CONNECT ON DATABASE "${new URL(platform.db.url).pathname.slice(1)}" TO "${role}"`,
-  );
-  await owner.query(`GRANT USAGE ON SCHEMA public TO "${role}"`);
-  await owner.query(
-    `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${role}"`,
-  );
-  await owner.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "${role}"`);
+  const { role, url } = await createServiceLogin(owner, platform.db.url, 'money');
+  moneyRole = role;
   await owner.query(`REVOKE INSERT, UPDATE, DELETE ON "session" FROM "${role}"`);
-  const probe = new Pool({ connectionString: loginUrl(role, password) });
+  const probe = new Pool({ connectionString: url });
   try {
     await expect(probe.query('update session set last_seen_at = now()')).rejects.toThrow(
       /permission denied/,
@@ -73,15 +50,7 @@ async function createMoneyLogin(): Promise<string> {
   } finally {
     await probe.end();
   }
-  moneyRole = role;
-  return loginUrl(role, password);
-}
-
-function loginUrl(role: string, password: string): string {
-  const url = new URL(platform.db.url);
-  url.username = role;
-  url.password = password;
-  return url.toString();
+  return url;
 }
 
 beforeAll(async () => {
@@ -104,8 +73,7 @@ afterAll(async () => {
   await money?.close();
   await moneyLogin?.end();
   if (owner && moneyRole) {
-    await owner.query(`DROP OWNED BY "${moneyRole}"`);
-    await owner.query(`DROP ROLE "${moneyRole}"`);
+    await dropServiceLogin(owner, moneyRole);
   }
   await owner?.end();
   await closeE2e(platform);
@@ -113,24 +81,10 @@ afterAll(async () => {
 
 const platformDb = () => platform.app.container.get(DRIZZLE).db;
 
-async function signIn(email: string): Promise<string> {
-  const res = await platform.app.app.request('/identity/login', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password: PASSWORD }),
-  });
-  expect(res.status).toBe(200);
-  const cookie = res.headers.get('set-cookie')?.split(';')[0];
-  if (!cookie) {
-    throw new Error('login set no session cookie');
-  }
-  return cookie;
-}
-
 async function newSignedInPlayer() {
   const email = `routeless-${randomUUID()}@e2e.test`;
   const userId = await registerPlayer(platform.app, { email, username: uniqueUsername('rl') });
-  const cookie = await signIn(email);
+  const cookie = await signInCookie(platform, email, PASSWORD);
   expect((await fromPlatform(cookie, '/profile')).status).toBe(200);
   return { email, userId, cookie };
 }
@@ -307,7 +261,7 @@ describe('a process whose identity module serves no routes never writes the sess
   it('refuses a session the player revoked from another device', async () => {
     const { email, userId, cookie } = await newSignedInPlayer();
     const { id: revokedId } = await latestSession(userId);
-    const otherDevice = await signIn(email);
+    const otherDevice = await signInCookie(platform, email, PASSWORD);
     const revoke = await platform.app.app.request('/identity/sessions/me/revoke', {
       method: 'POST',
       headers: { 'content-type': 'application/json', cookie: otherDevice },

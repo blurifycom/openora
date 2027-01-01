@@ -9,28 +9,13 @@ import {
   closeE2e,
   registerAndMaterializePlayer,
   registerEligiblePlayer,
+  withEnv,
   type E2e,
 } from '../index.js';
 
 type Player = Awaited<ReturnType<typeof registerAndMaterializePlayer>>;
 
 const LOCK_WAIT_MS = 6_000;
-
-async function bootWith(env: Record<string, string>): Promise<E2e> {
-  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
-  Object.assign(process.env, env);
-  try {
-    return await bootE2e();
-  } finally {
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
-    }
-  }
-}
 
 const dbOf = (e2e: E2e) => e2e.app.container.get(DRIZZLE).db;
 
@@ -173,7 +158,10 @@ describe('a deposit while the money process is fed by a remote platform', () => 
   let e2e: E2e;
 
   beforeAll(async () => {
-    e2e = await bootWith({ MONEY_PORTS_CALLERS: 'platform', LEDGER_PROJECTION_STALE_MS: '60000' });
+    e2e = await withEnv(
+      { MONEY_PORTS_CALLERS: 'platform', LEDGER_PROJECTION_STALE_MS: '60000' },
+      () => bootE2e(),
+    );
   }, 120_000);
 
   afterAll(() => closeE2e(e2e));

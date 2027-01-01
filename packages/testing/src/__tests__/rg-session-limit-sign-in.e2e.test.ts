@@ -28,6 +28,7 @@ import {
   type E2e,
   type TestClient,
 } from '../index.js';
+import { playFor } from './support/session-clock.js';
 import { sentSmsCodes } from './support/test-sms-plugin.js';
 
 let e2e: E2e;
@@ -124,22 +125,6 @@ async function ledgerState(userId: Uuid) {
   return { balances, txs: txs?.n };
 }
 
-async function playFor(userId: Uuid, minutes: number) {
-  const shift = sql`interval '1 minute' * ${minutes}`;
-  await db()
-    .update(session)
-    .set({ createdAt: sql`${session.createdAt} - ${shift}` })
-    .where(eq(session.userId, userId));
-  await db()
-    .update(rgLimitVersion)
-    .set({ sessionStartedAt: sql`${rgLimitVersion.sessionStartedAt} - ${shift}` })
-    .where(eq(rgLimitVersion.userId, userId));
-  await db()
-    .update(ledgerSessionLimit)
-    .set({ startedAt: sql`${ledgerSessionLimit.startedAt} - ${shift}` })
-    .where(eq(ledgerSessionLimit.userId, userId));
-}
-
 async function expireSignIns(userId: Uuid) {
   const ago = sql`now() - interval '1 second'`;
   await db().update(session).set({ expiresAt: ago }).where(eq(session.userId, userId));
@@ -202,7 +187,7 @@ describe('session limit gate on a signed-in, signed-out and never-signed-in play
     expect((await stake(p.client)).status).toBe(200);
     const before = await ledgerState(p.userId);
 
-    await playFor(p.userId, 31);
+    await playFor(e2e, p.userId, 31);
     const refused = await stake(p.client);
 
     expect(refused.status).toBe(409);
@@ -312,7 +297,7 @@ describe('session limit gate on a signed-in, signed-out and never-signed-in play
 
   it('phone sign-in restarts an elapsed clock', async () => {
     const p = await player('si-f', 30);
-    await playFor(p.userId, 31);
+    await playFor(e2e, p.userId, 31);
     expect(await providerBet(p.userId)).toMatchObject({ status: 'refused', reason: 'limit' });
 
     await phoneSignIn(p.userId);

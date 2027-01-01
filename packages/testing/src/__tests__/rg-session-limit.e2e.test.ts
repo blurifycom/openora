@@ -1,13 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { WALLET_COMMANDS, type Uuid } from '@openora/core/contracts';
 import { DRIZZLE, loadExtensions } from '@openora/core/server';
 import { backfillLedgerGames } from '@openora/core/casino/seed/gaming';
 import { game, gameProvider } from '@openora/core/casino/schema/gaming';
 import { backfillRgLimits } from '@openora/core/compliance/seed';
-import { rgLimitVersion } from '@openora/core/compliance/schema';
-import { session } from '@openora/core/pam/schema/identity';
 import { ledgerRgLimits } from '@openora/core/wallet/seed';
 import { ledgerSessionLimit } from '@openora/core/wallet/schema';
 import {
@@ -24,6 +22,7 @@ import {
   type E2e,
   type TestClient,
 } from '../index.js';
+import { playFor } from './support/session-clock.js';
 
 type Player = { client: TestClient; userId: Uuid; email: string };
 
@@ -93,22 +92,6 @@ const providerBet = (userId: Uuid) =>
       .debit(tx, { userId, amount: '1', currency: 'USD', type: 'bet' }),
   );
 
-async function playFor(userId: Uuid, minutes: number): Promise<void> {
-  const shift = sql`interval '1 minute' * ${minutes}`;
-  await db()
-    .update(session)
-    .set({ createdAt: sql`${session.createdAt} - ${shift}` })
-    .where(eq(session.userId, userId));
-  await db()
-    .update(rgLimitVersion)
-    .set({ sessionStartedAt: sql`${rgLimitVersion.sessionStartedAt} - ${shift}` })
-    .where(eq(rgLimitVersion.userId, userId));
-  await db()
-    .update(ledgerSessionLimit)
-    .set({ startedAt: sql`${ledgerSessionLimit.startedAt} - ${shift}` })
-    .where(eq(ledgerSessionLimit.userId, userId));
-}
-
 async function projectedStart(userId: Uuid): Promise<Date | null> {
   const [row] = await db()
     .select({ startedAt: ledgerSessionLimit.startedAt })
@@ -122,7 +105,7 @@ describe('a session time limit on the round start route', () => {
     const player = await limitedPlayer('session-signin', 30);
     expect((await stake(player.client)).status).toBe(200);
 
-    await playFor(player.userId, 31);
+    await playFor(e2e, player.userId, 31);
     const refused = await stake(player.client);
 
     expect(refused.status).toBe(409);
@@ -158,7 +141,7 @@ describe('a session time limit on the round start route', () => {
     expect(
       (await player.client.post('/identity/2fa/verify', { code: totpCode(secret) })).status,
     ).toBe(200);
-    await playFor(player.userId, 31);
+    await playFor(e2e, player.userId, 31);
     await expect(providerBet(player.userId)).rejects.toMatchObject({
       data: { limitType: 'session' },
     });
