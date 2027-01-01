@@ -24,6 +24,7 @@ import {
   bootWalletE2e,
   closeWalletE2e,
   deliverWebhook,
+  listFindings,
   newDepositScenario,
   newFundedPlayer,
   parseFinding,
@@ -81,15 +82,6 @@ async function processingWithdrawal() {
     throw new Error('processing payout has no provider reference');
   }
   return { player, id, providerRefId: row.providerRefId };
-}
-
-async function listFindings(query: Record<string, string | number>) {
-  const params = new URLSearchParams(
-    Object.entries(query).map(([key, value]) => [key, String(value)]),
-  );
-  const res = await e2e.admin.get(`/wallet/reconciliation?${params}`);
-  expect(res.status).toBe(200);
-  return FindingPageSchema.parse(await res.json());
 }
 
 async function resolutionAudit(findingId: string) {
@@ -196,11 +188,28 @@ describe('reconciliation and stuck withdrawals', () => {
     });
     expect(dismissed.status).toBe(200);
 
-    const openBelow = await listFindings({ kind: 'below_minimum_deposit', status: 'open' });
-    const resolvedBelow = await listFindings({ kind: 'below_minimum_deposit', status: 'resolved' });
-    const openMissing = await listFindings({ kind: 'missing_deposit', status: 'open' });
-    const pageOne = await listFindings({ kind: 'below_minimum_deposit', limit: 1, page: 1 });
-    const pageTwo = await listFindings({ kind: 'below_minimum_deposit', limit: 1, page: 2 });
+    const openBelow = await listFindings(e2e, FindingPageSchema, {
+      kind: 'below_minimum_deposit',
+      status: 'open',
+    });
+    const resolvedBelow = await listFindings(e2e, FindingPageSchema, {
+      kind: 'below_minimum_deposit',
+      status: 'resolved',
+    });
+    const openMissing = await listFindings(e2e, FindingPageSchema, {
+      kind: 'missing_deposit',
+      status: 'open',
+    });
+    const pageOne = await listFindings(e2e, FindingPageSchema, {
+      kind: 'below_minimum_deposit',
+      limit: 1,
+      page: 1,
+    });
+    const pageTwo = await listFindings(e2e, FindingPageSchema, {
+      kind: 'below_minimum_deposit',
+      limit: 1,
+      page: 2,
+    });
 
     const ids = (page: z.infer<typeof FindingPageSchema>) => page.items.map((item) => item.id);
     expect(ids(openBelow)).toContain(first.finding.id);

@@ -2,10 +2,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { and, eq } from 'drizzle-orm';
 import { vi } from 'vitest';
+import type * as z from 'zod';
 import type { PaymentWebhookEvent } from '@openora/core/contracts';
 import { auditLog } from '@openora/core/audit/schema';
 import { DRIZZLE, loadExtensions } from '@openora/core/server';
 import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
+import { promoGrant } from '@openora/core/promo/schema/bonus';
 import {
   DepositAddressSchema,
   JobRunResultSchema,
@@ -21,19 +23,17 @@ import {
   walletWithdrawalAddress,
 } from '@openora/core/wallet/schema';
 import {
-  asAdmin,
-  bootE2e,
   flushAudit,
   closeE2e,
   registerAndMaterializePlayer,
   type BootE2eOptions,
-  type E2e,
   type TestClient,
 } from '../../index.js';
 import {
   signTestPaymentWebhook,
   TEST_PAYMENT_SIGNATURE_HEADER,
 } from '../../test-payment-webhook-plugin.js';
+import { bootAdminE2e, type AdminE2e } from './admin-e2e.js';
 
 const pluginPath = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 
@@ -44,12 +44,12 @@ const RATE = '1.5';
 export type DepositEvent = Extract<PaymentWebhookEvent, { kind: 'deposit' }>;
 export type DepositStatusEvent = Extract<PaymentWebhookEvent, { kind: 'deposit_status' }>;
 
-export type WalletE2e = E2e & { admin: TestClient };
+export type WalletE2e = AdminE2e;
 
 export async function bootWalletE2e(
   extraPlugins: NonNullable<BootE2eOptions['plugins']> = [],
 ): Promise<WalletE2e> {
-  const e2e = await bootE2e({
+  return bootAdminE2e({
     plugins: [
       ...(await loadExtensions()),
       { id: 'testing-payment-webhook', path: pluginPath('../../test-payment-webhook-plugin.ts') },
@@ -57,12 +57,6 @@ export async function bootWalletE2e(
       ...extraPlugins,
     ],
   });
-  try {
-    return { ...e2e, admin: await asAdmin(e2e.app.app) };
-  } catch (err) {
-    await closeE2e(e2e);
-    throw err;
-  }
 }
 
 export const closeWalletE2e = (e2e: WalletE2e | undefined) => closeE2e(e2e ?? {});
@@ -213,6 +207,25 @@ export function deliverWebhook({ app }: WalletE2e, event: unknown, signature?: s
   });
 }
 
+export async function creditDeposit(e2e: WalletE2e, scenario: DepositScenario, amount: string) {
+  const res = await deliverWebhook(e2e, scenario.deposit({ amount }));
+  if (res.status !== 200) {
+    throw new Error(`deposit failed (${res.status}): ${await res.text()}`);
+  }
+}
+
+export async function grantsOf(
+  { app }: WalletE2e,
+  userId: string,
+  offerId: string,
+): Promise<(typeof promoGrant.$inferSelect)[]> {
+  return app.container
+    .get(DRIZZLE)
+    .db.select()
+    .from(promoGrant)
+    .where(and(eq(promoGrant.userId, userId), eq(promoGrant.offerId, offerId)));
+}
+
 export async function balanceOf({ app }: WalletE2e, userId: string, currency: string) {
   const [row] = await app.container
     .get(DRIZZLE)
@@ -221,6 +234,21 @@ export async function balanceOf({ app }: WalletE2e, userId: string, currency: st
     .innerJoin(wallet, eq(wallet.id, walletBalance.walletId))
     .where(and(eq(wallet.userId, userId), eq(walletBalance.currency, currency)));
   return row?.amount ?? '0';
+}
+
+export async function listFindings<Page>(
+  { admin }: WalletE2e,
+  pageSchema: z.ZodType<Page>,
+  query: Record<string, string | number>,
+): Promise<Page> {
+  const params = new URLSearchParams(
+    Object.entries(query).map(([key, value]) => [key, String(value)]),
+  );
+  const res = await admin.get(`/wallet/reconciliation?${params}`);
+  if (res.status !== 200) {
+    throw new Error(`finding list failed (${res.status}): ${await res.text()}`);
+  }
+  return pageSchema.parse(await res.json());
 }
 
 export async function resolveFinding(
@@ -265,10 +293,7 @@ export async function saveMaturedWithdrawalAddress(
 
 export async function newFundedPlayer(e2e: WalletE2e, amount = '100') {
   const player = await newDepositScenario(e2e);
-  const res = await deliverWebhook(e2e, player.deposit({ amount }));
-  if (res.status !== 200) {
-    throw new Error(`funding deposit failed (${res.status}): ${await res.text()}`);
-  }
+  await creditDeposit(e2e, player, amount);
   const destinationAddress = await saveMaturedWithdrawalAddress(e2e, player, player.currency);
   return { ...player, destinationAddress };
 }
@@ -350,4 +375,9 @@ export async function waitForCompleted(e2e: WalletE2e, id: string) {
 export const autoWithdrawalPlugin = {
   id: 'testing-auto-withdrawal',
   path: pluginPath('./test-auto-withdrawal-plugin.ts'),
+};
+
+export const kycWithdrawalGatePlugin = {
+  id: 'testing-kyc-withdrawal-gate-config',
+  path: pluginPath('../../test-kyc-withdrawal-gate-config-plugin.ts'),
 };

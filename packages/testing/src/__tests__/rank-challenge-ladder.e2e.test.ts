@@ -8,33 +8,19 @@ import {
   promoRankChallengeWager,
 } from '@openora/core/promo/schema/gamification';
 import { DRIZZLE } from '@openora/core/server';
-import {
-  asAdmin,
-  bootE2e,
-  closeE2e,
-  registerAndMaterializePlayer,
-  uniqueUsername,
-  type E2e,
-  type TestClient,
-} from '../index.js';
+import { closeE2e, registerAndMaterializePlayer, uniqueUsername } from '../index.js';
+import { bootAdminE2e, type AdminE2e } from './support/admin-e2e.js';
 
-type LadderE2e = E2e & { admin: TestClient };
 type LadderTier = gamification.RankChallengeAdminLadder['tiers'][number];
 
 const LADDER_PATH = '/backoffice/promo/rank-challenge';
 const CURRENCY = 'USD';
 const CROSSING_STAKE = '150';
 
-let e2e: LadderE2e;
+let e2e: AdminE2e;
 
 beforeAll(async () => {
-  const booted = await bootE2e();
-  try {
-    e2e = { ...booted, admin: await asAdmin(booted.app.app) };
-  } catch (err) {
-    await closeE2e(booted);
-    throw err;
-  }
+  e2e = await bootAdminE2e();
 }, 120_000);
 
 afterAll(() => closeE2e(e2e));

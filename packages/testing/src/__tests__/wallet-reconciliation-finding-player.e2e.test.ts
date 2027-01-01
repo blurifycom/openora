@@ -16,6 +16,7 @@ import {
   bootWalletE2e,
   closeWalletE2e,
   deliverWebhook,
+  listFindings,
   newDepositScenario,
   newFundedPlayer,
   type WalletE2e,
@@ -34,15 +35,6 @@ const db = () => e2e.app.container.get(DRIZZLE).db;
 const FindingPageSchema = paginated(WalletReconciliationFindingListItemSchema);
 
 type FindingRow = typeof walletReconciliationFinding.$inferInsert;
-
-async function listFindings(query: Record<string, string | number>) {
-  const params = new URLSearchParams(
-    Object.entries(query).map(([key, value]) => [key, String(value)]),
-  );
-  const res = await e2e.admin.get(`/wallet/reconciliation?${params}`);
-  expect(res.status).toBe(200);
-  return FindingPageSchema.parse(await res.json());
-}
 
 const newPlayer = () =>
   registerAndMaterializePlayer(e2e.app, { email: `finding-${randomUUID()}@e2e.test` });
@@ -90,7 +82,7 @@ async function depositTransactionOf(userId: string) {
 }
 
 async function playerIdsOf(providerName: string) {
-  const page = await listFindings({ providerName, limit: 100 });
+  const page = await listFindings(e2e, FindingPageSchema, { providerName, limit: 100 });
   return new Map(page.items.map((item) => [item.id, item.playerId]));
 }
 
@@ -234,9 +226,11 @@ describe('reconciliation list names the player a finding is about', () => {
       ),
     );
 
-    const all = await listFindings({ providerName: provider, limit: 10 });
+    const all = await listFindings(e2e, FindingPageSchema, { providerName: provider, limit: 10 });
     const pages = await Promise.all(
-      [1, 2, 3].map((page) => listFindings({ providerName: provider, limit: 2, page })),
+      [1, 2, 3].map((page) =>
+        listFindings(e2e, FindingPageSchema, { providerName: provider, limit: 2, page }),
+      ),
     );
 
     expect(all.total).toBe(5);
@@ -251,11 +245,19 @@ describe('reconciliation list names the player a finding is about', () => {
       owner.playerId,
     ]);
 
-    const open = await listFindings({ providerName: provider, status: 'open', limit: 1, page: 2 });
+    const open = await listFindings(e2e, FindingPageSchema, {
+      providerName: provider,
+      status: 'open',
+      limit: 1,
+      page: 2,
+    });
     expect(open.total).toBe(3);
     expect(open.items.map((item) => [item.id, item.playerId])).toEqual([[filed[1], null]]);
 
-    const kind = await listFindings({ providerName: provider, kind: 'amount_mismatch' });
+    const kind = await listFindings(e2e, FindingPageSchema, {
+      providerName: provider,
+      kind: 'amount_mismatch',
+    });
     expect(kind.total).toBe(1);
     expect(kind.items.map((item) => [item.id, item.playerId])).toEqual([
       [filed[0], owner.playerId],
@@ -309,8 +311,12 @@ describe('reconciliation list names the player a finding is about', () => {
     const provider = `p-${randomUUID()}`;
     await Promise.all([fileFinding(provider), fileFinding(provider)]);
 
-    const past = await listFindings({ providerName: provider, limit: 2, page: 5 });
-    const none = await listFindings({ providerName: `none-${provider}` });
+    const past = await listFindings(e2e, FindingPageSchema, {
+      providerName: provider,
+      limit: 2,
+      page: 5,
+    });
+    const none = await listFindings(e2e, FindingPageSchema, { providerName: `none-${provider}` });
 
     expect(past).toMatchObject({ items: [], total: 2, page: 5, limit: 2 });
     expect(none).toMatchObject({ items: [], total: 0 });
@@ -333,7 +339,7 @@ describe('reconciliation list names the player a finding is about', () => {
       expected.set(id, slot < 4 ? owners[slot]!.playerId : null);
     }
 
-    const page = await listFindings({ providerName: provider, limit: 100 });
+    const page = await listFindings(e2e, FindingPageSchema, { providerName: provider, limit: 100 });
 
     expect(page.total).toBe(100);
     expect(page.items.map((item) => [item.id, item.playerId])).toEqual([...expected]);

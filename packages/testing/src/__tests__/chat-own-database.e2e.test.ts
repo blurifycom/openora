@@ -30,9 +30,11 @@ import {
   splitService,
   closeE2e,
   registerPlayer,
+  withEnv,
   type E2e,
   type TestApp,
 } from '../index.js';
+import { createServiceLogin, dropServiceLogin, signInCookie } from './support/split-process.js';
 
 const PASSWORD = 'password1234';
 const INTERNAL_API_SECRET = 'e2e-internal-api-secret-0123456789abcdef';
@@ -69,46 +71,12 @@ let chatRole: string;
 let owner: Pool;
 let chatLogin: Pool;
 
-async function withEnv<T>(vars: Record<string, string>, run: () => Promise<T>): Promise<T> {
-  const previous = Object.fromEntries(Object.keys(vars).map((key) => [key, process.env[key]]));
-  Object.assign(process.env, vars);
-  try {
-    return await run();
-  } finally {
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
-    }
-  }
-}
-
-function loginUrl(role: string, password: string): string {
-  const url = new URL(platform.db.url);
-  url.username = role;
-  url.password = password;
-  return url.toString();
-}
-
 async function createChatLogin(): Promise<string> {
-  const role = `chat_${randomUUID().replaceAll('-', '').slice(0, 12)}`;
-  const password = randomUUID();
-  await owner.query(`CREATE ROLE "${role}" LOGIN PASSWORD '${password}'`);
-  await owner.query(
-    `GRANT CONNECT ON DATABASE "${new URL(platform.db.url).pathname.slice(1)}" TO "${role}"`,
-  );
-  await owner.query(`GRANT USAGE ON SCHEMA public TO "${role}"`);
-  await owner.query(
-    `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO "${role}"`,
-  );
-  await owner.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "${role}"`);
+  const { role, url } = await createServiceLogin(owner, platform.db.url, 'chat');
+  chatRole = role;
   for (const table of PLATFORM_TABLES) {
     await owner.query(`REVOKE ALL ON "${table}" FROM "${role}"`);
   }
-  chatRole = role;
-  const url = loginUrl(role, password);
   const probe = new Pool({ connectionString: url });
   try {
     await expect(probe.query('select 1 from "user"')).rejects.toThrow(/permission denied/);
@@ -175,28 +143,13 @@ afterAll(async () => {
     await stopServer(platformServer);
   }
   if (owner && chatRole) {
-    await owner.query(`DROP OWNED BY "${chatRole}"`);
-    await owner.query(`DROP ROLE "${chatRole}"`);
+    await dropServiceLogin(owner, chatRole);
   }
   await owner?.end();
   await closeE2e(platform);
 });
 
 type NewPlayer = { userId: string; username: string; cookie: string };
-
-async function signIn(email: string): Promise<string> {
-  const res = await platform.app.app.request('/identity/login', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email, password: PASSWORD }),
-  });
-  expect(res.status).toBe(200);
-  const cookie = res.headers.get('set-cookie')?.split(';')[0];
-  if (!cookie) {
-    throw new Error('login set no session cookie');
-  }
-  return cookie;
-}
 
 async function newPlayer(username: string, role?: 'admin'): Promise<NewPlayer> {
   const email = `chat-own-db-${randomUUID()}@e2e.test`;
@@ -208,7 +161,7 @@ async function newPlayer(username: string, role?: 'admin'): Promise<NewPlayer> {
       .set({ role })
       .where(eq(user.id, userId));
   }
-  return { userId, username, cookie: await signIn(email) };
+  return { userId, username, cookie: await signInCookie(platform, email, PASSWORD) };
 }
 
 const sharedPrefix = () => `mq${randomInt(10 ** 6, 10 ** 7)}`;

@@ -1,8 +1,6 @@
-import { vi, type Mock } from 'vitest';
-import type { EventBus } from '@openora/core/server';
+import { vi } from 'vitest';
 import {
   DEFAULT_PAYMENT_PROVIDER,
-  type AuditWritePort,
   type IdentityReader,
   type KycWithdrawalPolicy,
   type PaymentAdapter,
@@ -11,25 +9,9 @@ import {
   type PlayerTags,
   type WithdrawalSecurity,
 } from '@openora/core/contracts';
-import { mock } from '@openora/core/testing';
+import { makeAuditWriter, makeEventBus, mock } from '@openora/core/testing';
 
-export { mock };
-
-type MockedEventBus = EventBus & { emit: Mock; on: Mock; emitInTransaction: Mock };
-
-export const makeEventBus = (): MockedEventBus =>
-  mock<MockedEventBus>({ emit: vi.fn(), on: vi.fn(), emitInTransaction: vi.fn() });
-
-export const makeAuditWriter = (): AuditWritePort & {
-  record: Mock;
-  recordInTransaction: Mock;
-  recordManyInTransaction: Mock;
-} => ({
-  auditedTopics: new Set<string>(),
-  record: vi.fn(async () => undefined),
-  recordInTransaction: vi.fn(async () => undefined),
-  recordManyInTransaction: vi.fn(async () => undefined),
-});
+export { makeAuditWriter, makeEventBus, mock };
 
 export const makeWithdrawalPorts = (): {
   riskTags: PlayerTags;

@@ -1,17 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DRIZZLE, moneyEquals } from '@openora/core/server';
 import { exchangeRateQuote } from '@openora/core/fx/schema/exchange-rate';
 import { PromoOfferSchema } from '@openora/core/promo/contracts/bonus';
-import { promoGrant } from '@openora/core/promo/schema/bonus';
 import {
   balanceOf,
   bootWalletE2e,
   closeWalletE2e,
-  deliverWebhook,
+  creditDeposit,
+  grantsOf,
   newDepositScenario,
-  type DepositScenario,
   type WalletE2e,
 } from './support/wallet.js';
 
@@ -36,17 +34,6 @@ async function pricedPlayer(usdPerUnit: string) {
   return scenario;
 }
 
-async function deposit(scenario: DepositScenario, amount: string) {
-  const res = await deliverWebhook(e2e, scenario.deposit({ amount }));
-  expect(res.status).toBe(200);
-}
-
-const grantsOf = (userId: string, offerId: string) =>
-  db()
-    .select()
-    .from(promoGrant)
-    .where(and(eq(promoGrant.userId, userId), eq(promoGrant.offerId, offerId)));
-
 describe('a paused deposit offer', () => {
   it('stops granting deposits once paused and credits the deposit without a grant', async () => {
     const created = await e2e.admin.post('/backoffice/promo/offers', {
@@ -69,16 +56,16 @@ describe('a paused deposit offer', () => {
     expect((await control.client.post(`/promo/offers/${offer.id}/opt-in`)).status).toBe(200);
     expect((await optedIn.client.post(`/promo/offers/${offer.id}/opt-in`)).status).toBe(200);
 
-    await deposit(control, '30');
-    expect(await grantsOf(control.userId, offer.id)).toHaveLength(1);
+    await creditDeposit(e2e, control, '30');
+    expect(await grantsOf(e2e, control.userId, offer.id)).toHaveLength(1);
 
     const paused = await e2e.admin.patch(`/backoffice/promo/offers/${offer.id}`, {
       status: 'paused',
     });
     expect(paused.status).toBe(200);
 
-    await deposit(optedIn, '30');
-    expect(await grantsOf(optedIn.userId, offer.id)).toHaveLength(0);
+    await creditDeposit(e2e, optedIn, '30');
+    expect(await grantsOf(e2e, optedIn.userId, offer.id)).toHaveLength(0);
     expect(moneyEquals(await balanceOf(e2e, optedIn.userId, optedIn.currency), '30')).toBe(true);
   });
 });

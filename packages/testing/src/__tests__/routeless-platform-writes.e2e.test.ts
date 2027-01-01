@@ -13,6 +13,7 @@ import {
   splitService,
   registerAndMaterializePlayer,
   uniqueUsername,
+  withEnv,
   type E2e,
   type TestApp,
 } from '../index.js';
@@ -55,22 +56,6 @@ function urlAs(url: string, applicationName: string): string {
   const named = new URL(url);
   named.searchParams.set('application_name', applicationName);
   return named.toString();
-}
-
-async function withEnv<T>(env: Record<string, string>, boot: () => Promise<T>): Promise<T> {
-  const previous = Object.fromEntries(Object.keys(env).map((key) => [key, process.env[key]]));
-  Object.assign(process.env, env);
-  try {
-    return await boot();
-  } finally {
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
-    }
-  }
 }
 
 describe('a money process that loads the platform modules without their routes', () => {

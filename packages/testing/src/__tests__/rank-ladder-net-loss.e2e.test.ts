@@ -1,29 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gamification } from '@openora/core/promo/contracts';
-import {
-  asAdmin,
-  bootE2e,
-  closeE2e,
-  newPlayer,
-  newStaff,
-  type E2e,
-  type TestClient,
-} from '../index.js';
-
-type LadderE2e = E2e & { admin: TestClient };
+import { closeE2e, newPlayer, newStaff } from '../index.js';
+import { bootAdminE2e, type AdminE2e } from './support/admin-e2e.js';
 
 const LADDER_PATH = '/backoffice/promo/ranks';
 
-let e2e: LadderE2e;
+let e2e: AdminE2e;
 
 beforeAll(async () => {
-  const booted = await bootE2e();
-  try {
-    e2e = { ...booted, admin: await asAdmin(booted.app.app) };
-  } catch (err) {
-    await closeE2e(booted);
-    throw err;
-  }
+  e2e = await bootAdminE2e();
 }, 120_000);
 
 afterAll(() => closeE2e(e2e));
