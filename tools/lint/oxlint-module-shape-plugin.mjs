@@ -1197,6 +1197,16 @@ const routerMiddlewareOnce = {
       });
     };
     return {
+      ImportDeclaration(node) {
+        if (node.source.value !== '@orpc/server') {
+          return;
+        }
+        for (const { imported, local } of node.specifiers) {
+          if (imported?.name === 'os') {
+            middlewareOf.set(local.name, new Set());
+          }
+        }
+      },
       VariableDeclarator(node) {
         const { methods, root } = builderChain(node.init);
         const fromImplement =

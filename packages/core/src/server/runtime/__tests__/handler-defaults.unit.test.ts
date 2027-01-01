@@ -1,5 +1,7 @@
-import { ORPCError, os } from '@orpc/server';
+import { oc } from '@orpc/contract';
+import { ORPCError, implement, os } from '@orpc/server';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
+import { createClient } from '@openora/core/react';
 import '@orpc/openapi/extensions/route';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -48,6 +50,44 @@ describe('handlerDefaults', () => {
       body: { code: 'CONFLICT', status: 409 },
     });
     expect(logError).not.toHaveBeenCalled();
+  });
+});
+
+describe('an error read through createClient', () => {
+  const contract = { fail: oc.route({ method: 'GET', path: '/fail' }) };
+
+  const clientFailingWith = (error: unknown) => {
+    const router = {
+      fail: implement(contract).fail.handler(() => {
+        throw error;
+      }),
+    };
+    const handler = new OpenAPIHandler(router, handlerDefaults);
+    return createClient(contract, {
+      baseUrl: 'http://api.test',
+      fetch: async (url, init) => {
+        const { response } = await handler.handle(new Request(url, init));
+        return response ?? new Response(null, { status: 404 });
+      },
+    });
+  };
+
+  it.each([
+    ['a standard code', 'FORBIDDEN', 403],
+    ['a code outside the standard set', 'AN_OVERLAY_CODE', 500],
+  ])('keeps the code, message and data of %s', async (_name, code, status) => {
+    const data = { reason: 'SELF_EXCLUDED' };
+    const client = clientFailingWith(new ORPCError(code, { message: 'refused', data }));
+
+    const error = await client.fail().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ORPCError);
+    expect(error).toMatchObject({
+      code,
+      message: 'refused',
+      data,
+      cause: { response: { status } },
+    });
   });
 });
 

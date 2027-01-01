@@ -281,6 +281,14 @@ export const router = guarded.router({
   assert.equal(lint('router-middleware-once', ROUTER, source).length, 2);
 });
 
+test('router-middleware-once flags a router built on a contract-free builder with middleware', () => {
+  const source = `import { os } from '@orpc/server';
+const internal = os.$context().use(({ next }) => next());
+export const router = internal.router({ ping: internal.handler(() => 'pong') });
+`;
+  assert.equal(lint('router-middleware-once', ROUTER, source).length, 1);
+});
+
 test('router-middleware-once allows middleware added on a second builder', () => {
   const source = `const os = implement(contract).$context();
 const guarded = os.use(({ next }) => next());

@@ -16,4 +16,18 @@ describe('createClient', () => {
       expect.objectContaining({ redirect: 'manual' }),
     );
   });
+
+  it('names the code of an error reply that is not an oRPC error', async () => {
+    const body = { error: 'slow down' };
+    const contract = { ping: oc.route({ method: 'GET', path: '/ping' }) };
+    const client = createClient(contract, {
+      baseUrl: 'http://api.test',
+      fetch: async () => Response.json(body, { status: 429 }),
+    });
+
+    await expect(client.ping()).rejects.toMatchObject({
+      code: 'TOO_MANY_REQUESTS',
+      data: { status: 429, body },
+    });
+  });
 });
