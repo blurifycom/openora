@@ -18,7 +18,7 @@ on a surface that a browser can reach.
 ## Decision
 
 - **A separate surface.** A plugin adds internal routes with `ctx.routers.addInternal(namespace,
-factory)`, next to `ctx.routers.add`. They mount under `/internal/v1/*` on their own oRPC handler.
+  factory)`, next to `ctx.routers.add`. They mount under `/internal/v1/*` on their own oRPC handler.
   They are not in `/openapi.json`, and the handler reads the caller from `context.internalCaller`
   (`InternalContext`).
 - **No session, ever.** Before a handler runs, the runtime strips every header core reads a

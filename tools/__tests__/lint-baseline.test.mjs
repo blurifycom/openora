@@ -5,13 +5,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BASELINE_FILE, LIST_KEYS_ENV } from '../lint/_baseline.mjs';
 
-const OXLINT = resolve('node_modules/.bin/oxlint');
+const BUN = resolve('node_modules/.bin/bun');
 const KEY_TAG = /\[baseline-key (\S+) (.+)\]$/;
 
 function currentViolations() {
   let output;
   try {
-    output = execFileSync(OXLINT, ['--format', 'json', '.'], {
+    output = execFileSync(BUN, ['lint', '--format', 'json', '.'], {
       encoding: 'utf8',
       maxBuffer: 256 * 1024 * 1024,
       env: { ...process.env, [LIST_KEYS_ENV]: '1' },

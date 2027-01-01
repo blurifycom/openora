@@ -16,11 +16,11 @@ const isScreenerState = (value: unknown): value is ScreenerState =>
   'calls' in value &&
   'verdicts' in value &&
   'hung' in value;
-const state = globalStore(
-  SCREENER_STORE,
-  isScreenerState,
-  (): ScreenerState => ({ calls: [], verdicts: new Map(), hung: new Set() }),
-);
+const state = globalStore(SCREENER_STORE, isScreenerState, (): ScreenerState => ({
+  calls: [],
+  verdicts: new Map(),
+  hung: new Set(),
+}));
 
 export const screenAddressAs = (address: string, verdict: ScreeningVerdict) => {
   state.verdicts.set(address, verdict);

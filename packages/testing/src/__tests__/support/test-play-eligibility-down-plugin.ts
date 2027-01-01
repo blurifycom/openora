@@ -28,12 +28,9 @@ export default {
   id: 'testing-play-eligibility-down',
   dependsOn: ['identity'],
   register(ctx) {
-    ctx.provide(
-      PLAY_ELIGIBILITY,
-      (): PlayEligibilityPort => ({
-        isRestricted: async () => (await answer()) !== null,
-        checkPlay: answer,
-      }),
-    );
+    ctx.provide(PLAY_ELIGIBILITY, (): PlayEligibilityPort => ({
+      isRestricted: async () => (await answer()) !== null,
+      checkPlay: answer,
+    }));
   },
 } satisfies Plugin<CoreTokenCatalog>;

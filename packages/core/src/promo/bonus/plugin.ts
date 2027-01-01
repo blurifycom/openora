@@ -167,9 +167,8 @@ export default {
         playEligibilityOf(c),
         grantConcurrency(c),
       ));
-    ctx.provide(
-      BONUS_LIFECYCLE,
-      (c): BonusLifecycleCommands => createBonusLifecyclePort(grantLifecycle(c)),
+    ctx.provide(BONUS_LIFECYCLE, (c): BonusLifecycleCommands =>
+      createBonusLifecyclePort(grantLifecycle(c)),
     );
     ctx.provideSealed(
       BONUS_FUND_LOCKS,

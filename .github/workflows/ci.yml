@@ -89,7 +89,7 @@ jobs:
       - uses: ./.github/actions/bootstrap
       - uses: ./.github/actions/test-infra
       # Same task list as the root `verify` script, minus `test:integration` (it runs in
-      # `integration`). `build` is what typechecks (every package builds with tsc).
+      # `integration`). `build` is what typechecks (every package builds with `bun build --dts`).
       - name: Verify
         run: >-
           pnpm exec turbo run build check:lint check:format check:boundaries check:shape

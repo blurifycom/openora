@@ -38,8 +38,8 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc",
-    "check:types": "tsc --noEmit",
+    "build": "node ../../tools/build/build-package.mjs",
+    "check:types": "bun check",
     "clean": "rm -rf dist",
     "test:unit": "vitest run --passWithNoTests"
   },
@@ -50,7 +50,6 @@
   },
   "devDependencies": {
     "@types/node": "26.6.5",
-    "typescript": "6.0.3",
     "vitest": "4.1.12"
   }
 }

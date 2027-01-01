@@ -23,16 +23,12 @@ type CustodyVendor = {
 const VENDOR_STORE = Symbol.for('openora.testing.custody-vendor');
 const isCustodyVendor = (value: unknown): value is CustodyVendor =>
   typeof value === 'object' && value !== null && 'transactions' in value && 'sweeps' in value;
-const vendor = globalStore(
-  VENDOR_STORE,
-  isCustodyVendor,
-  (): CustodyVendor => ({
-    transactions: [],
-    sweepable: [],
-    sweeps: [],
-    listingGate: null,
-  }),
-);
+const vendor = globalStore(VENDOR_STORE, isCustodyVendor, (): CustodyVendor => ({
+  transactions: [],
+  sweepable: [],
+  sweeps: [],
+  listingGate: null,
+}));
 
 const NEVER_CRON = '0 0 1 1 *';
 

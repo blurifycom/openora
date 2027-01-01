@@ -37,9 +37,10 @@ export function createHarness(
         .flatMap((scope) => scope.metrics)
         .filter((metric: MetricData) => metric.descriptor.name === name);
       return found.flatMap((metric) =>
-        metric.dataPoints.map(
-          (point): ObservedPoint => ({ attributes: point.attributes, value: point.value }),
-        ),
+        metric.dataPoints.map((point): ObservedPoint => ({
+          attributes: point.attributes,
+          value: point.value,
+        })),
       );
     },
   };

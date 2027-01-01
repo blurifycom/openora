@@ -32,15 +32,15 @@ Scripts are grouped by prefix: `check:*` reports, `fix:*` rewrites, `gen:*` emit
 | `pnpm dev`                | turbo dev across docs, mcp                                          |
 | `pnpm verify`             | the full gate - build, every `check:*`, tests, then the drift check |
 | `pnpm regen`              | tsconfig paths + drizzle generate + catalog                         |
-| `pnpm check:types`        | `tsc --noEmit` across the workspace                                 |
-| `pnpm check:lint`         | oxlint (incl. the `oss-boundaries/*` plugin)                        |
-| `pnpm check:format`       | oxfmt in check mode                                                 |
+| `pnpm check:types`        | `bun check` across the workspace                                    |
+| `pnpm check:lint`         | `bun lint` (incl. the `oss-boundaries/*` plugin)                    |
+| `pnpm check:format`       | `bun fmt` in check mode                                             |
 | `pnpm check:boundaries`   | dependency-cruiser whole-graph boundary + cycle gate                |
 | `pnpm check:shape`        | module layout conformance                                           |
 | `pnpm check:deprecations` | fails on any use of a `@deprecated` symbol                          |
 | `pnpm check:drift`        | regenerates the catalog and fails if the committed output is stale  |
-| `pnpm fix:lint`           | oxlint `--fix`                                                      |
-| `pnpm fix:format`         | oxfmt write + final-newline pass                                    |
+| `pnpm fix:lint`           | `bun lint --fix`                                                    |
+| `pnpm fix:format`         | `bun fmt` write + final-newline pass                                |
 | `pnpm test:unit`          | vitest, no external services                                        |
 | `pnpm test:integration`   | service/router tests on `postgres-test` + `redis-test`              |
 | `pnpm test:tools`         | `node --test` over `tools/__tests__`                                |

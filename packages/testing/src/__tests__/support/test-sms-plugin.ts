@@ -11,11 +11,11 @@ type SmsState = {
 const SMS_STORE = Symbol.for('openora.testing.sms');
 const isSmsState = (value: unknown): value is SmsState =>
   typeof value === 'object' && value !== null && 'sent' in value && 'down' in value;
-const state = globalStore(
-  SMS_STORE,
-  isSmsState,
-  (): SmsState => ({ sent: new Map(), attempts: new Map(), down: new Set() }),
-);
+const state = globalStore(SMS_STORE, isSmsState, (): SmsState => ({
+  sent: new Map(),
+  attempts: new Map(),
+  down: new Set(),
+}));
 
 export const smsProviderDown = (phone: string) => {
   state.down.add(phone);

@@ -28,8 +28,8 @@
     "access": "public"
   },
   "scripts": {
-    "build": "node scripts/copy-template.mjs && node scripts/generate-versions.mjs && tsc",
-    "check:types": "node scripts/generate-versions.mjs && tsc --noEmit",
+    "build": "node scripts/copy-template.mjs && node scripts/generate-versions.mjs && node ../../tools/build/build-package.mjs",
+    "check:types": "node scripts/generate-versions.mjs && bun check",
     "clean": "rm -rf dist template src/generated",
     "prepack": "pnpm run build",
     "test:unit": "vitest run --passWithNoTests"
@@ -37,7 +37,6 @@
   "devDependencies": {
     "@openora/core": "workspace:*",
     "@types/node": "26.6.5",
-    "typescript": "6.0.3",
     "vitest": "4.1.12"
   },
   "engines": {

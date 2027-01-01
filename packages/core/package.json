@@ -821,9 +821,9 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc && node scripts/copy-drizzle.mjs",
-    "watch": "tsc --w",
-    "check:types": "tsc --noEmit",
+    "build": "node ../../tools/build/build-package.mjs && node scripts/copy-drizzle.mjs",
+    "watch": "node --watch-path=src ../../tools/build/build-package.mjs",
+    "check:types": "bun check",
     "clean": "rm -rf dist",
     "test:unit": "vitest run --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts --passWithNoTests",
@@ -860,9 +860,9 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
-    "@stryker-mutator/core": "10.1.1",
-    "@stryker-mutator/typescript-checker": "10.1.1",
-    "@stryker-mutator/vitest-runner": "10.1.1",
+    "@stryker-mutator/core": "10.3.0",
+    "@stryker-mutator/typescript-checker": "10.3.0",
+    "@stryker-mutator/vitest-runner": "10.3.0",
     "@tanstack/react-query": "5.104.4",
     "@turbo/gen": "2.11.9",
     "@types/node": "26.6.5",
@@ -873,8 +873,8 @@
     "fast-check": "4.11.0",
     "jsdom": "29.1.1",
     "react-dom": "19.2.7",
-    "typescript": "6.0.3",
-    "vite-tsconfig-paths": "6.1.1",
+    "typescript": "7.1.2",
+    "typescript-6": "npm:typescript@6.0.3",
     "vitest": "4.1.12"
   },
   "peerDependencies": {

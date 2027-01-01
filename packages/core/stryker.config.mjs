@@ -49,6 +49,7 @@ export default {
     pool: 'forks',
   },
   checkers: ['typescript'],
+  typescriptChecker: { typescriptModule: 'typescript-6' },
   tsconfigFile: 'packages/core/tsconfig.json',
   ignorePatterns: ['/packages/core/reports', '/.worktrees', '/.claude'],
   mutate: [

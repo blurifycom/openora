@@ -42,6 +42,7 @@ overrides:
   # so the safe version is also pinned as a root devDependency to satisfy that peer.
   valibot: '>=1.4.2 <2' # GHSA-8fgm-h9v8-8rgh (via rulesync>@valibot/to-json-schema)
 allowBuilds:
+  bun: true
   esbuild: true
   msgpackr-extract: true
   sharp: true

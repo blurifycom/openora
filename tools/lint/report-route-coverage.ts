@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import * as ts from 'typescript/ast';
+import { API } from 'typescript/sync';
 
 const args = process.argv.slice(2);
 const mode = args.includes('--check') ? 'check' : args.includes('--update') ? 'update' : 'report';
@@ -11,7 +12,7 @@ const rootFlag = args.indexOf('--root');
 const repoRoot =
   rootFlag === -1
     ? join(dirname(fileURLToPath(import.meta.url)), '../..')
-    : (args[rootFlag + 1] ?? '.');
+    : resolve(args[rootFlag + 1] ?? '.');
 const baselinePath = join(repoRoot, 'tools/lint/route-coverage-baseline.json');
 const E2E_TEST = /^packages\/testing\/src\/__tests__\/[^/]+\.e2e\.test\.ts$/;
 const PARAM = '{}';
@@ -54,18 +55,15 @@ function literalOption(call: ts.CallExpression, key: string): string | undefined
     (candidate): candidate is ts.PropertyAssignment =>
       ts.isPropertyAssignment(candidate) && candidate.name.getText() === key,
   );
-  return property && ts.isStringLiteralLike(property.initializer)
+  return property && ts.isStringLiteralLikeNode(property.initializer)
     ? property.initializer.text
     : undefined;
 }
 
-function contractRoutes(file: string): Route[] {
-  const source = ts.createSourceFile(
-    file,
-    readFileSync(join(repoRoot, file), 'utf8'),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+function contractRoutes(file: string, api: API): Route[] {
+  const sourcePath = join(repoRoot, file);
+  const parsed = api.createSourceFile(sourcePath, readFileSync(sourcePath, 'utf8'));
+  const source = parsed.sourceFile;
   const routes: Route[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isPropertyAssignment(node) || ts.isVariableDeclaration(node)) {
@@ -85,17 +83,21 @@ function contractRoutes(file: string): Route[] {
         return;
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
+  parsed.dispose();
   return routes;
 }
 
 function declaredRoutes(): Route[] {
-  return tracked(
+  const api = new API();
+  const routes = tracked(
     'packages/core/src',
     (file) => file.includes('/contract/') && file.endsWith('.ts') && !file.includes('__tests__'),
-  ).flatMap(contractRoutes);
+  ).flatMap((file) => contractRoutes(file, api));
+  api.close();
+  return routes;
 }
 
 const routeId = (route: Route) => `${route.method} ${route.path}`;

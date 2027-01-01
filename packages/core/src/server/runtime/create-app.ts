@@ -620,24 +620,21 @@ async function bootApp(
         readOnly: identityIsRouteless,
       }),
   );
-  container.register(
-    LOCAL_SESSION_RESOLVER,
-    (c): RequestSessionResolver => ({
-      resolve: (headers) =>
-        resolveSessionChain(
-          () => ({
-            sessions: c.get(AUTH_SESSION),
-            idlePolicy: c.has(SESSION_IDLE_POLICY) ? c.get(SESSION_IDLE_POLICY) : undefined,
-            twoFactorPolicy: c.has(TWO_FACTOR_SETUP_POLICY)
-              ? c.get(TWO_FACTOR_SETUP_POLICY)
-              : undefined,
-            activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
-            recordsActivity: !identityIsRouteless,
-          }),
-          headers,
-        ),
-    }),
-  );
+  container.register(LOCAL_SESSION_RESOLVER, (c): RequestSessionResolver => ({
+    resolve: (headers) =>
+      resolveSessionChain(
+        () => ({
+          sessions: c.get(AUTH_SESSION),
+          idlePolicy: c.has(SESSION_IDLE_POLICY) ? c.get(SESSION_IDLE_POLICY) : undefined,
+          twoFactorPolicy: c.has(TWO_FACTOR_SETUP_POLICY)
+            ? c.get(TWO_FACTOR_SETUP_POLICY)
+            : undefined,
+          activity: c.has(PLAYER_ACTIVITY_TRACKER) ? c.get(PLAYER_ACTIVITY_TRACKER) : undefined,
+          recordsActivity: !identityIsRouteless,
+        }),
+        headers,
+      ),
+  }));
   if (selection) {
     bootLogger.info(
       { modules: plugins.map((e) => (e.noRoutes ? `${e.id} (required only)` : e.id)) },

@@ -282,10 +282,9 @@ export class GrantReaderService {
 type OfferLabel = { offerKey: string | null; offerName: string | null };
 
 type PlayerGrantRow = {
-  [K in Exclude<
-    keyof typeof GRANT_COLUMNS,
-    'maxBet' | 'playerForfeitable' | 'pendingWagered'
-  >]: PromoGrant[K];
+  [
+    K in Exclude<keyof typeof GRANT_COLUMNS, 'maxBet' | 'playerForfeitable' | 'pendingWagered'>
+  ]: PromoGrant[K];
 } & OfferLabel & { maxBet: string | null; playerForfeitable: boolean; pendingWagered: string };
 
 type AdminGrantRow = PlayerGrantRow & {

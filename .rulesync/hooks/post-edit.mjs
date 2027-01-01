@@ -10,10 +10,7 @@ const CAP_CHARS = 2000;
 
 const root = projectRoot();
 
-function bin(name) {
-  const local = join(root, 'node_modules/.bin', name);
-  return existsSync(local) ? local : name;
-}
+const BUN = join(root, 'node_modules/.bin/bun');
 
 function cap(text) {
   const out = text.split('\n').slice(0, CAP_LINES).join('\n').slice(0, CAP_CHARS);
@@ -27,9 +24,9 @@ const isLinted = (path) =>
   !path.includes('/generated/');
 
 function lintErrors(path) {
-  spawnSync(bin('oxfmt'), [path], { stdio: 'pipe' });
+  spawnSync(BUN, ['fmt', path], { stdio: 'pipe' });
   try {
-    execFileSync(bin('oxlint'), [path], { stdio: 'pipe' });
+    execFileSync(BUN, ['lint', path], { stdio: 'pipe' });
     return '';
   } catch (e) {
     const output = (e.stdout?.toString() ?? '') + (e.stderr?.toString() ?? '');
@@ -52,7 +49,7 @@ for (const filePath of filePaths.filter((path) => isLinted(path) && existsSync(p
   if (errors) {
     const owner = ownerOf(filePath);
     process.stderr.write(
-      `oxlint reported an error after editing ${filePath}:\n${cap(errors)}${owner ? `\n${owner}\n` : ''}`,
+      `bun lint reported an error after editing ${filePath}:\n${cap(errors)}${owner ? `\n${owner}\n` : ''}`,
     );
     process.exit(2);
   }

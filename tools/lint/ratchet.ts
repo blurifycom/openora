@@ -2,16 +2,17 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
+import * as ts from 'typescript/ast';
+import { API } from 'typescript/sync';
 
 const toolRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
 const update = args.includes('--update');
 const acceptGrowth = args.includes('--accept-growth');
 const rootFlag = args.indexOf('--root');
-const repoRoot = rootFlag === -1 ? toolRoot : (args[rootFlag + 1] ?? toolRoot);
+const repoRoot = rootFlag === -1 ? toolRoot : resolve(args[rootFlag + 1] ?? toolRoot);
 const baselinePath = join(repoRoot, 'tools/lint/ratchet-baseline.json');
 const SCANNED_DIR = 'packages/core/src';
 
@@ -52,14 +53,15 @@ type Diagnostic = {
 
 type Baseline = Record<string, Record<string, number>>;
 
-function runOxlint(): Diagnostic[] {
+function runLint(): Diagnostic[] {
   const dir = mkdtempSync(join(tmpdir(), 'ratchet-'));
   const config = join(dir, 'oxlintrc.json');
   writeFileSync(config, JSON.stringify(ratchetConfig));
-  const bin = join(toolRoot, 'node_modules/.bin/oxlint');
+  const bin = join(toolRoot, 'node_modules/.bin/bun');
   const result = spawnSync(
     bin,
     [
+      'lint',
       '-c',
       config,
       '--disable-nested-config',
@@ -72,7 +74,7 @@ function runOxlint(): Diagnostic[] {
   );
   rmSync(dir, { recursive: true, force: true });
   if (result.error || (result.status !== 0 && result.status !== 1)) {
-    throw new Error(`oxlint failed: ${result.error?.message ?? result.stderr}`);
+    throw new Error(`bun lint failed: ${result.error?.message ?? result.stderr}`);
   }
   return (JSON.parse(result.stdout) as { diagnostics: Diagnostic[] }).diagnostics;
 }
@@ -112,7 +114,7 @@ function nameOf(node: ts.Node): string | undefined {
   return undefined;
 }
 
-const isScope = (node: ts.Node) => ts.isFunctionLike(node) || ts.isClassLike(node);
+const isScope = (node: ts.Node) => ts.isFunctionLike(node) || ts.isClassLikeDeclaration(node);
 
 function qualifiedName(source: ts.SourceFile, start: number, end: number): string {
   const chain: string[] = [];
@@ -123,24 +125,24 @@ function qualifiedName(source: ts.SourceFile, start: number, end: number): strin
     if (isScope(node)) {
       chain.push(nameOf(node) ?? '<anonymous>');
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
-  ts.forEachChild(source, visit);
+  source.forEachChild(visit);
   return chain.length === 0 ? '<module>' : chain.join('.');
 }
 
-function measure(diagnostics: Diagnostic[]): Baseline {
+function measure(diagnostics: Diagnostic[], api: API): Baseline {
   const sources = new Map<string, { text: string; file: ts.SourceFile }>();
   const sourceOf = (filename: string) => {
     const cached = sources.get(filename);
     if (cached) {
       return cached;
     }
-    const text = readFileSync(join(repoRoot, filename), 'utf8');
-    const entry = {
-      text,
-      file: ts.createSourceFile(filename, text, ts.ScriptTarget.Latest, true),
-    };
+    const path = join(repoRoot, filename);
+    const text = readFileSync(path, 'utf8');
+    const parsed = api.createSourceFile(path, text);
+    const entry = { text, file: parsed.sourceFile };
+    parsed.dispose();
     sources.set(filename, entry);
     return entry;
   };
@@ -227,7 +229,9 @@ function report(failures: Failure[]): void {
 }
 
 function main(): void {
-  const current = measure(runOxlint());
+  const api = new API();
+  const current = measure(runLint(), api);
+  api.close();
   const count = Object.values(current).reduce(
     (sum, entries) => sum + Object.keys(entries).length,
     0,

@@ -4,8 +4,8 @@
     ".": {
       "entry": ["extensions.config.ts", ".rulesync/hooks/*.mjs", ".rulesync/hooks/*.d.mts"],
       "ignore": ["tools/templates/**"],
-      "ignoreDependencies": ["valibot", "vite"],
-      "ignoreBinaries": ["codex", "gitleaks"]
+      "ignoreDependencies": ["oxfmt", "oxlint", "valibot", "vite"],
+      "ignoreBinaries": ["codex", "fmt", "gitleaks", "lint"]
     },
     "packages/core": {
       "entry": [
@@ -16,7 +16,7 @@
         "vitest.mutation.config.ts",
         "vitest.mutation.setup.ts"
       ],
-      "ignoreDependencies": ["naughty-words", "react"]
+      "ignoreDependencies": ["naughty-words", "react", "typescript-6"]
     },
     "packages/testing": {
       "entry": ["scripts/*.ts"]

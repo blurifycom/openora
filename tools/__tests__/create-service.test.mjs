@@ -21,7 +21,7 @@ const createService = (name) =>
     encoding: 'utf8',
   });
 const typecheck = (name) =>
-  spawnSync(bin('tsc'), ['--noEmit', '-p', join(sandbox, 'apps', name, 'tsconfig.json')], {
+  spawnSync(bin('bun'), ['check', '-p', join(sandbox, 'apps', name, 'tsconfig.json')], {
     cwd: sandbox,
     encoding: 'utf8',
   });
@@ -43,7 +43,9 @@ test('a host selecting a service the root does not declare fails to compile', ()
   writeFileSync(join(sandbox, 'extensions.config.ts'), rootConfig);
   const checked = typecheck('ledger');
   assert.notEqual(checked.status, 0);
-  assert.match(checked.stdout, /error TS2345: Argument of type '"ledger"'/);
+  const output = checked.stdout + checked.stderr;
+  assert.match(output, /TS2345/);
+  assert.match(output, /Argument of type '"ledger"'/);
 });
 
 test('a service already declared is refused', () => {
