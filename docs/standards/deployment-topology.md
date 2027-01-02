@@ -149,8 +149,9 @@ or a `*-remote` plugin. Channel choice and delivery semantics stay in the
   or profile tables. Identity binds the same-database reader, live on every read.
 - On an account's player, `closed` is true for a suspended account as well as a closed one, and
   `accountClosed` only for a closed one. Code that mirrors `player.account.closed` and
-  `player.account.reopened` reads `accountClosed`: lifting a suspension emits no reopened event, so
-  state keyed on `closed` would never be undone.
+  `player.account.reopened` reads `accountClosed`, and falls back to `closed` only when the
+  reader leaves that field out: lifting a suspension emits no reopened event, so state keyed on
+  `closed` would never be undone.
 - Chat on a database of its own sets `IDENTITY_SERVICE_URL` (the identity service's private
   origin), `IDENTITY_SERVICE_NAME` (its `SERVICE_NAME`, default `monolith`) and
   `INTERNAL_API_SECRETS`. It then reads over the ADR-0054 internal API with a 500ms timeout and
