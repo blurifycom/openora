@@ -180,7 +180,7 @@ Migrations never run at service boot. Run them per database with admin credentia
 - A database gets the sets of the modules it hosts, plus the engine set (the event outbox and processed events), because every service's event bus writes there.
 - A module loaded only for its ports keeps its tables where it is hosted. Chat loads identity, iam and audit this way, so the chat database gets none of their tables.
 - Audit is the one exception. Every database that hosts a service writing audit rows also gets the audit migration, which adds the guards and grants on the audit outbox (the table itself is in the engine set) and the chain table only when no `AUDIT_DATABASE_URL` is set.
-- With a separate chain, the audit migration records itself only in the chain database. The main database keeps an older tracking table if it ran the migration before the split, until the chain there is retired, and the chat database never has one. A check that every database is fully migrated must not expect it there.
+- With a separate chain, the audit migration records itself only in the chain database. A database that ran it before the split keeps its older tracking table (the main one until its chain is retired); one first migrated with a separate chain, such as a new chat database, never has one. A check that every database is fully migrated must not expect it there.
 
 ### Audit: one outbox per database, one chain
 

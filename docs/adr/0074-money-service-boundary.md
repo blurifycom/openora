@@ -6,11 +6,11 @@
 
 ## Context
 
-ADR-0067 lets the money modules run in a service of their own and says how the platform service reaches them. It does not say why the line runs where it does: why bonus and gamification sit with the wallet, why payments are not a separate service, and why responsible-gambling limits stay outside. Each of these looks like a natural next split.
+ADR-0067 lets the money modules run in a service of their own and says how the platform service reaches them. It gives the one-transaction reason in passing, but not the alternatives rejected, why payments are not a separate service, or why responsible-gambling limits stay outside. Each of these looks like a natural next split.
 
 ## Decision
 
-**One money service.** The wallet, bonus, gamification, game rounds, sportsbook and exchange rates run, fail and deploy together. `MONEY_MODULE_IDS` in `packages/core/src/contracts/adapters/money-remote.ts` is the list.
+**One money service.** The wallet, bonus, gamification, game rounds, sportsbook and exchange rates run, fail and deploy together. `MONEY_MODULE_IDS` in `packages/core/src/contracts/adapters/money-remote.ts` is the list. The game catalogue moves with the rounds until it is split into a module of its own (ADR-0067).
 
 **One database and one transaction per bet.** The stake, its round and its bonus wagering commit or roll back together. There is no saga between the wallet and bonus.
 
@@ -35,7 +35,7 @@ ADR-0067 lets the money modules run in a service of their own and says how the p
 **Negative / trade-offs:**
 
 - The money modules cannot be deployed or scaled apart from each other.
-- The copy of the limits can be stale. ADR-0066 bounds that and refuses play when the copy is too old.
+- The copy of the limits can be stale. ADR-0066 bounds that: once `MONEY_PORTS_CALLERS` is set on the money service, it refuses stakes and deposits when the copy is too old.
 
 **Neutral:**
 

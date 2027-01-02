@@ -21,7 +21,7 @@ Pick the outermost tier that reaches the behaviour. A test earns its keep by run
 - Each `bootTestApp` owns a Redis database, so two apps in one test do not see each other's events. Pass the first app's `redisUrl` to the second as `sharedRedisUrl`.
 - Give each worktree that runs the integration tier at the same time its own Redis through `TEST_REDIS_URL`. Two runs on one server pick the same logical databases, and each flushes the other's.
 - When the full `pnpm verify` times out on a loaded machine, run it with `TURBO_ENV_MODE=loose OPENORA_TEST_POOL_SIZE=3 TURBO_CONCURRENCY=1`. Without the loose mode Turbo drops `OPENORA_TEST_POOL_SIZE`, which sizes only core's integration tier.
-- The build compiles everything under `packages/core/src` into the published `dist`, and `src/testing` is a public export. A helper only core's own tests need lives under `__tests__`.
+- The build compiles everything under `packages/core/src` into the published `dist`, and `src/testing` is a public export. A helper only core's own tests need lives under `__tests__`, which ships in `dist` too but which no export reaches.
 
 ## What is real, what is doubled
 
