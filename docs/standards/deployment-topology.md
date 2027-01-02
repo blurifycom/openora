@@ -20,6 +20,8 @@ or a `*-remote` plugin. Channel choice and delivery semantics stay in the
   per service (consumer group), `REALTIME_NAMESPACE` must match across the services that push to
   the same clients, and must differ between deployments sharing one Redis. A process that selects
   a service must set both, or the boot fails.
+- In a compose file the Valkey command starts with `valkey-server`. The image drops root only for
+  that exact name, so a command left as `redis-server` still works but runs as root.
 
 ## Selecting a service with `defineServices`
 

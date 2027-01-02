@@ -39,6 +39,10 @@ pointer breaks visibly on a rename, and the reader follows it to the source.
   economics, key handling, and rate limits belong in prose, because no generated artifact carries
   them.
 
+- **Openora is an iGaming framework.** Public text (package descriptions, READMEs, docs) never calls
+  it an iGaming platform. Identifiers such as `platform-config` keep their name. Older pages still
+  say "the platform"; fix the wording when you edit one.
+
 ## When a code change obliges a doc change
 
 The catalog regenerates itself, so a renamed route or column needs nothing from you. Prose is
