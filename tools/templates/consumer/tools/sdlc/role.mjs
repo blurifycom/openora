@@ -12,6 +12,11 @@ const CONFIG = '.rulesync/roles.json';
 const LOCAL = '.rulesync/roles.local.json';
 const LOCAL_KEYS = ['provider', 'allowedProviders', 'providers', 'prices', 'verifier', 'billing'];
 const TIERS = ['cheap', 'mid', 'deep'];
+const LATEST_ALIASES = {
+  opus: /^claude-opus-\d+(?:-\d+)*(?:\[1m\])?$/,
+  'openrouter/~anthropic/claude-opus-latest':
+    /^openrouter\/anthropic\/claude-opus-\d+(?:[.-]\d+)*$/,
+};
 const BUILDERS = ['implementer', 'escalation'];
 const RUNTIMES = ['claude', 'codex', 'opencode'];
 const BASE_BRANCH = /^(?:main|master|dev|develop|stage|staging)$/;
@@ -152,6 +157,13 @@ const modelOf = (provider, id, tier) => {
   return model;
 };
 
+const ranAs = (configured, ran) => {
+  const family = Object.hasOwn(LATEST_ALIASES, configured) ? LATEST_ALIASES[configured] : undefined;
+  return family ? typeof ran === 'string' && family.test(ran) : ran === configured;
+};
+
+const mayBeSameModel = (one, other) => one === other || ranAs(one, other) || ranAs(other, one);
+
 const moneyTier = (name, role) => role.money ?? (BUILDERS.includes(name) ? 'mid' : role.tier);
 
 const verifierTier = (config, money) => {
@@ -166,7 +178,7 @@ const aboveImplementer = (config, provider, id, { tier, money }) => {
   const role = config.roles.implementer;
   const implementer = modelOf(provider, id, money ? moneyTier('implementer', role) : role.tier);
   const climb = TIERS.slice(TIERS.indexOf(tier)).find(
-    (next) => provider.models?.[next] && provider.models[next] !== implementer,
+    (next) => provider.models?.[next] && !mayBeSameModel(provider.models[next], implementer),
   );
   if (!climb) {
     throw new SetupError(`provider "${id}" has no verifier model other than the implementer's`);
@@ -298,10 +310,19 @@ export const resolveRole = (
   };
 };
 
-export const moneyVerifierModels = (config) =>
-  [undefined, () => 'unavailable'].map(
+export const moneyVerifier = (config) => {
+  const models = [undefined, () => 'unavailable'].map(
     (probe) => resolveRole(config, 'verifier', { money: true, probe }).model,
   );
+  return {
+    accepts: (ran) => models.some((configured) => ranAs(configured, ran)),
+    label: [...new Set(models)]
+      .map((model) =>
+        Object.hasOwn(LATEST_ALIASES, model) ? `the full id behind the alias ${model}` : model,
+      )
+      .join(' or '),
+  };
+};
 
 const AGENT_ROLES = {
   planner: 'planner',

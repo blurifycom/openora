@@ -14,7 +14,7 @@
     "anthropic": {
       "runtime": "claude",
       "models": {
-        "deep": "claude-opus-5-5",
+        "deep": "opus",
         "mid": "claude-sonnet-5-5",
         "cheap": "claude-haiku-5-5"
       }
@@ -51,7 +51,7 @@
     "openrouter": {
       "runtime": "opencode",
       "models": {
-        "deep": "openrouter/anthropic/claude-opus-5-5",
+        "deep": "openrouter/~anthropic/claude-opus-latest",
         "mid": "openrouter/anthropic/claude-sonnet-5-5",
         "cheap": "openrouter/openai/gpt-6-luna"
       }

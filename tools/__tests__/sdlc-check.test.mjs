@@ -30,7 +30,7 @@ test('a money change keeps the deep verifier on API billing', () => {
   put('packages/core/src/pam/identity/rg-guard.service.ts', 'export {};\n');
   const { report } = check(['build'], { SDLC_BILLING: 'api' });
   assert.deepEqual(report.moneyPaths, ['packages/core/src/pam/identity/rg-guard.service.ts']);
-  assert.equal(report.verifier.model, 'claude-opus-5-5');
+  assert.equal(report.verifier.model, 'opus');
 });
 
 test('every known money file is on a money path', () => {
@@ -287,6 +287,87 @@ test('a GO record is judged against the base the check runs with', () => {
   };
   assert.deepEqual(verdict('lower'), []);
   assert.match(verdict('dev')[0], /no GO verdict for HEAD/);
+});
+
+const moneyVerdict = (model, deep, provider = 'anthropic') => {
+  const { providers } = JSON.parse(sdlc.read('.rulesync/roles.json'));
+  providers[provider].models.deep = deep ?? providers[provider].models.deep;
+  put(
+    '.rulesync/roles.local.json',
+    JSON.stringify({ provider, allowedProviders: [provider], providers }),
+  );
+  put('packages/core/src/wallet/a.ts', `export const a = ${Math.random()};\n`);
+  const sha = commit('feat: wallet');
+  put(
+    '.claude/reviews/topic.json',
+    JSON.stringify({ sha, verdict: 'GO', round: 1, base: 'dev', model }),
+  );
+  const lines = check(['build', '--static', '--verdict']).lines('review-verdict');
+  rmSync(join(repo, '.rulesync/roles.local.json'));
+  return lines;
+};
+
+test('the opus alias accepts the full id of any Opus version on a money path', () => {
+  for (const model of [
+    'claude-opus-5-5',
+    'claude-opus-5-6',
+    'claude-opus-6',
+    'claude-opus-5-6[1m]',
+  ]) {
+    assert.deepEqual(moneyVerdict(model), [], model);
+  }
+});
+
+test('the opus alias refuses every model that is not a full Opus id on a money path', () => {
+  for (const model of [
+    undefined,
+    null,
+    '',
+    'opus',
+    'claude-opus',
+    'claude-sonnet-5-6',
+    'claude-haiku-5-5',
+    'gpt-6.2-sol',
+    'openrouter/anthropic/claude-opus-5.6',
+    'not-claude-opus-5-6',
+    'claude-opus-5-6-lookalike',
+    'claude-opus-mini-5',
+    'claude-opus-5-6\n',
+    'CLAUDE-OPUS-5-6',
+    ['claude-opus-5-6'],
+  ]) {
+    assert.match(
+      moneyVerdict(model)[0] ?? '',
+      /money verifier \(the full id behind the alias opus\)/,
+      JSON.stringify(model),
+    );
+  }
+});
+
+test('a full id in the config accepts only that id on a money path', () => {
+  assert.deepEqual(moneyVerdict('claude-opus-5-5', 'claude-opus-5-5'), []);
+  for (const model of ['claude-opus-5-6', 'claude-opus-5-5[1m]', 'opus']) {
+    assert.match(
+      moneyVerdict(model, 'claude-opus-5-5')[0] ?? '',
+      /money verifier \(claude-opus-5-5\)/,
+      model,
+    );
+  }
+});
+
+test('the OpenRouter latest alias accepts only an Opus id routed by OpenRouter', () => {
+  assert.deepEqual(
+    moneyVerdict('openrouter/anthropic/claude-opus-5.6', undefined, 'openrouter'),
+    [],
+  );
+  for (const model of [
+    'openrouter/~anthropic/claude-opus-latest',
+    'openrouter/anthropic/claude-sonnet-5.6',
+    'openrouter/other/claude-opus-5.6',
+    'claude-opus-5-6',
+  ]) {
+    assert.match(moneyVerdict(model, undefined, 'openrouter')[0] ?? '', /money verifier/, model);
+  }
 });
 
 const BUDGET =

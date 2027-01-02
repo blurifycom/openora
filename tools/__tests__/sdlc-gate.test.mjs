@@ -80,7 +80,10 @@ for (const hooks of HOOKS) {
     assert.equal(push('.husky/pre-push', {}, { SDLC_ALLOW_LOCKED: '1' }).status, 0);
     assert.equal(push('tools/sdlc/check.mjs').status, 0);
     assert.match(push('src/wallet/a.ts', { model: 'claude-haiku-5-5' }).stderr, /money verifier/);
-    assert.equal(push('src/wallet/a.ts', { model: 'claude-opus-5-5' }).status, 0);
+    assert.match(push('src/wallet/a.ts', { model: 'opus' }).stderr, /money verifier/);
+    for (const model of ['claude-opus-5-5', 'claude-opus-5-6']) {
+      assert.equal(push('src/wallet/a.ts', { model }).status, 0, model);
+    }
     const late = push('a.md', { round: 3 });
     if (hooks === HOOKS[0]) {
       assert.equal(late.status, 0);
