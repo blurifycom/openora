@@ -343,7 +343,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   own writer, at most `batchSize` successes in at most twice that many attempts a cycle
   (`projectionRepairsDeferred` counts the rest, and the run alerts when it is above 0). When the
   owner runs without its routes in the same process, which is how a money process loads it, the
-  repair writes no platform table: it emits `identity.play_eligibility.repair_requested` or
+  repair writes none of the owner's tables: it emits `identity.play_eligibility.repair_requested` or
   `compliance.rg_limits.repair_requested` in a transaction of its own and returns no failure, and
   the owner in a process that serves routes re-publishes each player on delivery, so a request made
   twice is harmless. Nothing is counted as repaired until a later cycle finds the player in step.
@@ -371,10 +371,11 @@ is `SPORTSBOOK_LEDGER` unchanged.
   cannot see can commit a row behind the cut, and the next run files a breach for money that is
   there. Set `idle_in_transaction_session_timeout` on the database, so a session left idle in a
   transaction cannot hold the cut back for good.
-- **The baseline backfill skips a pair it cannot price.** An old withdrawal still pending or on
-  hold that never had its resulting balance stamped keeps its wallet and currency without a first
-  baseline, so the invariant cannot check that pair. Settle the withdrawal, then run the backfill
-  again.
+- **The baseline backfill skips a pair it cannot price.** A row after the cut that moved money
+  and has no resulting balance stamped, or a stamped balance that disagrees with the ledger, keeps
+  its wallet and currency without a first baseline, so the invariant cannot check that pair. The
+  usual case is an old withdrawal still pending or on hold, because it also holds the cut back
+  behind itself. Resolve the row, then run the backfill again.
 - **A manual credit that settles a held row needs both lists.** A finding kind added to
   `HELD_ROW_SETTLED_BY_CREDIT` (`reconciliation.service.ts`) also needs its `settledByHand` case in
   `ledger-invariant.service.ts`. Without it the invariant counts the credit but not the debit it

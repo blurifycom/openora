@@ -1,7 +1,7 @@
 # ADR-0074: Money Service Boundary
 
 **Date**: 2027-01-02
-**Status**: Accepted. Decided on 2026-11-15, recorded here later.
+**Status**: Accepted. The boundary was chosen on 2026-11-15, before the ADRs below that build on it, and is recorded here later.
 **Relates to**: [ADR-0057](./0057-ledger-owned-limits-projection.md) (limits projection), [ADR-0066](./0066-ledger-projection-block-first-and-heartbeat.md) (block first and heartbeat), [ADR-0067](./0067-money-ports-over-the-internal-api.md) (money ports over the internal API), [ADR-0071](./0071-typed-service-placement.md) (service placement).
 
 ## Context
