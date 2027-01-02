@@ -14,8 +14,6 @@ const LOCAL_KEYS = ['provider', 'allowedProviders', 'providers', 'prices', 'veri
 const TIERS = ['cheap', 'mid', 'deep'];
 const LATEST_ALIASES = {
   opus: /^claude-opus-\d+(?:-\d+)*(?:\[1m\])?$/,
-  'openrouter/~anthropic/claude-opus-latest':
-    /^openrouter\/anthropic\/claude-opus-\d+(?:[.-]\d+)*$/,
 };
 const BUILDERS = ['implementer', 'escalation'];
 const RUNTIMES = ['claude', 'codex', 'opencode'];

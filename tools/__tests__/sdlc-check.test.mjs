@@ -289,13 +289,10 @@ test('a GO record is judged against the base the check runs with', () => {
   assert.match(verdict('dev')[0], /no GO verdict for HEAD/);
 });
 
-const moneyVerdict = (model, deep, provider = 'anthropic') => {
+const moneyVerdict = (model, deep) => {
   const { providers } = JSON.parse(sdlc.read('.rulesync/roles.json'));
-  providers[provider].models.deep = deep ?? providers[provider].models.deep;
-  put(
-    '.rulesync/roles.local.json',
-    JSON.stringify({ provider, allowedProviders: [provider], providers }),
-  );
+  providers.anthropic.models.deep = deep ?? providers.anthropic.models.deep;
+  put('.rulesync/roles.local.json', JSON.stringify({ providers }));
   put('packages/core/src/wallet/a.ts', `export const a = ${Math.random()};\n`);
   const sha = commit('feat: wallet');
   put(
@@ -352,21 +349,6 @@ test('a full id in the config accepts only that id on a money path', () => {
       /money verifier \(claude-opus-5-5\)/,
       model,
     );
-  }
-});
-
-test('the OpenRouter latest alias accepts only an Opus id routed by OpenRouter', () => {
-  assert.deepEqual(
-    moneyVerdict('openrouter/anthropic/claude-opus-5.6', undefined, 'openrouter'),
-    [],
-  );
-  for (const model of [
-    'openrouter/~anthropic/claude-opus-latest',
-    'openrouter/anthropic/claude-sonnet-5.6',
-    'openrouter/other/claude-opus-5.6',
-    'claude-opus-5-6',
-  ]) {
-    assert.match(moneyVerdict(model, undefined, 'openrouter')[0] ?? '', /money verifier/, model);
   }
 });
 
