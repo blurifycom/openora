@@ -35,7 +35,7 @@ Plugins see the selection through `ctx.service`: `name` (`null` in the monolith)
 
 ### Loading a module for its ports only
 
-A module a service loads without being its home is routeless: it is loaded for what it provides (ADR-0050). It binds the module's ports and discards its router, so it serves no HTTP route, and it consumes nothing: none of the module's event handlers, agent trigger listeners, job workers or schedules are wired. In a chat service, a routeless identity gives chat its session resolver without serving sign-in, phone-login or 2FA, and without handling identity's events a second time. Identity and compliance also leave their boot backfills and the repair of a drifted ledger projection to the process that serves their routes: a routeless copy writes no platform table, and asks the owner to repair through `identity.play_eligibility.repair_requested` or `compliance.rg_limits.repair_requested`. A service consumes for its home modules and for every infra overlay.
+A module a service loads without being its home is routeless: it is loaded for what it provides (ADR-0050). It binds the module's ports and discards its router, so it serves no HTTP route, and it consumes nothing: none of the module's event handlers, agent trigger listeners, job workers or schedules are wired. In a chat service, a routeless identity gives chat its session resolver without serving sign-in, phone-login or 2FA, and without handling identity's events a second time. Identity and compliance also leave their boot backfills and the repair of a drifted ledger projection to the process that serves their routes: a routeless copy writes none of the owner's tables, and asks the owner to repair through `identity.play_eligibility.repair_requested` or `compliance.rg_limits.repair_requested`. A service consumes for its home modules and for every infra overlay.
 
 Every module's home service must run somewhere in the install, or its handlers, jobs and schedules run nowhere; the placement makes each module's home explicit, and a monolith consumes for every module. After loading, the boot logs how many handlers and workers each required module left to another service (`notConsumed`).
 
@@ -180,6 +180,7 @@ Migrations never run at service boot. Run them per database with admin credentia
 - A database gets the sets of the modules it hosts, plus the engine set (the event outbox and processed events), because every service's event bus writes there.
 - A module loaded only for its ports keeps its tables where it is hosted. Chat loads identity, iam and audit this way, so the chat database gets none of their tables.
 - Audit is the one exception. Every database that hosts a service writing audit rows also gets the audit migration, which adds the guards and grants on the audit outbox (the table itself is in the engine set) and the chain table only when no `AUDIT_DATABASE_URL` is set.
+- With a separate chain, the audit migration records itself only in the chain database. A database that ran it before the split keeps its older tracking table (the main one until its chain is retired); one first migrated with a separate chain, such as a new chat database, never has one. A check that every database is fully migrated must not expect it there.
 
 ### Audit: one outbox per database, one chain
 

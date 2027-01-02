@@ -20,6 +20,8 @@ or a `*-remote` plugin. Channel choice and delivery semantics stay in the
   per service (consumer group), `REALTIME_NAMESPACE` must match across the services that push to
   the same clients, and must differ between deployments sharing one Redis. A process that selects
   a service must set both, or the boot fails.
+- In a compose file the Valkey command starts with `valkey-server`. The image drops root only for
+  that exact name, so a command left as `redis-server` still works but runs as root.
 
 ## Selecting a service with `defineServices`
 
@@ -147,6 +149,11 @@ or a `*-remote` plugin. Channel choice and delivery semantics stay in the
 
 - Chat and social read identity data through the `ACCOUNT_READER` port, never by joining identity
   or profile tables. Identity binds the same-database reader, live on every read.
+- On an account's player, `closed` is true for a suspended account as well as a closed one, and
+  `accountClosed` only for a closed one. Code that mirrors `player.account.closed` and
+  `player.account.reopened` reads `accountClosed`, and falls back to `closed` only when the
+  reader leaves that field out: lifting a suspension emits no reopened event, so state keyed on
+  `closed` would never be undone.
 - Chat on a database of its own sets `IDENTITY_SERVICE_URL` (the identity service's private
   origin), `IDENTITY_SERVICE_NAME` (its `SERVICE_NAME`, default `monolith`) and
   `INTERNAL_API_SECRETS`. It then reads over the ADR-0054 internal API with a 500ms timeout and

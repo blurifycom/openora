@@ -343,7 +343,7 @@ is `SPORTSBOOK_LEDGER` unchanged.
   own writer, at most `batchSize` successes in at most twice that many attempts a cycle
   (`projectionRepairsDeferred` counts the rest, and the run alerts when it is above 0). When the
   owner runs without its routes in the same process, which is how a money process loads it, the
-  repair writes no platform table: it emits `identity.play_eligibility.repair_requested` or
+  repair writes none of the owner's tables: it emits `identity.play_eligibility.repair_requested` or
   `compliance.rg_limits.repair_requested` in a transaction of its own and returns no failure, and
   the owner in a process that serves routes re-publishes each player on delivery, so a request made
   twice is harmless. Nothing is counted as repaired until a later cycle finds the player in step.
@@ -371,6 +371,19 @@ is `SPORTSBOOK_LEDGER` unchanged.
   cannot see can commit a row behind the cut, and the next run files a breach for money that is
   there. Set `idle_in_transaction_session_timeout` on the database, so a session left idle in a
   transaction cannot hold the cut back for good.
+- **The baseline backfill skips a pair it cannot price.** One ledger row after the cut without the
+  figures to price it, usually because its resulting balance was never stamped, leaves its wallet and
+  currency without a first baseline, so the invariant cannot check that pair. The usual case is an
+  old withdrawal still pending or on hold, because it also holds the cut back behind itself. Settle
+  it, then run the backfill again.
+- **A baseline that disagrees with the last stamped balance is filed, not inserted.** The backfill
+  opens a finding for that wallet and currency and leaves the pair out while the finding is open, so
+  running it again changes nothing. Once the difference is explained, resolve the finding as
+  rebaselined.
+- **A manual credit that settles a held row needs both lists.** A finding kind added to
+  `HELD_ROW_SETTLED_BY_CREDIT` (`reconciliation.service.ts`) also needs its `settledByHand` case in
+  `ledger-invariant.service.ts`. Without it the invariant counts the credit but not the debit it
+  repays, and files a breach on a correct balance.
 - **A module's withdrawal hold blocks every withdrawal the same way, under its own reason.** A
   module places and releases its hold through `WALLET_COMMANDS` in its own transaction, keyed by
   (player, source), and releases only its own. The wallet audits each change in that transaction.

@@ -43,6 +43,10 @@ Wiring: `createApp` (`packages/core/src/server/runtime/create-app.ts`) does this
 (`packages/core/src/server/kernel/error-reporter.ts`) so each reported error reaches
 `captureException` with its context.
 
+An error logged or reported inside a plugin's `register()` never reaches the tracker, because the
+reporter is installed only after every plugin has registered. Raise a boot alert from a
+`ctx.routers.add` factory instead: `createApp` runs those after the reporter is in place.
+
 No overlay binds `ERROR_TRACKING` -> no reporter -> error logs stay logs-only. The engine imports
 no vendor SDK and has no `SENTRY_DSN`/vendor env of its own.
 
@@ -57,7 +61,7 @@ provide it; loading the overlay last makes its binding win.
 
 The overlay is a plugin with its own id (for example `sentry`) whose `register` reads the vendor DSN
 from the environment and returns without providing anything when it is unset - self-disabling, so
-the platform stays logs-only. When a DSN is set it provides `ERROR_TRACKING` with an adapter whose
+the framework stays logs-only. When a DSN is set it provides `ERROR_TRACKING` with an adapter whose
 `captureException` maps `ErrorContext` onto the vendor call: `userId` becomes the vendor user id,
 `tags` are kept with `traceId` added as a `trace_id` tag, and `extra` is passed through. The port
 and `ErrorContext` live in `packages/core/src/contracts/adapters/error-tracking.ts`.
