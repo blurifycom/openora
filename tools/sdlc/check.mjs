@@ -8,7 +8,7 @@ import {
   gitOutput,
   loadConfig,
   mainCheckout,
-  moneyVerifierModels,
+  moneyVerifier,
   resolveRole,
   SetupError,
 } from './role.mjs';
@@ -335,11 +335,11 @@ const verifyProblem = ({ record, full, verifies, root, head, rounds }) => {
 };
 
 const moneyModelProblem = (config, moneyPaths, reviewed, kind) => {
-  const models = moneyPaths.length > 0 ? moneyVerifierModels(config) : undefined;
-  return !models || reviewed.some((record) => models.includes(record.model))
+  const verifier = moneyPaths.length > 0 ? moneyVerifier(config) : undefined;
+  return !verifier || reviewed.some((record) => verifier.accepts(record.model))
     ? []
     : [
-        `money paths changed: the ${kind} needs "model" to be the money verifier (${[...new Set(models)].join(' or ')})`,
+        `money paths changed: the ${kind} needs "model" to be the money verifier (${verifier.label})`,
       ];
 };
 

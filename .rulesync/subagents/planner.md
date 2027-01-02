@@ -10,7 +10,7 @@ description: >-
   turns a fuzzy ask into requirements with acceptance criteria. Use on "plan
   this change"; the deliver lead follows these instructions itself.
 claudecode:
-  model: claude-opus-5-5
+  model: opus
 codexcli:
   model: gpt-6.2-sol
   model_reasoning_effort: high

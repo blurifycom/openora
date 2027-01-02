@@ -14,7 +14,7 @@
     "anthropic": {
       "runtime": "claude",
       "models": {
-        "deep": "claude-opus-5-5",
+        "deep": "opus",
         "mid": "claude-sonnet-5-5",
         "cheap": "claude-haiku-5-5"
       }

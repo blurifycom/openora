@@ -127,7 +127,7 @@ Default: a human-readable report whose draft comments a person posts by hand.
 - Order findings BLOCK, WARN, INFO; exactly one `VERDICT:` line, last.
 - In both forms, money, authz, data-loss, contract-break, unmet-acceptance, or trace BLOCK findings force NO-GO.
 
-After every review, `--ci` included, write `.claude/reviews/<pr or branch>.json` in the main checkout: `{ "sha": "<full head sha reviewed>", "base", "round", "model": "<model that reviewed>", "moneyPaths": [...], "verdict": "GO" | "NO-GO", "findings": [...] }`, the verdict as that bare word. A money diff needs `model` to be the money verifier. The `guard-vcs` hook lets a push or a new PR through when one of these files records the commit it sends, GO or NO-GO, and `gh pr ready` only when one records the PR head as GO. A verify round adds `"kind": "verify"` and `"previous"` and uses its own file, see the verify round.
+After every review, `--ci` included, write `.claude/reviews/<pr or branch>.json` in the main checkout: `{ "sha": "<full head sha reviewed>", "base", "round", "model": "<full id of the model that reviewed>", "moneyPaths": [...], "verdict": "GO" | "NO-GO", "findings": [...] }`, the verdict as that bare word. A money diff needs `model` to be the money verifier. When the check prints an alias such as `opus`, `model` is the full id the reviewer really ran on, as its session reports it, never the alias: the gate accepts any version of that family and refuses the alias itself. The `guard-vcs` hook lets a push or a new PR through when one of these files records the commit it sends, GO or NO-GO, and `gh pr ready` only when one records the PR head as GO. A verify round adds `"kind": "verify"` and `"previous"` and uses its own file, see the verify round.
 
 ## Draft comments
 

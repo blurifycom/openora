@@ -23,6 +23,16 @@ test('roles resolve per provider and the verifier is never the implementer model
   assert.deepEqual(openai.argv.slice(0, 4), ['codex', 'exec', '-m', 'gpt-6.1-terra']);
 });
 
+test('an alias never verifies a money build made on a full id of its own family', () => {
+  const { providers } = JSON.parse(sdlc.read('.rulesync/roles.json'));
+  providers.anthropic.models.mid = 'claude-opus-5-6';
+  sdlc.put('.rulesync/roles.local.json', JSON.stringify({ providers }));
+  const child = role(['verifier', '--money']);
+  sdlc.put('.rulesync/roles.local.json', '{}');
+  assert.equal(child.status, 2);
+  assert.match(child.stderr, /no verifier model other than the implementer's/);
+});
+
 test('an unknown or disallowed provider exits 2 naming it, never a default model', () => {
   for (const [provider, message] of [
     ['mistral', /unknown provider "mistral"/],

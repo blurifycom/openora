@@ -20,7 +20,7 @@ test('the lead resolves to the deep model at medium effort', () => {
       effort,
     ]),
     [
-      ['claude-opus-5-5', 'medium'],
+      ['opus', 'medium'],
       ['gpt-6.2-sol', 'medium'],
     ],
   );
@@ -86,7 +86,7 @@ test('the lead launch argv carries the model, effort and deliver prompt', () => 
   assert.match(claude[2], /^\/deliver ABC-1\n/);
   assert.deepEqual(claude.slice(3), [
     '--model',
-    'claude-opus-5-5',
+    'opus',
     '--effort',
     'medium',
     '--output-format',

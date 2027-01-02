@@ -103,6 +103,10 @@ test('after a branch switch already brought the new block, the last render is st
     readFileSync(join(consumer, '.rulesync/subagents/tester.md'), 'utf8'),
     /model: claude-haiku-5-5/,
   );
+  assert.match(
+    readFileSync(join(consumer, '.rulesync/subagents/planner.md'), 'utf8'),
+    /^  model: opus$/m,
+  );
 });
 
 test('a retired file that differs from the last render is kept and named', () => {
