@@ -371,6 +371,14 @@ is `SPORTSBOOK_LEDGER` unchanged.
   cannot see can commit a row behind the cut, and the next run files a breach for money that is
   there. Set `idle_in_transaction_session_timeout` on the database, so a session left idle in a
   transaction cannot hold the cut back for good.
+- **The baseline backfill skips a pair it cannot price.** An old withdrawal still pending or on
+  hold that never had its resulting balance stamped keeps its wallet and currency without a first
+  baseline, so the invariant cannot check that pair. Settle the withdrawal, then run the backfill
+  again.
+- **A manual credit that settles a held row needs both lists.** A finding kind added to
+  `HELD_ROW_SETTLED_BY_CREDIT` (`reconciliation.service.ts`) also needs its `settledByHand` case in
+  `ledger-invariant.service.ts`. Without it the invariant counts the credit but not the debit it
+  repays, and files a breach on a correct balance.
 - **A module's withdrawal hold blocks every withdrawal the same way, under its own reason.** A
   module places and releases its hold through `WALLET_COMMANDS` in its own transaction, keyed by
   (player, source), and releases only its own. The wallet audits each change in that transaction.

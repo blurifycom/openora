@@ -28,3 +28,4 @@ Detail for the "functional and declarative" line in `conventions`. Read this whe
 
 - **Side effects at the edges** (services, adapters, plugins, handlers), never in pure helpers. Informational events emit after commit via `emit`; money, compliance and RG events are written in the transaction via `emitInTransaction`.
 - **Server state is owned by the data layer** - no ad-hoc shadow caches.
+- **A cache key that is both read and invalidated comes from one named builder** in the module that owns the cache, like `pageCacheKey` in `packages/core/src/cms/service/cms.service.ts`. A template string repeated at the call sites drifts, and the invalidation then misses the entry without an error.

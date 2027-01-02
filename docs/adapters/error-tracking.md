@@ -43,6 +43,10 @@ Wiring: `createApp` (`packages/core/src/server/runtime/create-app.ts`) does this
 (`packages/core/src/server/kernel/error-reporter.ts`) so each reported error reaches
 `captureException` with its context.
 
+An error logged or reported inside a plugin's `register()` never reaches the tracker, because the
+reporter is installed only after every plugin has registered. Raise a boot alert from a
+`ctx.routers.add` factory instead: `createApp` runs those after the reporter is in place.
+
 No overlay binds `ERROR_TRACKING` -> no reporter -> error logs stay logs-only. The engine imports
 no vendor SDK and has no `SENTRY_DSN`/vendor env of its own.
 
